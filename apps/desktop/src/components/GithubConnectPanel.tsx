@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
+import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { desktopApi } from '@/lib/ipc'
 import type { GithubStatus } from '@/lib/types'
@@ -36,8 +36,7 @@ export function GithubConnectPanel({
     : null
   const legacyServerError = error ? isLegacySessionOnlyError(error) : false
 
-  async function handleConnect(e: FormEvent) {
-    e.preventDefault()
+  async function runConnect() {
     setError(null)
     setConnecting(true)
     try {
@@ -56,6 +55,11 @@ export function GithubConnectPanel({
     } finally {
       setConnecting(false)
     }
+  }
+
+  function handleConnect(e: FormEvent) {
+    e.preventDefault()
+    void runConnect()
   }
 
   async function handleCancel() {
@@ -137,8 +141,15 @@ export function GithubConnectPanel({
                 id="gh-connect-org-compact"
                 size="compact"
                 type="text"
+                spellCheck={false}
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void runConnect()
+                  }
+                }}
                 placeholder="Personal account if empty"
                 autoComplete="off"
               />
@@ -148,7 +159,7 @@ export function GithubConnectPanel({
               variant="primary"
               size="compact"
               leadingIcon={ExternalLink}
-              onClick={(e) => void handleConnect(e)}
+              onClick={() => void runConnect()}
             >
               Connect GitHub
             </Button>
@@ -196,8 +207,8 @@ export function GithubConnectPanel({
         </Banner>
       )}
 
-      <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,22rem)] md:gap-8">
-        <ol className="grid gap-4 text-[13px]">
+      <div className="space-y-5">
+        <ol className="grid gap-3.5 text-[13px] md:grid-cols-3">
           {[
             [
               'Create the GitHub App',
@@ -212,48 +223,34 @@ export function GithubConnectPanel({
               'Deploy directly from Rig Desktop with searchable repositories, branches, and auto-deploy on push.',
             ],
           ].map(([title, body], i) => (
-            <li key={title} className="flex gap-3">
+            <li
+              key={title}
+              className="flex gap-3 rounded-lg border border-border/70 bg-surface/50 p-3.5"
+            >
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-hover font-mono text-[12px] font-medium text-muted-foreground tabular-nums">
                 {i + 1}
               </span>
-              <span>
+              <span className="min-w-0">
                 <span className="block font-medium text-foreground">{title}</span>
-                <span className="mt-0.5 block text-muted-foreground">{body}</span>
+                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{body}</span>
               </span>
             </li>
           ))}
         </ol>
 
-        <form
-          onSubmit={(e) => void handleConnect(e)}
-          className="space-y-4 md:border-l md:border-border/80 md:pl-7"
-        >
-          <Field>
-            <FieldLabel htmlFor="gh-connect-org">
-              GitHub Organization <span className="opacity-70">(optional)</span>
-            </FieldLabel>
-            <Input
-              id="gh-connect-org"
-              type="text"
-              value={organization}
-              onChange={(e) => setOrganization(e.target.value)}
-              placeholder="Personal account if empty"
-              autoComplete="off"
-              disabled={connecting}
-            />
-            <FieldDescription>GitHub org that will own the App.</FieldDescription>
-          </Field>
-
+        <form onSubmit={handleConnect} className="space-y-3 border-t border-border/80 pt-4">
           {connecting ? (
-            <div className="space-y-2.5 rounded-lg border border-primary/30 bg-primary/8 p-3.5">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
-                <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                Waiting for GitHub callback…
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+                  <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                  Waiting for GitHub callback…
+                </div>
+                <p className="mt-0.5 text-[12px] text-muted-foreground">
+                  Complete the form in your browser. Rig Desktop will capture the callback
+                  automatically.
+                </p>
               </div>
-              <p className="text-[12px] text-muted-foreground">
-                Complete the form in your browser. Rig Desktop will capture the callback
-                automatically.
-              </p>
               <Button
                 type="button"
                 variant="tertiary"
@@ -265,9 +262,29 @@ export function GithubConnectPanel({
               </Button>
             </div>
           ) : (
-            <Button type="submit" variant="primary" leadingIcon={ExternalLink} className="w-full">
-              Create & Connect GitHub App
-            </Button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Field className="min-w-0 flex-1">
+                <FieldLabel htmlFor="gh-connect-org">
+                  GitHub Organization <span className="opacity-70">(optional)</span>
+                </FieldLabel>
+                <Input
+                  id="gh-connect-org"
+                  type="text"
+                  value={organization}
+                  onChange={(e) => setOrganization(e.target.value)}
+                  placeholder="Personal account if empty"
+                  autoComplete="off"
+                />
+              </Field>
+              <Button
+                type="submit"
+                variant="primary"
+                leadingIcon={ExternalLink}
+                className="shrink-0"
+              >
+                Create &amp; Connect GitHub App
+              </Button>
+            </div>
           )}
         </form>
       </div>

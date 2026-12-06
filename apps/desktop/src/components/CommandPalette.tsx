@@ -1,18 +1,24 @@
 import {
   Box,
   Database,
+  ExternalLink,
   FolderGit2,
   HardDriveDownload,
   Info,
+  KeyRound,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Moon,
   Palette,
   Plus,
+  RefreshCw,
   Rocket,
   RotateCcw,
+  ScrollText,
   Server,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sliders,
   Sun,
@@ -30,6 +36,8 @@ import {
   type CommandMenuItemData,
 } from '@rig/ui/command-menu'
 import type { DesktopSettingsTab } from './DesktopSettingsView'
+import { domainToUrl } from '@/lib/format'
+import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
 import type { App, Database as DbType, ServerView } from '@/lib/types'
 
@@ -42,10 +50,21 @@ interface CommandPaletteProps {
   databases: DbType[]
   onSelectServer: (id: string) => void
   onNavigate: (
-    section: 'overview' | 'apps' | 'catalog' | 'local' | 'databases' | 'settings',
+    section:
+      | 'overview'
+      | 'topology'
+      | 'apps'
+      | 'catalog'
+      | 'local'
+      | 'databases'
+      | 'settings'
+      | 'account',
     appId?: string,
     tab?: string,
   ) => void
+  onOpenDatabase: (dbId: string) => void
+  onRefreshServer: () => void
+  onReconnectServer: () => void
   onAddServer: () => void
   onDeployApp: () => void
   onCreateDatabase: () => void
@@ -61,6 +80,9 @@ export function CommandPalette({
   databases,
   onSelectServer,
   onNavigate,
+  onOpenDatabase,
+  onRefreshServer,
+  onReconnectServer,
   onAddServer,
   onDeployApp,
   onCreateDatabase,
@@ -92,6 +114,28 @@ export function CommandPalette({
           onSelect: onCreateDatabase,
         },
         {
+          value: 'act-refresh-server',
+          group: 'Quick Actions',
+          label: `Refresh ${activeServer.name}`,
+          description: 'Fetch fresh host metrics, apps, and databases',
+          icon: RefreshCw,
+          keywords: ['refresh', 'reload', 'sync'],
+          onSelect: onRefreshServer,
+        },
+        ...(activeServer.health === 'offline' || activeServer.health === 'degraded'
+          ? [
+              {
+                value: 'act-reconnect-server',
+                group: 'Quick Actions',
+                label: `Reconnect ${activeServer.name}`,
+                description: activeServer.health_error ?? 'Restart server connection stream',
+                icon: RefreshCw,
+                keywords: ['reconnect', 'retry', 'offline'],
+                onSelect: onReconnectServer,
+              },
+            ]
+          : []),
+        {
           value: 'nav-overview',
           group: activeServer.name,
           label: 'Overview',
@@ -100,18 +144,36 @@ export function CommandPalette({
           onSelect: () => onNavigate('overview'),
         },
         {
+          value: 'nav-topology',
+          group: activeServer.name,
+          label: 'Topology & rig.toml',
+          description: 'Project spec sync, vault secrets, and approvals',
+          icon: Layers,
+          keywords: ['topology', 'rig.toml', 'spec', 'secrets', 'drift', 'approvals'],
+          onSelect: () => onNavigate('topology', undefined, 'services'),
+        },
+        {
+          value: 'nav-approvals',
+          group: activeServer.name,
+          label: 'Agent & Spec Approvals Inbox',
+          description: 'Review and approve pending MCP / rig.toml plans',
+          icon: ShieldAlert,
+          keywords: ['approvals', 'mcp', 'agent', 'plan', 'pending'],
+          onSelect: () => onNavigate('topology', undefined, 'approvals'),
+        },
+        {
           value: 'nav-apps',
           group: activeServer.name,
           label: 'Applications',
-          description: `${apps.length} apps`,
+          description: `${apps.filter((a) => !a.parent_app_id).length} apps`,
           icon: Box,
           onSelect: () => onNavigate('apps'),
         },
         {
           value: 'nav-catalog',
           group: activeServer.name,
-          label: 'App Catalog (One-Click Templates)',
-          description: 'Uptime Kuma, Vaultwarden, n8n, Gitea, Jellyfin & more',
+          label: 'App Catalog',
+          description: 'One-click self-hosted templates (Uptime Kuma, Vaultwarden, n8n & more)',
           icon: LayoutGrid,
           keywords: ['catalog', 'templates', 'store', 'self-hosted', 'docker'],
           onSelect: () => onNavigate('catalog'),
@@ -148,29 +210,59 @@ export function CommandPalette({
           description: 'Profile, avatar, password, and authenticator TOTP',
           icon: ShieldCheck,
           keywords: ['account', 'profile', 'avatar', 'password', '2fa', 'totp'],
-          onSelect: () => onNavigate('settings', undefined, 'account'),
+          onSelect: () => onNavigate('account'),
         },
         {
           value: 'nav-settings',
           group: activeServer.name,
           label: 'Server Settings',
-          description: 'Org, Logo, Network, GitHub, Team, Devices, Alerts, Audit Log',
+          description: 'General, GitHub, Team, Devices, Alerts, Backup, Audit',
           icon: Settings,
           onSelect: () => onNavigate('settings', undefined, 'general'),
         },
       )
 
-      for (const app of apps) {
+      for (const app of apps.filter((a) => !a.parent_app_id)) {
         out.push({
           value: `app-${app.id}`,
           group: 'Applications',
           label: app.name,
-          description: `${app.project_name} · ${app.status}`,
+          description: `${app.project_name} · ${app.sleeping ? 'sleeping' : app.status}`,
           icon: Box,
-          keywords: [app.project_name, app.status, app.source_kind],
+          keywords: [app.project_name, app.status, app.source_kind, ...app.domains],
           onSelect: () => onNavigate('apps', app.id, 'deployments'),
         })
-        if (app.status === 'running') {
+        out.push({
+          value: `logs-${app.id}`,
+          group: 'App Shortcuts',
+          label: `Logs: ${app.name}`,
+          description: 'Stream live container logs',
+          icon: ScrollText,
+          keywords: ['logs', 'stdout', 'stderr', app.name],
+          onSelect: () => onNavigate('apps', app.id, 'logs'),
+        })
+        out.push({
+          value: `env-${app.id}`,
+          group: 'App Shortcuts',
+          label: `Env: ${app.name}`,
+          description: 'Manage environment variables & .env diff',
+          icon: KeyRound,
+          keywords: ['env', 'secrets', 'dotenv', app.name],
+          onSelect: () => onNavigate('apps', app.id, 'env'),
+        })
+        if (app.domains[0]) {
+          const url = domainToUrl(app.domains[0])
+          out.push({
+            value: `open-url-${app.id}`,
+            group: 'App Shortcuts',
+            label: `Open ${app.domains[0]}`,
+            description: `Launch ${app.name} in browser`,
+            icon: ExternalLink,
+            keywords: ['open', 'browser', 'url', 'domain', app.name, app.domains[0]],
+            onSelect: () => void desktopApi.openExternalUrl(url),
+          })
+        }
+        if (app.status === 'running' && !app.sleeping) {
           out.push({
             value: `term-${app.id}`,
             group: 'Terminals',
@@ -181,6 +273,18 @@ export function CommandPalette({
             onSelect: () => onNavigate('apps', app.id, 'terminal'),
           })
         }
+      }
+
+      for (const db of databases) {
+        out.push({
+          value: `db-${db.id}`,
+          group: 'Databases',
+          label: db.name,
+          description: `${db.engine} ${db.version} · ${db.status}`,
+          icon: Database,
+          keywords: ['database', db.engine, db.project_name, db.status],
+          onSelect: () => onOpenDatabase(db.id),
+        })
       }
     }
 
@@ -295,12 +399,15 @@ export function CommandPalette({
   }, [
     activeServer,
     apps,
-    databases.length,
+    databases,
     onAddServer,
     onCreateDatabase,
     onDeployApp,
     onNavigate,
     onOpenAppSettings,
+    onOpenDatabase,
+    onReconnectServer,
+    onRefreshServer,
     onSelectServer,
     prefs.zoom,
     resetZoom,

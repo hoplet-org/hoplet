@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { TooltipProvider } from '@rig/ui/tooltip'
 import { FluidProvider } from '@rig/ui/lib/fluid-provider'
 import { FluidPreferencesSync, PreferencesProvider, usePreferences } from './lib/preferences'
@@ -43,7 +44,9 @@ createRoot(document.getElementById('root')!).render(
         <TooltipProvider>
           <PreferencesProvider>
             <FluidPreferencesSync />
-            <App />
+            <ErrorBoundary title="Rig Desktop hit an unexpected error">
+              <App />
+            </ErrorBoundary>
             <ThemedToaster />
           </PreferencesProvider>
         </TooltipProvider>

@@ -9,28 +9,30 @@ import {
   Globe,
   HardDriveDownload,
   History,
+  House,
   KeyRound,
   Laptop,
   Lock,
+  Network,
   Plus,
   RefreshCw,
   Save,
-  Search,
   Send,
   ShieldCheck,
   Trash2,
-  User as UserIcon,
   UserPlus,
   Users,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { AccountSettingsPanel } from './AccountSettingsPanel'
 import { GithubConnectPanel } from './GithubConnectPanel'
 import { ImagePicker } from './ImagePicker'
 import { ServerOrgMark } from './MediaImage'
-import { ServerSnapshotPanel, isBackupReminderDue } from './ServerSnapshotPanel'
+import { SearchInput } from './SearchInput'
+import { SegmentedControl } from './SegmentedControl'
+import { ServerSnapshotPanel } from './ServerSnapshotPanel'
+import { SkeletonRows } from './SkeletonRows'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState } from '@rig/ui/app/state'
 import { Badge, type BadgeProps } from '@rig/ui/badge'
@@ -38,7 +40,15 @@ import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } f
 import { Button } from '@rig/ui/button'
 import { Checkbox } from '@rig/ui/checkbox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@rig/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
@@ -46,9 +56,10 @@ import { isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { ACCENT_PRESETS, usePreferences } from '@/lib/preferences'
 import type {
+  AccessMode,
   AlertEvent,
-  CreatedApiToken,
   MemberWithPassword,
+  NetworkInfo,
   PairingCode,
   Role,
   ServerView,
@@ -57,7 +68,6 @@ import { cn } from '@rig/ui/lib/utils'
 
 export type SettingsTab =
   | 'general'
-  | 'account'
   | 'backup'
   | 'github'
   | 'team'
@@ -72,7 +82,34 @@ interface SettingsViewProps {
   onTabChange: (tab: SettingsTab) => void
   onServersChanged: () => void
   onRefreshServer: () => void
-  onRemoveServer: (id: string) => void
+}
+
+type DesktopTlsMode = 'auto' | 'internal' | 'tailscale' | 'off'
+
+const RECOVERY_ACCESS_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public'
+const RECOVERY_DOMAIN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear'
+
+const TLS_ITEMS: { value: DesktopTlsMode; label: string }[] = [
+  { value: 'auto', label: "Automatic (Let's Encrypt)" },
+  { value: 'internal', label: 'Private CA' },
+  { value: 'tailscale', label: 'Tailscale' },
+  { value: 'off', label: 'Off (plain HTTP)' },
+]
+
+const ACCESS_MODES: { value: AccessMode; title: string; hint: string; icon: typeof Globe }[] = [
+  { value: 'public', title: 'Anywhere', hint: 'Any network that can reach this server.', icon: Globe },
+  { value: 'lan', title: 'Local network', hint: 'Private LAN ranges (192.168.x.x, 10.x.x.x).', icon: House },
+  { value: 'tailscale', title: 'Tailnet', hint: 'Devices authenticated on your Tailscale network.', icon: Network },
+  { value: 'local', title: 'Local only', hint: 'Loopback 127.0.0.1 / ::1 only; Caddy drops the dashboard route.', icon: Lock },
+]
+
+function isIpLiteral(value: string): boolean {
+  const s = value.trim().replace(/^\[|\]$/g, '')
+  if (!s) return false
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) {
+    return s.split('.').every((part) => Number(part) <= 255)
+  }
+  return s.includes(':')
 }
 
 const ALL_ALERT_EVENTS: { id: AlertEvent; label: string }[] = [
@@ -95,6 +132,13 @@ const ENV_COLORS: {
   { value: 'blue', label: 'Blue', dot: 'bg-sky-500', badgeColor: 'blue' },
   { value: 'purple', label: 'Purple', dot: 'bg-violet-500', badgeColor: 'purple' },
   { value: 'gray', label: 'Neutral', dot: 'bg-zinc-400', badgeColor: 'gray' },
+]
+
+const ROLE_ORDER: Role[] = ['viewer', 'developer', 'admin', 'owner']
+const PAIRING_TTLS: { value: string; label: string; secs: number }[] = [
+  { value: '300', label: '5 min', secs: 300 },
+  { value: '600', label: '10 min', secs: 600 },
+  { value: '900', label: '15 min', secs: 900 },
 ]
 
 function CopyPill({ value, label }: { value: string; label?: string }) {
@@ -125,21 +169,32 @@ export function SettingsView({
   onTabChange,
   onServersChanged,
   onRefreshServer,
-  onRemoveServer,
 }: SettingsViewProps) {
   const qc = useQueryClient()
   const { resolvedTheme } = usePreferences()
   const setTab = onTabChange
-  const backupDue = isBackupReminderDue(server.backup_reminder)
   const [pairing, setPairing] = useState<PairingCode | null>(null)
+  const [pairRole, setPairRole] = useState<Role | null>(null)
+  const [pairTtl, setPairTtl] = useState<string>('300')
   const [creatingPair, setCreatingPair] = useState(false)
   const [showBridges, setShowBridges] = useState(false)
+  const [addMemberOpen, setAddMemberOpen] = useState(false)
+  const [addAlertOpen, setAddAlertOpen] = useState(false)
+
+  const mcpPolicyQuery = useQuery({
+    queryKey: ['desktop', server.id, 'mcp-policy'],
+    queryFn: () => desktopApi.getMcpPolicy(server.id),
+    enabled: tab === 'general',
+  })
+  const [savingMcpPolicy, setSavingMcpPolicy] = useState(false)
 
   // Org settings (valid preset accent names + env badge color)
   const [orgName, setOrgName] = useState('')
   const [accentColor, setAccentColor] = useState('emerald')
   const [envLabel, setEnvLabel] = useState('')
   const [envColor, setEnvColor] = useState('emerald')
+  const [orgDirty, setOrgDirty] = useState(false)
+  const [logoEditorOpen, setLogoEditorOpen] = useState(false)
   const [savingOrg, setSavingOrg] = useState(false)
 
   // Team
@@ -149,13 +204,6 @@ export function SettingsView({
   const [addingMember, setAddingMember] = useState(false)
   const [tempCreds, setTempCreds] = useState<MemberWithPassword | null>(null)
 
-  // API Token creation
-  const [tokenName, setTokenName] = useState('')
-  const [tokenRole, setTokenRole] = useState<Role>('developer')
-  const [tokenExpiryDays, setTokenExpiryDays] = useState('90')
-  const [creatingToken, setCreatingToken] = useState(false)
-  const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(null)
-
   // GitHub repos search
   const [ghRepoFilter, setGhRepoFilter] = useState('')
 
@@ -164,6 +212,7 @@ export function SettingsView({
   const [alertUrl, setAlertUrl] = useState('')
   const [alertEvents, setAlertEvents] = useState<AlertEvent[]>(['deploy_failed', 'app_crashed'])
   const [addingAlert, setAddingAlert] = useState(false)
+  const [testingAlertId, setTestingAlertId] = useState<string | null>(null)
   const [lastSigningSecret, setLastSigningSecret] = useState<string | null>(null)
 
   const [auditFilter, setAuditFilter] = useState('')
@@ -191,14 +240,18 @@ export function SettingsView({
   })
 
   useEffect(() => {
-    if (!data?.me?.org) return
+    if (!data?.me?.org || orgDirty) return
     setOrgName(data.me.org.name)
     const presetMatch = ACCENT_PRESETS.some((p) => p.value === data.me?.org.accent_color)
     setAccentColor(presetMatch ? data.me.org.accent_color : 'emerald')
     setEnvLabel(data.me.org.env_label ?? '')
     const envMatch = ENV_COLORS.some((c) => c.value === data.me?.org.env_color)
     setEnvColor(envMatch && data.me.org.env_color ? data.me.org.env_color : 'emerald')
-  }, [data?.me?.org])
+  }, [data?.me?.org, orgDirty])
+
+  const myRole = data?.me?.role
+  const isAdmin = !myRole || myRole === 'admin' || myRole === 'owner'
+  const isOwner = myRole === 'owner'
 
   const filteredAudit = useMemo(() => {
     const entries = data?.audit ?? []
@@ -240,6 +293,7 @@ export function SettingsView({
         env_label: trimmedEnv,
         env_color: trimmedEnv ? envColor : '',
       })
+      setOrgDirty(false)
       toast.success('Updated organization settings')
       void settingsQuery.refetch()
     } catch (err) {
@@ -249,37 +303,24 @@ export function SettingsView({
     }
   }
 
+  const maxPairRole: Role = myRole ?? 'viewer'
+  const allowedPairRoles = ROLE_ORDER.slice(0, ROLE_ORDER.indexOf(maxPairRole) + 1)
+  const effectivePairRole: Role =
+    pairRole && allowedPairRoles.includes(pairRole) ? pairRole : maxPairRole
+
   async function generateCode() {
     setCreatingPair(true)
     try {
-      const p = await desktopApi.createPairingCode(server.id)
+      const ttlSecs = PAIRING_TTLS.find((t) => t.value === pairTtl)?.secs ?? 300
+      const p = await desktopApi.createPairingCode(server.id, {
+        role: effectivePairRole,
+        expiresInSecs: ttlSecs,
+      })
       setPairing(p)
     } catch (e) {
       toast.error(String(e))
     } finally {
       setCreatingPair(false)
-    }
-  }
-
-  async function handleCreateToken(e: FormEvent) {
-    e.preventDefault()
-    if (!tokenName.trim()) return
-    setCreatingToken(true)
-    try {
-      const days = tokenExpiryDays.trim() ? Number(tokenExpiryDays) : null
-      const res = await desktopApi.createToken(server.id, {
-        name: tokenName.trim(),
-        role: tokenRole,
-        expires_in_days: days && Number.isFinite(days) && days > 0 ? days : null,
-      })
-      setCreatedToken(res)
-      setTokenName('')
-      toast.success(`Created API token "${res.token.name}"`)
-      void settingsQuery.refetch()
-    } catch (err) {
-      toast.error(String(err))
-    } finally {
-      setCreatingToken(false)
     }
   }
 
@@ -296,6 +337,7 @@ export function SettingsView({
       setTempCreds(created)
       setMemberName('')
       setMemberEmail('')
+      setAddMemberOpen(false)
       toast.success(`Added ${created.member.name}`)
       void settingsQuery.refetch()
     } catch (err) {
@@ -318,6 +360,7 @@ export function SettingsView({
       setLastSigningSecret(res.signing_secret)
       setAlertName('')
       setAlertUrl('')
+      setAddAlertOpen(false)
       toast.success('Alert channel created')
       void settingsQuery.refetch()
     } catch (err) {
@@ -327,31 +370,34 @@ export function SettingsView({
     }
   }
 
-  const tabs: {
+  const settingsTabs: {
     id: SettingsTab
     label: string
     icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string }>
   }[] = [
-    { id: 'general', label: 'General & Network', icon: Globe },
-    { id: 'account', label: 'Account & 2FA', icon: UserIcon },
+    { id: 'general', label: 'General', icon: Globe },
+    { id: 'github', label: 'GitHub', icon: GitBranch },
     {
-      id: 'backup',
-      label: backupDue ? 'Backup & Restore (!)' : 'Backup & Restore',
-      icon: HardDriveDownload,
+      id: 'team',
+      label: data?.members.length ? `Team (${data.members.length})` : 'Team',
+      icon: Users,
     },
-    { id: 'github', label: ghApp ? `GitHub (${ghApp.owner})` : 'GitHub', icon: GitBranch },
-    { id: 'team', label: `Team (${data?.members.length ?? 0})`, icon: Users },
     {
       id: 'devices',
-      label: `Devices & Tokens (${(data?.devices.length ?? 0) + (data?.tokens.length ?? 0)})`,
+      label: data?.devices.length ? `Devices (${data.devices.length})` : 'Devices',
       icon: Laptop,
     },
-    { id: 'alerts', label: `Alerts (${data?.alerts.length ?? 0})`, icon: Bell },
-    { id: 'audit', label: 'Audit Log', icon: History },
+    {
+      id: 'alerts',
+      label: data?.alerts.length ? `Alerts (${data.alerts.length})` : 'Alerts',
+      icon: Bell,
+    },
+    { id: 'backup', label: 'Backup', icon: HardDriveDownload },
+    { id: 'audit', label: 'Audit', icon: History },
   ]
-  const tabIndex = Math.max(
+  const activeTabIndex = Math.max(
     0,
-    tabs.findIndex((t) => t.id === tab),
+    settingsTabs.findIndex((t) => t.id === tab),
   )
 
   const webhookFullUrl = data?.github?.webhook_url
@@ -360,13 +406,18 @@ export function SettingsView({
 
   return (
     <Page
-      title="Server Settings"
+      title="Settings"
       description={
-        <>
-          Manage organization branding, network addresses, GitHub integration, team members, paired
-          devices, webhooks, and audit logs on{' '}
-          <span className="font-medium text-foreground">{server.name}</span>.
-        </>
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
+          <span className="font-sans font-medium text-foreground">{server.name}</span>
+          <span>·</span>
+          <span>{server.url}</span>
+          {data?.me?.role && (
+            <Badge variant="solid" color="gray" size="compact" className="font-sans capitalize">
+              {data.me.role}
+            </Badge>
+          )}
+        </span>
       }
       actions={
         <Button
@@ -380,38 +431,60 @@ export function SettingsView({
         </Button>
       }
     >
-      {/* Fluid Sub-navigation Tabs */}
-      <div className="border-b border-border/80 pb-2.5">
+      {settingsQuery.isError && (
+        <Banner role="alert" status="error" contrast="high" size="compact">
+          <BannerTitle>Could not load server settings</BannerTitle>
+          <BannerDescription>{String(settingsQuery.error)}</BannerDescription>
+          <BannerActions>
+            <BannerAction onClick={() => void settingsQuery.refetch()}>Retry</BannerAction>
+          </BannerActions>
+        </Banner>
+      )}
+
+      {/* Full-width single-column settings with horizontal tab navigation */}
+      <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
         <Tabs
-          selectedIndex={tabIndex}
+          size="compact"
+          selectedIndex={activeTabIndex}
           onSelect={(idx) => {
-            const target = tabs[idx]
-            if (target) setTab(target.id)
+            const next = settingsTabs[idx]
+            if (next) setTab(next.id)
           }}
+          aria-label="Settings sections"
         >
-          {tabs.map((t, idx) => (
-            <TabsItem key={t.id} index={idx} label={t.label} icon={t.icon} />
+          {settingsTabs.map((item, idx) => (
+            <TabsItem key={item.id} index={idx} label={item.label} icon={item.icon} />
           ))}
         </Tabs>
       </div>
 
       {/* GENERAL & NETWORK */}
       {tab === 'general' && (
-        <div className="space-y-5">
-          <Panel title="Organization & Branding">
-            <form onSubmit={saveOrg} className="space-y-5">
-              {/* Live Organization Identity Preview */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface/60 px-4 py-3">
+        <div className="space-y-4">
+          <Panel
+            title="Organization & Branding"
+            actions={
+              orgDirty ? (
+                <Badge variant="solid" color="amber" size="compact">
+                  Unsaved changes
+                </Badge>
+              ) : undefined
+            }
+            flush
+          >
+            {/* Flush identity & logo bar (outside saveOrg form so ImagePicker never nests a form) */}
+            <div className="border-b border-border/80 px-4 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <ServerOrgMark
                     serverId={server.id}
                     logoUrl={data?.me?.org.logo_url}
                     name={orgName || data?.me?.org.name || server.name}
-                    className="size-10"
+                    className="size-10 shrink-0"
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[15px] font-semibold text-foreground">
+                      <span className="truncate text-[14.5px] font-semibold text-foreground">
                         {orgName.trim() || data?.me?.org.name || server.name}
                       </span>
                       {envLabel.trim() && (
@@ -431,11 +504,44 @@ export function SettingsView({
                     </div>
                   </div>
                 </div>
-                <span className="text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Live Preview
-                </span>
+                <Button
+                  type="button"
+                  variant="tertiary"
+                  size="compact"
+                  onClick={() => setLogoEditorOpen((v) => !v)}
+                >
+                  {logoEditorOpen ? 'Hide Logo Picker' : 'Change Logo'}
+                </Button>
               </div>
 
+              {logoEditorOpen && (
+                <div className="mt-3.5 border-t border-border/70 pt-3.5">
+                  <ImagePicker
+                    currentUrl={data?.me?.org.logo_url}
+                    onUpload={async (contentType, dataBase64) => {
+                      await desktopApi.uploadOrgLogo(server.id, {
+                        content_type: contentType,
+                        data_base64: dataBase64,
+                      })
+                      toast.success('Uploaded organization logo')
+                      void settingsQuery.refetch()
+                    }}
+                    onSelectUrl={async (url) => {
+                      await desktopApi.updateOrganization(server.id, { logo_url: url })
+                      toast.success('Updated organization logo URL')
+                      void settingsQuery.refetch()
+                    }}
+                    onReset={async () => {
+                      await desktopApi.deleteOrgLogo(server.id)
+                      toast.success('Reset organization logo to default mark')
+                      void settingsQuery.refetch()
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={saveOrg} className="space-y-4 p-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="org-name">Organization Name</FieldLabel>
@@ -443,7 +549,10 @@ export function SettingsView({
                     id="org-name"
                     type="text"
                     value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
+                    onChange={(e) => {
+                      setOrgName(e.target.value)
+                      setOrgDirty(true)
+                    }}
                     placeholder="My Homelab"
                   />
                 </Field>
@@ -454,7 +563,10 @@ export function SettingsView({
                       id="org-env"
                       type="text"
                       value={envLabel}
-                      onChange={(e) => setEnvLabel(e.target.value)}
+                      onChange={(e) => {
+                        setEnvLabel(e.target.value)
+                        setOrgDirty(true)
+                      }}
                       placeholder="production, staging, homelab…"
                       maxLength={24}
                       className="flex-1"
@@ -466,7 +578,10 @@ export function SettingsView({
                         size="icon-compact"
                         aria-label="Clear environment badge"
                         title="Clear badge"
-                        onClick={() => setEnvLabel('')}
+                        onClick={() => {
+                          setEnvLabel('')
+                          setOrgDirty(true)
+                        }}
                       >
                         <X />
                       </Button>
@@ -475,34 +590,39 @@ export function SettingsView({
                 </Field>
               </div>
 
-              <Field>
-                <FieldLabel>Environment Badge Color</FieldLabel>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {ENV_COLORS.map((c) => {
-                    const active = envColor === c.value
-                    return (
-                      <button
-                        key={c.value}
-                        type="button"
-                        onClick={() => setEnvColor(c.value)}
-                        className={cn(
-                          'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
-                          active
-                            ? 'border-primary bg-primary/12 font-medium text-foreground'
-                            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        <span className={cn('size-2 rounded-full', c.dot)} />
-                        {c.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </Field>
+              {envLabel.trim().length > 0 && (
+                <Field>
+                  <FieldLabel>Environment Badge Color</FieldLabel>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ENV_COLORS.map((c) => {
+                      const active = envColor === c.value
+                      return (
+                        <button
+                          key={c.value}
+                          type="button"
+                          onClick={() => {
+                            setEnvColor(c.value)
+                            setOrgDirty(true)
+                          }}
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
+                            active
+                              ? 'border-primary bg-primary/12 font-medium text-foreground'
+                              : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          <span className={cn('size-2 rounded-full', c.dot)} />
+                          {c.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </Field>
+              )}
 
               <Field>
                 <FieldLabel>Organization Accent Color</FieldLabel>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {ACCENT_PRESETS.map((preset) => {
                     const active = accentColor === preset.value
                     const swatch =
@@ -511,9 +631,12 @@ export function SettingsView({
                       <button
                         key={preset.value}
                         type="button"
-                        onClick={() => setAccentColor(preset.value)}
+                        onClick={() => {
+                          setAccentColor(preset.value)
+                          setOrgDirty(true)
+                        }}
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors duration-80',
+                          'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition-colors duration-80',
                           active
                             ? 'border-primary bg-primary/12 text-foreground'
                             : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
@@ -534,101 +657,108 @@ export function SettingsView({
                 </div>
               </Field>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4">
-                <span className="text-[13px] text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3.5">
+                <span className="truncate text-[12.5px] text-muted-foreground">
                   Signed in as{' '}
                   <span className="font-mono text-foreground">
                     {data?.me?.user.email ?? server.user_email ?? '—'}
                   </span>{' '}
                   ({data?.me?.role ?? 'member'})
                 </span>
-                <Button type="submit" variant="primary" leadingIcon={Save} loading={savingOrg}>
+                <Button type="submit" variant="primary" size="compact" leadingIcon={Save} loading={savingOrg}>
                   Save Organization
                 </Button>
               </div>
             </form>
           </Panel>
 
-          <Panel
-            title="Organization Logo"
-            description="Upload a PNG, JPEG, WebP, or GIF logo (or link an https:// image URL) shown across Rig web & desktop."
-          >
-            <ImagePicker
-              currentUrl={data?.me?.org.logo_url}
-              onUpload={async (contentType, dataBase64) => {
-                await desktopApi.uploadOrgLogo(server.id, {
-                  content_type: contentType,
-                  data_base64: dataBase64,
-                })
-                toast.success('Uploaded organization logo')
-                void settingsQuery.refetch()
-              }}
-              onSelectUrl={async (url) => {
-                await desktopApi.updateOrganization(server.id, { logo_url: url })
-                toast.success('Updated organization logo URL')
-                void settingsQuery.refetch()
-              }}
-              onReset={async () => {
-                await desktopApi.deleteOrgLogo(server.id)
-                toast.success('Reset organization logo to default mark')
-                void settingsQuery.refetch()
-              }}
-            />
+          <Panel title="MCP Agent Config Policy" flush>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3.5">
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-medium text-foreground">
+                  Default policy for <code className="font-mono text-[12.5px]">rig_apply_config</code>
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                  Destructive rig.toml operations always require approval.
+                </div>
+              </div>
+              <SegmentedControl<'allow' | 'approval' | 'deny'>
+                aria-label="MCP apply policy"
+                disabled={savingMcpPolicy}
+                value={mcpPolicyQuery.data?.mcp_apply ?? 'approval'}
+                onChange={async (mode) => {
+                  setSavingMcpPolicy(true)
+                  try {
+                    await desktopApi.setMcpPolicy(server.id, mode)
+                    toast.success(`MCP apply policy set to ${mode}`)
+                    void mcpPolicyQuery.refetch()
+                  } catch (e) {
+                    toast.error(String(e))
+                  } finally {
+                    setSavingMcpPolicy(false)
+                  }
+                }}
+                options={[
+                  { value: 'allow', label: 'Allow safe' },
+                  { value: 'approval', label: 'Require approval' },
+                  { value: 'deny', label: 'Deny all' },
+                ]}
+              />
+            </div>
           </Panel>
 
           <Panel
             title={
               <>
                 <ShieldCheck className="size-4 text-primary" />
-                Network, Connection & Capabilities
+                Network &amp; Connection
               </>
             }
+            flush
           >
-            <dl className="grid grid-cols-1 gap-4 text-[13.5px] sm:grid-cols-2">
-              <div>
-                <dt className="text-[12.5px] text-muted-foreground">Connected Endpoint</dt>
-                <dd className="mt-1.5">
+            <dl className="divide-y divide-border/70 text-[13px]">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-[12px] text-muted-foreground">Connected Endpoint</dt>
+                <dd className="min-w-0">
                   <CopyPill value={server.url} label="Copy connected endpoint" />
                 </dd>
               </div>
-              <div>
-                <dt className="text-[12.5px] text-muted-foreground">Server Version / Mode</dt>
-                <dd className="mt-1.5 font-mono text-[13px] text-foreground">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-[12px] text-muted-foreground">Server Version</dt>
+                <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
                   {server.meta
                     ? `v${server.meta.server_version} (API v${server.meta.api_version}) · ${server.meta.mode ?? 'full'} · ${server.meta.access ?? data?.network?.dashboard_access ?? '—'}`
                     : 'Unknown'}
                 </dd>
               </div>
-
-              <div>
-                <dt className="text-[12.5px] text-muted-foreground">Public IP</dt>
-                <dd className="mt-1.5">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-[12px] text-muted-foreground">Public IP</dt>
+                <dd className="min-w-0">
                   {data?.network?.public_ip ? (
                     <CopyPill value={data.network.public_ip} label="Copy server public IP" />
                   ) : (
-                    <span className="font-mono text-[13px] text-muted-foreground">
+                    <span className="font-mono text-[12.5px] text-muted-foreground">
                       {settingsQuery.isPending ? 'Detecting…' : 'Not detected'}
                     </span>
                   )}
                 </dd>
               </div>
-
-              <div>
-                <dt className="text-[12.5px] text-muted-foreground">Your Connection Address</dt>
-                <dd className="mt-1.5 font-mono text-[13px] text-foreground">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-[12px] text-muted-foreground">Your Address</dt>
+                <dd className="font-mono text-[12.5px] text-foreground">
                   {data?.network?.your_address ?? '—'}
                 </dd>
               </div>
 
               {data?.network && (
                 <>
-                  <div>
-                    <dt className="text-[12.5px] text-muted-foreground">LAN Addresses</dt>
-                    <dd className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                    <dt className="text-[12px] text-muted-foreground">LAN Addresses</dt>
+                    <dd className="flex flex-wrap items-center gap-1.5">
                       {visibleLan.length > 0 ? (
                         visibleLan.map((ip) => <CopyPill key={ip} value={ip} />)
                       ) : (
-                        <span className="font-mono text-[13px] text-muted-foreground">—</span>
+                        <span className="font-mono text-[12.5px] text-muted-foreground">—</span>
                       )}
                       {primaryLan.length > 0 && bridgeLan.length > 0 && (
                         <button
@@ -645,9 +775,9 @@ export function SettingsView({
                     </dd>
                   </div>
 
-                  <div>
-                    <dt className="text-[12.5px] text-muted-foreground">Tailscale</dt>
-                    <dd className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                    <dt className="text-[12px] text-muted-foreground">Tailscale</dt>
+                    <dd className="flex flex-wrap items-center gap-1.5">
                       {data.network.tailscale ? (
                         <>
                           {data.network.tailscale.dns_name && (
@@ -658,7 +788,7 @@ export function SettingsView({
                           ))}
                         </>
                       ) : (
-                        <span className="font-mono text-[13px] text-muted-foreground">
+                        <span className="font-mono text-[12.5px] text-muted-foreground">
                           Not detected
                         </span>
                       )}
@@ -666,9 +796,9 @@ export function SettingsView({
                   </div>
 
                   {data.network.dashboard_domain && (
-                    <div>
-                      <dt className="text-[12.5px] text-muted-foreground">Dashboard Domain</dt>
-                      <dd className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                      <dt className="text-[12px] text-muted-foreground">Dashboard Domain</dt>
+                      <dd className="flex flex-wrap items-center gap-2">
                         <CopyPill value={data.network.dashboard_domain.host} />
                         <Badge variant="solid" color="gray" size="compact" className="font-mono">
                           TLS: {data.network.dashboard_domain.tls_mode}
@@ -692,75 +822,40 @@ export function SettingsView({
                 </>
               )}
 
-              <div>
-                <dt className="text-[12.5px] text-muted-foreground">TLS Pinning</dt>
-                <dd className="mt-1.5">
-                  {server.pinned_tls_sha256 ? (
+              {server.pinned_tls_sha256 && (
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-[12px] text-muted-foreground">Pinned TLS Cert</dt>
+                  <dd className="min-w-0">
                     <CopyPill value={server.pinned_tls_sha256} label="Copy TLS SHA-256 fingerprint" />
-                  ) : (
-                    <span className="font-mono text-[12.5px] text-foreground">
-                      Standard Public WebPKI Roots
-                    </span>
-                  )}
-                </dd>
-              </div>
-
-              <div className="sm:col-span-2">
-                <dt className="text-[12.5px] text-muted-foreground">Capabilities</dt>
-                <dd className="mt-1.5 flex flex-wrap gap-1.5">
-                  {(server.meta?.capabilities ?? []).length === 0 ? (
-                    <span className="text-[12.5px] text-muted-foreground">—</span>
-                  ) : (
-                    (server.meta?.capabilities ?? []).map((c) => (
-                      <Badge key={c} variant="solid" color="gray" size="compact" className="font-mono">
-                        {c}
-                      </Badge>
-                    ))
-                  )}
-                </dd>
-              </div>
+                  </dd>
+                </div>
+              )}
             </dl>
           </Panel>
 
-          <Panel
-            tone="danger"
-            title="Disconnect from Rig Desktop"
-            description="Removes this server from the switcher and deletes its token from your OS keychain."
-            actions={
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() =>
-                  setConfirmState({
-                    title: 'Disconnect Server',
-                    description:
-                      'Removes this server from Rig Desktop and deletes its device token from your OS keychain. Running apps on the server are unaffected.',
-                    target: `${server.name} (${server.url})`,
-                    confirmLabel: 'Remove Server',
-                    tone: 'danger',
-                    action: () => onRemoveServer(server.id),
-                  })
-                }
-              >
-                Remove Server
-              </Button>
-            }
-          >
-            <p className="text-[13px] text-muted-foreground">
-              The server itself and its running workloads will not be affected.
-            </p>
-          </Panel>
+          {data?.network && (
+            <>
+              <DesktopDashboardDomainPanel
+                serverId={server.id}
+                network={data.network}
+                canEdit={isOwner}
+                onSaved={() => {
+                  void settingsQuery.refetch()
+                  onRefreshServer()
+                }}
+              />
+              <DesktopDashboardAccessPanel
+                serverId={server.id}
+                network={data.network}
+                canEdit={isOwner}
+                onSaved={() => {
+                  void settingsQuery.refetch()
+                  onRefreshServer()
+                }}
+              />
+            </>
+          )}
         </div>
-      )}
-
-      {/* ACCOUNT PROFILE, PASSWORD & 2FA */}
-      {tab === 'account' && (
-        <AccountSettingsPanel
-          serverId={server.id}
-          serverName={server.name}
-          me={data?.me}
-          onChanged={() => void settingsQuery.refetch()}
-        />
       )}
 
       {/* FULL SERVER SNAPSHOT BACKUP, REMINDERS & CROSS-SERVER RESTORE */}
@@ -775,7 +870,7 @@ export function SettingsView({
 
       {/* GITHUB INTEGRATION */}
       {tab === 'github' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {!ghApp ? (
             <Panel
               title="Connect GitHub App"
@@ -793,15 +888,17 @@ export function SettingsView({
             </Panel>
           ) : (
             <>
-              <Panel
-                title={
-                  <>
-                    <GitBranch className="size-4 text-primary" />
-                    {ghApp.name}
-                  </>
-                }
-                description={`Owned by ${ghApp.owner} · connected ${relativeTime(ghApp.created_at)}`}
-                actions={
+              <Panel flush>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[14.5px] font-medium text-foreground">
+                      <GitBranch className="size-4 shrink-0 text-primary" />
+                      <span className="truncate">{ghApp.name}</span>
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                      Owned by {ghApp.owner} · connected {relativeTime(ghApp.created_at)}
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
@@ -821,64 +918,24 @@ export function SettingsView({
                     >
                       App Settings
                     </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="compact"
-                      leadingIcon={Trash2}
-                      onClick={() =>
-                        setConfirmState({
-                          title: 'Disconnect GitHub App',
-                          description:
-                            'Removes the GitHub App keys from this Rig server. Private repositories will stop cloning and push-to-deploy webhooks will stop until reconnected. Delete the App on GitHub too if no longer needed.',
-                          target: `${ghApp.name} (${ghApp.owner})`,
-                          confirmLabel: 'Disconnect GitHub',
-                          tone: 'danger',
-                          action: async () => {
-                            try {
-                              await desktopApi.disconnectGithub(server.id)
-                              toast.success('Disconnected GitHub App')
-                              void settingsQuery.refetch()
-                              void qc.invalidateQueries({
-                                queryKey: ['desktop', server.id, 'github-status'],
-                              })
-                              void qc.invalidateQueries({
-                                queryKey: ['desktop', server.id, 'github-repos'],
-                              })
-                            } catch (e) {
-                              toast.error(String(e))
-                            }
-                          },
-                        })
-                      }
-                    >
-                      Disconnect
-                    </Button>
                   </div>
-                }
-              >
-                <p className="text-[13px] text-muted-foreground">
-                  Private repositories clone using short-lived installation tokens. Pick any
-                  installed repository and branch directly when deploying a new app.
-                </p>
+                </div>
               </Panel>
 
               <Panel
-                title={`Installed Repositories (${githubReposQuery.data?.length ?? 0})`}
-                description="Repositories this GitHub App is authorized to read and deploy."
+                title={
+                  <span className="tabular-nums">
+                    Installed Repositories ({githubReposQuery.data?.length ?? 0})
+                  </span>
+                }
                 actions={
                   <div className="flex items-center gap-2">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        size="compact"
-                        type="text"
-                        value={ghRepoFilter}
-                        onChange={(e) => setGhRepoFilter(e.target.value)}
-                        placeholder="Filter repos…"
-                        className="w-48 pl-8"
-                      />
-                    </div>
+                    <SearchInput
+                      value={ghRepoFilter}
+                      onChange={setGhRepoFilter}
+                      placeholder="Filter repos…"
+                      className="w-44"
+                    />
                     <Button
                       type="button"
                       variant="tertiary"
@@ -894,9 +951,7 @@ export function SettingsView({
                 flush
               >
                 {githubReposQuery.isPending ? (
-                  <div className="px-5 py-8 text-center text-[13px] text-muted-foreground">
-                    Loading repositories from GitHub…
-                  </div>
+                  <SkeletonRows rows={4} />
                 ) : githubReposQuery.isError ? (
                   <div className="p-4">
                     <Banner status="error" contrast="high" size="compact">
@@ -935,7 +990,7 @@ export function SettingsView({
                     {filteredGhRepos.map((repo) => (
                       <div
                         key={repo.full_name}
-                        className="flex items-center justify-between gap-3 px-5 py-3"
+                        className="flex items-center justify-between gap-3 px-4 py-2.5"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           {repo.private ? (
@@ -973,7 +1028,7 @@ export function SettingsView({
 
           {data?.github && (
             <Banner status="info" contrast="low">
-              <BannerTitle>Webhooks & Private Network Polling</BannerTitle>
+              <BannerTitle>Webhooks &amp; Private Network Polling</BannerTitle>
               <BannerDescription>
                 {data.github.poll_interval > 0
                   ? `Rig polls deploy-on-push branches every ${data.github.poll_interval}s when GitHub webhooks cannot reach this server.`
@@ -986,58 +1041,58 @@ export function SettingsView({
               </BannerDescription>
             </Banner>
           )}
+
+          {ghApp && (
+            <Panel tone="danger" flush>
+              <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-medium text-fail">Disconnect GitHub App</div>
+                  <div className="mt-0.5 text-[12px] text-muted-foreground">
+                    Removes App keys from this server and stops private clones and push webhooks.
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="compact"
+                  leadingIcon={Trash2}
+                  onClick={() =>
+                    setConfirmState({
+                      title: 'Disconnect GitHub App',
+                      description:
+                        'Removes the GitHub App keys from this Rig server. Private repositories will stop cloning and push-to-deploy webhooks will stop until reconnected. Delete the App on GitHub too if no longer needed.',
+                      target: `${ghApp.name} (${ghApp.owner})`,
+                      confirmLabel: 'Disconnect GitHub',
+                      tone: 'danger',
+                      action: async () => {
+                        try {
+                          await desktopApi.disconnectGithub(server.id)
+                          toast.success('Disconnected GitHub App')
+                          void settingsQuery.refetch()
+                          void qc.invalidateQueries({
+                            queryKey: ['desktop', server.id, 'github-status'],
+                          })
+                          void qc.invalidateQueries({
+                            queryKey: ['desktop', server.id, 'github-repos'],
+                          })
+                        } catch (e) {
+                          toast.error(String(e))
+                        }
+                      },
+                    })
+                  }
+                >
+                  Disconnect
+                </Button>
+              </div>
+            </Panel>
+          )}
         </div>
       )}
 
       {/* TEAM & MEMBERS */}
       {tab === 'team' && (
-        <div className="space-y-5">
-          <Panel>
-            <form onSubmit={handleAddMember} className="flex flex-wrap items-center gap-2.5">
-              <Input
-                type="text"
-                required
-                value={memberName}
-                onChange={(e) => setMemberName(e.target.value)}
-                placeholder="Full name"
-                className="w-48"
-              />
-              <Input
-                type="email"
-                required
-                value={memberEmail}
-                onChange={(e) => setMemberEmail(e.target.value)}
-                placeholder="member@company.com"
-                className="min-w-[220px] flex-1"
-              />
-              <Select value={memberRole} onValueChange={(v) => setMemberRole(v as Role)}>
-                <SelectTrigger className="w-[150px]" placeholder="Role" />
-                <SelectContent>
-                  <SelectItem index={0} value="viewer">
-                    Viewer
-                  </SelectItem>
-                  <SelectItem index={1} value="developer">
-                    Developer
-                  </SelectItem>
-                  <SelectItem index={2} value="admin">
-                    Admin
-                  </SelectItem>
-                  <SelectItem index={3} value="owner">
-                    Owner
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                type="submit"
-                variant="primary"
-                leadingIcon={UserPlus}
-                loading={addingMember}
-              >
-                Add Member
-              </Button>
-            </form>
-          </Panel>
-
+        <div className="space-y-4">
           {tempCreds && (
             <Banner status="success" contrast="high">
               <BannerTitle>Temporary password for {tempCreds.member.email}</BannerTitle>
@@ -1058,25 +1113,41 @@ export function SettingsView({
             </Banner>
           )}
 
-          <Panel flush>
+          <Panel
+            title={<span className="tabular-nums">Team Members ({data?.members.length ?? 0})</span>}
+            actions={
+              isAdmin ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="compact"
+                  leadingIcon={UserPlus}
+                  onClick={() => setAddMemberOpen(true)}
+                >
+                  Add Member
+                </Button>
+              ) : undefined
+            }
+            flush
+          >
             <div className="divide-y divide-border/80 text-[13.5px]">
               {(data?.members ?? []).length === 0 ? (
-                <div className="px-5 py-10 text-center text-muted-foreground">
+                <div className="px-4 py-8 text-center text-muted-foreground">
                   No members returned (requires admin/owner role).
                 </div>
               ) : (
                 (data?.members ?? []).map((m) => (
                   <div
                     key={m.user_id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   >
-                    <div>
-                      <div className="font-medium text-foreground">{m.name}</div>
-                      <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-foreground">{m.name}</div>
+                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
                         {m.email} · last login {relativeTime(m.last_login_at)}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <Select
                         size="compact"
                         value={m.role}
@@ -1091,7 +1162,7 @@ export function SettingsView({
                           }
                         }}
                       >
-                        <SelectTrigger className="w-[130px]" />
+                        <SelectTrigger aria-label={`Role for ${m.name}`} className="w-[126px]" />
                         <SelectContent>
                           <SelectItem index={0} value="viewer">
                             Viewer
@@ -1175,64 +1246,125 @@ export function SettingsView({
 
       {/* DEVICES & API TOKENS */}
       {tab === 'devices' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <Panel
             title={
               <>
                 <Laptop className="size-4 text-primary" />
-                Paired Devices ({data?.devices.length ?? 0})
+                <span className="tabular-nums">Paired Devices ({data?.devices.length ?? 0})</span>
               </>
             }
             actions={
-              <Button
-                type="button"
-                variant="primary"
-                size="compact"
-                leadingIcon={KeyRound}
-                loading={creatingPair}
-                onClick={generateCode}
-              >
-                Pair Another Device
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={effectivePairRole}
+                  onValueChange={(v) => setPairRole(v as Role)}
+                >
+                  <SelectTrigger
+                    aria-label="Paired device role"
+                    size="compact"
+                    className="w-28 capitalize"
+                  />
+                  <SelectContent>
+                    {allowedPairRoles.map((r, i) => (
+                      <SelectItem key={r} index={i} value={r} className="capitalize">
+                        {r}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={pairTtl} onValueChange={(v) => v && setPairTtl(v)}>
+                  <SelectTrigger
+                    aria-label="Pairing code lifetime"
+                    size="compact"
+                    className="w-24"
+                  />
+                  <SelectContent>
+                    {PAIRING_TTLS.map((t, i) => (
+                      <SelectItem key={t.value} index={i} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  leadingIcon={KeyRound}
+                  loading={creatingPair}
+                  onClick={generateCode}
+                >
+                  Pair Device
+                </Button>
+              </div>
             }
             flush
           >
             {pairing && (
               <div className="border-b border-border/80 p-4">
-                <Banner status="success" contrast="high">
-                  <BannerTitle>One-time pairing code (single use, valid 5 min)</BannerTitle>
-                  <BannerDescription className="font-mono text-lg font-bold tracking-[0.2em]">
-                    {pairing.code}
-                  </BannerDescription>
-                  <BannerActions>
-                    <BannerAction
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-ok/35 bg-ok/8 p-3.5">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-foreground">
+                      <span>One-time pairing code</span>
+                      <Badge variant="solid" color="emerald" size="compact" className="capitalize">
+                        {pairing.role}
+                      </Badge>
+                      <span className="text-[12px] font-normal text-muted-foreground tabular-nums">
+                        Single use · expires {relativeTime(pairing.expires_at)}
+                      </span>
+                    </div>
+                    <div className="font-mono text-xl font-bold tracking-[0.2em] text-foreground select-all">
+                      {pairing.code}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
                       variant="secondary"
+                      size="compact"
+                      leadingIcon={Copy}
                       onClick={() => {
                         void navigator.clipboard.writeText(pairing.code)
                         toast.success('Copied pairing code')
                       }}
                     >
                       Copy Code
-                    </BannerAction>
-                  </BannerActions>
-                </Banner>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="compact"
+                      onClick={() => setPairing(null)}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
 
             <div className="divide-y divide-border/80 text-[13.5px]">
               {(data?.devices ?? []).length === 0 ? (
-                <div className="px-5 py-8 text-center text-muted-foreground">
+                <div className="px-4 py-8 text-center text-muted-foreground">
                   No paired devices found.
                 </div>
               ) : (
                 (data?.devices ?? []).map((dev) => (
                   <div
                     key={dev.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3.5"
+                    className="flex items-center justify-between gap-3 px-4 py-3"
                   >
                     <div className="min-w-0">
-                      <div className="font-medium text-foreground">{dev.name}</div>
-                      <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-medium text-foreground">{dev.name}</span>
+                        {dev.current && (
+                          <Badge variant="solid" color="emerald" size="compact">
+                            This device
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
                         {dev.prefix}… · {dev.role} · IP {dev.last_ip ?? '—'} · last seen{' '}
                         {relativeTime(dev.last_used_at)}
                       </div>
@@ -1244,9 +1376,10 @@ export function SettingsView({
                       aria-label={`Revoke ${dev.name}`}
                       onClick={() =>
                         setConfirmState({
-                          title: 'Revoke Paired Device',
-                          description:
-                            'Immediately disconnects this device and terminates its active log/event streams.',
+                          title: dev.current ? 'Revoke This Device?' : 'Revoke Paired Device',
+                          description: dev.current
+                            ? 'This is your active Rig Desktop session. Revoking it immediately disconnects this computer and requires re-authenticating.'
+                            : 'Immediately disconnects this device and terminates its active log/event streams.',
                           target: `${dev.name} (${dev.prefix}…)`,
                           confirmLabel: 'Revoke Device',
                           tone: 'danger',
@@ -1271,208 +1404,12 @@ export function SettingsView({
               )}
             </div>
           </Panel>
-
-          <Panel title="Create API / CLI Token">
-            <form onSubmit={handleCreateToken} className="flex flex-wrap items-center gap-2.5">
-              <Input
-                type="text"
-                required
-                value={tokenName}
-                onChange={(e) => setTokenName(e.target.value)}
-                placeholder="Token name (e.g. GitHub Actions CI, Laptop CLI)"
-                className="min-w-[220px] flex-1"
-              />
-              <Select value={tokenRole} onValueChange={(v) => setTokenRole(v as Role)}>
-                <SelectTrigger className="w-[140px]" placeholder="Role" />
-                <SelectContent>
-                  <SelectItem index={0} value="viewer">
-                    Viewer
-                  </SelectItem>
-                  <SelectItem index={1} value="developer">
-                    Developer
-                  </SelectItem>
-                  <SelectItem index={2} value="admin">
-                    Admin
-                  </SelectItem>
-                  <SelectItem index={3} value="owner">
-                    Owner
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <Input
-                type="number"
-                min={1}
-                max={3650}
-                value={tokenExpiryDays}
-                onChange={(e) => setTokenExpiryDays(e.target.value)}
-                placeholder="Days (empty = never)"
-                className="w-36 font-mono"
-                title="Expiry in days (leave blank for non-expiring)"
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                leadingIcon={Plus}
-                loading={creatingToken}
-                disabled={!tokenName.trim()}
-              >
-                Create Token
-              </Button>
-            </form>
-
-            {createdToken && (
-              <div className="mt-4">
-                <Banner status="success" contrast="high">
-                  <BannerTitle>
-                    Token created: {createdToken.token.name} (shown once)
-                  </BannerTitle>
-                  <BannerDescription className="break-all font-mono text-[13px]">
-                    {createdToken.secret}
-                  </BannerDescription>
-                  <BannerActions>
-                    <BannerAction
-                      variant="secondary"
-                      leadingIcon={Copy}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(createdToken.secret)
-                        toast.success('Copied API token secret')
-                      }}
-                    >
-                      Copy Secret
-                    </BannerAction>
-                  </BannerActions>
-                </Banner>
-              </div>
-            )}
-          </Panel>
-
-          <Panel
-            title={
-              <>
-                <KeyRound className="size-4 text-busy" />
-                API & CLI Tokens ({data?.tokens.length ?? 0})
-              </>
-            }
-            flush
-          >
-            <div className="divide-y divide-border/80 text-[13.5px]">
-              {(data?.tokens ?? []).length === 0 ? (
-                <div className="px-5 py-8 text-center text-muted-foreground">
-                  No API tokens found.
-                </div>
-              ) : (
-                (data?.tokens ?? []).map((tok) => (
-                  <div
-                    key={tok.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 font-medium text-foreground">
-                        <span>{tok.name}</span>
-                        {tok.kind && (
-                          <Badge variant="solid" color="gray" size="compact" className="font-mono">
-                            {tok.kind}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
-                        {tok.prefix}… · {tok.role} · created {relativeTime(tok.created_at)}
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-compact"
-                      aria-label={`Revoke token ${tok.name}`}
-                      onClick={() =>
-                        setConfirmState({
-                          title: 'Revoke API Token',
-                          description:
-                            'Permanently invalidates this token. Any CLI, MCP server, or CI workflow using it will fail to authenticate.',
-                          target: `${tok.name} (${tok.prefix}…)`,
-                          confirmLabel: 'Revoke Token',
-                          tone: 'danger',
-                          action: async () => {
-                            try {
-                              await desktopApi.revokeToken(server.id, tok.id)
-                              toast.success(`Revoked token ${tok.name}`)
-                              void settingsQuery.refetch()
-                            } catch (e) {
-                              toast.error(String(e))
-                            }
-                          },
-                        })
-                      }
-                      title="Revoke token"
-                      className="text-muted-foreground hover:text-fail"
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-          </Panel>
         </div>
       )}
 
       {/* ALERTS */}
       {tab === 'alerts' && (
-        <div className="space-y-5">
-          <Panel title="Add Webhook Alert Channel">
-            <form onSubmit={handleAddAlert} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Input
-                  type="text"
-                  required
-                  value={alertName}
-                  onChange={(e) => setAlertName(e.target.value)}
-                  placeholder="Channel name (e.g. Discord Ops)"
-                />
-                <Input
-                  type="url"
-                  required
-                  value={alertUrl}
-                  onChange={(e) => setAlertUrl(e.target.value)}
-                  placeholder="https://discord.com/api/webhooks/..."
-                  className="font-mono sm:col-span-2"
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-4">
-                  {ALL_ALERT_EVENTS.map((ev) => {
-                    const checked = alertEvents.includes(ev.id)
-                    return (
-                      <label
-                        key={ev.id}
-                        className="inline-flex cursor-pointer items-center gap-2 text-[13.5px] text-muted-foreground hover:text-foreground"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={(isChecked) => {
-                            setAlertEvents((prev) =>
-                              isChecked ? [...prev, ev.id] : prev.filter((x) => x !== ev.id),
-                            )
-                          }}
-                        />
-                        {ev.label}
-                      </label>
-                    )
-                  })}
-                </div>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  leadingIcon={Plus}
-                  loading={addingAlert}
-                  disabled={alertEvents.length === 0}
-                >
-                  Add Channel
-                </Button>
-              </div>
-            </form>
-          </Panel>
-
+        <div className="space-y-4">
           {lastSigningSecret && (
             <Banner status="success" contrast="high">
               <BannerTitle>Webhook signing secret</BannerTitle>
@@ -1492,22 +1429,36 @@ export function SettingsView({
             </Banner>
           )}
 
-          <Panel flush>
+          <Panel
+            title={<span className="tabular-nums">Alert Channels ({data?.alerts.length ?? 0})</span>}
+            actions={
+              <Button
+                type="button"
+                variant="primary"
+                size="compact"
+                leadingIcon={Plus}
+                onClick={() => setAddAlertOpen(true)}
+              >
+                Add Channel
+              </Button>
+            }
+            flush
+          >
             <div className="divide-y divide-border/80 text-[13.5px]">
               {(data?.alerts ?? []).length === 0 ? (
-                <div className="px-5 py-10 text-center text-muted-foreground">
+                <div className="px-4 py-8 text-center text-muted-foreground">
                   No alert channels configured yet.
                 </div>
               ) : (
                 (data?.alerts ?? []).map((ch) => (
                   <div
                     key={ch.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
-                        <span>{ch.name}</span>
-                        <span className="font-mono text-[12px] text-muted-foreground">
+                        <span className="truncate">{ch.name}</span>
+                        <span className="truncate font-mono text-[12px] text-muted-foreground">
                           {ch.url_host}
                         </span>
                       </div>
@@ -1522,19 +1473,24 @@ export function SettingsView({
                         <div className="mt-1.5 text-[12.5px] text-fail">{ch.last_error}</div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       <Button
                         type="button"
                         variant="tertiary"
                         size="compact"
                         leadingIcon={Send}
+                        loading={testingAlertId === ch.id}
+                        disabled={testingAlertId !== null}
                         onClick={async () => {
+                          setTestingAlertId(ch.id)
                           try {
                             const res = await desktopApi.testAlertChannel(server.id, ch.id)
                             if (res.ok) toast.success(`Test sent to ${ch.name}`)
                             else toast.error(res.error ?? 'Test failed')
                           } catch (err) {
                             toast.error(String(err))
+                          } finally {
+                            setTestingAlertId(null)
                           }
                         }}
                       >
@@ -1580,29 +1536,42 @@ export function SettingsView({
       {/* AUDIT LOG */}
       {tab === 'audit' && (
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
               value={auditFilter}
-              onChange={(e) => setAuditFilter(e.target.value)}
+              onChange={setAuditFilter}
+              size="default"
               placeholder="Filter audit log by actor, action, target, or detail…"
-              className="pl-10"
+              className="flex-1"
             />
+            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+              {filteredAudit.length} {(data?.audit.length ?? 0) !== filteredAudit.length ? `/ ${data?.audit.length ?? 0} ` : ''}
+              {filteredAudit.length === 1 ? 'entry' : 'entries'}
+            </span>
           </div>
           <Panel flush>
             <div className="divide-y divide-border/80 text-[13.5px]">
               {filteredAudit.length === 0 ? (
-                <div className="px-5 py-10 text-center text-muted-foreground">
-                  No audit entries found.
+                <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
+                  <span>{auditFilter ? 'No matching audit entries.' : 'No audit entries yet.'}</span>
+                  {auditFilter && (
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="compact"
+                      onClick={() => setAuditFilter('')}
+                    >
+                      Clear filter
+                    </Button>
+                  )}
                 </div>
               ) : (
                 filteredAudit.map((entry) => (
                   <div
                     key={entry.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-3"
+                    className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-semibold text-primary">{entry.action}</span>
                         <span className="text-foreground">{entry.actor}</span>
@@ -1613,7 +1582,7 @@ export function SettingsView({
                         )}
                       </div>
                       {entry.detail && (
-                        <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">
+                        <div className="mt-0.5 break-words text-[12.5px] text-muted-foreground">
                           {entry.detail}
                         </div>
                       )}
@@ -1630,6 +1599,147 @@ export function SettingsView({
         </div>
       )}
 
+      {/* Add Member Dialog */}
+      <Dialog open={addMemberOpen} onOpenChange={setAddMemberOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Team Member</DialogTitle>
+            <DialogDescription>
+              Create an account on {server.name}. A one-time temporary password will be generated.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAddMember} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="add-member-name">Full name</FieldLabel>
+              <Input
+                id="add-member-name"
+                type="text"
+                required
+                autoFocus
+                value={memberName}
+                onChange={(e) => setMemberName(e.target.value)}
+                placeholder="Jordan Patel"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="add-member-email">Email</FieldLabel>
+              <Input
+                id="add-member-email"
+                type="email"
+                required
+                value={memberEmail}
+                onChange={(e) => setMemberEmail(e.target.value)}
+                placeholder="jordan@example.com"
+              />
+            </Field>
+            <Field>
+              <FieldLabel>Role</FieldLabel>
+              <Select value={memberRole} onValueChange={(v) => setMemberRole(v as Role)}>
+                <SelectTrigger className="w-full" placeholder="Role" />
+                <SelectContent>
+                  <SelectItem index={0} value="viewer">
+                    Viewer
+                  </SelectItem>
+                  <SelectItem index={1} value="developer">
+                    Developer
+                  </SelectItem>
+                  <SelectItem index={2} value="admin">
+                    Admin
+                  </SelectItem>
+                  <SelectItem index={3} value="owner">
+                    Owner
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setAddMemberOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" leadingIcon={UserPlus} loading={addingMember}>
+                Add Member
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Webhook Alert Channel Dialog */}
+      <Dialog open={addAlertOpen} onOpenChange={setAddAlertOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Webhook Alert Channel</DialogTitle>
+            <DialogDescription>
+              Send signed JSON notifications when server or app events occur.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAddAlert} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="new-alert-name">Channel name</FieldLabel>
+              <Input
+                id="new-alert-name"
+                type="text"
+                required
+                autoFocus
+                value={alertName}
+                onChange={(e) => setAlertName(e.target.value)}
+                placeholder="Discord Ops, Slack Alerts…"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-alert-url">Webhook URL</FieldLabel>
+              <Input
+                id="new-alert-url"
+                type="url"
+                required
+                value={alertUrl}
+                onChange={(e) => setAlertUrl(e.target.value)}
+                placeholder="https://discord.com/api/webhooks/…"
+                className="font-mono"
+              />
+            </Field>
+            <Field>
+              <FieldLabel>Events</FieldLabel>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+                {ALL_ALERT_EVENTS.map((ev) => {
+                  const checked = alertEvents.includes(ev.id)
+                  return (
+                    <label
+                      key={ev.id}
+                      className="inline-flex cursor-pointer items-center gap-2 text-[13.5px] text-muted-foreground hover:text-foreground"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(isChecked) => {
+                          setAlertEvents((prev) =>
+                            isChecked ? [...prev, ev.id] : prev.filter((x) => x !== ev.id),
+                          )
+                        }}
+                      />
+                      {ev.label}
+                    </label>
+                  )
+                })}
+              </div>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setAddAlertOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                leadingIcon={Plus}
+                loading={addingAlert}
+                disabled={alertEvents.length === 0}
+              >
+                Add Channel
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <ConfirmDialog
         open={Boolean(confirmState)}
         onOpenChange={(open) => {
@@ -1645,5 +1755,285 @@ export function SettingsView({
         }}
       />
     </Page>
+  )
+}
+
+function DesktopDashboardDomainPanel({
+  serverId,
+  network,
+  canEdit,
+  onSaved,
+}: {
+  serverId: string
+  network: NetworkInfo
+  canEdit: boolean
+  onSaved: () => void
+}) {
+  const current = network.dashboard_domain ?? null
+  const currentHost = current?.host ?? ''
+  const currentTls: DesktopTlsMode = (current?.tls_mode as DesktopTlsMode | undefined) ?? 'auto'
+  const hasTailscale = Boolean(network.tailscale)
+
+  const [host, setHost] = useState(currentHost)
+  const [tls, setTls] = useState<DesktopTlsMode>(currentTls)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [fieldError, setFieldError] = useState('')
+
+  useEffect(() => {
+    if (!dirty) {
+      setHost(currentHost)
+      setTls(currentTls)
+    }
+  }, [currentHost, currentTls, dirty])
+
+  const trimmed = host.trim().toLowerCase()
+  const unchanged = trimmed === currentHost && tls === currentTls
+  const ipWithAuto = trimmed.length > 0 && tls === 'auto' && isIpLiteral(trimmed)
+
+  async function saveDomain(nextHost: string | null, nextTls: DesktopTlsMode) {
+    setSaving(true)
+    setFieldError('')
+    try {
+      const updated = await desktopApi.setDashboardDomain(serverId, nextHost, nextTls)
+      setDirty(false)
+      setHost(updated.dashboard_domain?.host ?? '')
+      setTls((updated.dashboard_domain?.tls_mode as DesktopTlsMode | undefined) ?? 'auto')
+      toast.success(nextHost ? 'Dashboard address saved' : 'Dashboard domain cleared')
+      onSaved()
+    } catch (err) {
+      setFieldError(String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (ipWithAuto) {
+      setFieldError("Automatic (Let's Encrypt) requires a domain name, not an IP address.")
+      return
+    }
+    void saveDomain(trimmed || null, tls)
+  }
+
+  return (
+    <Panel
+      title="Dashboard Address"
+      description={
+        current
+          ? `Served at ${current.tls_mode === 'off' ? 'http' : 'https'}://${current.host}/`
+          : undefined
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid max-w-2xl gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+          <Field data-invalid={fieldError || ipWithAuto ? true : undefined}>
+            <FieldLabel htmlFor="desktop-dashboard-host">Domain</FieldLabel>
+            <Input
+              id="desktop-dashboard-host"
+              value={host}
+              onChange={(e) => {
+                setHost(e.target.value)
+                setDirty(true)
+                setFieldError('')
+              }}
+              placeholder="rig.example.com"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={fieldError || ipWithAuto ? true : undefined}
+              disabled={!canEdit}
+            />
+            {fieldError ? (
+              <FieldError>{fieldError}</FieldError>
+            ) : ipWithAuto ? (
+              <FieldError className="flex flex-wrap items-center gap-2">
+                <span>Automatic HTTPS requires a domain name, not an IP address.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTls('internal')
+                    setDirty(true)
+                    setFieldError('')
+                  }}
+                  className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                >
+                  Use Private CA
+                </button>
+              </FieldError>
+            ) : null}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="desktop-dashboard-tls">HTTPS</FieldLabel>
+            <Select
+              value={tls}
+              onValueChange={(v) => {
+                setTls(v as DesktopTlsMode)
+                setDirty(true)
+                setFieldError('')
+              }}
+              disabled={!canEdit}
+            >
+              <SelectTrigger id="desktop-dashboard-tls" className="w-full" />
+              <SelectContent>
+                {TLS_ITEMS.map((item, i) => (
+                  <SelectItem
+                    key={item.value}
+                    index={i}
+                    value={item.value}
+                    disabled={item.value === 'tailscale' && !hasTailscale}
+                  >
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+        <FieldDescription className="flex flex-wrap items-center gap-1.5">
+          <span>Point the DNS A record at this server first. Clear from SSH:</span>
+          <CopyPill value={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
+        </FieldDescription>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3.5">
+          {canEdit ? (
+            <>
+              {current && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="compact"
+                  disabled={saving}
+                  onClick={() => void saveDomain(null, 'off')}
+                >
+                  Clear Domain
+                </Button>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                size="compact"
+                leadingIcon={Save}
+                loading={saving}
+                disabled={unchanged || ipWithAuto}
+              >
+                Save Address
+              </Button>
+            </>
+          ) : (
+            <span className="text-[12px] text-muted-foreground">Owner only</span>
+          )}
+        </div>
+      </form>
+    </Panel>
+  )
+}
+
+function DesktopDashboardAccessPanel({
+  serverId,
+  network,
+  canEdit,
+  onSaved,
+}: {
+  serverId: string
+  network: NetworkInfo
+  canEdit: boolean
+  onSaved: () => void
+}) {
+  const current = network.dashboard_access
+  const hasTailscale = Boolean(network.tailscale)
+  const [choice, setChoice] = useState<AccessMode>(current)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!dirty) setChoice(current)
+  }, [current, dirty])
+
+  async function saveAccess() {
+    setSaving(true)
+    setError('')
+    try {
+      const updated = await desktopApi.setDashboardAccess(serverId, choice)
+      setDirty(false)
+      setChoice(updated.dashboard_access)
+      toast.success(`Dashboard access set to ${updated.dashboard_access}`)
+      onSaved()
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Panel title="Dashboard Access" description="Webhooks remain reachable regardless of access mode.">
+      <div role="radiogroup" aria-label="Who may reach this Rig server" className="grid gap-2.5 sm:grid-cols-2">
+        {ACCESS_MODES.map((m) => {
+          const selected = choice === m.value
+          const unavailable = m.value === 'tailscale' && !hasTailscale
+          const Icon = m.icon
+          return (
+            <button
+              key={m.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={!canEdit || unavailable}
+              onClick={() => {
+                setChoice(m.value)
+                setDirty(m.value !== current)
+                setError('')
+              }}
+              className={cn(
+                'flex flex-col items-start gap-1.5 rounded-lg p-3.5 text-left transition-[box-shadow,background-color] duration-150 outline-none',
+                'shadow-[0_0_0_1px_var(--border)] focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-55',
+                selected ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
+              )}
+            >
+              <span className="flex w-full items-center gap-2 text-[13px] font-medium text-foreground">
+                <Icon className="size-4 text-muted-foreground" aria-hidden />
+                {m.title}
+                {current === m.value && (
+                  <Badge variant="solid" color="emerald" size="compact" className="ml-auto">
+                    Active
+                  </Badge>
+                )}
+              </span>
+              <span className="text-[12px] leading-snug text-muted-foreground">
+                {unavailable ? 'Tailscale is not running.' : m.hint}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {error && (
+        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[12.5px] text-fail">
+          {error}
+        </div>
+      )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span>Locked out? Run on host:</span>
+          <CopyPill value={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" />
+        </div>
+        {canEdit ? (
+          <Button
+            type="button"
+            variant="primary"
+            size="compact"
+            leadingIcon={Save}
+            className="ml-auto"
+            loading={saving}
+            disabled={choice === current}
+            onClick={() => void saveAccess()}
+          >
+            Save Access
+          </Button>
+        ) : (
+          <span className="ml-auto text-[12px] text-muted-foreground">Owner only</span>
+        )}
+      </div>
+    </Panel>
   )
 }

@@ -20,7 +20,6 @@ import { Button } from '@rig/ui/button'
 import { Checkbox } from '@rig/ui/checkbox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import { Input } from '@rig/ui/input'
-import { Switch } from '@rig/ui/switch'
 import { Textarea } from '@rig/ui/textarea'
 import { desktopApi } from '@/lib/ipc'
 import type { EnvDiffPreview, EnvVar } from '@/lib/types'
@@ -235,12 +234,13 @@ export function EnvDiffPanel({ serverId, appId, env, onApplied }: EnvDiffPanelPr
             placeholder="value"
             className="min-w-[200px] flex-1 font-mono"
           />
-          <Switch
-            label="Secret"
-            size="compact"
-            checked={newSecret}
-            onToggle={() => setNewSecret((v) => !v)}
-          />
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none">
+            <Checkbox
+              checked={newSecret}
+              onCheckedChange={(v) => setNewSecret(Boolean(v))}
+            />
+            Secret
+          </label>
           <Button
             type="submit"
             variant="primary"
@@ -293,12 +293,13 @@ export function EnvDiffPanel({ serverId, appId, env, onApplied }: EnvDiffPanelPr
                       className="min-w-[200px] flex-1 font-mono"
                       autoFocus
                     />
-                    <Switch
-                      label="Secret"
-                      size="compact"
-                      checked={editSecret}
-                      onToggle={() => setEditSecret((s) => !s)}
-                    />
+                    <label className="inline-flex cursor-pointer items-center gap-2 font-sans text-[13px] text-foreground select-none">
+                      <Checkbox
+                        checked={editSecret}
+                        onCheckedChange={(v) => setEditSecret(Boolean(v))}
+                      />
+                      Secret
+                    </label>
                     <Button
                       type="button"
                       variant="primary"
@@ -426,12 +427,12 @@ export function EnvDiffPanel({ serverId, appId, env, onApplied }: EnvDiffPanelPr
       >
         <FileUp className="mb-2 size-5 text-primary" />
         <div className="text-[14px] font-medium text-foreground">
-          Bulk import: drop a{' '}
-          <code className="rounded bg-surface px-1.5 py-0.5 font-mono">.env</code> file to diff
-          locally in Rust
+          Bulk import from a{' '}
+          <code className="rounded bg-surface px-1.5 py-0.5 font-mono">.env</code> file
         </div>
         <p className="mt-1 text-[12.5px] text-muted-foreground">
-          Parsed on-device · existing secrets stay masked · applied in one atomic batch request
+          Drop a file or paste contents to preview changes before applying — existing secrets stay
+          masked.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <input
@@ -472,7 +473,7 @@ export function EnvDiffPanel({ serverId, appId, env, onApplied }: EnvDiffPanelPr
               rows={5}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder={'DATABASE_URL=postgres://...\nNODE_ENV=production'}
+              placeholder={'DATABASE_URL=postgres://…\nNODE_ENV=production'}
               className="font-mono"
             />
             <div className="flex justify-end">

@@ -1,46 +1,92 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Box,
   ChevronRight,
   Database,
   FolderGit2,
+  KeyRound,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
-  Minus,
+  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
+  RefreshCw,
   Rocket,
   Search,
   Server,
   Settings,
+  ShieldAlert,
+  User as UserIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+} from 'react'
 import { toast } from 'sonner'
+import { AccountSettingsPanel } from './components/AccountSettingsPanel'
 import { AddServerModal } from './components/AddServerModal'
 import { AppsView, type AppDetailTab } from './components/AppsView'
-import { CatalogView } from './components/CatalogView'
 import { CommandPalette } from './components/CommandPalette'
-import { DatabasesView } from './components/DatabasesView'
 import { DeployModal } from './components/DeployModal'
-import { DesktopSettingsView, type DesktopSettingsTab } from './components/DesktopSettingsView'
-import { LocalReposView } from './components/LocalReposView'
+import type { DesktopSettingsTab } from './components/DesktopSettingsView'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { UserAvatar } from './components/MediaImage'
 import { OverviewView } from './components/OverviewView'
 import { ServerRail } from './components/ServerRail'
-import { SettingsView, type SettingsTab } from './components/SettingsView'
+import type { SettingsTab } from './components/SettingsView'
+import type { TopologyTab } from './components/TopologyView'
+import { VerifyTlsPinModal } from './components/VerifyTlsPinModal'
 import { Logo } from '@rig/ui/app/logo'
+import { Page } from '@rig/ui/app/page'
 import { Button } from '@rig/ui/button'
 import { FluidHoverHighlight } from '@rig/ui/fluid-hover-highlight'
 import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
 import { useFluidHover, useRegisterFluidHoverItem } from '@rig/ui/hooks/use-fluid-hover'
 import { desktopApi } from './lib/ipc'
+import { healthDotClass, MOD_KEY } from './lib/format'
+import { stageLabel, useLocalBuildJobs } from './lib/localBuilds'
 import { KeyCaps } from '@rig/ui/lib/key-cap'
-import { MAX_ZOOM, MIN_ZOOM, usePreferences } from './lib/preferences'
+import { usePreferences } from './lib/preferences'
 import { useShape } from '@rig/ui/lib/shape-context'
 import type { ServerView } from './lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
-type Section = 'overview' | 'apps' | 'catalog' | 'local' | 'databases' | 'settings'
+const CatalogView = lazy(() =>
+  import('./components/CatalogView').then((m) => ({ default: m.CatalogView })),
+)
+const DatabasesView = lazy(() =>
+  import('./components/DatabasesView').then((m) => ({ default: m.DatabasesView })),
+)
+const DesktopSettingsView = lazy(() =>
+  import('./components/DesktopSettingsView').then((m) => ({ default: m.DesktopSettingsView })),
+)
+const LocalReposView = lazy(() =>
+  import('./components/LocalReposView').then((m) => ({ default: m.LocalReposView })),
+)
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+)
+const TopologyView = lazy(() =>
+  import('./components/TopologyView').then((m) => ({ default: m.TopologyView })),
+)
+
+type Section =
+  | 'overview'
+  | 'topology'
+  | 'apps'
+  | 'catalog'
+  | 'local'
+  | 'databases'
+  | 'settings'
+  | 'account'
 
 interface NavItemDef {
   id: Section
@@ -116,17 +162,25 @@ export default function App() {
   const shape = useShape()
   const [section, setSection] = useState<Section>(() => prefs.defaultSection)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
+  const [topologyTab, setTopologyTab] = useState<TopologyTab>('services')
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<DesktopSettingsTab>('general')
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
   const [appTab, setAppTab] = useState<AppDetailTab>('deployments')
+  const [autoOpenTerminal, setAutoOpenTerminal] = useState(false)
+  const [focusDbId, setFocusDbId] = useState<string | null>(null)
+  const [reconnecting, setReconnecting] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [reauthServer, setReauthServer] = useState<ServerView | null>(null)
+  const [verifyTlsServer, setVerifyTlsServer] = useState<ServerView | null>(null)
+  const [lastSwitchMs, setLastSwitchMs] = useState<number | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [autoOpenCreateDb, setAutoOpenCreateDb] = useState(false)
   const [deployModal, setDeployModal] = useState<{
     open: boolean
     initialLocalPath?: string | null
     initialName?: string | null
+    initialBuildLocally?: boolean
   }>({ open: false })
 
   const notificationsEnabledRef = useRef(prefs.notificationsEnabled)
@@ -146,6 +200,19 @@ export default function App() {
     () => servers.find((s) => s.id === activeServerId) ?? null,
     [activeServerId, servers],
   )
+
+  const meQuery = useQuery({
+    queryKey: ['desktop', activeServerId, 'me'],
+    queryFn: () => desktopApi.getMe(activeServerId!),
+    enabled: Boolean(activeServerId),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  const activeMe = meQuery.data
+  const canDeploy =
+    activeMe?.role === 'developer' ||
+    activeMe?.role === 'admin' ||
+    activeMe?.role === 'owner'
 
   const snapshotQuery = useQuery({
     queryKey: ['desktop', 'snapshot', activeServerId],
@@ -172,9 +239,19 @@ export default function App() {
     let unlistenStatus: (() => void) | undefined
     let unlistenEvent: (() => void) | undefined
     let unlistenBackup: (() => void) | undefined
+    const invalidateTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+    const scheduleSnapshotInvalidate = (serverId: string) => {
+      if (invalidateTimers.has(serverId)) return
+      const timer = setTimeout(() => {
+        invalidateTimers.delete(serverId)
+        void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', serverId] })
+      }, 300)
+      invalidateTimers.set(serverId, timer)
+    }
 
     void desktopApi
-      .onServerStatus(({ server_id, health, error }) => {
+      .onServerStatus(({ server_id, health, error, meta }) => {
         qc.setQueryData<{ active_server_id?: string | null; servers: ServerView[] }>(
           ['desktop', 'servers'],
           (prev) => {
@@ -182,7 +259,9 @@ export default function App() {
             return {
               ...prev,
               servers: prev.servers.map((s) =>
-                s.id === server_id ? { ...s, health, health_error: error } : s,
+                s.id === server_id
+                  ? { ...s, health, health_error: error, ...(meta ? { meta } : {}) }
+                  : s,
               ),
             }
           },
@@ -207,7 +286,7 @@ export default function App() {
             toast.success(`${server_name}: ${event.title}`)
           }
         }
-        void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', server_id] })
+        scheduleSnapshotInvalidate(server_id)
       })
       .then((fn) => {
         unlistenEvent = fn
@@ -236,6 +315,8 @@ export default function App() {
       })
 
     return () => {
+      for (const t of invalidateTimers.values()) clearTimeout(t)
+      invalidateTimers.clear()
       unlistenStatus?.()
       unlistenEvent?.()
       unlistenBackup?.()
@@ -251,15 +332,37 @@ export default function App() {
     async (id: string) => {
       setAppSettingsOpen(false)
       if (id === activeServerId) return
+      const started = performance.now()
+      setDeployModal({ open: false })
+      setFocusDbId(null)
+      setAutoOpenTerminal(false)
       qc.setQueryData<{ active_server_id?: string | null; servers: ServerView[] }>(
         ['desktop', 'servers'],
         (prev) => (prev ? { ...prev, active_server_id: id } : prev),
       )
       setSelectedAppId(null)
       await desktopApi.selectServer(id)
+      setLastSwitchMs(Math.max(0.1, performance.now() - started))
     },
     [activeServerId, qc],
   )
+
+  const handleReconnectServer = useCallback(async () => {
+    if (!activeServerId) return
+    setReconnecting(true)
+    try {
+      await desktopApi.reconnectServer(activeServerId)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['desktop', 'servers'] }),
+        qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', activeServerId] }),
+      ])
+      toast.success(`Reconnecting to ${activeServer?.name ?? 'server'}…`)
+    } catch (e) {
+      toast.error(String(e))
+    } finally {
+      setReconnecting(false)
+    }
+  }, [activeServer?.name, activeServerId, qc])
 
   const handleRemoveServer = useCallback(
     async (id: string) => {
@@ -298,9 +401,34 @@ export default function App() {
   // Cmd/Ctrl+=/+/-/0 (zoom in/out/reset), Ctrl+Wheel (smooth zoom).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Allow Esc to close App Settings when no modal/dialog or palette is open.
+      if (
+        e.key === 'Escape' &&
+        appSettingsOpen &&
+        !addOpen &&
+        !reauthServer &&
+        !verifyTlsServer &&
+        !paletteOpen &&
+        !deployModal.open &&
+        !document.querySelector('[role="dialog"], [role="alertdialog"]')
+      ) {
+        e.preventDefault()
+        setAppSettingsOpen(false)
+        return
+      }
+
       const mod = e.metaKey || e.ctrlKey
       if (!mod) return
       const key = e.key.toLowerCase()
+      const inTerminal =
+        e.target instanceof Element && Boolean(e.target.closest('.xterm'))
+
+      // On Linux/Windows (Ctrl), let standard readline/shell sequences pass through to xterm.js
+      // unless Shift is held (e.g. Ctrl+Shift+K for command palette inside terminal).
+      if (inTerminal && !e.metaKey && !e.shiftKey && (key === 'k' || key === 'n' || key === '0')) {
+        return
+      }
+
       if (key === 'k') {
         e.preventDefault()
         setPaletteOpen((v) => !v)
@@ -343,11 +471,31 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('wheel', onWheel)
     }
-  }, [handleSelectServer, resetZoom, servers, zoomIn, zoomOut])
+  }, [
+    addOpen,
+    appSettingsOpen,
+    deployModal.open,
+    handleSelectServer,
+    paletteOpen,
+    reauthServer,
+    resetZoom,
+    servers,
+    verifyTlsServer,
+    zoomIn,
+    zoomOut,
+  ])
 
-  const openDeployModal = useCallback((initialLocalPath?: string, initialName?: string) => {
-    setDeployModal({ open: true, initialLocalPath: initialLocalPath ?? null, initialName: initialName ?? null })
-  }, [])
+  const openDeployModal = useCallback(
+    (initialLocalPath?: string, initialName?: string, initialBuildLocally?: boolean) => {
+      setDeployModal({
+        open: true,
+        initialLocalPath: initialLocalPath ?? null,
+        initialName: initialName ?? null,
+        initialBuildLocally: Boolean(initialBuildLocally),
+      })
+    },
+    [],
+  )
 
   const openCreateDatabase = useCallback(() => {
     setSelectedAppId(null)
@@ -355,31 +503,52 @@ export default function App() {
     setAutoOpenCreateDb(true)
   }, [])
 
-  const navItems: NavItemDef[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  const localBuildJobs = useLocalBuildJobs()
+  const activeLocalJobs = useMemo(
+    () => localBuildJobs.filter((j) => j.status === 'running'),
+    [localBuildJobs],
+  )
+  const primaryAppsCount = useMemo(
+    () => (snapshotQuery.data?.apps ?? []).filter((a) => !a.parent_app_id).length,
+    [snapshotQuery.data?.apps],
+  )
+
+  const navGroups: { id: string; items: NavItemDef[] }[] = [
     {
-      id: 'apps',
-      label: 'Apps',
-      icon: Box,
-      badge: snapshotQuery.data?.apps.length,
+      id: 'workloads',
+      items: [
+        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        {
+          id: 'apps',
+          label: 'Apps',
+          icon: Box,
+          badge: snapshotQuery.data ? primaryAppsCount : undefined,
+        },
+        {
+          id: 'databases',
+          label: 'Databases',
+          icon: Database,
+          badge: snapshotQuery.data?.databases.length,
+        },
+        {
+          id: 'topology',
+          label: 'Topology',
+          icon: Layers,
+          badge: snapshotQuery.data?.projects.length,
+        },
+      ],
     },
     {
-      id: 'catalog',
-      label: 'Catalog',
-      icon: LayoutGrid,
+      id: 'sources',
+      items: [
+        { id: 'local', label: 'Local Repos', icon: FolderGit2 },
+        { id: 'catalog', label: 'Catalog', icon: LayoutGrid },
+      ],
     },
     {
-      id: 'local',
-      label: 'Local Repos',
-      icon: FolderGit2,
+      id: 'config',
+      items: [{ id: 'settings', label: 'Settings', icon: Settings }],
     },
-    {
-      id: 'databases',
-      label: 'Databases',
-      icon: Database,
-      badge: snapshotQuery.data?.databases.length,
-    },
-    { id: 'settings', label: 'Settings', icon: Settings },
   ]
 
   const compactNav = prefs.sidebarLayout === 'compact'
@@ -392,15 +561,19 @@ export default function App() {
   const sectionLabel =
     section === 'local'
       ? 'Local Repos'
-      : section === 'catalog'
-        ? 'App Catalog'
-        : section === 'overview'
-          ? 'Overview'
-          : section === 'apps'
-            ? 'Applications'
-            : section === 'databases'
-              ? 'Databases'
-              : 'Settings'
+      : section === 'topology'
+        ? 'Topology'
+        : section === 'catalog'
+          ? 'Catalog'
+          : section === 'overview'
+            ? 'Overview'
+            : section === 'apps'
+              ? 'Apps'
+              : section === 'databases'
+                ? 'Databases'
+                : section === 'account'
+                  ? 'Account'
+                  : 'Settings'
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
@@ -423,10 +596,10 @@ export default function App() {
           aria-label="Server navigation"
           className={cn(
             'flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-150',
-            compactNav ? 'w-[64px] items-center' : 'w-60',
+            compactNav ? 'w-[56px] items-center' : 'w-56',
           )}
         >
-          <div className={cn('border-b border-sidebar-border/80', compactNav ? 'flex flex-col items-center gap-2 p-2.5' : 'px-3.5 py-3')}>
+          <div className={cn('border-b border-sidebar-border/80', compactNav ? 'flex flex-col items-center gap-1.5 p-2' : 'px-3 py-3')}>
             {compactNav ? (
               <>
                 <Tooltip side="right" content="Expand sidebar">
@@ -436,44 +609,38 @@ export default function App() {
                     size="icon"
                     onClick={() => updatePrefs({ sidebarLayout: 'expanded' })}
                     aria-label="Expand sidebar"
-                    className="size-10 text-muted-foreground hover:text-foreground"
+                    className="size-9 text-muted-foreground hover:text-foreground"
                   >
                     <PanelLeftOpen className="size-4" />
                   </Button>
                 </Tooltip>
-                <Tooltip side="right" content="Deploy App">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="icon"
-                    onClick={() => openDeployModal()}
-                    aria-label="Deploy App"
-                    className="size-10"
-                  >
-                    <Rocket className="size-4" />
-                  </Button>
-                </Tooltip>
+                {canDeploy && (
+                  <Tooltip side="right" content="Deploy app">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon"
+                      onClick={() => openDeployModal()}
+                      aria-label="Deploy app"
+                      className="size-9"
+                    >
+                      <Rocket className="size-4" />
+                    </Button>
+                  </Tooltip>
+                )}
               </>
             ) : (
               <>
-                <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="mb-2.5 flex items-center justify-between gap-2 pl-0.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       aria-hidden="true"
                       className={cn(
                         'size-2 shrink-0 rounded-full',
-                        activeServer.health === 'online'
-                          ? 'bg-ok'
-                          : activeServer.health === 'deploying'
-                            ? 'bg-warn animate-pulse'
-                            : activeServer.health === 'connecting'
-                              ? 'bg-busy animate-pulse'
-                              : activeServer.health === 'degraded'
-                                ? 'bg-fail'
-                                : 'bg-idle',
+                        healthDotClass(activeServer.health),
                       )}
                     />
-                    <span className="truncate text-[14.5px] font-semibold tracking-tight text-foreground">
+                    <span className="truncate text-[14px] font-semibold tracking-tight text-foreground">
                       {activeServer.name}
                     </span>
                   </div>
@@ -490,15 +657,18 @@ export default function App() {
                     </Button>
                   </Tooltip>
                 </div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  leadingIcon={Rocket}
-                  onClick={() => openDeployModal()}
-                  className="w-full"
-                >
-                  Deploy App
-                </Button>
+                {canDeploy && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    leadingIcon={Rocket}
+                    onClick={() => openDeployModal()}
+                    className="w-full justify-center"
+                  >
+                    Deploy App
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -511,46 +681,143 @@ export default function App() {
               onMouseLeave={navHover.handlers.onMouseLeave}
               onClick={navHover.handlers.onClick}
               className={cn(
-                'relative flex-1 space-y-1 overflow-y-auto p-2.5',
+                'relative flex-1 overflow-y-auto p-2',
                 compactNav && 'flex flex-col items-center',
               )}
             >
               <FluidHoverHighlight hover={navHover} className={cn('z-0', shape.item)} />
-              {navItems.map((item, idx) => (
-                <SidebarNavItem
-                  key={item.id}
-                  item={item}
-                  index={idx}
-                  active={section === item.id}
-                  compact={compactNav}
-                  registerItem={navHover.registerItem}
-                  onClick={() => {
-                    setSection(item.id)
-                    if (item.id !== 'apps') setSelectedAppId(null)
-                  }}
-                />
-              ))}
+              {(() => {
+                let runningIdx = 0
+                return navGroups.map((group, gIdx) => (
+                  <div
+                    key={group.id}
+                    className={cn(
+                      'space-y-0.5',
+                      gIdx > 0 &&
+                        (compactNav
+                          ? 'mt-2 border-t border-sidebar-border/70 pt-2'
+                          : 'mt-2.5 border-t border-sidebar-border/60 pt-2.5'),
+                      compactNav && 'flex w-full flex-col items-center',
+                    )}
+                  >
+                    {group.items.map((item) => {
+                      const idx = runningIdx++
+                      return (
+                        <SidebarNavItem
+                          key={item.id}
+                          item={item}
+                          index={idx}
+                          active={section === item.id}
+                          compact={compactNav}
+                          registerItem={navHover.registerItem}
+                          onClick={() => {
+                            setSection(item.id)
+                            if (item.id !== 'apps') setSelectedAppId(null)
+                          }}
+                        />
+                      )
+                    })}
+                  </div>
+                ))
+              })()}
             </div>
           </TooltipGroup>
 
+          <div className={cn('border-t border-sidebar-border/80', compactNav ? 'flex justify-center p-2' : 'p-2')}>
+            {compactNav ? (
+              <Tooltip
+                side="right"
+                content={
+                  activeMe?.user.name
+                    ? `${activeMe.user.name} (${activeMe.user.email})`
+                    : activeServer.user_email
+                      ? `Account (${activeServer.user_email})`
+                      : 'Account'
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAppId(null)
+                    setSection('account')
+                  }}
+                  aria-label="Account"
+                  aria-current={section === 'account' ? 'page' : undefined}
+                  className={cn(
+                    'flex size-10 items-center justify-center transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
+                    shape.item,
+                    section === 'account'
+                      ? 'bg-active text-primary'
+                      : 'text-sidebar-foreground hover:bg-hover hover:text-foreground',
+                  )}
+                >
+                  {activeMe ? (
+                    <UserAvatar
+                      serverId={activeServer.id}
+                      name={activeMe.user.name}
+                      avatarUrl={activeMe.user.avatar_url}
+                      className="size-6 rounded-md text-[10px]"
+                    />
+                  ) : (
+                    <UserIcon size={17} strokeWidth={section === 'account' ? 2 : 1.65} />
+                  )}
+                </button>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAppId(null)
+                  setSection('account')
+                }}
+                aria-current={section === 'account' ? 'page' : undefined}
+                className={cn(
+                  'flex h-9 w-full items-center gap-2.5 px-2.5 text-[13px] transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
+                  shape.item,
+                  section === 'account'
+                    ? 'bg-active font-medium text-foreground'
+                    : 'text-sidebar-foreground hover:bg-hover hover:text-foreground',
+                )}
+              >
+                {activeMe ? (
+                  <UserAvatar
+                    serverId={activeServer.id}
+                    name={activeMe.user.name}
+                    avatarUrl={activeMe.user.avatar_url}
+                    className="size-6 rounded-md text-[10px]"
+                  />
+                ) : (
+                  <UserIcon
+                    size={16}
+                    strokeWidth={section === 'account' ? 2 : 1.65}
+                    className={cn('shrink-0', section === 'account' ? 'text-primary' : 'text-muted-foreground')}
+                  />
+                )}
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {activeMe?.user.name || activeServer.user_email || 'Account'}
+                </span>
+              </button>
+            )}
+          </div>
+
           {!compactNav && prefs.showShortcutHints && (
-            <div className="border-t border-sidebar-border/80 px-4 py-3">
-              <div className="space-y-1.5 text-[12px] text-muted-foreground">
+            <div className="border-t border-sidebar-border/80 px-3.5 py-2.5">
+              <div className="space-y-1.5 text-[11.5px] text-muted-foreground">
                 <div className="flex items-center justify-between">
                   <span>Command menu</span>
-                  <KeyCaps keys={['Ctrl', 'K']} />
+                  <KeyCaps keys={[MOD_KEY, 'K']} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Switch server</span>
-                  <KeyCaps keys={['Ctrl', '1-9']} />
+                  <KeyCaps keys={[MOD_KEY, '1-9']} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span>App settings</span>
-                  <KeyCaps keys={['Ctrl', ',']} />
+                  <KeyCaps keys={[MOD_KEY, ',']} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span>Zoom UI</span>
-                  <KeyCaps keys={['Ctrl', '+/-']} />
+                  <KeyCaps keys={[MOD_KEY, '+/-']} />
                 </div>
               </div>
             </div>
@@ -560,9 +827,9 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-surface/70 px-5">
+        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-surface/70 px-5">
           {/* Interactive Breadcrumb */}
-          <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] text-muted-foreground">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             {appSettingsOpen ? (
               <>
                 <button
@@ -572,7 +839,7 @@ export default function App() {
                 >
                   {activeServer ? activeServer.name : 'Rig Desktop'}
                 </button>
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />
                 <span className="truncate font-medium text-foreground">App Settings</span>
               </>
             ) : (
@@ -589,7 +856,7 @@ export default function App() {
                 </button>
                 {activeServer && (
                   <>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                    <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />
                     <button
                       type="button"
                       onClick={() => setSelectedAppId(null)}
@@ -604,7 +871,7 @@ export default function App() {
                     </button>
                     {selectedAppName && (
                       <>
-                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />
                         <span className="truncate font-medium text-foreground">{selectedAppName}</span>
                       </>
                     )}
@@ -612,61 +879,65 @@ export default function App() {
                 )}
               </>
             )}
-          </div>
+          </nav>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Quick Zoom Control — h-7 aligns flush with compact header buttons */}
-            <div
-              className={cn(
-                'inline-flex h-7 items-center border border-border bg-card/70 px-0.5 text-[12px] text-muted-foreground',
-                shape.button,
-              )}
-              title="UI Zoom (Ctrl+ / Ctrl- / Ctrl+0)"
-            >
-              <button
-                type="button"
-                onClick={zoomOut}
-                disabled={prefs.zoom <= MIN_ZOOM}
-                aria-label="Zoom out"
-                className={cn(
-                  'flex size-5.5 items-center justify-center transition-colors hover:bg-hover hover:text-foreground disabled:opacity-35',
-                  shape.item,
-                )}
-              >
-                <Minus className="size-3" />
-              </button>
+            {/* Persistent live local build / upload status pill (always click to view logs) */}
+            {activeLocalJobs.length > 0 && (() => {
+              const job = activeLocalJobs[0]!
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppSettingsOpen(false)
+                    if (job.serverId !== activeServerId) {
+                      void handleSelectServer(job.serverId)
+                    }
+                    setSelectedAppId(job.appId)
+                    setAppTab('local-git')
+                    setSection('apps')
+                  }}
+                  title="View live local build & upload logs"
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1.5 border border-primary/40 bg-primary/12 px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-primary/20',
+                    shape.button,
+                  )}
+                >
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+                  <span className="max-w-[140px] truncate">{job.appName}</span>
+                  <span className="font-mono text-[11px] text-primary">
+                    {stageLabel(job.stage, job.mode)}
+                  </span>
+                  {activeLocalJobs.length > 1 && (
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      +{activeLocalJobs.length - 1}
+                    </span>
+                  )}
+                </button>
+              )
+            })()}
+
+            {/* Show a subtle reset pill only when zoomed away from 100% */}
+            {prefs.zoom !== 1 && (
               <button
                 type="button"
                 onClick={resetZoom}
-                title="Reset zoom to 100% (Ctrl+0)"
+                title={`Reset zoom to 100% (${MOD_KEY}+0)`}
                 className={cn(
-                  'min-w-[42px] px-1.5 font-mono text-[11.5px] leading-none tabular-nums transition-colors hover:bg-hover hover:text-foreground',
-                  prefs.zoom !== 1 ? 'font-medium text-primary' : 'text-muted-foreground',
-                  shape.item,
+                  'inline-flex h-7 items-center border border-border bg-card/70 px-2 font-mono text-[11.5px] font-medium text-primary tabular-nums transition-colors hover:bg-hover',
+                  shape.button,
                 )}
               >
                 {zoomPercent}%
               </button>
-              <button
-                type="button"
-                onClick={zoomIn}
-                disabled={prefs.zoom >= MAX_ZOOM}
-                aria-label="Zoom in"
-                className={cn(
-                  'flex size-5.5 items-center justify-center transition-colors hover:bg-hover hover:text-foreground disabled:opacity-35',
-                  shape.item,
-                )}
-              >
-                <Plus className="size-3" />
-              </button>
-            </div>
+            )}
 
             <Button
               type="button"
               variant="tertiary"
               size="compact"
               leadingIcon={Search}
-              shortcut={['Ctrl', 'K']}
+              shortcut={[MOD_KEY, 'K']}
               onClick={() => setPaletteOpen(true)}
             >
               Jump to…
@@ -675,30 +946,144 @@ export default function App() {
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {!appSettingsOpen &&
+            activeServer &&
+            (activeServer.health === 'tls_mismatch' ||
+              activeServer.health === 'unauthorized' ||
+              activeServer.health === 'offline' ||
+              activeServer.health === 'degraded') && (
+              <div
+                role="alert"
+                className={cn(
+                  'flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2 text-[12.5px]',
+                  activeServer.health === 'degraded'
+                    ? 'border-warn/30 bg-warn/10 text-foreground'
+                    : 'border-fail/30 bg-fail/10 text-foreground',
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  {activeServer.health === 'tls_mismatch' ? (
+                    <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 text-fail" />
+                  ) : activeServer.health === 'unauthorized' ? (
+                    <KeyRound aria-hidden="true" className="size-3.5 shrink-0 text-fail" />
+                  ) : (
+                    <AlertTriangle
+                      aria-hidden="true"
+                      className={cn(
+                        'size-3.5 shrink-0',
+                        activeServer.health === 'degraded' ? 'text-warn' : 'text-fail',
+                      )}
+                    />
+                  )}
+                  <span className="font-medium">
+                    {activeServer.health === 'tls_mismatch'
+                      ? `${activeServer.name} TLS certificate changed`
+                      : activeServer.health === 'unauthorized'
+                        ? `${activeServer.name} device token expired or revoked`
+                        : activeServer.health === 'offline'
+                          ? `${activeServer.name} is offline${snapshotQuery.data?.from_cache ? ' · showing cached snapshot' : ''}`
+                          : `${activeServer.name} reported an issue`}
+                  </span>
+                  {activeServer.health_error && (
+                    <span className="truncate font-mono text-[12px] text-muted-foreground">
+                      — {activeServer.health_error}
+                    </span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {activeServer.health === 'tls_mismatch' ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="compact"
+                      leadingIcon={ShieldAlert}
+                      onClick={() => setVerifyTlsServer(activeServer)}
+                    >
+                      Verify New Certificate
+                    </Button>
+                  ) : activeServer.health === 'unauthorized' ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="compact"
+                      leadingIcon={KeyRound}
+                      onClick={() => setReauthServer(activeServer)}
+                    >
+                      Re-authenticate
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="compact"
+                      leadingIcon={RefreshCw}
+                      loading={reconnecting}
+                      onClick={() => void handleReconnectServer()}
+                    >
+                      Reconnect
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          <ErrorBoundary
+            resetKey={`${activeServerId ?? ''}:${section}:${selectedAppId ?? ''}:${appSettingsOpen ? '1' : '0'}`}
+          >
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center gap-2 p-8 text-[13px] text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                Loading…
+              </div>
+            }
+          >
           {appSettingsOpen ? (
             <DesktopSettingsView
-              key={appSettingsTab}
-              initialTab={appSettingsTab}
+              tab={appSettingsTab}
+              onTabChange={setAppSettingsTab}
+              onClose={() => setAppSettingsOpen(false)}
+              lastSwitchMs={lastSwitchMs}
               servers={servers}
               activeServerId={activeServerId}
               onSelectServer={(id) => void handleSelectServer(id)}
               onAddServer={() => setAddOpen(true)}
+              onReauthServer={(srv) => setReauthServer(srv)}
+              onVerifyTlsServer={(srv) => setVerifyTlsServer(srv)}
               onRemoveServer={(id) => void handleRemoveServer(id)}
               onReorderServers={(ids) => void handleReorderServers(ids)}
+              onOpenAgentApprovals={
+                activeServer
+                  ? () => {
+                      setAppSettingsOpen(false)
+                      setSelectedAppId(null)
+                      setTopologyTab('approvals')
+                      setSection('topology')
+                    }
+                  : undefined
+              }
+              onOpenMcpPolicy={
+                activeServer
+                  ? () => {
+                      setAppSettingsOpen(false)
+                      setSelectedAppId(null)
+                      setSettingsTab('general')
+                      setSection('settings')
+                    }
+                  : undefined
+              }
             />
           ) : !activeServer ? (
-            <div className="mx-auto flex max-w-lg flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-card shadow-[var(--shadow-4)]">
-                <Logo className="size-10" />
+            <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+              <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-card shadow-[var(--shadow-2)]">
+                <Logo className="size-8" />
               </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Control all your Rig servers in one place
+              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+                No Rig servers paired
               </h1>
-              <p className="mt-2.5 text-[14px] leading-relaxed text-muted-foreground">
-                Pair headless or full Rig servers over public HTTPS, LAN (pinned internal CA), or
-                Tailscale. Tokens stay in your OS keychain and all streaming runs natively in Rust.
+              <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">
+                Connect over HTTPS, LAN, or Tailscale to manage apps, databases, and logs.
               </p>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                 <Button
                   type="button"
                   variant="primary"
@@ -723,18 +1108,19 @@ export default function App() {
                 <OverviewView
                   server={activeServer}
                   snapshot={snapshotQuery.data}
+                  role={activeMe?.role}
                   loading={snapshotQuery.isFetching}
                   onRefresh={() => void snapshotQuery.refetch()}
-                  onOpenApp={(appId) => {
+                  onOpenApps={() => {
+                    setSelectedAppId(null)
+                    setSection('apps')
+                  }}
+                  onOpenApp={(appId, tab = 'deployments') => {
                     setSelectedAppId(appId)
-                    setAppTab('deployments')
+                    setAppTab(tab)
                     setSection('apps')
                   }}
                   onDeployApp={() => openDeployModal()}
-                  onOpenCatalog={() => {
-                    setSelectedAppId(null)
-                    setSection('catalog')
-                  }}
                   onOpenBackup={() => {
                     setSelectedAppId(null)
                     setSettingsTab('backup')
@@ -745,11 +1131,29 @@ export default function App() {
                     setSelectedAppId(null)
                     setSection('local')
                   }}
-                  onOpenDatabases={() => {
+                  onOpenDatabases={(dbId) => {
                     setSelectedAppId(null)
+                    setFocusDbId(dbId ?? null)
                     setSection('databases')
                   }}
                   onCreateDatabase={openCreateDatabase}
+                />
+              )}
+              {section === 'topology' && (
+                <TopologyView
+                  key={activeServer.id}
+                  serverId={activeServer.id}
+                  serverUrl={activeServer.url}
+                  projects={snapshotQuery.data?.projects ?? []}
+                  apps={snapshotQuery.data?.apps ?? []}
+                  initialTab={topologyTab}
+                  onOpenApp={(appId) => {
+                    const targetApp = (snapshotQuery.data?.apps ?? []).find((a) => a.id === appId)
+                    setSelectedAppId(appId)
+                    setAppTab(targetApp?.build_type === 'compose' ? 'services' : 'deployments')
+                    setSection('apps')
+                  }}
+                  onRefreshServer={() => void snapshotQuery.refetch()}
                 />
               )}
               {section === 'apps' && (
@@ -757,11 +1161,14 @@ export default function App() {
                   key={activeServer.id}
                   serverId={activeServer.id}
                   serverUrl={activeServer.url}
+                  role={activeMe?.role}
                   projects={snapshotQuery.data?.projects ?? []}
                   apps={snapshotQuery.data?.apps ?? []}
                   databases={snapshotQuery.data?.databases ?? []}
                   selectedAppId={selectedAppId}
                   activeTab={appTab}
+                  autoOpenTerminal={autoOpenTerminal}
+                  onConsumeAutoOpenTerminal={() => setAutoOpenTerminal(false)}
                   onSelectApp={setSelectedAppId}
                   onSelectTab={setAppTab}
                   onRefreshServer={() => void snapshotQuery.refetch()}
@@ -783,8 +1190,19 @@ export default function App() {
               )}
               {section === 'local' && (
                 <LocalReposView
+                  key={activeServer.id}
+                  serverId={activeServer.id}
                   serverName={activeServer.name}
-                  onDeployRepo={(path, name) => openDeployModal(path, name)}
+                  apps={snapshotQuery.data?.apps ?? []}
+                  canDeploy={canDeploy}
+                  onDeployRepo={(path, name, buildLocally) =>
+                    openDeployModal(path, name, buildLocally)
+                  }
+                  onOpenExistingApp={(appId, tab) => {
+                    setSelectedAppId(appId)
+                    setAppTab(tab)
+                    setSection('apps')
+                  }}
                 />
               )}
               {section === 'databases' && (
@@ -793,6 +1211,8 @@ export default function App() {
                   serverId={activeServer.id}
                   projects={snapshotQuery.data?.projects ?? []}
                   databases={snapshotQuery.data?.databases ?? []}
+                  focusDbId={focusDbId}
+                  onConsumeFocusDb={() => setFocusDbId(null)}
                   autoOpenCreate={autoOpenCreateDb}
                   onConsumeAutoCreate={() => setAutoOpenCreateDb(false)}
                   onRefresh={() => void snapshotQuery.refetch()}
@@ -807,21 +1227,46 @@ export default function App() {
                   onTabChange={setSettingsTab}
                   onServersChanged={() => void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })}
                   onRefreshServer={() => void snapshotQuery.refetch()}
-                  onRemoveServer={(id) => void handleRemoveServer(id)}
                 />
               )}
+              {section === 'account' && <DesktopAccountView key={activeServer.id} server={activeServer} />}
             </>
           )}
+          </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
       <AddServerModal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        onAdded={() => {
-          setAppSettingsOpen(false)
-          setSection(prefs.defaultSection)
+        open={addOpen || Boolean(reauthServer)}
+        reauthServer={reauthServer}
+        onClose={() => {
+          setAddOpen(false)
+          setReauthServer(null)
+        }}
+        onAdded={(srv) => {
+          const wasReauth = Boolean(reauthServer)
+          setAddOpen(false)
+          setReauthServer(null)
+          if (!wasReauth) {
+            setAppSettingsOpen(false)
+            setSection(prefs.defaultSection)
+          }
           void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', srv.id] })
+          void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'me'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'settings'] })
+        }}
+      />
+
+      <VerifyTlsPinModal
+        server={verifyTlsServer}
+        onClose={() => setVerifyTlsServer(null)}
+        onUpdated={(srv) => {
+          void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', srv.id] })
+          void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'me'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'settings'] })
         }}
       />
 
@@ -833,12 +1278,13 @@ export default function App() {
           projects={snapshotQuery.data?.projects ?? []}
           initialLocalPath={deployModal.initialLocalPath}
           initialName={deployModal.initialName}
+          initialBuildLocally={deployModal.initialBuildLocally}
           onClose={() => setDeployModal({ open: false })}
-          onDeployed={(app) => {
+          onDeployed={(app, initialTab = 'deployments') => {
             void snapshotQuery.refetch()
             setAppSettingsOpen(false)
             setSelectedAppId(app.id)
-            setAppTab('deployments')
+            setAppTab(initialTab)
             setSection('apps')
           }}
         />
@@ -859,14 +1305,69 @@ export default function App() {
           else setSelectedAppId(null)
           if (tab) {
             if (sec === 'settings') setSettingsTab(tab as SettingsTab)
-            else setAppTab(tab as AppDetailTab)
+            else if (sec === 'topology') setTopologyTab(tab as TopologyTab)
+            else {
+              setAppTab(tab as AppDetailTab)
+              if (tab === 'terminal') setAutoOpenTerminal(true)
+            }
           }
         }}
+        onOpenDatabase={(dbId) => {
+          setAppSettingsOpen(false)
+          setSelectedAppId(null)
+          setFocusDbId(dbId)
+          setSection('databases')
+        }}
+        onRefreshServer={() => {
+          void snapshotQuery.refetch()
+          toast.success(`Refreshing ${activeServer?.name ?? 'server'}…`)
+        }}
+        onReconnectServer={() => void handleReconnectServer()}
         onAddServer={() => setAddOpen(true)}
         onDeployApp={() => openDeployModal()}
         onCreateDatabase={openCreateDatabase}
         onOpenAppSettings={openAppSettings}
       />
     </div>
+  )
+}
+
+function DesktopAccountView({ server }: { server: ServerView }) {
+  const settingsQuery = useQuery({
+    queryKey: ['desktop', server.id, 'settings'],
+    queryFn: () => desktopApi.getServerSettings(server.id),
+  })
+
+  return (
+    <Page
+      title="Account"
+      description={
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
+          <span className="font-sans font-medium text-foreground">{server.name}</span>
+          <span>·</span>
+          <span>{settingsQuery.data?.me?.user.email ?? server.user_email ?? server.url}</span>
+        </span>
+      }
+      actions={
+        <Button
+          type="button"
+          variant="tertiary"
+          leadingIcon={RefreshCw}
+          loading={settingsQuery.isFetching}
+          onClick={() => void settingsQuery.refetch()}
+        >
+          Refresh
+        </Button>
+      }
+    >
+      <AccountSettingsPanel
+        serverId={server.id}
+        serverName={server.name}
+        serverUrl={server.url}
+        me={settingsQuery.data?.me}
+        tokens={settingsQuery.data?.tokens ?? []}
+        onChanged={() => void settingsQuery.refetch()}
+      />
+    </Page>
   )
 }

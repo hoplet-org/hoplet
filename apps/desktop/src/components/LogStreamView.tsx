@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDownToLine, Copy, Pause, Play, Search, WrapText, X } from 'lucide-react'
+import { ArrowDownToLine, Copy, Pause, Play, Search, Trash2, WrapText, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Status, statusTone } from '@rig/ui/app/state'
@@ -54,24 +54,37 @@ interface LogStreamViewProps {
   serverId?: string
   appId?: string
   deploymentId?: string
+  service?: string | null
   title?: string
 }
 
 const MAX_UI_LINES = 25_000
 
-export function LogStreamView({ mode, serverId, appId, deploymentId, title }: LogStreamViewProps) {
+export function LogStreamView({
+  mode,
+  serverId,
+  appId,
+  deploymentId,
+  service,
+  title,
+}: LogStreamViewProps) {
   const { prefs, updatePrefs } = usePreferences()
   const streamId = useMemo(
     () =>
       mode === 'deploy'
         ? `deploy-${serverId}-${deploymentId}`
-        : `app-${serverId}-${appId}`,
-    [appId, deploymentId, mode, serverId],
+        : `app-${serverId}-${appId}-${service ?? 'all'}`,
+    [appId, deploymentId, mode, serverId, service],
   )
 
   const [lines, setLines] = useState<ParsedLogLine[]>([])
+  const [historyResults, setHistoryResults] = useState<{
+    lines: ParsedLogLine[]
+    matchedCount: number
+    totalBuffered: number
+    query: string
+  } | null>(null)
   const [totalBuffered, setTotalBuffered] = useState(0)
-  const [droppedTotal, setDroppedTotal] = useState(0)
   const [status, setStatus] = useState<string>('idle')
   const [filter, setFilter] = useState('')
   const [streamFilter, setStreamFilter] = useState<'all' | 'stdout' | 'stderr' | 'deploy'>('all')
@@ -84,7 +97,10 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
   followingRef.current = following
   const scrollParentRef = useRef<HTMLDivElement>(null)
 
+  const activeSourceLines = historyResults ? historyResults.lines : lines
+
   const visibleLines = useMemo(() => {
+    if (historyResults) return historyResults.lines
     const q = filter.trim().toLowerCase()
     if (!q && streamFilter === 'all') return lines
     return lines.filter((l) => {
@@ -92,7 +108,7 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
       if (q && !l.plain.toLowerCase().includes(q)) return false
       return true
     })
-  }, [filter, lines, streamFilter])
+  }, [filter, historyResults, lines, streamFilter])
 
   const lineHeight = Math.round(prefs.logFontSize * 1.65)
 
@@ -113,7 +129,6 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
     }
     if (frame.type === 'batch') {
       setTotalBuffered(frame.total_buffered)
-      setDroppedTotal(frame.dropped_total)
       if (pausedRef.current) return
       setLines((prev) => {
         const next = prev.concat(frame.lines)
@@ -126,10 +141,10 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
     if (mode === 'app') {
       if (!serverId || !appId) return
       setLines([])
+      setHistoryResults(null)
       setTotalBuffered(0)
-      setDroppedTotal(0)
       setStatus('connecting')
-      void desktopApi.startAppLogs(serverId, appId, streamId, handleFrame, 500)
+      void desktopApi.startAppLogs(serverId, appId, streamId, handleFrame, 500, service ?? null)
       return () => {
         void desktopApi.stopLogStream(streamId)
       }
@@ -137,33 +152,44 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
     if (mode === 'deploy') {
       if (!serverId || !deploymentId) return
       setLines([])
+      setHistoryResults(null)
       setTotalBuffered(0)
-      setDroppedTotal(0)
       setStatus('connecting')
       void desktopApi.startDeployLogs(serverId, deploymentId, streamId, handleFrame)
       return () => {
         void desktopApi.stopLogStream(streamId)
       }
     }
-  }, [appId, deploymentId, handleFrame, mode, serverId, streamId])
+  }, [appId, deploymentId, handleFrame, mode, serverId, service, streamId])
 
   useEffect(() => {
-    if (followingRef.current && visibleLines.length > 0) {
+    if (!historyResults && followingRef.current && visibleLines.length > 0) {
       rowVirtualizer.scrollToIndex(visibleLines.length - 1, { align: 'end' })
     }
-  }, [rowVirtualizer, visibleLines.length])
+  }, [historyResults, rowVirtualizer, visibleLines.length])
 
-  async function searchRustRing() {
+  async function searchLogHistory() {
+    const trimmed = filter.trim()
+    if (!trimmed && streamFilter === 'all') {
+      setHistoryResults(null)
+      return
+    }
     const res = await desktopApi.queryLogBuffer({
       streamId,
-      filter: filter || undefined,
+      filter: trimmed || undefined,
       streamFilter,
       offset: 0,
       limit: 2000,
     })
-    setLines(res.lines)
+    setHistoryResults({
+      lines: res.lines,
+      matchedCount: res.matched_count,
+      totalBuffered: res.total_buffered,
+      query: trimmed || streamFilter,
+    })
+    setFollowing(false)
     toast.info(
-      `Ring query: ${res.matched_count.toLocaleString()} matches in ${res.total_buffered.toLocaleString()} buffered lines`,
+      `Found ${res.matched_count.toLocaleString()} matches across ${res.total_buffered.toLocaleString()} buffered lines`,
     )
   }
 
@@ -176,8 +202,9 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
             {title ?? 'Live Logs'}
           </Status>
           <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-            {visibleLines.length.toLocaleString()} shown · {totalBuffered.toLocaleString()} buffered
-            {droppedTotal > 0 ? ` · ${droppedTotal.toLocaleString()} rotated` : ''}
+            {filter.trim() || streamFilter !== 'all'
+              ? `${visibleLines.length.toLocaleString()} / ${Math.max(lines.length, totalBuffered).toLocaleString()} lines`
+              : `${visibleLines.length.toLocaleString()} ${visibleLines.length === 1 ? 'line' : 'lines'}`}
           </span>
         </div>
 
@@ -188,17 +215,23 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
               size="compact"
               type="text"
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchRustRing()
+              onChange={(e) => {
+                setFilter(e.target.value)
+                if (historyResults) setHistoryResults(null)
               }}
-              placeholder="Filter (Enter = full ring)"
-              className="w-48 pr-7 pl-8"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void searchLogHistory()
+              }}
+              placeholder="Filter logs (Enter = full buffer)"
+              className="w-56 pr-7 pl-8"
             />
             {filter && (
               <button
                 type="button"
-                onClick={() => setFilter('')}
+                onClick={() => {
+                  setFilter('')
+                  setHistoryResults(null)
+                }}
                 aria-label="Clear filter"
                 className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
@@ -210,7 +243,10 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
           <Select
             size="compact"
             value={streamFilter}
-            onValueChange={(v) => setStreamFilter(v as typeof streamFilter)}
+            onValueChange={(v) => {
+              setStreamFilter(v as typeof streamFilter)
+              if (historyResults) setHistoryResults(null)
+            }}
           >
             <SelectTrigger className="w-[132px]" />
             <SelectContent>
@@ -250,6 +286,21 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
             variant="tertiary"
             size="icon-compact"
             onClick={() => {
+              setLines([])
+              setHistoryResults(null)
+            }}
+            disabled={activeSourceLines.length === 0}
+            title="Clear log view"
+            aria-label="Clear log view"
+          >
+            <Trash2 />
+          </Button>
+
+          <Button
+            type="button"
+            variant="tertiary"
+            size="icon-compact"
+            onClick={() => {
               const text = visibleLines.map((l) => l.plain).join('\n')
               void navigator.clipboard.writeText(text)
               toast.success(`Copied ${visibleLines.length.toLocaleString()} lines`)
@@ -262,6 +313,29 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
         </div>
       </div>
 
+      {historyResults && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-4 py-1.5 text-[12px] text-foreground">
+          <span>
+            Showing <strong>{historyResults.lines.length.toLocaleString()}</strong> of{' '}
+            <strong>{historyResults.matchedCount.toLocaleString()}</strong> matches for{' '}
+            <code className="rounded bg-surface px-1 py-0.5 font-mono">{historyResults.query}</code>{' '}
+            across {historyResults.totalBuffered.toLocaleString()} buffered lines.
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            onClick={() => {
+              setHistoryResults(null)
+              setFilter('')
+              setFollowing(true)
+            }}
+          >
+            Back to live stream
+          </Button>
+        </div>
+      )}
+
       {/* Virtualized Log Pane (no backdrop-filter per WebKitGTK perf discipline) */}
       <div className="relative min-h-0 flex-1">
         <div
@@ -272,19 +346,20 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
             setFollowing(nearBottom)
           }}
           style={{ fontSize: `${prefs.logFontSize}px`, lineHeight: `${lineHeight}px` }}
-          className="h-full overflow-auto bg-[#121110] py-2 font-mono text-zinc-200"
+          className="h-full overflow-auto bg-terminal py-2 font-mono text-terminal-foreground"
         >
           {visibleLines.length === 0 ? (
-            <div className="px-5 py-8 font-sans text-[13.5px] text-zinc-400">
+            <div className="px-5 py-8 font-sans text-[13.5px] text-terminal-muted">
               Waiting for log output…
             </div>
           ) : (
             <div
               style={{
                 height: `${rowVirtualizer.getTotalSize()}px`,
-                width: '100%',
+                minWidth: '100%',
                 position: 'relative',
               }}
+              className={prefs.logWrap ? 'w-full' : 'w-max'}
             >
               {rowVirtualizer.getVirtualItems().map((vRow) => {
                 const line = visibleLines[vRow.index]
@@ -297,13 +372,13 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
                       position: 'absolute',
                       top: 0,
                       left: 0,
-                      width: '100%',
+                      minWidth: '100%',
                       minHeight: `${vRow.size}px`,
                       transform: `translateY(${vRow.start}px)`,
                     }}
                     className={cn(
                       'flex gap-3.5 border-l-2 px-4 hover:bg-white/[0.04]',
-                      prefs.logWrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
+                      prefs.logWrap ? 'w-full whitespace-pre-wrap break-all' : 'w-max whitespace-pre',
                       line.stream === 'stderr'
                         ? 'border-l-rose-500/75 bg-rose-500/[0.05]'
                         : line.stream === 'deploy'
@@ -314,7 +389,7 @@ export function LogStreamView({ mode, serverId, appId, deploymentId, title }: Lo
                     <span className="w-[68px] shrink-0 text-zinc-500 tabular-nums select-none">
                       {formatLogTime(line.ts)}
                     </span>
-                    <span className={cn('min-w-0', prefs.logWrap ? 'flex-1' : 'truncate')}>
+                    <span className={cn('min-w-0', prefs.logWrap ? 'flex-1' : 'pr-4')}>
                       {renderSpans(line)}
                     </span>
                   </div>

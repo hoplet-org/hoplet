@@ -36,6 +36,7 @@ import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Switch } from '@rig/ui/switch'
+import { SegmentedControl } from './SegmentedControl'
 import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type {
@@ -83,6 +84,7 @@ export function ServerSnapshotPanel({
 }: ServerSnapshotPanelProps) {
   const reminder = server.backup_reminder
   const due = isBackupReminderDue(reminder)
+  const [sectionTab, setSectionTab] = useState<'export' | 'restore'>('export')
 
   // Reminder state
   const [remEnabled, setRemEnabled] = useState(reminder?.enabled ?? false)
@@ -314,246 +316,257 @@ export function ServerSnapshotPanel({
     !needsReplaceConfirm || replaceConfirmText.trim() === targetServer.name
 
   return (
-    <div className="space-y-5">
-      {/* 1. Periodic Backup Reminder */}
-      <Panel
-        title={
-          <>
-            <BellRing className="size-4 text-primary" />
-            Periodic Snapshot Reminder
-          </>
-        }
-        description="Get a native desktop notification and overview banner when it is time to download a fresh server snapshot."
-        actions={
-          <Switch
-            checked={remEnabled}
-            disabled={savingRem}
-            onToggle={() => void saveReminder(!remEnabled, remDays)}
-            aria-label="Enable periodic snapshot reminder"
-          />
-        }
-      >
-        <div className="space-y-4">
+    <div className="space-y-4">
+      <SegmentedControl<'export' | 'restore'>
+        aria-label="Snapshot action"
+        value={sectionTab}
+        onChange={setSectionTab}
+        options={[
+          { value: 'export', label: 'Export & Schedule', icon: Download },
+          { value: 'restore', label: 'Restore & Migrate', icon: Upload },
+        ]}
+      />
+
+      {sectionTab === 'export' && (
+        <>
           {due && (
             <Banner status="warning" contrast="high" size="compact">
               <BannerTitle>Snapshot backup is due for {server.name}</BannerTitle>
               <BannerDescription>
-                {reminder.last_snapshot_at
+                {reminder?.last_snapshot_at
                   ? `Last downloaded ${relativeTime(reminder.last_snapshot_at)}.`
                   : 'No local snapshot downloaded from Rig Desktop yet.'}
               </BannerDescription>
             </Banner>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {REMINDER_PRESETS.map((p) => {
-              const active = Number(remDays) === p.days && remEnabled
-              return (
-                <button
-                  key={p.days}
-                  type="button"
-                  disabled={savingRem}
-                  onClick={() => void saveReminder(true, String(p.days))}
-                  className={cn(
-                    'inline-flex h-7 items-center rounded-full border px-3 text-[12.5px] transition-colors',
-                    active
-                      ? 'border-primary bg-primary/12 font-medium text-foreground'
-                      : 'border-border bg-surface text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {p.label}
-                </button>
-              )
-            })}
-            <div className="flex items-center gap-1.5 pl-1">
-              <span className="text-[12.5px] text-muted-foreground">Every</span>
-              <Input
-                size="compact"
-                type="number"
-                min={1}
-                max={365}
-                value={remDays}
-                onChange={(e) => setRemDays(e.target.value)}
-                className="w-18 font-mono"
-              />
-              <span className="text-[12.5px] text-muted-foreground">days</span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                loading={savingRem}
-                onClick={() => void saveReminder(true, remDays)}
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface/60 px-3.5 py-2.5 text-[12.5px]">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="size-3.5" />
-                Last backup:{' '}
-                <strong className="font-medium text-foreground">
-                  {reminder?.last_snapshot_at
-                    ? `${relativeTime(reminder.last_snapshot_at)}${reminder.last_snapshot_bytes ? ` (${formatBytes(reminder.last_snapshot_bytes)})` : ''}`
-                    : 'Never'}
-                </strong>
-              </span>
-              <span>
-                Next reminder:{' '}
-                <strong className={cn('font-medium', due ? 'text-warn' : 'text-foreground')}>
-                  {nextDueLabel}
-                </strong>
-              </span>
-            </div>
-            {due && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="compact"
-                disabled={savingRem}
-                onClick={() => void handleSnooze()}
-              >
-                Snooze 24h
-              </Button>
-            )}
-          </div>
-        </div>
-      </Panel>
-
-      {/* 2. Download Full Server Snapshot */}
-      <Panel
-        title={
-          <>
-            <HardDriveDownload className="size-4 text-primary" />
-            Download Full Server Snapshot
-          </>
-        }
-        description="Exports a single portable archive containing organization branding, projects, apps, decrypted-for-portability env secrets, domains, volumes, alerts, and live database dumps."
-      >
-        <form onSubmit={handleExport} className="space-y-4">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/60 p-3 text-[13px]">
-              <Checkbox checked={includeDbs} onCheckedChange={(v) => setIncludeDbs(Boolean(v))} />
-              <div>
-                <div className="font-medium text-foreground">Database dumps</div>
-                <div className="text-[12px] text-muted-foreground">
-                  Live dumps of managed databases
-                </div>
-              </div>
-            </label>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/60 p-3 text-[13px]">
-              <Checkbox
-                checked={includeAlerts}
-                onCheckedChange={(v) => setIncludeAlerts(Boolean(v))}
-              />
-              <div>
-                <div className="font-medium text-foreground">Alert channels</div>
-                <div className="text-[12px] text-muted-foreground">
-                  Webhooks &amp; signing secrets
-                </div>
-              </div>
-            </label>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/60 p-3 text-[13px]">
-              <Checkbox
-                checked={includeGithub}
-                onCheckedChange={(v) => setIncludeGithub(Boolean(v))}
-              />
-              <div>
-                <div className="font-medium text-foreground">GitHub App</div>
-                <div className="text-[12px] text-muted-foreground">
-                  Private key &amp; installation
-                </div>
-              </div>
-            </label>
-          </div>
-
-          <div className="space-y-3 rounded-xl border border-border/80 bg-surface/60 p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Lock className="size-4 text-primary" />
-                <div>
-                  <div className="text-[13.5px] font-medium text-foreground">
-                    Encrypt archive with passphrase (recommended)
+          {/* 1. Download Full Server Snapshot */}
+          <Panel
+            title={
+              <>
+                <HardDriveDownload className="size-4 text-primary" />
+                Download Full Server Snapshot
+              </>
+            }
+            flush
+          >
+            <form onSubmit={handleExport} className="divide-y divide-border/80">
+              <div className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-3">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                  <Checkbox checked={includeDbs} onCheckedChange={(v) => setIncludeDbs(Boolean(v))} />
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground">Database dumps</div>
+                    <div className="text-[11.5px] text-muted-foreground">
+                      Managed DB dumps
+                    </div>
                   </div>
-                  <div className="text-[12px] text-muted-foreground">
-                    Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption.
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={encrypt}
-                onToggle={() => setEncrypt((v) => !v)}
-                aria-label="Encrypt snapshot archive"
-              />
-            </div>
-
-            {encrypt ? (
-              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="snap-exp-pw">Passphrase</FieldLabel>
-                  <div className="relative">
-                    <Input
-                      id="snap-exp-pw"
-                      type={showExportPass ? 'text' : 'password'}
-                      required
-                      minLength={8}
-                      value={exportPass}
-                      onChange={(e) => setExportPass(e.target.value)}
-                      placeholder="At least 8 characters"
-                      className="pr-9"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowExportPass((v) => !v)}
-                      aria-label={showExportPass ? 'Hide passphrase' : 'Show passphrase'}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showExportPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
-                  </div>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="snap-exp-pw2">Confirm Passphrase</FieldLabel>
-                  <Input
-                    id="snap-exp-pw2"
-                    type={showExportPass ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    value={exportPassConfirm}
-                    onChange={(e) => setExportPassConfirm(e.target.value)}
-                    placeholder="Repeat passphrase"
+                </label>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                  <Checkbox
+                    checked={includeAlerts}
+                    onCheckedChange={(v) => setIncludeAlerts(Boolean(v))}
                   />
-                </Field>
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground">Alert channels</div>
+                    <div className="text-[11.5px] text-muted-foreground">
+                      Webhooks &amp; secrets
+                    </div>
+                  </div>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                  <Checkbox
+                    checked={includeGithub}
+                    onCheckedChange={(v) => setIncludeGithub(Boolean(v))}
+                  />
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground">GitHub App</div>
+                    <div className="text-[11.5px] text-muted-foreground">
+                      Private key &amp; install
+                    </div>
+                  </div>
+                </label>
               </div>
-            ) : (
-              <Banner status="warning" contrast="low" size="compact">
-                <BannerDescription>
-                  Unencrypted snapshots contain plaintext app secrets and database dumps so they can
-                  be restored onto any Rig server. Store the file securely.
-                </BannerDescription>
-              </Banner>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[12.5px] text-muted-foreground">
-              Streams directly to disk — never buffers large archives in browser memory.
-            </span>
-            <Button
-              type="submit"
-              variant="primary"
-              leadingIcon={Download}
-              loading={exporting}
-            >
-              {exporting ? 'Creating Snapshot…' : 'Download Snapshot…'}
-            </Button>
-          </div>
-        </form>
-      </Panel>
+              <div className="space-y-3 p-4">
+                <label className="flex cursor-pointer items-start gap-2.5 select-none">
+                  <Checkbox checked={encrypt} onCheckedChange={(v) => setEncrypt(Boolean(v))} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-foreground">
+                      <Lock className="size-3.5 text-primary" />
+                      Encrypt archive with passphrase (recommended)
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                      Protects app secrets and database dumps inside the exported archive.
+                    </div>
+                  </div>
+                </label>
+
+                {encrypt ? (
+                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="snap-exp-pw">Passphrase</FieldLabel>
+                      <div className="relative">
+                        <Input
+                          id="snap-exp-pw"
+                          type={showExportPass ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          value={exportPass}
+                          onChange={(e) => setExportPass(e.target.value)}
+                          placeholder="At least 8 characters"
+                          className="pr-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowExportPass((v) => !v)}
+                          aria-label={showExportPass ? 'Hide passphrase' : 'Show passphrase'}
+                          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          {showExportPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                        </button>
+                      </div>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="snap-exp-pw2">Confirm Passphrase</FieldLabel>
+                      <Input
+                        id="snap-exp-pw2"
+                        type={showExportPass ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={exportPassConfirm}
+                        onChange={(e) => setExportPassConfirm(e.target.value)}
+                        placeholder="Repeat passphrase"
+                      />
+                    </Field>
+                  </div>
+                ) : (
+                  <Banner status="warning" contrast="low" size="compact">
+                    <BannerDescription>
+                      Unencrypted snapshots contain plaintext app secrets and database dumps so they
+                      can be restored onto any Rig server. Store the file securely.
+                    </BannerDescription>
+                  </Banner>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <span className="text-[12px] text-muted-foreground">
+                  Streams directly to a local .tar.zst archive on disk.
+                </span>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="compact"
+                  leadingIcon={Download}
+                  loading={exporting}
+                >
+                  {exporting ? 'Creating Snapshot…' : 'Download Snapshot…'}
+                </Button>
+              </div>
+            </form>
+          </Panel>
+
+          {/* 2. Periodic Backup Reminder */}
+          <Panel
+            title={
+              <>
+                <BellRing className="size-4 text-primary" />
+                Backup Reminder Schedule
+              </>
+            }
+            actions={
+              <Switch
+                size="compact"
+                checked={remEnabled}
+                disabled={savingRem}
+                onToggle={() => void saveReminder(!remEnabled, remDays)}
+                aria-label="Enable periodic snapshot reminder"
+              />
+            }
+            flush
+          >
+            <div className="divide-y divide-border/80">
+              <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+                {REMINDER_PRESETS.map((p) => {
+                  const active = Number(remDays) === p.days && remEnabled
+                  return (
+                    <button
+                      key={p.days}
+                      type="button"
+                      disabled={savingRem}
+                      onClick={() => void saveReminder(true, String(p.days))}
+                      className={cn(
+                        'inline-flex h-7 items-center rounded-full border px-2.5 text-[12px] transition-colors',
+                        active
+                          ? 'border-primary bg-primary/12 font-medium text-foreground'
+                          : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  )
+                })}
+                <div className="ml-auto flex items-center gap-1.5">
+                  <span className="text-[12px] text-muted-foreground">Every</span>
+                  <Input
+                    size="compact"
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={remDays}
+                    onChange={(e) => setRemDays(e.target.value)}
+                    className="w-16 font-mono tabular-nums"
+                  />
+                  <span className="text-[12px] text-muted-foreground">days</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    loading={savingRem}
+                    onClick={() => void saveReminder(true, remDays)}
+                  >
+                    Save
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12px]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="size-3.5" />
+                    Last backup:{' '}
+                    <strong className="font-medium text-foreground">
+                      {reminder?.last_snapshot_at
+                        ? `${relativeTime(reminder.last_snapshot_at)}${reminder.last_snapshot_bytes ? ` (${formatBytes(reminder.last_snapshot_bytes)})` : ''}`
+                        : 'Never'}
+                    </strong>
+                  </span>
+                  <span>
+                    Next reminder:{' '}
+                    <strong className={cn('font-medium', due ? 'text-warn' : 'text-foreground')}>
+                      {nextDueLabel}
+                    </strong>
+                  </span>
+                </div>
+                {due && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="compact"
+                    disabled={savingRem}
+                    onClick={() => void handleSnooze()}
+                  >
+                    Snooze 24h
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Panel>
+        </>
+      )}
 
       {/* 3. Restore Snapshot to Any Server */}
+      {sectionTab === 'restore' && (
       <Panel
         title={
           <>
@@ -561,7 +574,7 @@ export function ServerSnapshotPanel({
             Restore Snapshot to Any Server
           </>
         }
-        description="Migrate or recover onto this server or any other paired Rig server. All secrets are automatically re-encrypted under the target server's vault key, and target users/sessions are preserved."
+        description="Secrets re-encrypt for the target server; target users and paired devices are preserved."
       >
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -668,8 +681,7 @@ export function ServerSnapshotPanel({
                       v{preview.rig_version}
                     </Badge>
                     {preview.encrypted && (
-                      <Badge variant="solid" color="emerald" size="compact">
-                        <ShieldCheck className="size-3" />
+                      <Badge variant="solid" color="emerald" size="compact" icon={ShieldCheck}>
                         Encrypted
                       </Badge>
                     )}
@@ -687,37 +699,21 @@ export function ServerSnapshotPanel({
                 )}
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-5">
-                <div className="rounded-lg border border-border/70 bg-card px-3 py-2">
-                  <dt className="text-[11.5px] text-muted-foreground">Projects</dt>
-                  <dd className="mt-0.5 font-mono text-[16px] font-semibold text-foreground">
-                    {preview.projects.length}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-card px-3 py-2">
-                  <dt className="text-[11.5px] text-muted-foreground">Apps</dt>
-                  <dd className="mt-0.5 font-mono text-[16px] font-semibold text-foreground">
-                    {preview.apps.length}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-card px-3 py-2">
-                  <dt className="text-[11.5px] text-muted-foreground">Databases</dt>
-                  <dd className="mt-0.5 font-mono text-[16px] font-semibold text-foreground">
-                    {preview.databases.length}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-card px-3 py-2">
-                  <dt className="text-[11.5px] text-muted-foreground">Alerts</dt>
-                  <dd className="mt-0.5 font-mono text-[16px] font-semibold text-foreground">
-                    {preview.alert_channel_count}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-card px-3 py-2">
-                  <dt className="text-[11.5px] text-muted-foreground">Media</dt>
-                  <dd className="mt-0.5 font-mono text-[16px] font-semibold text-foreground">
-                    {preview.media_count}
-                  </dd>
-                </div>
+              <dl className="grid grid-cols-5 divide-x divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card text-center text-[13px]">
+                {[
+                  { label: 'Projects', count: preview.projects.length },
+                  { label: 'Apps', count: preview.apps.length },
+                  { label: 'Databases', count: preview.databases.length },
+                  { label: 'Alerts', count: preview.alert_channel_count },
+                  { label: 'Media', count: preview.media_count },
+                ].map((stat) => (
+                  <div key={stat.label} className="px-2.5 py-2.5">
+                    <dt className="truncate text-[11px] text-muted-foreground">{stat.label}</dt>
+                    <dd className="mt-0.5 font-mono text-[15px] font-semibold text-foreground tabular-nums">
+                      {stat.count}
+                    </dd>
+                  </div>
+                ))}
               </dl>
 
               {preview.databases.length > 0 && (
@@ -893,6 +889,7 @@ export function ServerSnapshotPanel({
           )}
         </div>
       </Panel>
+      )}
 
       {/* Final Restore Confirmation Dialog */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

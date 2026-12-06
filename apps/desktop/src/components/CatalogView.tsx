@@ -4,7 +4,6 @@ import {
   KeyRound,
   LayoutGrid,
   Rocket,
-  Search,
   Sparkles,
 } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -14,7 +13,6 @@ import { EmptyState } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
-import { Card, CardContent, CardFooter, CardGroup, CardHeader, CardTitle } from '@rig/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -27,6 +25,7 @@ import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
+import { SearchInput } from './SearchInput'
 import {
   CATALOG,
   CATALOG_CATEGORIES,
@@ -87,37 +86,38 @@ export function CatalogView({ serverId, projects, onDeployed }: CatalogViewProps
 
   return (
     <Page
-      title="App Catalog"
-      description="Pre-configured self-hosted Docker templates with persistent storage and auto-generated secrets."
+      title="Catalog"
+      description={
+        <span className="tabular-nums">
+          {CATALOG.length} templates · persistent storage &amp; auto-generated secrets
+        </span>
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
-        <Tabs
-          size="compact"
-          selectedIndex={categoryIdx}
-          onSelect={(idx) => setCategory(categories[idx]?.id ?? 'All')}
-        >
-          {categories.map((c, idx) => (
-            <TabsItem key={c.id} index={idx} label={c.label} />
-          ))}
-        </Tabs>
-
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
+        <div className="min-w-0 max-w-full overflow-x-auto scrollbar-hide">
+          <Tabs
             size="compact"
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search templates…"
-            className="pl-8"
-          />
+            selectedIndex={categoryIdx}
+            onSelect={(idx) => setCategory(categories[idx]?.id ?? 'All')}
+          >
+            {categories.map((c, idx) => (
+              <TabsItem key={c.id} index={idx} label={c.label} />
+            ))}
+          </Tabs>
         </div>
+
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search templates…"
+          className="w-full sm:w-64"
+        />
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={LayoutGrid}
-          title="No templates matched"
+          title="No matching templates"
           action={
             <Button
               type="button"
@@ -134,94 +134,77 @@ export function CatalogView({ serverId, projects, onDeployed }: CatalogViewProps
           Try another search term or switch back to all categories.
         </EmptyState>
       ) : (
-        <CardGroup
-          columns={3}
-          border="outlined"
-          separated
-          className="grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
-        >
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((tpl) => {
             const generatedCount = tpl.variables.filter((v) => v.generate === 'password').length
             return (
-              <Card
+              <article
                 key={tpl.id}
-                onClick={() => setSelected(tpl)}
-                label={`Deploy ${tpl.name}`}
-                className="bg-card shadow-[var(--shadow-2)]"
+                className="flex flex-col rounded-xl bg-card shadow-[var(--shadow-2)] transition-colors duration-100 hover:bg-surface-2"
               >
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface font-mono text-[12px] font-semibold text-foreground">
-                        {monogram(tpl.name)}
-                      </span>
-                      <div className="min-w-0">
-                        <CardTitle className="truncate text-[15px] font-semibold">
-                          {tpl.name}
-                        </CardTitle>
-                        <div className="text-[12px] text-muted-foreground">{tpl.category}</div>
-                      </div>
+                <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface font-mono text-[12px] font-semibold text-foreground">
+                      {monogram(tpl.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-[14.5px] font-semibold text-foreground">
+                        {tpl.name}
+                      </h2>
+                      <div className="text-[12px] text-muted-foreground">{tpl.category}</div>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-compact"
-                      aria-label={`Open ${tpl.name} website`}
-                      title={tpl.website}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void desktopApi.openExternalUrl(tpl.website)
-                      }}
-                    >
-                      <ExternalLink />
-                    </Button>
                   </div>
-                </CardHeader>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-compact"
+                    aria-label={`Open ${tpl.name} website`}
+                    title={tpl.website}
+                    onClick={() => void desktopApi.openExternalUrl(tpl.website)}
+                  >
+                    <ExternalLink />
+                  </Button>
+                </div>
 
-                <CardContent className="space-y-3">
+                <div className="flex-1 space-y-3 px-4 pb-3.5">
                   <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
                     {tpl.description}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="solid" color="gray" size="compact" className="font-mono">
+                    <Badge variant="solid" color="gray" size="compact" className="font-mono tabular-nums">
                       {tpl.memoryMb} MB
                     </Badge>
                     {tpl.volumes.length > 0 && (
-                      <Badge variant="solid" color="emerald" size="compact">
-                        <HardDrive className="size-3" />
-                        Storage ({tpl.volumes.length})
+                      <Badge variant="solid" color="emerald" size="compact" icon={HardDrive}>
+                        {tpl.volumes.length} {tpl.volumes.length === 1 ? 'volume' : 'volumes'}
                       </Badge>
                     )}
                     {generatedCount > 0 && (
-                      <Badge variant="solid" color="amber" size="compact">
-                        <Sparkles className="size-3" />
+                      <Badge variant="solid" color="amber" size="compact" icon={Sparkles}>
                         Auto-secrets
                       </Badge>
                     )}
                   </div>
-                </CardContent>
+                </div>
 
-                <CardFooter className="mt-auto border-t border-border/70 pt-3">
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/70 px-4 py-2.5">
                   <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">
                     {tpl.image}
                   </span>
                   <Button
                     type="button"
-                    variant="primary"
+                    variant="secondary"
                     size="compact"
                     leadingIcon={Rocket}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setSelected(tpl)
-                    }}
+                    onClick={() => setSelected(tpl)}
                   >
                     Deploy
                   </Button>
-                </CardFooter>
-              </Card>
+                </div>
+              </article>
             )
           })}
-        </CardGroup>
+        </div>
       )}
 
       <DeployTemplateDialog
@@ -267,7 +250,9 @@ function DeployTemplateDialog({
     }
     setVarValues(defaults)
     setError(null)
-  }, [template, projects])
+    // Only reset form state when switching to a different template, not on background projects refetches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template?.id])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()

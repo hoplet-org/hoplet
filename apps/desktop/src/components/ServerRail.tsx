@@ -3,19 +3,11 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { Logo } from '@rig/ui/app/logo'
 import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
-import { accentHex, initials } from '@/lib/format'
+import { accentHex, healthDotClass, healthLabel, initials, MOD_KEY } from '@/lib/format'
 import { useShape } from '@rig/ui/lib/shape-context'
 import { spring } from '@rig/ui/lib/springs'
-import type { ServerHealth, ServerView } from '@/lib/types'
+import type { ServerView } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
-
-const HEALTH_DOT: Record<ServerHealth, string> = {
-  online: 'bg-ok',
-  deploying: 'bg-warn animate-pulse',
-  connecting: 'bg-busy animate-pulse',
-  degraded: 'bg-fail',
-  offline: 'bg-idle',
-}
 
 interface ServerRailProps {
   servers: ServerView[]
@@ -64,23 +56,31 @@ export function ServerRail({
   return (
     <aside
       aria-label="Rig servers"
-      className="flex w-[68px] shrink-0 flex-col items-center border-r border-sidebar-border bg-rail py-3.5 select-none"
+      className="flex w-[60px] shrink-0 flex-col items-center border-r border-sidebar-border bg-rail py-3 select-none"
     >
-      <div className="mb-3.5 flex size-10 items-center justify-center rounded-xl bg-card shadow-[var(--shadow-2)]">
-        <Logo className="size-7" />
+      <div className="mb-3 flex size-9 items-center justify-center rounded-lg">
+        <Logo className="size-6.5" />
       </div>
 
       <TooltipGroup>
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto px-2 py-1 scrollbar-hide">
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto px-2 py-1 scrollbar-hide">
           {servers.map((server, idx) => {
             const active = !appSettingsOpen && server.id === activeId
             const color = accentHex(server.accent)
             const isDropTarget = overId === server.id && dragId !== server.id
+            const statusText = healthLabel(server.health)
+            const tooltipLabel = server.health_error
+              ? `${server.name} · ${statusText} (${server.health_error})`
+              : `${server.name} · ${statusText}`
             return (
               <div
                 key={server.id}
                 draggable
-                onDragStart={() => setDragId(server.id)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', server.id)
+                  e.dataTransfer.effectAllowed = 'move'
+                  setDragId(server.id)
+                }}
                 onDragOver={(e) => {
                   e.preventDefault()
                   if (overId !== server.id) setOverId(server.id)
@@ -102,42 +102,43 @@ export function ServerRail({
                   <motion.span
                     layoutId="server-rail-active-indicator"
                     transition={spring.moderate}
-                    className="absolute -left-2 h-6 w-1 rounded-r-full"
+                    className="absolute -left-2 h-5 w-[3px] rounded-r-full"
                     style={{ backgroundColor: color }}
                   />
                 )}
                 <Tooltip
                   side="right"
-                  content={`${server.name} · ${server.health}`}
-                  shortcut={idx < 9 ? ['Ctrl', String(idx + 1)] : undefined}
+                  content={tooltipLabel}
+                  shortcut={idx < 9 ? [MOD_KEY, String(idx + 1)] : undefined}
                 >
                   <button
                     type="button"
                     onClick={() => onSelect(server.id)}
-                    aria-label={server.name}
+                    aria-label={`${server.name} (${statusText})`}
                     aria-current={active ? 'true' : undefined}
                     className={cn(
-                      'group relative flex size-11 items-center justify-center text-[13px] font-semibold transition-[transform,background-color,box-shadow,color] duration-100 active:scale-95',
+                      'group relative flex size-10 items-center justify-center text-[12.5px] font-semibold tracking-tight transition-[transform,background-color,box-shadow,color] duration-100 active:scale-95',
                       shape.container,
                       active
-                        ? 'text-white shadow-[var(--shadow-3)]'
-                        : 'bg-card text-foreground/85 shadow-[var(--shadow-1)] hover:bg-surface-4 hover:text-foreground',
+                        ? 'text-white shadow-[var(--shadow-2)]'
+                        : 'bg-card/85 text-foreground/80 shadow-[var(--shadow-1)] hover:bg-surface-4 hover:text-foreground',
                       isDropTarget && 'ring-2 ring-primary',
                     )}
                     style={
                       active
                         ? {
                             backgroundColor: color,
-                            boxShadow: `0 0 0 1px ${color}, 0 4px 12px -4px ${color}80`,
+                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.28)`,
                           }
                         : undefined
                     }
                   >
                     <span>{initials(server.name)}</span>
                     <span
+                      aria-hidden="true"
                       className={cn(
-                        'absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-rail',
-                        HEALTH_DOT[server.health],
+                        'absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-rail',
+                        healthDotClass(server.health),
                       )}
                     />
                   </button>
@@ -146,39 +147,39 @@ export function ServerRail({
             )
           })}
 
-          <Tooltip side="right" content="Add Rig Server" shortcut={['Ctrl', 'N']}>
+          <Tooltip side="right" content="Add Rig Server" shortcut={[MOD_KEY, 'N']}>
             <button
               type="button"
               onClick={onAdd}
-              aria-label="Add Rig server"
+              aria-label="Add Rig Server"
               className={cn(
-                'mt-0.5 flex size-11 items-center justify-center border border-dashed border-border text-muted-foreground transition-colors duration-80 hover:border-primary/60 hover:bg-hover hover:text-foreground active:scale-95',
+                'mt-0.5 flex size-10 items-center justify-center border border-dashed border-border text-muted-foreground transition-colors duration-80 hover:border-primary/60 hover:bg-hover hover:text-foreground active:scale-95',
                 shape.container,
               )}
             >
-              <Plus className="size-4.5" strokeWidth={1.75} />
+              <Plus className="size-4" strokeWidth={1.75} />
             </button>
           </Tooltip>
         </div>
 
-        <div className="mt-2 flex w-full flex-col items-center gap-1.5 border-t border-sidebar-border/80 px-2 pt-3">
+        <div className="mt-2 flex w-full flex-col items-center gap-1 border-t border-sidebar-border/80 px-2 pt-2.5">
           <Tooltip
             side="right"
-            content={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            content={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className={cn(
-                'flex size-10 items-center justify-center text-muted-foreground transition-colors duration-80 hover:bg-hover hover:text-foreground',
+                'flex size-9 items-center justify-center text-muted-foreground transition-colors duration-80 hover:bg-hover hover:text-foreground',
                 shape.button,
               )}
             >
               {theme === 'dark' ? (
-                <Sun className="size-4.5" strokeWidth={1.65} />
+                <Sun className="size-4" strokeWidth={1.65} />
               ) : (
-                <Moon className="size-4.5" strokeWidth={1.65} />
+                <Moon className="size-4" strokeWidth={1.65} />
               )}
             </button>
           </Tooltip>
@@ -187,24 +188,24 @@ export function ServerRail({
               <motion.span
                 layoutId="server-rail-active-indicator"
                 transition={spring.moderate}
-                className="absolute -left-2 h-6 w-1 rounded-r-full bg-primary"
+                className="absolute -left-2 h-5 w-[3px] rounded-r-full bg-primary"
               />
             )}
-            <Tooltip side="right" content="App Settings" shortcut={['Ctrl', ',']}>
+            <Tooltip side="right" content="App settings" shortcut={[MOD_KEY, ',']}>
               <button
                 type="button"
                 onClick={onOpenAppSettings}
-                aria-label="App Settings"
+                aria-label="App settings"
                 aria-current={appSettingsOpen ? 'page' : undefined}
                 className={cn(
-                  'flex size-10 items-center justify-center transition-colors duration-80',
+                  'flex size-9 items-center justify-center transition-colors duration-80',
                   shape.button,
                   appSettingsOpen
                     ? 'bg-active text-primary'
                     : 'text-muted-foreground hover:bg-hover hover:text-foreground',
                 )}
               >
-                <Settings className="size-4.5" strokeWidth={appSettingsOpen ? 2 : 1.65} />
+                <Settings className="size-4" strokeWidth={appSettingsOpen ? 2 : 1.65} />
               </button>
             </Tooltip>
           </div>

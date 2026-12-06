@@ -1,13 +1,14 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
+  AlertTriangle,
   BellRing,
   Box,
   ChevronRight,
   Database,
+  ExternalLink,
   FolderGit2,
   HardDriveDownload,
-  LayoutGrid,
-  Plus,
   Radio,
   RefreshCw,
   Rocket,
@@ -21,63 +22,77 @@ import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } f
 import { Button } from '@rig/ui/button'
 import { isBackupReminderDue } from './ServerSnapshotPanel'
 import { UsagePanel } from './UsagePanel'
-import { formatBytes, formatPercent, relativeTime } from '@/lib/format'
+import {
+  domainToUrl,
+  formatBytes,
+  formatPercent,
+  relativeTime,
+  WORKLOAD_STATUS_ORDER,
+} from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
-import type { ServerSnapshot, ServerView } from '@/lib/types'
+import type { Role, ServerSnapshot, ServerView } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
 interface OverviewViewProps {
   server: ServerView
   snapshot: ServerSnapshot | undefined
+  role?: Role
   loading: boolean
   onRefresh: () => void
-  onOpenApp: (appId: string) => void
+  onOpenApps: () => void
+  onOpenApp: (appId: string, tab?: 'deployments' | 'logs') => void
   onDeployApp: () => void
-  onOpenCatalog: () => void
   onOpenBackup: () => void
   onServersChanged: () => void
   onOpenLocalRepos: () => void
-  onOpenDatabases: () => void
+  onOpenDatabases: (dbId?: string) => void
   onCreateDatabase: () => void
-}
-
-const APP_ORDER: Record<string, number> = {
-  failed: 0,
-  crashed: 0,
-  deploying: 1,
-  building: 1,
-  running: 2,
-  stopped: 3,
 }
 
 export function OverviewView({
   server,
   snapshot,
+  role,
   loading,
   onRefresh,
+  onOpenApps,
   onOpenApp,
   onDeployApp,
-  onOpenCatalog,
   onOpenBackup,
   onServersChanged,
   onOpenLocalRepos,
   onOpenDatabases,
   onCreateDatabase,
 }: OverviewViewProps) {
+  const canDeploy = role === 'developer' || role === 'admin' || role === 'owner'
   const [snoozing, setSnoozing] = useState(false)
+  const budgetQuery = useQuery({
+    queryKey: ['desktop', server.id, 'system-budget'],
+    queryFn: () => desktopApi.getSystemBudget(server.id),
+    staleTime: 30_000,
+  })
+  const budget = budgetQuery.data
   const backupDue = isBackupReminderDue(server.backup_reminder)
   const sys = snapshot?.system
   const memPct = sys ? formatPercent(sys.memory_used, sys.memory_total) : 0
   const diskPct = sys ? formatPercent(sys.disk_used, sys.disk_total) : 0
   const cpuPct = sys ? Math.round(sys.cpu_percent) : 0
 
-  const apps = snapshot?.apps ?? []
+  const apps = (snapshot?.apps ?? []).filter((a) => !a.parent_app_id)
   const sortedApps = [...apps].sort(
-    (a, b) => (APP_ORDER[a.status] ?? 4) - (APP_ORDER[b.status] ?? 4) || a.name.localeCompare(b.name),
+    (a, b) =>
+      (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
+      a.name.localeCompare(b.name),
   )
   const appsRunning = apps.filter((a) => a.status === 'running').length
   const dbs = snapshot?.databases ?? []
+  const sortedDbs = [...dbs].sort(
+    (a, b) =>
+      (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
+      a.name.localeCompare(b.name),
+  )
   const dbsRunning = dbs.filter((d) => d.status === 'running').length
+  const recentEvents = snapshot?.recent_events ?? []
 
   return (
     <Page
@@ -99,18 +114,16 @@ export function OverviewView({
       }
       actions={
         <>
-          <Button type="button" variant="primary" leadingIcon={Rocket} onClick={onDeployApp}>
-            Deploy App
-          </Button>
-          <Button type="button" variant="tertiary" leadingIcon={LayoutGrid} onClick={onOpenCatalog}>
-            Catalog
-          </Button>
-          <Button type="button" variant="tertiary" leadingIcon={FolderGit2} onClick={onOpenLocalRepos}>
-            Local Repos
-          </Button>
-          <Button type="button" variant="tertiary" leadingIcon={Database} onClick={onCreateDatabase}>
-            New Database
-          </Button>
+          {canDeploy && apps.length > 0 && (
+            <Button type="button" variant="primary" leadingIcon={Rocket} onClick={onDeployApp}>
+              Deploy App
+            </Button>
+          )}
+          {canDeploy && (
+            <Button type="button" variant="tertiary" leadingIcon={Database} onClick={onCreateDatabase}>
+              New Database
+            </Button>
+          )}
           <Button
             type="button"
             variant="tertiary"
@@ -129,12 +142,12 @@ export function OverviewView({
         <Banner status="warning" contrast="high">
           <BannerTitle className="flex items-center gap-2">
             <BellRing className="size-4" />
-            Scheduled snapshot backup due for {server.name}
+            Snapshot backup due for {server.name}
           </BannerTitle>
           <BannerDescription>
             {server.backup_reminder.last_snapshot_at
-              ? `Last downloaded ${relativeTime(server.backup_reminder.last_snapshot_at)} (reminder every ${server.backup_reminder.interval_days}d).`
-              : `No snapshot downloaded yet (reminder every ${server.backup_reminder.interval_days}d).`}
+              ? `Last downloaded ${relativeTime(server.backup_reminder.last_snapshot_at)} (every ${server.backup_reminder.interval_days}d).`
+              : `No snapshot downloaded yet (every ${server.backup_reminder.interval_days}d).`}
           </BannerDescription>
           <BannerActions>
             <BannerAction onClick={onOpenBackup}>
@@ -161,10 +174,10 @@ export function OverviewView({
           </BannerActions>
         </Banner>
       )}
-      {snapshot?.from_cache && (
+      {!loading && snapshot?.from_cache && server.health !== 'offline' && (
         <Banner status="warning" contrast="high">
           <BannerDescription>
-            Showing cached read-only snapshot while connecting to {server.name}.
+            Showing cached read-only snapshot — {server.name} could not be reached.
           </BannerDescription>
         </Banner>
       )}
@@ -173,13 +186,13 @@ export function OverviewView({
         <Banner role="alert" status="error" contrast="high">
           <BannerDescription>
             {!sys.engine
-              ? 'Rig cannot reach the container engine. Check that Docker or Podman is running on this host.'
-              : 'Rig cannot reach Caddy, so domains are not being routed. Apps keep running until Caddy recovers.'}
+              ? 'Container engine unreachable. Check that Docker or Podman is running on this host.'
+              : 'Caddy proxy unreachable — domains are not routing until Caddy recovers.'}
           </BannerDescription>
         </Banner>
       )}
 
-      {/* Unified Host Telemetry Strip (matches Rig web dashboard) */}
+      {/* Unified Host Telemetry Strip */}
       <dl className="grid overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)] sm:grid-cols-2 lg:grid-cols-4 [&>div]:border-b [&>div]:border-border/80 [&>div]:sm:border-r lg:[&>div]:border-b-0 lg:[&>div:last-child]:border-r-0">
         <Gauge
           label="CPU"
@@ -211,43 +224,69 @@ export function OverviewView({
             {sys?.proxy_ready ? 'Caddy serving' : 'Offline'}
           </Health>
           <Health tone={appsRunning > 0 ? 'ok' : 'idle'} label="Workloads">
-            {sys ? `${sys.apps_running}/${sys.apps_total} apps · ${dbs.length} DBs` : '—'}
+            <span className="tabular-nums">
+              {sys ? `${sys.apps_running}/${sys.apps_total} apps · ${dbs.length} DBs` : '—'}
+            </span>
           </Health>
         </div>
       </dl>
 
-      {/* Historical Host Metrics (1h / 6h / 24h) */}
-      <UsagePanel serverId={server.id} target={{ kind: 'host' }} title="Host Usage" />
+      {budget && budget.status !== 'ok' && (
+        <Banner
+          role="alert"
+          status={budget.status === 'error' ? 'error' : 'warning'}
+          contrast="high"
+        >
+          <BannerTitle>
+            {budget.status === 'error' ? 'Memory allocation exceeded' : 'High memory allocation'}{' '}
+            <span className="font-mono text-[12px] font-normal tabular-nums">
+              ({(budget.overcommit_ratio ?? 0).toFixed(2)}x · {formatBytes(budget.guaranteed_high_bytes ?? 0)} /{' '}
+              {formatBytes(budget.available_bytes ?? 0)})
+            </span>
+          </BannerTitle>
+          <BannerDescription>
+            {budget.errors?.[0] ??
+              budget.warnings?.[0] ??
+              'Configured container memory limits exceed available host RAM.'}
+          </BannerDescription>
+        </Banner>
+      )}
 
-      {/* Apps + Live Event Feed */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Panel
-          title={
-            <>
-              <Activity className="size-4 text-primary" />
-              Applications
-            </>
-          }
-          description={`${appsRunning}/${apps.length} running · ${snapshot?.projects.length ?? 0} projects`}
-          actions={
+      {/* Apps — full-width scannable list */}
+      <Panel
+        title={
+          <>
+            <Activity className="size-4 text-primary" />
+            Apps
+          </>
+        }
+        description={
+          <span className="tabular-nums">
+            {appsRunning}/{apps.length} running · {snapshot?.projects.length ?? 0}{' '}
+            {(snapshot?.projects.length ?? 0) === 1 ? 'project' : 'projects'}
+          </span>
+        }
+        actions={
+          apps.length > 0 ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="compact"
-              leadingIcon={Plus}
-              onClick={onDeployApp}
+              trailingIcon={ChevronRight}
+              onClick={onOpenApps}
             >
-              Deploy
+              View all
             </Button>
-          }
-          flush={sortedApps.length > 0}
-          className="lg:col-span-2"
-        >
-          {sortedApps.length === 0 ? (
-            <EmptyState
-              icon={Box}
-              title="No applications deployed yet"
-              action={
+          ) : undefined
+        }
+        flush={sortedApps.length > 0}
+      >
+        {sortedApps.length === 0 ? (
+          <EmptyState
+            icon={Box}
+            title="No apps deployed"
+            action={
+              canDeploy ? (
                 <>
                   <Button type="button" variant="primary" leadingIcon={Rocket} onClick={onDeployApp}>
                     Deploy App
@@ -258,139 +297,206 @@ export function OverviewView({
                     leadingIcon={FolderGit2}
                     onClick={onOpenLocalRepos}
                   >
-                    Browse Local Repos
+                    Local Repos
                   </Button>
                 </>
-              }
-            >
-              Deploy a local repository from this machine, a Docker image, or a Git URL.
-            </EmptyState>
-          ) : (
-            <ul className="divide-y divide-border/80">
-              {sortedApps.map((app) => (
-                <li key={app.id}>
+              ) : undefined
+            }
+          >
+            {canDeploy
+              ? 'Deploy a local folder, GitHub repository, or container image.'
+              : 'Ask a developer or admin to deploy an application.'}
+          </EmptyState>
+        ) : (
+          <ul className="divide-y divide-border/80">
+            {sortedApps.map((app) => {
+              const primaryDomain = app.domains[0]
+              const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
+              return (
+                <li key={app.id} className="group flex items-center gap-2 pr-3 transition-colors duration-80 hover:bg-hover">
                   <button
                     type="button"
                     onClick={() => onOpenApp(app.id)}
-                    className="group flex w-full items-center gap-4 px-5 py-3 text-left text-[14px] transition-colors duration-80 outline-none hover:bg-hover focus-visible:bg-hover"
+                    className="flex min-w-0 flex-1 items-center gap-4 py-3 pl-5 pr-2 text-left text-[14px] outline-none focus-visible:bg-hover"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="truncate">
-                        <span className="font-medium text-foreground">{app.name}</span>
-                        <span className="text-muted-foreground"> · {app.project_name}</span>
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="truncate font-medium text-foreground">{app.name}</span>
+                        <span className="shrink-0 text-[13px] text-muted-foreground">
+                          · {app.project_name}
+                        </span>
+                        {app.last_crash?.reason && (
+                          <AlertTriangle
+                            className="size-3.5 shrink-0 text-fail"
+                            aria-label={app.last_crash.reason}
+                          />
+                        )}
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
-                        {app.source_kind} · port {app.port}
+                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
+                        {app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}
+                        {!isSpa ? ` · :${app.port}` : ' · static'}
                         {app.git_branch ? ` · ${app.git_branch}` : ''}
-                        {app.domains[0] ? ` · ${app.domains[0]}` : ''}
+                        {primaryDomain ? ` · ${primaryDomain}` : ''}
                       </div>
                     </div>
-                    <Status tone={statusTone(app.status)} className="shrink-0">
-                      {app.status}
+                    <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} className="shrink-0">
+                      {app.sleeping ? 'sleeping' : app.status}
                     </Status>
-                    <ChevronRight
-                      className="size-4 shrink-0 text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground"
-                      aria-hidden="true"
-                    />
+                  </button>
+                  {primaryDomain && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-compact"
+                      aria-label={`Open ${primaryDomain}`}
+                      title={`Open ${domainToUrl(primaryDomain)}`}
+                      onClick={() => void desktopApi.openExternalUrl(domainToUrl(primaryDomain))}
+                      className="shrink-0 text-muted-foreground hover:text-primary"
+                    >
+                      <ExternalLink />
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    onClick={() => onOpenApp(app.id)}
+                    className="shrink-0 p-1 text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground"
+                  >
+                    <ChevronRight className="size-4" />
                   </button>
                 </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+              )
+            })}
+          </ul>
+        )}
+      </Panel>
 
+      {/* Databases quick summary — uniform flush list (zero nested cards or orphan grid cells) */}
+      {sortedDbs.length > 0 && (
         <Panel
           title={
             <>
-              <Radio className="size-4 text-primary" />
-              Live Event Feed
+              <Database className="size-4 text-busy" />
+              Databases
             </>
           }
-          description="Real-time SSE stream"
+          description={
+            <span className="tabular-nums">
+              {dbsRunning}/{sortedDbs.length} running
+            </span>
+          }
           actions={
-            <Badge variant="dot" color="emerald" size="compact" className="font-mono">
-              /events
-            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              trailingIcon={ChevronRight}
+              onClick={() => onOpenDatabases()}
+            >
+              Manage
+            </Button>
           }
           flush
         >
-          <div className="max-h-96 divide-y divide-border/80 overflow-y-auto">
-            {(snapshot?.recent_events ?? []).length === 0 ? (
-              <div className="px-5 py-10 text-center text-[13.5px] leading-relaxed text-muted-foreground">
-                Connected to live event stream. Deploys, crashes, and alerts appear here in real
-                time.
-              </div>
-            ) : (
-              [...(snapshot?.recent_events ?? [])].reverse().map((ev) => (
-                <div key={ev.id} className="px-5 py-3 text-[13.5px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-foreground">{ev.title}</span>
+          <ul className="divide-y divide-border/80">
+            {sortedDbs.map((db) => (
+              <li key={db.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenDatabases(db.id)}
+                  className="group flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition-colors duration-80 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 truncate">
+                      <span className="truncate text-[14px] font-medium text-foreground">
+                        {db.name}
+                      </span>
+                      <span className="shrink-0 text-[13px] text-muted-foreground">
+                        · {db.project_name}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
+                      {db.engine} {db.version} · :{db.port}
+                      {db.db_name ? ` / ${db.db_name}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <Status tone={statusTone(db.status)} size="compact">
+                      {db.status}
+                    </Status>
+                    <ChevronRight className="size-4 text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
+      {/* Historical Host Metrics (1h / 6h / 24h) */}
+      <UsagePanel serverId={server.id} target={{ kind: 'host' }} title="Host Usage" />
+
+      {/* Recent Activity — full-width compact feed (no stretched side column) */}
+      <Panel
+        title={
+          <>
+            <Radio className="size-4 text-primary" />
+            Recent Activity
+          </>
+        }
+        description={
+          recentEvents.length > 0 ? (
+            <span className="tabular-nums">
+              {recentEvents.length} {recentEvents.length === 1 ? 'event' : 'events'}
+            </span>
+          ) : undefined
+        }
+        flush
+      >
+        {recentEvents.length === 0 ? (
+          <div className="px-5 py-4 text-[13px] text-muted-foreground">
+            No recent server events.
+          </div>
+        ) : (
+          <div className="max-h-72 divide-y divide-border/80 overflow-y-auto">
+            {[...recentEvents].reverse().map((ev) => {
+              const clickable = Boolean(ev.app_id)
+              const content = (
+                <>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="min-w-0 truncate font-medium text-foreground">{ev.title}</span>
                     <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
                       {relativeTime(ev.at)}
                     </span>
                   </div>
                   {ev.detail && (
-                    <p className="mt-1 line-clamp-2 text-[12.5px] text-muted-foreground">
+                    <p className="mt-0.5 truncate text-[12.5px] text-muted-foreground">
                       {ev.detail}
                     </p>
                   )}
-                  <Badge variant="solid" color="gray" size="compact" className="mt-2 font-mono">
-                    {ev.kind}
-                  </Badge>
+                </>
+              )
+              return clickable ? (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() =>
+                    onOpenApp(ev.app_id!, ev.kind.startsWith('app.') ? 'logs' : 'deployments')
+                  }
+                  className="block w-full px-5 py-3 text-left text-[13.5px] transition-colors hover:bg-hover"
+                >
+                  {content}
+                </button>
+              ) : (
+                <div key={ev.id} className="px-5 py-3 text-[13.5px]">
+                  {content}
                 </div>
-              ))
-            )}
+              )
+            })}
           </div>
-        </Panel>
-      </div>
-
-      {/* Databases quick summary */}
-      {dbs.length > 0 && (
-        <Panel
-          title={
-            <>
-              <Database className="size-4 text-busy" />
-              Managed Databases
-            </>
-          }
-          description={`${dbsRunning}/${dbs.length} running`}
-          actions={
-            <Button
-              type="button"
-              variant="secondary"
-              size="compact"
-              leadingIcon={Plus}
-              onClick={onCreateDatabase}
-            >
-              New Database
-            </Button>
-          }
-        >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {dbs.map((db) => (
-              <button
-                key={db.id}
-                type="button"
-                onClick={onOpenDatabases}
-                className="group flex items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface/60 px-4 py-3 text-left transition-colors duration-80 hover:bg-hover"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-[14px] font-medium text-foreground">{db.name}</div>
-                  <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
-                    {db.engine} {db.version} · :{db.port}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Status tone={statusTone(db.status)} size="compact">
-                    {db.status}
-                  </Status>
-                  <ChevronRight className="size-3.5 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                </div>
-              </button>
-            ))}
-          </div>
-        </Panel>
-      )}
+        )}
+      </Panel>
     </Page>
   )
 }
@@ -411,22 +517,31 @@ function Gauge({
     <div className="flex flex-col gap-2 px-5 py-4">
       <dt className="text-[13px] font-medium text-muted-foreground">{label}</dt>
       <dd className="flex flex-col gap-2.5">
-        <span className="flex items-baseline gap-2.5">
-          <span className="font-mono text-[26px] leading-none font-semibold tracking-tight text-foreground tabular-nums">
-            {ready ? `${used}%` : '—'}
+        {ready ? (
+          <span className="flex items-baseline gap-2.5">
+            <span className="font-mono text-[26px] leading-none font-semibold tracking-tight text-foreground tabular-nums">
+              {used}%
+            </span>
+            <span className="truncate text-[12.5px] text-muted-foreground tabular-nums">
+              {detail}
+            </span>
           </span>
-          <span className="truncate text-[12.5px] text-muted-foreground">{ready ? detail : 'Loading…'}</span>
-        </span>
+        ) : (
+          <span className="flex items-baseline gap-2.5">
+            <span className="h-[26px] w-14 animate-pulse rounded bg-muted" />
+            <span className="h-3.5 w-20 animate-pulse rounded bg-muted/70" />
+          </span>
+        )}
         <span
           role="meter"
           aria-label={`${label} in use`}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={used}
+          aria-valuenow={ready ? used : 0}
           className="h-1.5 overflow-hidden rounded-full bg-muted"
         >
           <span
-            className={cn('block h-full rounded-full transition-[width] duration-500', tone)}
+            className={cn('block h-full rounded-full transition-[width] duration-300', tone)}
             style={{ width: `${ready ? Math.min(100, Math.max(used, 2)) : 0}%` }}
           />
         </span>

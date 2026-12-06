@@ -1,16 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   Box,
+  ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
+  FileCode2,
   FolderGit2,
   FolderPlus,
   GitBranch,
   Globe,
   HardDrive,
   KeyRound,
+  Layers,
   Pencil,
   Play,
   Plus,
@@ -28,19 +33,23 @@ import {
   Webhook,
   X,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { EnvDiffPanel } from './EnvDiffPanel'
+import { LocalBuildLogPanel } from './LocalBuildLogPanel'
 import { LocalGitPanel } from './LocalGitPanel'
 import { LogStreamView } from './LogStreamView'
+import { PreviewsPanel } from './PreviewsPanel'
 import { DeleteProjectDialog, EditProjectDialog } from './ProjectDialogs'
+import { SearchInput } from './SearchInput'
+import { SkeletonRows } from './SkeletonRows'
 import { UsagePanel } from './UsagePanel'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
-import { Card, CardContent, CardFooter, CardGroup, CardHeader, CardTitle } from '@rig/ui/card'
+import { Checkbox } from '@rig/ui/checkbox'
 import {
   Combobox,
   ComboboxContent,
@@ -53,53 +62,113 @@ import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { relativeTime } from '@/lib/format'
+import {
+  domainToUrl,
+  formatBytes,
+  formatElapsed,
+  relativeTime,
+  WORKLOAD_STATUS_ORDER,
+} from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
-import type { App, AppWebhook, Database, Project } from '@/lib/types'
+import {
+  stageLabel,
+  useAppLocalBuildJobs,
+  type LocalDeployTargetKind,
+} from '@/lib/localBuilds'
+import type {
+  App,
+  AppWebhook,
+  BuildType,
+  ComposeServiceStatus,
+  Database,
+  Project,
+  Role,
+} from '@/lib/types'
+import { cn } from '@rig/ui/lib/utils'
+
+const BUILD_TYPE_OPTIONS: { id: BuildType; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto-detect', hint: 'Dockerfile if present, else Railpack' },
+  { id: 'dockerfile', label: 'Dockerfile', hint: 'Build from a Dockerfile path' },
+  { id: 'compose', label: 'Docker Compose', hint: 'Multi-service compose stack' },
+  { id: 'railpack', label: 'Railpack', hint: 'Zero-config buildpacks' },
+  { id: 'spa', label: 'Static / SPA', hint: 'Serve static bundle via Caddy' },
+]
+
+function buildTypeLabel(bt?: BuildType) {
+  switch (bt) {
+    case 'dockerfile':
+      return 'Dockerfile'
+    case 'compose':
+      return 'Compose'
+    case 'railpack':
+      return 'Railpack'
+    case 'spa':
+      return 'Static / SPA'
+    default:
+      return null
+  }
+}
 
 const TerminalTabs = lazy(() =>
   import('./TerminalTabs').then((m) => ({ default: m.TerminalTabs })),
 )
 
 export type AppDetailTab =
+  | 'services'
   | 'deployments'
   | 'metrics'
   | 'logs'
   | 'env'
   | 'local-git'
   | 'domains'
+  | 'previews'
   | 'terminal'
   | 'settings'
 
 interface AppsViewProps {
   serverId: string
   serverUrl: string
+  role?: Role
   projects: Project[]
   apps: App[]
   databases: Database[]
   selectedAppId: string | null
   activeTab: AppDetailTab
+  autoOpenTerminal?: boolean
+  onConsumeAutoOpenTerminal?: () => void
   onSelectApp: (id: string | null) => void
   onSelectTab: (tab: AppDetailTab) => void
   onRefreshServer: () => void
   onDeployNew: () => void
 }
 
+const SLEEP_OPTIONS = [
+  { value: '0', label: 'Never sleep' },
+  { value: '300', label: 'After 5m idle' },
+  { value: '900', label: 'After 15m idle' },
+  { value: '1800', label: 'After 30m idle' },
+  { value: '3600', label: 'After 1h idle' },
+]
+
 export function AppsView({
   serverId,
   serverUrl,
+  role,
   projects,
   apps,
   databases,
   selectedAppId,
   activeTab,
+  autoOpenTerminal = false,
+  onConsumeAutoOpenTerminal,
   onSelectApp,
   onSelectTab,
   onRefreshServer,
   onDeployNew,
 }: AppsViewProps) {
+  const canDeploy = role === 'developer' || role === 'admin' || role === 'owner'
+  const canAdmin = role === 'admin' || role === 'owner'
   const [projectFilter, setProjectFilter] = useState<string>('all')
   const [appSearch, setAppSearch] = useState('')
   const [newProjectOpen, setNewProjectOpen] = useState(false)
@@ -113,41 +182,93 @@ export function AppsView({
     title: string
     description: string
     target?: string
+    requireTypedTarget?: boolean
     confirmLabel: string
     tone: 'danger' | 'warning'
     action: () => Promise<void>
   } | null>(null)
 
   const [newDomainHost, setNewDomainHost] = useState('')
+  const [newDomainPath, setNewDomainPath] = useState('/')
+  const [newDomainStripPath, setNewDomainStripPath] = useState(false)
+  const [newDomainInternalPath, setNewDomainInternalPath] = useState('')
+  const [newDomainContainerPort, setNewDomainContainerPort] = useState('')
+  const [newDomainService, setNewDomainService] = useState('')
+  const [newDomainListenerPort, setNewDomainListenerPort] = useState('')
+  const [showAdvancedDomain, setShowAdvancedDomain] = useState(false)
   const [newDomainTls, setNewDomainTls] = useState('auto')
   const [newDomainAccess, setNewDomainAccess] = useState('public')
+  const [composeLogService, setComposeLogService] = useState<string>('all')
+  const [composeTermService, setComposeTermService] = useState<string | null>(null)
+  const [showComposeFile, setShowComposeFile] = useState(false)
+  const [busyServiceKey, setBusyServiceKey] = useState<string | null>(null)
   const [busyActionId, setBusyActionId] = useState<string | null>(null)
   const [inspectDeployId, setInspectDeployId] = useState<string | null>(null)
+  const [localDeployTarget, setLocalDeployTarget] = useState<LocalDeployTargetKind>('main')
   const qc = useQueryClient()
+
+  const { runningJob: activeLocalBuild, latestJob: latestLocalBuild } = useAppLocalBuildJobs(
+    serverId,
+    selectedAppId ?? '',
+  )
 
   const detailQuery = useQuery({
     queryKey: ['desktop', serverId, 'app', selectedAppId],
     queryFn: () => desktopApi.getAppDetail(serverId, selectedAppId!),
     enabled: Boolean(selectedAppId),
+    refetchInterval: (query) => {
+      const deps = query.state.data?.deployments ?? []
+      const anyActive = deps.some(
+        (d) => d.status === 'queued' || d.status === 'building' || d.status === 'deploying',
+      )
+      return anyActive ? 4_000 : false
+    },
   })
 
   const detail = detailQuery.data
   const selectedApp = detail?.app ?? apps.find((a) => a.id === selectedAppId)
+  const isSelectedCompose = selectedApp?.build_type === 'compose'
+
+  const composeServicesQuery = useQuery({
+    queryKey: ['desktop', serverId, 'app', selectedAppId, 'compose-services'],
+    queryFn: () => desktopApi.listComposeServices(serverId, selectedAppId!),
+    enabled: Boolean(selectedAppId && isSelectedCompose),
+    refetchInterval: activeTab === 'services' ? 5_000 : false,
+  })
+
+  const composeFileQuery = useQuery({
+    queryKey: ['desktop', serverId, 'app', selectedAppId, 'compose-file'],
+    queryFn: () => desktopApi.getComposeFile(serverId, selectedAppId!),
+    enabled: Boolean(selectedAppId && isSelectedCompose && showComposeFile),
+    retry: false,
+  })
   const [editName, setEditName] = useState('')
   const [editImage, setEditImage] = useState('')
   const [editGitUrl, setEditGitUrl] = useState('')
   const [editGitBranch, setEditGitBranch] = useState('')
+  const [editBuildType, setEditBuildType] = useState<BuildType>('auto')
   const [editDockerfile, setEditDockerfile] = useState('')
+  const [editComposePath, setEditComposePath] = useState('docker-compose.yml')
+  const [editComposeService, setEditComposeService] = useState('')
+  const [editStaticOutput, setEditStaticOutput] = useState('dist')
+  const [editSpaFallback, setEditSpaFallback] = useState(true)
+  const [editBuildCmd, setEditBuildCmd] = useState('')
+  const [editStartCmd, setEditStartCmd] = useState('')
+  const [editReleaseCmd, setEditReleaseCmd] = useState('')
+  const [editSleepSecs, setEditSleepSecs] = useState('0')
   const [editPort, setEditPort] = useState(3000)
-  const [editMemoryMb, setEditMemoryMb] = useState(512)
+  const [editMemoryMb, setEditMemoryMb] = useState('')
   const [editCpuCores, setEditCpuCores] = useState('')
   const [editVolumes, setEditVolumes] = useState<string[]>([])
   const [newVolumePath, setNewVolumePath] = useState('')
   const [editHealthPath, setEditHealthPath] = useState('')
   const [editAutoDeploy, setEditAutoDeploy] = useState(false)
+  const [settingsDirty, setSettingsDirty] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [webhook, setWebhook] = useState<AppWebhook | null>(null)
   const [webhookLoading, setWebhookLoading] = useState(false)
+  const [autoOpenTermSession, setAutoOpenTermSession] = useState(false)
+  const hydratedAppIdRef = useRef<string | null>(null)
 
   const parsedGithubRepo = useMemo(() => {
     const raw = (editGitUrl || selectedApp?.git_url || '').trim()
@@ -181,27 +302,95 @@ export function AppsView({
   useEffect(() => {
     setInspectDeployId(null)
     setWebhook(null)
+    setLocalDeployTarget('main')
+    setSettingsDirty(false)
+    setComposeLogService('all')
+    setComposeTermService(null)
+    setShowComposeFile(false)
+    setNewDomainHost('')
+    setNewDomainPath('/')
+    setNewDomainStripPath(false)
+    setNewDomainInternalPath('')
+    setNewDomainContainerPort('')
+    setNewDomainService('')
+    setNewDomainListenerPort('')
+    setShowAdvancedDomain(false)
+    hydratedAppIdRef.current = null
   }, [selectedAppId])
 
   useEffect(() => {
     if (!selectedApp) return
-    setEditName(selectedApp.name)
-    setEditImage(selectedApp.image ?? '')
-    setEditGitUrl(selectedApp.git_url ?? '')
-    setEditGitBranch(selectedApp.git_branch ?? '')
-    setEditDockerfile(selectedApp.dockerfile_path ?? '')
-    setEditPort(selectedApp.port)
-    setEditMemoryMb(selectedApp.memory_mb ?? 512)
+    if (isSelectedCompose) {
+      const svcs = composeServicesQuery.data ?? []
+      if (!newDomainService && svcs.length > 0) {
+        const primary = svcs.find((s) => s.is_primary) ?? svcs[0]
+        setNewDomainService(primary.name)
+        if (!newDomainContainerPort) {
+          setNewDomainContainerPort(String(primary.ports?.[0] ?? selectedApp.port))
+        }
+      }
+    } else if (!newDomainContainerPort) {
+      setNewDomainContainerPort(String(selectedApp.port))
+    }
+  }, [composeServicesQuery.data, isSelectedCompose, newDomainContainerPort, newDomainService, selectedApp])
+
+  useEffect(() => {
+    if (autoOpenTerminal && activeTab === 'terminal') {
+      setAutoOpenTermSession(true)
+      onConsumeAutoOpenTerminal?.()
+    } else if (activeTab !== 'terminal') {
+      setAutoOpenTermSession(false)
+    }
+  }, [activeTab, autoOpenTerminal, onConsumeAutoOpenTerminal])
+
+  useEffect(() => {
+    if (!selectedApp) return
+    const hideLocalAndPreviews =
+      selectedApp.source_kind === 'image' || Boolean(selectedApp.parent_app_id)
+    if (hideLocalAndPreviews && (activeTab === 'local-git' || activeTab === 'previews')) {
+      onSelectTab(selectedApp.build_type === 'compose' ? 'services' : 'deployments')
+    } else if (selectedApp.build_type !== 'compose' && activeTab === 'services') {
+      onSelectTab('deployments')
+    } else if (selectedApp.build_type === 'spa' && activeTab === 'terminal') {
+      onSelectTab('deployments')
+    }
+  }, [selectedApp, activeTab, onSelectTab])
+
+  function hydrateSettingsForm(app: App) {
+    setEditName(app.name)
+    setEditImage(app.image ?? '')
+    setEditGitUrl(app.git_url ?? '')
+    setEditGitBranch(app.git_branch ?? '')
+    setEditBuildType(app.build_type ?? (app.service_kind === 'static' ? 'spa' : 'auto'))
+    setEditDockerfile(app.dockerfile_path ?? '')
+    setEditComposePath(app.compose_path ?? 'docker-compose.yml')
+    setEditComposeService(app.compose_service ?? '')
+    setEditStaticOutput(app.static_site?.output ?? 'dist')
+    setEditSpaFallback(app.static_site?.spa ?? true)
+    setEditBuildCmd(app.build_cmd ?? '')
+    setEditStartCmd(app.start_cmd ?? '')
+    setEditReleaseCmd(app.release_cmd ?? '')
+    setEditSleepSecs(String(app.sleep_after_secs ?? 0))
+    setEditPort(app.port)
+    setEditMemoryMb(app.memory_mb ? String(app.memory_mb) : '')
     setEditCpuCores(
-      selectedApp.cpu_millis && selectedApp.cpu_millis > 0
-        ? String(selectedApp.cpu_millis / 1000)
-        : '',
+      app.cpu_millis && app.cpu_millis > 0 ? String(app.cpu_millis / 1000) : '',
     )
-    setEditVolumes(selectedApp.volumes ?? [])
+    setEditVolumes(app.volumes ?? [])
     setNewVolumePath('')
-    setEditHealthPath(selectedApp.health_path ?? '')
-    setEditAutoDeploy(selectedApp.auto_deploy)
-  }, [selectedApp])
+    setEditHealthPath(app.health_path ?? '')
+    setEditAutoDeploy(app.auto_deploy)
+    setSettingsDirty(false)
+    hydratedAppIdRef.current = app.id
+  }
+
+  useEffect(() => {
+    if (!selectedApp) return
+    // Only re-hydrate when switching apps or when the form has no unsaved local edits.
+    if (hydratedAppIdRef.current !== selectedApp.id || !settingsDirty) {
+      hydrateSettingsForm(selectedApp)
+    }
+  }, [selectedApp, settingsDirty])
 
   async function runAction(
     appId: string,
@@ -210,8 +399,21 @@ export function AppsView({
   ) {
     setBusyActionId(`${appId}:${action}`)
     try {
-      await desktopApi.appAction(serverId, appId, action)
-      toast.success(`Triggered ${action} on ${appName}`)
+      const result = await desktopApi.appAction(serverId, appId, action)
+      if (action === 'deploy' && result && 'id' in result && appId === selectedAppId) {
+        const depId = result.id
+        toast.success(`Triggered deploy on ${appName}`, {
+          action: {
+            label: 'Build Logs',
+            onClick: () => {
+              onSelectTab('deployments')
+              setInspectDeployId(depId)
+            },
+          },
+        })
+      } else {
+        toast.success(`Triggered ${action} on ${appName}`)
+      }
       void qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', appId] })
       onRefreshServer()
     } catch (e) {
@@ -239,23 +441,93 @@ export function AppsView({
     }
   }
 
+  const selectedProject = useMemo(
+    () => (projectFilter === 'all' ? null : projects.find((p) => p.id === projectFilter) ?? null),
+    [projectFilter, projects],
+  )
+
+  const primaryApps = useMemo(() => apps.filter((a) => !a.parent_app_id), [apps])
+  const runningPrimaryCount = useMemo(
+    () => primaryApps.filter((a) => a.status === 'running').length,
+    [primaryApps],
+  )
+  const query = appSearch.trim().toLowerCase()
+  const filteredApps = useMemo(() => {
+    const list = primaryApps.filter((a) => {
+      if (projectFilter !== 'all' && a.project_id !== projectFilter) return false
+      if (!query) return true
+      return (
+        a.name.toLowerCase().includes(query) ||
+        a.project_name.toLowerCase().includes(query) ||
+        a.source_kind.toLowerCase().includes(query) ||
+        a.domains.some((d) => d.toLowerCase().includes(query))
+      )
+    })
+    return [...list].sort(
+      (a, b) =>
+        (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
+        a.name.localeCompare(b.name),
+    )
+  }, [primaryApps, projectFilter, query])
+
   if (selectedAppId) {
     const app = selectedApp
 
     async function handleAddDomain(e: FormEvent) {
       e.preventDefault()
       if (!selectedAppId || !newDomainHost.trim()) return
+      const cleanPath = newDomainPath.trim() || '/'
+      const parsedContainerPort = newDomainContainerPort.trim()
+        ? Number(newDomainContainerPort.trim())
+        : null
+      const parsedListenerPort = newDomainListenerPort.trim()
+        ? Number(newDomainListenerPort.trim())
+        : null
       try {
         await desktopApi.addDomain(serverId, selectedAppId, {
           host: newDomainHost.trim(),
           tls_mode: newDomainTls,
           access: newDomainAccess,
+          port: parsedListenerPort && Number.isFinite(parsedListenerPort) ? parsedListenerPort : null,
+          path: cleanPath,
+          strip_path: newDomainStripPath,
+          internal_path: newDomainInternalPath.trim() || null,
+          container_port:
+            parsedContainerPort && Number.isFinite(parsedContainerPort)
+              ? parsedContainerPort
+              : null,
+          service_name: isSelectedCompose ? newDomainService.trim() || null : null,
         })
         setNewDomainHost('')
+        setNewDomainPath('/')
+        setNewDomainStripPath(false)
+        setNewDomainInternalPath('')
+        setNewDomainListenerPort('')
         toast.success('Domain added')
         void qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', selectedAppId] })
       } catch (err) {
         toast.error(String(err))
+      }
+    }
+
+    async function handleComposeServiceAction(
+      serviceName: string,
+      action: 'start' | 'stop' | 'restart',
+    ) {
+      if (!selectedAppId) return
+      setBusyServiceKey(`${serviceName}:${action}`)
+      try {
+        await desktopApi.composeServiceAction(serverId, selectedAppId, serviceName, action)
+        toast.success(
+          `${action === 'start' ? 'Started' : action === 'stop' ? 'Stopped' : 'Restarted'} service "${serviceName}"`,
+        )
+        void composeServicesQuery.refetch()
+        void detailQuery.refetch()
+        onRefreshServer()
+      } catch (err) {
+        toast.error(String(err))
+      } finally {
+        setBusyServiceKey(null)
       }
     }
 
@@ -272,19 +544,56 @@ export function AppsView({
               ? Math.round(cpuNum * 1000)
               : undefined
 
+        const memTrimmed = editMemoryMb.trim()
+        const memNum = memTrimmed ? Number(memTrimmed) : 0
+        const memoryMb =
+          memTrimmed === ''
+            ? 0
+            : Number.isFinite(memNum) && memNum > 0
+              ? Math.round(memNum)
+              : undefined
+
+        const sleepSecs = Number(editSleepSecs)
+        const isSpa = app.source_kind !== 'image' && editBuildType === 'spa'
+        const isCompose = app.source_kind !== 'image' && editBuildType === 'compose'
         await desktopApi.updateApp(serverId, selectedAppId, {
           name: editName.trim() || undefined,
+          build_type: app.source_kind !== 'image' ? editBuildType : undefined,
+          service_kind: app.source_kind !== 'image' ? (isSpa ? 'static' : 'server') : undefined,
           image: app.source_kind === 'image' ? editImage.trim() || undefined : undefined,
           git_url: app.source_kind === 'git' ? editGitUrl.trim() || undefined : undefined,
-          git_branch: app.source_kind === 'git' ? editGitBranch.trim() || undefined : undefined,
-          dockerfile_path: app.source_kind !== 'image' ? editDockerfile.trim() : undefined,
-          port: Number(editPort) || app.port,
-          memory_mb: Number(editMemoryMb) || undefined,
-          cpu_millis: cpuMillis,
-          health_path: editHealthPath.trim(),
-          auto_deploy: editAutoDeploy,
-          volumes: editVolumes,
+          git_branch: app.source_kind === 'git' ? editGitBranch.trim() : undefined,
+          dockerfile_path:
+            app.source_kind !== 'image' && (editBuildType === 'dockerfile' || editBuildType === 'auto')
+              ? editDockerfile.trim() || 'Dockerfile'
+              : undefined,
+          compose_path: isCompose ? editComposePath.trim() || 'docker-compose.yml' : undefined,
+          compose_service: isCompose ? editComposeService.trim() : undefined,
+          static_site: isSpa
+            ? {
+                output: editStaticOutput.trim() || 'dist',
+                spa: editSpaFallback,
+                headers: app.static_site?.headers,
+                redirects: app.static_site?.redirects,
+              }
+            : undefined,
+          build_cmd: app.source_kind !== 'image' && !isCompose ? editBuildCmd.trim() : undefined,
+          start_cmd: !isSpa && !isCompose ? editStartCmd.trim() : undefined,
+          release_cmd: !isSpa && !isCompose ? editReleaseCmd.trim() : undefined,
+          sleep_after_secs:
+            isSpa || isCompose
+              ? undefined
+              : Number.isFinite(sleepSecs) && sleepSecs > 0
+                ? sleepSecs
+                : 0,
+          port: isSpa ? 80 : Number(editPort) || app.port,
+          memory_mb: isSpa || isCompose ? undefined : memoryMb,
+          cpu_millis: isSpa || isCompose ? undefined : cpuMillis,
+          health_path: isSpa ? '' : editHealthPath.trim(),
+          auto_deploy: app.source_kind === 'git' ? editAutoDeploy : undefined,
+          volumes: isSpa || isCompose ? undefined : editVolumes,
         })
+        setSettingsDirty(false)
         toast.success('Saved app settings (takes effect on next deploy)')
         void qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', selectedAppId] })
         onRefreshServer()
@@ -341,25 +650,73 @@ export function AppsView({
       }
     }
 
+    const isPreviewApp = Boolean(app?.parent_app_id)
+    const parentApp = isPreviewApp
+      ? apps.find((a) => a.id === app?.parent_app_id) ?? null
+      : null
+    const supportsLocalAndPreviews = app?.source_kind !== 'image' && !isPreviewApp
+    const isComposeApp = app?.build_type === 'compose'
+    const isSpaApp = app?.build_type === 'spa' || app?.service_kind === 'static'
+    const composeServices = composeServicesQuery.data ?? []
+    const runningComposeCount = composeServices.filter((s) => s.status === 'running').length
+
+    // Consolidate sub-views (Local + Previews under Deploys, Metrics under Logs) so the
+    // top-level tab strip stays <= 6-7 items and never clips at Rig Desktop's 960x640 minimum width.
     const tabs: {
       id: AppDetailTab
       label: string
       icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string }>
+      matches?: AppDetailTab[]
     }[] = [
-      { id: 'deployments', label: 'Deployments', icon: Box },
-      { id: 'metrics', label: 'Metrics', icon: Activity },
-      { id: 'logs', label: 'Logs', icon: ScrollText },
-      { id: 'env', label: `Env (${detail?.env.length ?? 0})`, icon: KeyRound },
-      ...(app?.source_kind !== 'image'
-        ? [{ id: 'local-git' as const, label: 'Local Git', icon: FolderGit2 }]
+      ...(isComposeApp
+        ? [
+            {
+              id: 'services' as const,
+              label: composeServices.length ? `Services (${composeServices.length})` : 'Services',
+              icon: Layers,
+            },
+          ]
         : []),
-      { id: 'domains', label: `Domains (${detail?.domains.length ?? 0})`, icon: Globe },
-      { id: 'terminal', label: 'Terminal', icon: Terminal },
+      {
+        id: 'deployments',
+        label: 'Deploys',
+        icon: Box,
+        matches: ['deployments', 'local-git', 'previews'],
+      },
+      {
+        id: 'logs',
+        label: 'Logs',
+        icon: ScrollText,
+        matches: ['logs', 'metrics'],
+      },
+      { id: 'env', label: detail?.env.length ? `Env (${detail.env.length})` : 'Env', icon: KeyRound },
+      {
+        id: 'domains',
+        label: detail?.domains.length ? `Domains (${detail.domains.length})` : 'Domains',
+        icon: Globe,
+      },
+      ...(!isSpaApp ? [{ id: 'terminal' as const, label: 'Shell', icon: Terminal }] : []),
       { id: 'settings', label: 'Settings', icon: Settings },
     ]
     const activeTabIndex = Math.max(
       0,
-      tabs.findIndex((t) => t.id === activeTab),
+      tabs.findIndex((t) => t.id === activeTab || t.matches?.includes(activeTab)),
+    )
+
+    const primaryDomainObj = detail?.domains[0] ?? null
+    const primaryDomainHost = primaryDomainObj?.host ?? app?.domains[0] ?? null
+    const primaryDomainUrl = primaryDomainHost
+      ? domainToUrl(primaryDomainHost, primaryDomainObj?.tls_mode, primaryDomainObj?.port)
+      : null
+    const isDeploying = Boolean(
+      app && (app.status === 'deploying' || app.status === 'building'),
+    )
+    const isRunning = Boolean(app && !app.sleeping && app.status === 'running')
+    const hasPriorRelease = Boolean(
+      app?.current_deployment_id ||
+        (detail?.deployments ?? []).some(
+          (d) => d.status === 'running' || d.status === 'superseded' || d.image_ref,
+        ),
     )
 
     return (
@@ -370,8 +727,19 @@ export function AppsView({
               type="button"
               variant="tertiary"
               size="icon"
-              onClick={() => onSelectApp(null)}
-              aria-label="Back to applications"
+              onClick={() => {
+                if (isPreviewApp && app?.parent_app_id) {
+                  onSelectApp(app.parent_app_id)
+                  onSelectTab('previews')
+                } else {
+                  onSelectApp(null)
+                }
+              }}
+              aria-label={
+                isPreviewApp && parentApp
+                  ? `Back to ${parentApp.name}`
+                  : 'Back to applications'
+              }
             >
               <ArrowLeft />
             </Button>
@@ -381,83 +749,145 @@ export function AppsView({
                   {app?.name ?? 'Loading…'}
                 </h1>
                 {app && (
-                  <Status tone={statusTone(app.status)} variant="dot">
-                    {app.status}
+                  <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} variant="dot">
+                    {app.sleeping ? 'sleeping' : app.status}
                   </Status>
                 )}
-                {app?.project_name && (
-                  <Badge variant="solid" color="gray" size="compact">
-                    {app.project_name}
+                {isPreviewApp && (
+                  <Badge variant="solid" color="blue" size="compact" icon={GitBranch}>
+                    Preview{parentApp ? ` of ${parentApp.name}` : ''}
                   </Badge>
                 )}
               </div>
               {app && (
-                <div className="mt-0.5 truncate font-mono text-[12.5px] text-muted-foreground">
-                  {app.source_kind} · port {app.port}
-                  {app.host_port ? ` → :${app.host_port}` : ''}
-                  {app.image ? ` · ${app.image}` : ''}
-                  {app.git_url ? ` · ${app.git_url}` : ''}
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] text-muted-foreground">
+                  <span className="truncate">
+                    {app.project_name ? `${app.project_name} · ` : ''}
+                    {app.framework ? `${app.framework} · ` : ''}
+                    {isComposeApp ? (
+                      <>
+                        compose · {app.compose_path || 'docker-compose.yml'}
+                        {composeServices.length > 0
+                          ? ` · ${runningComposeCount}/${composeServices.length} running`
+                          : ''}
+                        {app.git_url ? ` · ${app.git_url}` : ''}
+                      </>
+                    ) : (
+                      <>
+                        {app.source_kind !== 'image' && buildTypeLabel(app.build_type)
+                          ? `${buildTypeLabel(app.build_type)} · `
+                          : ''}
+                        {app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}
+                        {!isSpaApp ? ` · port ${app.port}` : ''}
+                        {!isSpaApp && app.host_port ? ` → :${app.host_port}` : ''}
+                        {app.image ? ` · ${app.image}` : ''}
+                        {app.git_url ? ` · ${app.git_url}` : ''}
+                      </>
+                    )}
+                  </span>
+                  {primaryDomainUrl && primaryDomainHost && (
+                    <button
+                      type="button"
+                      onClick={() => void desktopApi.openExternalUrl(primaryDomainUrl)}
+                      className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                      title={`Open ${primaryDomainUrl}`}
+                    >
+                      {primaryDomainHost}
+                      <ExternalLink className="size-3" />
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
+          {canDeploy && (
           <div className="flex flex-wrap items-center gap-2">
-            {app?.source_kind === 'local' ? (
+            {app?.sleeping && (
               <Button
                 type="button"
-                variant="primary"
-                leadingIcon={Rocket}
+                variant="secondary"
+                leadingIcon={Play}
+                loading={busyActionId === `${app.id}:wake`}
+                disabled={busyActionId !== null}
+                onClick={async () => {
+                  setBusyActionId(`${app.id}:wake`)
+                  try {
+                    await desktopApi.wakeApp(serverId, app.id)
+                    toast.success(`Waking ${app.name}`)
+                    await detailQuery.refetch()
+                    onRefreshServer()
+                  } catch (e) {
+                    toast.error(String(e))
+                  } finally {
+                    setBusyActionId(null)
+                  }
+                }}
+              >
+                Wake
+              </Button>
+            )}
+            {activeTab === 'local-git' ? null : activeLocalBuild ? (
+              <Button
+                type="button"
+                variant="secondary"
+                loading
                 onClick={() => onSelectTab('local-git')}
               >
-                Deploy Local Folder
+                {stageLabel(activeLocalBuild.stage, activeLocalBuild.mode)}
               </Button>
+            ) : app?.source_kind === 'local' ? (
+              !isPreviewApp && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  leadingIcon={Rocket}
+                  onClick={() => onSelectTab('local-git')}
+                >
+                  Local Deploy
+                </Button>
+              )
             ) : (
               <Button
                 type="button"
                 variant="primary"
                 leadingIcon={Play}
                 loading={busyActionId === `${app?.id}:deploy`}
-                disabled={busyActionId !== null}
+                disabled={busyActionId !== null || isDeploying}
                 onClick={() => app && void runAction(app.id, app.name, 'deploy')}
               >
-                Deploy
+                {isDeploying ? 'Deploying…' : 'Deploy'}
               </Button>
             )}
-            <Button
-              type="button"
-              variant="tertiary"
-              leadingIcon={RotateCcw}
-              loading={busyActionId === `${app?.id}:restart`}
-              disabled={busyActionId !== null}
-              onClick={() => app && void runAction(app.id, app.name, 'restart')}
-            >
-              Restart
-            </Button>
-            {app?.status === 'stopped' ? (
+            {isRunning && !isSpaApp && (
               <Button
                 type="button"
-                variant="secondary"
-                leadingIcon={Play}
-                disabled={busyActionId !== null}
-                onClick={() => app && void runAction(app.id, app.name, 'start')}
+                variant="tertiary"
+                leadingIcon={RotateCcw}
+                loading={busyActionId === `${app?.id}:restart`}
+                disabled={busyActionId !== null || isDeploying}
+                onClick={() => app && void runAction(app.id, app.name, 'restart')}
               >
-                Start
+                Restart
               </Button>
-            ) : (
+            )}
+            {isRunning ? (
               <Button
                 type="button"
                 variant="destructive"
                 leadingIcon={Square}
-                disabled={busyActionId !== null}
+                disabled={busyActionId !== null || isDeploying}
                 onClick={() =>
                   app &&
                   setConfirmState({
-                    title: 'Stop Application',
-                    description:
-                      'Stops the running container immediately. Traffic routed to this application will fail until you start or deploy it again.',
+                    title: isComposeApp ? 'Stop Compose Stack' : 'Stop Application',
+                    description: isComposeApp
+                      ? 'Stops all services in this Docker Compose stack immediately. Routed domains will fail until you start or deploy the stack again.'
+                      : isSpaApp
+                        ? 'Takes this static site off the proxy immediately. Routed domains will stop answering until you start or deploy it again.'
+                        : 'Stops the running container immediately. Traffic routed to this application will fail until you start or deploy it again.',
                     target: app.name,
-                    confirmLabel: 'Stop App',
+                    confirmLabel: isComposeApp ? 'Stop Stack' : 'Stop App',
                     tone: 'warning',
                     action: () => runAction(app.id, app.name, 'stop'),
                   })
@@ -465,13 +895,65 @@ export function AppsView({
               >
                 Stop
               </Button>
+            ) : (
+              !app?.sleeping &&
+              !isDeploying &&
+              (app?.status === 'stopped' || app?.status === 'failed') &&
+              hasPriorRelease && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  leadingIcon={Play}
+                  loading={busyActionId === `${app?.id}:start`}
+                  disabled={busyActionId !== null}
+                  onClick={() => app && void runAction(app.id, app.name, 'start')}
+                >
+                  Start
+                </Button>
+              )
             )}
           </div>
+          )}
         </div>
 
+        {/* High-signal app alerts (crash reason or pending secret restart) */}
+        {app?.last_crash?.reason && (
+          <Banner role="alert" status="error" contrast="high" size="compact" icon={AlertTriangle}>
+            <BannerTitle>
+              Container crashed ({app.last_crash.restarts}{' '}
+              {app.last_crash.restarts === 1 ? 'restart' : 'restarts'} ·{' '}
+              {relativeTime(app.last_crash.at)})
+            </BannerTitle>
+            <BannerDescription className="font-mono text-[12px]">
+              {app.last_crash.reason}
+            </BannerDescription>
+            <BannerActions>
+              <BannerAction onClick={() => onSelectTab('logs')}>Inspect Logs</BannerAction>
+            </BannerActions>
+          </Banner>
+        )}
+
+        {app?.secrets_restart_needed && (
+          <Banner status="warning" contrast="high" size="compact">
+            <BannerTitle>Restart needed to apply updated secrets</BannerTitle>
+            <BannerDescription>
+              One or more vault secrets referenced by this app changed since the last start.
+            </BannerDescription>
+            <BannerActions>
+              <BannerAction
+                disabled={busyActionId !== null}
+                onClick={() => void runAction(app.id, app.name, 'restart')}
+              >
+                Restart Now
+              </BannerAction>
+            </BannerActions>
+          </Banner>
+        )}
+
         {/* Fluid App Sub-Navigation Tabs */}
-        <div className="border-b border-border/80 pb-2.5">
+        <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
           <Tabs
+            size="compact"
             selectedIndex={activeTabIndex}
             onSelect={(idx) => {
               const target = tabs[idx]
@@ -485,8 +967,358 @@ export function AppsView({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {(activeTab === 'deployments' ||
+            activeTab === 'local-git' ||
+            activeTab === 'previews') &&
+            supportsLocalAndPreviews && (
+              <div className="mb-4 flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 text-[12.5px]">
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('deployments')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
+                    activeTab === 'deployments'
+                      ? 'bg-active text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Box className="size-3.5" />
+                  History
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('local-git')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
+                    activeTab === 'local-git'
+                      ? 'bg-active text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <FolderGit2 className="size-3.5" />
+                  Local
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('previews')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
+                    activeTab === 'previews'
+                      ? 'bg-active text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <GitBranch className="size-3.5" />
+                  Previews
+                </button>
+              </div>
+            )}
+
+          {(activeTab === 'logs' || activeTab === 'metrics') && !isSpaApp && (
+            <div className="mb-4 flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 text-[12.5px]">
+              <button
+                type="button"
+                onClick={() => onSelectTab('logs')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
+                  activeTab === 'logs'
+                    ? 'bg-active text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <ScrollText className="size-3.5" />
+                Live Logs
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab('metrics')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
+                  activeTab === 'metrics'
+                    ? 'bg-active text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Activity className="size-3.5" />
+                Metrics
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'services' && isComposeApp && app && (
+            <div className="flex min-h-0 flex-1 flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted-foreground">
+                  <span className="font-mono text-foreground">
+                    {app.compose_path || 'docker-compose.yml'}
+                  </span>
+                  <span>·</span>
+                  <span>
+                    {composeServices.length > 0
+                      ? `${runningComposeCount} of ${composeServices.length} services running`
+                      : 'No services discovered yet'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant={showComposeFile ? 'secondary' : 'tertiary'}
+                    size="compact"
+                    leadingIcon={FileCode2}
+                    onClick={() => setShowComposeFile((v) => !v)}
+                  >
+                    {showComposeFile ? 'Hide Compose File' : 'View Compose File'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="compact"
+                    leadingIcon={RefreshCw}
+                    loading={composeServicesQuery.isFetching}
+                    onClick={() => void composeServicesQuery.refetch()}
+                  >
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+
+              {showComposeFile && (
+                <Panel
+                  title={
+                    <span className="flex items-center gap-2 font-mono text-[13px]">
+                      <FileCode2 className="size-4 text-primary" />
+                      {composeFileQuery.data?.path ?? (app.compose_path || 'docker-compose.yml')}
+                    </span>
+                  }
+                  actions={
+                    composeFileQuery.data ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="compact"
+                        leadingIcon={Copy}
+                        onClick={() => {
+                          void navigator.clipboard.writeText(composeFileQuery.data!.content)
+                          toast.success('Copied compose file')
+                        }}
+                      >
+                        Copy
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {composeFileQuery.isPending ? (
+                    <div className="py-4 text-[13px] text-muted-foreground">
+                      Loading compose file…
+                    </div>
+                  ) : composeFileQuery.isError ? (
+                    <div className="py-2 text-[13px] text-muted-foreground">
+                      Compose file is available after the first deployment.
+                    </div>
+                  ) : (
+                    <pre className="max-h-80 overflow-auto rounded-lg border border-border/80 bg-terminal p-3.5 font-mono text-[12px] leading-relaxed text-terminal-foreground">
+                      {composeFileQuery.data?.content}
+                    </pre>
+                  )}
+                </Panel>
+              )}
+
+              <Panel flush>
+                {composeServicesQuery.isPending ? (
+                  <SkeletonRows rows={3} />
+                ) : composeServices.length === 0 ? (
+                  <div className="p-6">
+                    <EmptyState icon={Layers} title="No compose services yet">
+                      Deploy this Docker Compose stack to inspect and control each service
+                      individually, route domains to specific services, and stream per-service logs.
+                    </EmptyState>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border/80">
+                    {composeServices.map((svc: ComposeServiceStatus) => {
+                      const isSvcRunning = svc.status === 'running'
+                      const svcPorts = svc.ports ?? []
+                      const svcDomains = (detail?.domains ?? []).filter(
+                        (d) => (d.service_name || (svc.is_primary ? svc.name : null)) === svc.name,
+                      )
+                      return (
+                        <div
+                          key={svc.name}
+                          className="flex flex-wrap items-start justify-between gap-4 px-5 py-4"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[14.5px] font-semibold text-foreground">
+                                {svc.name}
+                              </span>
+                              {svc.is_primary && (
+                                <Badge variant="solid" color="blue" size="compact">
+                                  Default ingress
+                                </Badge>
+                              )}
+                              <Status
+                                tone={statusTone(
+                                  svc.status === 'running'
+                                    ? 'running'
+                                    : svc.status === 'restarting'
+                                      ? 'deploying'
+                                      : svc.status === 'exited' || svc.status === 'dead'
+                                        ? 'failed'
+                                        : 'stopped',
+                                )}
+                                size="compact"
+                                variant="dot"
+                              >
+                                {svc.status.replace('_', ' ')}
+                              </Status>
+                              {(svc.restart_count ?? 0) > 0 && (
+                                <Badge variant="solid" color="amber" size="compact">
+                                  {svc.restart_count} restart{svc.restart_count === 1 ? '' : 's'}
+                                </Badge>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground">
+                              {svc.image && <span className="truncate">{svc.image}</span>}
+                              {isSvcRunning && svc.cpu_percent != null && (
+                                <span className="tabular-nums">
+                                  CPU {svc.cpu_percent.toFixed(1)}%
+                                </span>
+                              )}
+                              {isSvcRunning && svc.memory_bytes != null && (
+                                <span className="tabular-nums">
+                                  RAM {formatBytes(svc.memory_bytes)}
+                                  {svc.memory_limit ? ` / ${formatBytes(svc.memory_limit)}` : ''}
+                                </span>
+                              )}
+                            </div>
+
+                            {(svcPorts.length > 0 || svcDomains.length > 0) && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {svcPorts.map((p) => (
+                                  <span
+                                    key={p}
+                                    className="rounded border border-border/80 bg-surface/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                                  >
+                                    :{p}
+                                  </span>
+                                ))}
+                                {svcDomains.map((d) => {
+                                  const pfx = d.path && d.path !== '/' ? d.path : ''
+                                  return (
+                                    <span
+                                      key={d.id}
+                                      className="inline-flex items-center gap-1 rounded bg-ok/15 px-1.5 py-0.5 font-mono text-[11px] text-ok"
+                                    >
+                                      <Globe className="size-2.5" />
+                                      {d.host}
+                                      {pfx}
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {canDeploy && (isSvcRunning ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="tertiary"
+                                  size="compact"
+                                  leadingIcon={RotateCcw}
+                                  loading={busyServiceKey === `${svc.name}:restart`}
+                                  disabled={busyServiceKey !== null}
+                                  onClick={() => void handleComposeServiceAction(svc.name, 'restart')}
+                                >
+                                  Restart
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="compact"
+                                  leadingIcon={Square}
+                                  loading={busyServiceKey === `${svc.name}:stop`}
+                                  disabled={busyServiceKey !== null}
+                                  onClick={() => void handleComposeServiceAction(svc.name, 'stop')}
+                                  className="text-muted-foreground hover:text-fail"
+                                >
+                                  Stop
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="compact"
+                                leadingIcon={Play}
+                                loading={busyServiceKey === `${svc.name}:start`}
+                                disabled={busyServiceKey !== null}
+                                onClick={() => void handleComposeServiceAction(svc.name, 'start')}
+                              >
+                                Start
+                              </Button>
+                            ))}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="compact"
+                              leadingIcon={ScrollText}
+                              onClick={() => {
+                                setComposeLogService(svc.name)
+                                onSelectTab('logs')
+                              }}
+                            >
+                              Logs
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="compact"
+                              leadingIcon={Terminal}
+                              disabled={!isSvcRunning}
+                              onClick={() => {
+                                setComposeTermService(svc.name)
+                                setAutoOpenTermSession(true)
+                                onSelectTab('terminal')
+                              }}
+                            >
+                              Shell
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="compact"
+                              leadingIcon={Globe}
+                              onClick={() => {
+                                setNewDomainService(svc.name)
+                                setNewDomainContainerPort(String(svcPorts[0] ?? app.port))
+                                onSelectTab('domains')
+                              }}
+                            >
+                              Route
+                            </Button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </Panel>
+            </div>
+          )}
+
           {activeTab === 'deployments' && (
             <div className="flex min-h-0 flex-1 flex-col gap-5">
+              {latestLocalBuild && (
+                <LocalBuildLogPanel
+                  job={latestLocalBuild}
+                  compact
+                  onOpenDeployment={(depId) => setInspectDeployId(depId)}
+                  onOpenPreview={() => onSelectTab('previews')}
+                />
+              )}
               {inspectDeployId && (
                 <div className="flex h-80 flex-col gap-2">
                   <div className="flex items-center justify-between text-[13px]">
@@ -517,7 +1349,9 @@ export function AppsView({
                   {(detail?.deployments ?? []).length === 0 ? (
                     <div className="p-6">
                       <EmptyState icon={Box} title="No deployments yet">
-                        Click Deploy above or upload directly from the Local Git tab.
+                        {app?.source_kind === 'local'
+                          ? 'Upload or build locally from the Local Deploy tab.'
+                          : 'Click Deploy above or push local changes from the Local Deploy tab.'}
                       </EmptyState>
                     </div>
                   ) : (
@@ -526,6 +1360,7 @@ export function AppsView({
                         dep.status === 'queued' ||
                         dep.status === 'building' ||
                         dep.status === 'deploying'
+                      const duration = formatElapsed(dep.started_at, dep.finished_at)
                       return (
                         <div
                           key={dep.id}
@@ -547,6 +1382,12 @@ export function AppsView({
                                   {dep.commit_sha.slice(0, 8)}
                                 </span>
                               )}
+                              {duration && (
+                                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                                  <Clock className="size-3" />
+                                  {duration}
+                                </span>
+                              )}
                             </div>
                             {dep.commit_msg && (
                               <div className="mt-1 truncate text-[13px] text-muted-foreground">
@@ -563,7 +1404,7 @@ export function AppsView({
                             </span>
                             <Button
                               type="button"
-                              variant="tertiary"
+                              variant={inProgress ? 'secondary' : 'tertiary'}
                               size="compact"
                               leadingIcon={ScrollText}
                               active={inspectDeployId === dep.id}
@@ -571,9 +1412,9 @@ export function AppsView({
                                 setInspectDeployId((cur) => (cur === dep.id ? null : dep.id))
                               }
                             >
-                              Build Logs
+                              {inProgress ? 'Watch Logs' : 'Build Logs'}
                             </Button>
-                            {inProgress && (
+                            {inProgress && canDeploy && (
                               <Button
                                 type="button"
                                 variant="destructive"
@@ -601,7 +1442,10 @@ export function AppsView({
                                 Cancel
                               </Button>
                             )}
-                            {dep.status === 'superseded' && (
+                            {dep.status === 'superseded' &&
+                              canDeploy &&
+                              !isComposeApp &&
+                              (Boolean(dep.image_ref) || isSpaApp) && (
                               <Button
                                 type="button"
                                 variant="secondary"
@@ -609,8 +1453,9 @@ export function AppsView({
                                 onClick={() =>
                                   setConfirmState({
                                     title: 'Rollback Deployment',
-                                    description:
-                                      'Replaces the current live container with this earlier deployment artifact.',
+                                    description: isSpaApp
+                                      ? 'Atomically switches Caddy back to this earlier static release.'
+                                      : 'Replaces the current live container with this earlier deployment artifact.',
                                     target: `Deployment ${dep.id.slice(-8)}`,
                                     confirmLabel: 'Rollback',
                                     tone: 'warning',
@@ -645,26 +1490,26 @@ export function AppsView({
                 <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border/80 bg-card p-4 text-[13px] shadow-[var(--shadow-2)] sm:grid-cols-4">
                   <div>
                     <dt className="text-[12px] text-muted-foreground">Memory Limit</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground">
-                      {app.memory_mb ? `${app.memory_mb} MB` : 'Unlimited'}
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
+                      {app.memory_mb ? `${app.memory_mb} MB` : '512 MB (default)'}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">CPU Limit</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground">
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                       {app.cpu_millis ? `${(app.cpu_millis / 1000).toFixed(2).replace(/\.00$/, '')} cores` : 'Unlimited'}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">Container Port</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground">
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                       :{app.port}
                       {app.host_port ? ` → :${app.host_port}` : ''}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">Volumes</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground">
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                       {app.volumes.length > 0 ? `${app.volumes.length} mounted` : 'Stateless'}
                     </dd>
                   </div>
@@ -679,94 +1524,355 @@ export function AppsView({
           )}
 
           {activeTab === 'logs' && (
-            <LogStreamView
-              mode="app"
-              serverId={serverId}
-              appId={selectedAppId}
-              title={`${app?.name ?? 'App'} · Container Logs`}
-            />
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              {isComposeApp && composeServices.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setComposeLogService('all')}
+                    className={cn(
+                      'rounded-lg border px-2.5 py-1 text-[12.5px] font-medium transition-colors',
+                      composeLogService === 'all'
+                        ? 'border-primary/70 bg-primary/12 text-foreground'
+                        : 'border-border/80 bg-surface/60 text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    All services ({composeServices.length})
+                  </button>
+                  {composeServices.map((svc) => (
+                    <button
+                      key={svc.name}
+                      type="button"
+                      onClick={() => setComposeLogService(svc.name)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[12px] transition-colors',
+                        composeLogService === svc.name
+                          ? 'border-primary/70 bg-primary/12 font-medium text-foreground'
+                          : 'border-border/80 bg-surface/60 text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'size-1.5 rounded-full',
+                          svc.status === 'running' ? 'bg-ok' : 'bg-idle',
+                        )}
+                      />
+                      {svc.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <LogStreamView
+                mode="app"
+                serverId={serverId}
+                appId={selectedAppId}
+                service={isComposeApp && composeLogService !== 'all' ? composeLogService : null}
+                title={
+                  isComposeApp
+                    ? `${app?.name ?? 'Stack'} · ${composeLogService === 'all' ? 'All Services' : composeLogService}`
+                    : `${app?.name ?? 'App'} · Container Logs`
+                }
+              />
+            </div>
           )}
 
           {activeTab === 'env' && (
-            <EnvDiffPanel
-              serverId={serverId}
-              appId={selectedAppId}
-              env={detail?.env ?? []}
-              onApplied={() => void detailQuery.refetch()}
-            />
+            <div className="space-y-4">
+              {isComposeApp && (
+                <Banner status="info" size="compact">
+                  <BannerTitle>Compose environment file (.env)</BannerTitle>
+                  <BannerDescription>
+                    Variables defined here are written to the Compose project&apos;s <code className="font-mono">.env</code> file for <code className="font-mono">${'{VAR}'}</code> substitution across all services in <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code>, and injected into the primary service.
+                  </BannerDescription>
+                </Banner>
+              )}
+              <EnvDiffPanel
+                serverId={serverId}
+                appId={selectedAppId}
+                env={detail?.env ?? []}
+                onApplied={() => void detailQuery.refetch()}
+              />
+            </div>
           )}
 
-          {activeTab === 'local-git' && (
+          {activeTab === 'local-git' && app && (
             <LocalGitPanel
               serverId={serverId}
-              appId={selectedAppId}
-              appName={app?.name ?? 'App'}
-              defaultDockerfile={app?.dockerfile_path ?? 'Dockerfile'}
-              onDeployed={() => {
+              app={app}
+              canDeploy={canDeploy}
+              initialTarget={localDeployTarget}
+              onDeployed={(depId) => {
+                if (depId) setInspectDeployId(depId)
                 onSelectTab('deployments')
                 void detailQuery.refetch()
               }}
+              onOpenPreviews={() => onSelectTab('previews')}
+              onRefreshServer={onRefreshServer}
             />
           )}
 
           {activeTab === 'domains' && (
             <div className="space-y-5">
-              <Panel>
-                <form onSubmit={handleAddDomain} className="flex flex-wrap items-center gap-2.5">
-                  <Input
-                    type="text"
-                    required
-                    value={newDomainHost}
-                    onChange={(e) => setNewDomainHost(e.target.value)}
-                    placeholder="app.example.com"
-                    className="min-w-[220px] flex-1 font-mono"
-                  />
-                  <Select value={newDomainTls} onValueChange={setNewDomainTls}>
-                    <SelectTrigger className="w-[175px]" placeholder="TLS Mode" />
-                    <SelectContent>
-                      <SelectItem index={0} value="auto">TLS: Auto</SelectItem>
-                      <SelectItem index={1} value="internal">TLS: Internal CA</SelectItem>
-                      <SelectItem index={2} value="tailscale">TLS: Tailscale</SelectItem>
-                      <SelectItem index={3} value="off">TLS: Off</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select value={newDomainAccess} onValueChange={setNewDomainAccess}>
-                    <SelectTrigger className="w-[140px]" placeholder="Access" />
-                    <SelectContent>
-                      <SelectItem index={0} value="public">Public</SelectItem>
-                      <SelectItem index={1} value="lan">LAN</SelectItem>
-                      <SelectItem index={2} value="tailscale">Tailscale</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Button type="submit" variant="primary" leadingIcon={Plus}>
-                    Add Domain
-                  </Button>
+              {canDeploy && (
+              <Panel
+                title={isComposeApp ? 'Add Compose Route' : 'Add Domain'}
+              >
+                <form onSubmit={handleAddDomain} className="space-y-3.5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    {isComposeApp && (
+                      <Field className="sm:col-span-4">
+                        <FieldLabel htmlFor="desktop-domain-service">Service</FieldLabel>
+                        {composeServices.length > 0 ? (
+                          <Select
+                            value={newDomainService}
+                            onValueChange={(svcName) => {
+                              setNewDomainService(svcName)
+                              const found = composeServices.find((s) => s.name === svcName)
+                              const ports = found?.ports ?? []
+                              if (ports.length > 0) {
+                                setNewDomainContainerPort(String(ports[0]))
+                              }
+                            }}
+                          >
+                            <SelectTrigger id="desktop-domain-service" placeholder="Select service" />
+                            <SelectContent>
+                              {composeServices.map((svc, idx) => {
+                                const ports = svc.ports ?? []
+                                return (
+                                  <SelectItem key={svc.name} index={idx} value={svc.name}>
+                                    {svc.name}
+                                    {ports.length > 0 ? ` (:${ports.join(', :')})` : ''}
+                                  </SelectItem>
+                                )
+                              })}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <Input
+                            id="desktop-domain-service"
+                            type="text"
+                            required
+                            value={newDomainService}
+                            onChange={(e) => setNewDomainService(e.target.value)}
+                            placeholder="e.g. web, api"
+                            className="font-mono"
+                          />
+                        )}
+                      </Field>
+                    )}
+
+                    <Field className={isComposeApp ? 'sm:col-span-4' : 'sm:col-span-5'}>
+                      <FieldLabel htmlFor="desktop-domain-host">Host</FieldLabel>
+                      <Input
+                        id="desktop-domain-host"
+                        type="text"
+                        required
+                        value={newDomainHost}
+                        onChange={(e) => setNewDomainHost(e.target.value)}
+                        placeholder="app.example.com"
+                        className="font-mono"
+                      />
+                    </Field>
+
+                    <Field className={isComposeApp ? 'sm:col-span-2' : 'sm:col-span-4'}>
+                      <FieldLabel htmlFor="desktop-domain-path">Path</FieldLabel>
+                      <Input
+                        id="desktop-domain-path"
+                        type="text"
+                        value={newDomainPath}
+                        onChange={(e) => setNewDomainPath(e.target.value)}
+                        placeholder="/"
+                        className="font-mono"
+                      />
+                    </Field>
+
+                    <Field className={isComposeApp ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                      <FieldLabel htmlFor="desktop-domain-cport">Container Port</FieldLabel>
+                      <Input
+                        id="desktop-domain-cport"
+                        type="number"
+                        min={1}
+                        max={65535}
+                        required={isComposeApp}
+                        value={newDomainContainerPort}
+                        onChange={(e) => setNewDomainContainerPort(e.target.value)}
+                        placeholder={String(app?.port ?? 3000)}
+                        className="font-mono"
+                      />
+                    </Field>
+                  </div>
+
+                  {isComposeApp && (() => {
+                    const selSvc = composeServices.find((s) => s.name === newDomainService)
+                    const selPorts = selSvc?.ports ?? []
+                    if (!selSvc || selPorts.length <= 1) return null
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+                        <span>Detected ports on {selSvc.name}:</span>
+                        {selPorts.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setNewDomainContainerPort(String(p))}
+                            className={cn(
+                              'rounded border px-2 py-0.5 font-mono text-[11.5px] transition-colors',
+                              newDomainContainerPort === String(p)
+                                ? 'border-primary/70 bg-primary/12 text-foreground'
+                                : 'border-border/80 bg-surface text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            :{p}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  })()}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Select
+                      value={newDomainTls}
+                      onValueChange={(v) => {
+                        setNewDomainTls(v)
+                        if (v === 'tailscale') setShowAdvancedDomain(true)
+                      }}
+                    >
+                      <SelectTrigger className="w-[175px]" placeholder="TLS Mode" />
+                      <SelectContent>
+                        <SelectItem index={0} value="auto">TLS: Auto</SelectItem>
+                        <SelectItem index={1} value="internal">TLS: Internal CA</SelectItem>
+                        <SelectItem index={2} value="tailscale">TLS: Tailscale</SelectItem>
+                        <SelectItem index={3} value="off">TLS: Off</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Select value={newDomainAccess} onValueChange={setNewDomainAccess}>
+                      <SelectTrigger className="w-[140px]" placeholder="Access" />
+                      <SelectContent>
+                        <SelectItem index={0} value="public">Public</SelectItem>
+                        <SelectItem index={1} value="lan">LAN</SelectItem>
+                        <SelectItem index={2} value="tailscale">Tailscale</SelectItem>
+                      </SelectContent>
+                    </Select>
+
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-1.5 text-[13px] text-foreground select-none">
+                      <Checkbox
+                        checked={newDomainStripPath}
+                        onCheckedChange={(v) => setNewDomainStripPath(Boolean(v))}
+                      />
+                      Strip path
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedDomain((v) => !v)}
+                      className="text-[12.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      {showAdvancedDomain ? 'Hide advanced' : 'Advanced'}
+                    </button>
+
+                    <Button type="submit" variant="primary" leadingIcon={Plus} className="ml-auto">
+                      Add Domain
+                    </Button>
+                  </div>
+
+                  {newDomainStripPath && newDomainPath.trim() && newDomainPath.trim() !== '/' && (
+                    <div className="font-mono text-[12px] text-muted-foreground">
+                      Rewrite preview: <span className="text-foreground">{newDomainPath.trim()}/…</span>{' '}
+                      →{' '}
+                      <span className="text-foreground">
+                        {newDomainInternalPath.trim() ? `${newDomainInternalPath.trim()}/…` : '/…'}
+                      </span>
+                    </div>
+                  )}
+
+                  {showAdvancedDomain && (
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/80 bg-surface/50 p-3.5 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="desktop-domain-internal-path">
+                          Internal Path <span className="opacity-70">(optional)</span>
+                        </FieldLabel>
+                        <Input
+                          id="desktop-domain-internal-path"
+                          type="text"
+                          value={newDomainInternalPath}
+                          onChange={(e) => setNewDomainInternalPath(e.target.value)}
+                          placeholder="/v1 (prepended when forwarding)"
+                          className="font-mono"
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="desktop-domain-lport">
+                          External Listener Port{' '}
+                          <span className="opacity-70">
+                            {newDomainTls === 'tailscale' ? '(required for Tailscale)' : '(optional)'}
+                          </span>
+                        </FieldLabel>
+                        <Input
+                          id="desktop-domain-lport"
+                          type="number"
+                          min={1024}
+                          max={65535}
+                          required={newDomainTls === 'tailscale'}
+                          value={newDomainListenerPort}
+                          onChange={(e) => setNewDomainListenerPort(e.target.value)}
+                          placeholder={newDomainTls === 'off' ? '80' : '443'}
+                          className="font-mono"
+                        />
+                      </Field>
+                    </div>
+                  )}
                 </form>
               </Panel>
+              )}
 
               <Panel flush>
                 {(detail?.domains ?? []).length === 0 ? (
                   <div className="p-6">
                     <EmptyState icon={Globe} title="No domains attached yet">
-                      Attach a custom domain or internal hostname routed via Caddy.
+                      {isComposeApp
+                        ? 'Attach a domain above and select which compose service and container port should handle it.'
+                        : 'Attach a custom domain or internal hostname routed via Caddy.'}
                     </EmptyState>
                   </div>
                 ) : (
                   <div className="divide-y divide-border/80">
                     {(detail?.domains ?? []).map((dom) => {
-                      const url = `${dom.tls_mode === 'off' ? 'http' : 'https'}://${dom.host}${dom.port ? `:${dom.port}` : ''}`
+                      const pathSuffix = dom.path && dom.path !== '/' ? dom.path : ''
+                      const url = `${dom.tls_mode === 'off' ? 'http' : 'https'}://${dom.host}${dom.port ? `:${dom.port}` : ''}${pathSuffix}`
+                      const targetPort = dom.container_port ?? app?.port
+                      const targetLabel = dom.service_name
+                        ? `${dom.service_name}:${targetPort ?? ''}`
+                        : targetPort
+                          ? `:${targetPort}`
+                          : null
                       return (
                         <div
                           key={dom.id}
                           className="flex items-center justify-between gap-3 px-5 py-3.5"
                         >
                           <div className="min-w-0">
-                            <div className="truncate font-mono text-[14px] font-medium text-foreground">
-                              {dom.host}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate font-mono text-[14px] font-medium text-foreground">
+                                {dom.host}
+                                {dom.port ? `:${dom.port}` : ''}
+                                {pathSuffix ? (
+                                  <span className="text-primary">{pathSuffix}</span>
+                                ) : null}
+                              </span>
+                              {targetLabel && (
+                                <Badge variant="solid" color="blue" size="compact">
+                                  → {targetLabel}
+                                </Badge>
+                              )}
+                              {dom.strip_path && (
+                                <Badge variant="solid" color="purple" size="compact">
+                                  Strip path
+                                  {dom.internal_path ? ` → ${dom.internal_path}` : ''}
+                                </Badge>
+                              )}
                             </div>
                             <div className="mt-0.5 text-[12.5px] text-muted-foreground">
                               TLS: {dom.tls_mode} · Access: {dom.access}
-                              {dom.port ? ` · Port ${dom.port}` : ''}
+                              {dom.port ? ` · Listener :${dom.port}` : ''}
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
@@ -793,6 +1899,7 @@ export function AppsView({
                             >
                               <Copy />
                             </Button>
+                            {canDeploy && (
                             <Button
                               type="button"
                               variant="ghost"
@@ -802,14 +1909,14 @@ export function AppsView({
                                 setConfirmState({
                                   title: 'Remove Domain',
                                   description:
-                                    'Detaches this hostname from Caddy routing and removes its TLS configuration.',
-                                  target: dom.host,
+                                    'Detaches this route from Caddy and removes its TLS configuration if unused.',
+                                  target: `${dom.host}${pathSuffix}`,
                                   confirmLabel: 'Remove Domain',
                                   tone: 'danger',
                                   action: async () => {
                                     try {
                                       await desktopApi.deleteDomain(serverId, selectedAppId, dom.id)
-                                      toast.success(`Removed ${dom.host}`)
+                                      toast.success(`Removed ${dom.host}${pathSuffix}`)
                                       void detailQuery.refetch()
                                     } catch (e) {
                                       toast.error(String(e))
@@ -821,6 +1928,7 @@ export function AppsView({
                             >
                               <Trash2 />
                             </Button>
+                            )}
                           </div>
                         </div>
                       )
@@ -829,6 +1937,22 @@ export function AppsView({
                 )}
               </Panel>
             </div>
+          )}
+
+          {activeTab === 'previews' && selectedAppId && app && (
+            <PreviewsPanel
+              serverId={serverId}
+              appId={selectedAppId}
+              sourceKind={app.source_kind}
+              onOpenLocalPreview={() => {
+                setLocalDeployTarget('preview')
+                onSelectTab('local-git')
+              }}
+              onInspectPreview={(previewAppId) => {
+                onSelectApp(previewAppId)
+                onSelectTab('deployments')
+              }}
+            />
           )}
 
           {activeTab === 'terminal' && (
@@ -840,20 +1964,38 @@ export function AppsView({
               }
             >
               <TerminalTabs
+                key={`${serverId}:${selectedAppId}`}
                 serverId={serverId}
                 appId={selectedAppId}
                 appName={app?.name ?? 'App'}
-                isRunning={app?.status === 'running'}
+                isRunning={app?.status === 'running' && !app?.sleeping}
+                autoOpen={autoOpenTermSession}
+                composeServices={isComposeApp ? composeServices : undefined}
+                initialService={isComposeApp ? composeTermService : null}
               />
             </Suspense>
           )}
 
           {activeTab === 'settings' && app && (
-            <div className="max-w-2xl space-y-5">
-              <Panel title="Application Configuration">
-                <form onSubmit={handleSaveSettings} className="space-y-4">
+            <div className="space-y-5">
+              <Panel
+                title="Application Configuration"
+                actions={
+                  settingsDirty ? (
+                    <Badge variant="solid" color="amber" size="compact">
+                      Unsaved changes
+                    </Badge>
+                  ) : undefined
+                }
+              >
+                <form
+                  onSubmit={handleSaveSettings}
+                  onChange={() => setSettingsDirty(true)}
+                  className="space-y-4"
+                >
+                  <fieldset disabled={!canDeploy} className="min-w-0 space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field>
+                    <Field className={app.source_kind !== 'image' && editBuildType === 'spa' ? 'sm:col-span-2' : undefined}>
                       <FieldLabel htmlFor="app-edit-name">App Name</FieldLabel>
                       <Input
                         id="app-edit-name"
@@ -863,59 +2005,74 @@ export function AppsView({
                         onChange={(e) => setEditName(e.target.value)}
                       />
                     </Field>
-                    <Field>
-                      <FieldLabel htmlFor="app-edit-port">Container Port</FieldLabel>
-                      <Input
-                        id="app-edit-port"
-                        type="number"
-                        min={1}
-                        max={65535}
-                        value={editPort}
-                        onChange={(e) => setEditPort(Number(e.target.value))}
-                        className="font-mono"
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="app-edit-mem">Memory Limit (MB)</FieldLabel>
-                      <Input
-                        id="app-edit-mem"
-                        type="number"
-                        min={64}
-                        max={65536}
-                        value={editMemoryMb}
-                        onChange={(e) => setEditMemoryMb(Number(e.target.value))}
-                        className="font-mono"
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="app-edit-cpu">CPU Limit (cores)</FieldLabel>
-                      <Input
-                        id="app-edit-cpu"
-                        type="number"
-                        step="0.25"
-                        min={0.1}
-                        max={64}
-                        value={editCpuCores}
-                        onChange={(e) => setEditCpuCores(e.target.value)}
-                        placeholder="No limit"
-                        className="font-mono"
-                      />
-                      <FieldDescription>Leave empty for no CPU cap (e.g. 0.5, 1, 2).</FieldDescription>
-                    </Field>
-                    <Field className="sm:col-span-2">
-                      <FieldLabel htmlFor="app-edit-health">Health Check Path</FieldLabel>
-                      <Input
-                        id="app-edit-health"
-                        type="text"
-                        value={editHealthPath}
-                        onChange={(e) => setEditHealthPath(e.target.value)}
-                        placeholder="/healthz (empty = TCP check)"
-                        className="font-mono"
-                      />
-                    </Field>
+                    {!(app.source_kind !== 'image' && editBuildType === 'spa') && (
+                      <Field>
+                        <FieldLabel htmlFor="app-edit-port">
+                          {app.source_kind !== 'image' && editBuildType === 'compose'
+                            ? 'Ingress Service Port'
+                            : 'Container Port'}
+                        </FieldLabel>
+                        <Input
+                          id="app-edit-port"
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={editPort}
+                          onChange={(e) => setEditPort(Number(e.target.value))}
+                          className="font-mono"
+                        />
+                      </Field>
+                    )}
+                    {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (
+                      <>
+                        <Field>
+                          <FieldLabel htmlFor="app-edit-mem">Memory Limit (MB)</FieldLabel>
+                          <Input
+                            id="app-edit-mem"
+                            type="number"
+                            min={16}
+                            max={65536}
+                            value={editMemoryMb}
+                            onChange={(e) => setEditMemoryMb(e.target.value)}
+                            placeholder="512 (default)"
+                            className="font-mono"
+                          />
+                          <FieldDescription>Defaults to 512 MB when empty.</FieldDescription>
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="app-edit-cpu">CPU Limit (cores)</FieldLabel>
+                          <Input
+                            id="app-edit-cpu"
+                            type="number"
+                            step="any"
+                            min={0.01}
+                            max={64}
+                            value={editCpuCores}
+                            onChange={(e) => setEditCpuCores(e.target.value)}
+                            placeholder="No limit"
+                            className="font-mono"
+                          />
+                          <FieldDescription>Leave empty for no CPU cap (e.g. 0.5, 1, 2).</FieldDescription>
+                        </Field>
+                      </>
+                    )}
+                    {!(app.source_kind !== 'image' && editBuildType === 'spa') && (
+                      <Field className="sm:col-span-2">
+                        <FieldLabel htmlFor="app-edit-health">Health Check Path</FieldLabel>
+                        <Input
+                          id="app-edit-health"
+                          type="text"
+                          value={editHealthPath}
+                          onChange={(e) => setEditHealthPath(e.target.value)}
+                          placeholder="/healthz (empty = TCP check)"
+                          className="font-mono"
+                        />
+                      </Field>
+                    )}
                   </div>
 
                   {/* Persistent Volumes */}
+                  {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (
                   <div className="space-y-2.5 rounded-xl border border-border/80 bg-surface/60 p-3.5">
                     <div className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
                       <HardDrive className="size-3.5 text-primary" />
@@ -937,6 +2094,7 @@ export function AppsView({
                             if (clean.startsWith('/') && !editVolumes.includes(clean)) {
                               setEditVolumes((prev) => [...prev, clean])
                               setNewVolumePath('')
+                              setSettingsDirty(true)
                             }
                           }
                         }}
@@ -954,6 +2112,7 @@ export function AppsView({
                           if (clean.startsWith('/') && !editVolumes.includes(clean)) {
                             setEditVolumes((prev) => [...prev, clean])
                             setNewVolumePath('')
+                            setSettingsDirty(true)
                           }
                         }}
                       >
@@ -970,9 +2129,10 @@ export function AppsView({
                             {vol}
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 setEditVolumes((prev) => prev.filter((v) => v !== vol))
-                              }
+                                setSettingsDirty(true)
+                              }}
                               aria-label={`Remove volume ${vol}`}
                               className="text-muted-foreground hover:text-fail"
                             >
@@ -983,18 +2143,45 @@ export function AppsView({
                       </div>
                     )}
                   </div>
+                  )}
 
                   {app.source_kind === 'image' && (
-                    <Field>
-                      <FieldLabel htmlFor="app-edit-image">Container Image</FieldLabel>
-                      <Input
-                        id="app-edit-image"
-                        type="text"
-                        value={editImage}
-                        onChange={(e) => setEditImage(e.target.value)}
-                        className="font-mono"
-                      />
-                    </Field>
+                    <>
+                      <Field>
+                        <FieldLabel htmlFor="app-edit-image">Container Image</FieldLabel>
+                        <Input
+                          id="app-edit-image"
+                          type="text"
+                          value={editImage}
+                          onChange={(e) => setEditImage(e.target.value)}
+                          className="font-mono"
+                        />
+                      </Field>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel htmlFor="app-edit-img-start-cmd">Start Command</FieldLabel>
+                          <Input
+                            id="app-edit-img-start-cmd"
+                            type="text"
+                            value={editStartCmd}
+                            onChange={(e) => setEditStartCmd(e.target.value)}
+                            placeholder="(image default)"
+                            className="font-mono"
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="app-edit-img-release-cmd">Release Command</FieldLabel>
+                          <Input
+                            id="app-edit-img-release-cmd"
+                            type="text"
+                            value={editReleaseCmd}
+                            onChange={(e) => setEditReleaseCmd(e.target.value)}
+                            placeholder="(optional)"
+                            className="font-mono"
+                          />
+                        </Field>
+                      </div>
+                    </>
                   )}
 
                   {app.source_kind === 'git' && (
@@ -1020,7 +2207,8 @@ export function AppsView({
                                 : ''
                             }
                             onValueChange={(v) => {
-                              if (v) setEditGitBranch(String(v))
+                              setEditGitBranch(v ? String(v) : '')
+                              setSettingsDirty(true)
                             }}
                           >
                             <ComboboxInput
@@ -1068,43 +2256,285 @@ export function AppsView({
                   )}
 
                   {app.source_kind !== 'image' && (
-                    <Field>
-                      <FieldLabel htmlFor="app-edit-dockerfile">
-                        Dockerfile Path <span className="opacity-70">(empty = Railpack)</span>
-                      </FieldLabel>
-                      <Input
-                        id="app-edit-dockerfile"
-                        type="text"
-                        value={editDockerfile}
-                        onChange={(e) => setEditDockerfile(e.target.value)}
-                        placeholder="Dockerfile"
-                        className="font-mono"
-                      />
-                    </Field>
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <div className="text-[13px] font-medium text-foreground">Build Type</div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Build type"
+                          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                        >
+                          {BUILD_TYPE_OPTIONS.map((opt, idx) => {
+                            const selected = editBuildType === opt.id
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => {
+                                  setEditBuildType(opt.id)
+                                  setSettingsDirty(true)
+                                }}
+                                className={cn(
+                                  'rounded-xl border px-3.5 py-2.5 text-left transition-colors',
+                                  idx === 0 && 'sm:col-span-2',
+                                  selected
+                                    ? 'border-primary/70 bg-primary/8 text-foreground'
+                                    : 'border-border/80 bg-surface/60 text-foreground hover:border-foreground/20 hover:bg-card',
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium leading-tight">
+                                  <span>{opt.label}</span>
+                                  {idx === 0 && (
+                                    <Badge variant="solid" color="gray" size="compact">
+                                      Recommended
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
+                                  {opt.hint}
+                                </div>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {(editBuildType === 'dockerfile' || editBuildType === 'auto') && (
+                        <Field>
+                          <FieldLabel htmlFor="app-edit-dockerfile">
+                            Dockerfile Path{' '}
+                            {editBuildType === 'auto' && (
+                              <span className="opacity-70">(empty = auto-detect)</span>
+                            )}
+                          </FieldLabel>
+                          <Input
+                            id="app-edit-dockerfile"
+                            type="text"
+                            required={editBuildType === 'dockerfile'}
+                            value={editDockerfile}
+                            onChange={(e) => setEditDockerfile(e.target.value)}
+                            placeholder="Dockerfile"
+                            className="font-mono"
+                          />
+                        </Field>
+                      )}
+
+                      {editBuildType === 'compose' && (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-compose-path">Compose File Path</FieldLabel>
+                            <Input
+                              id="app-edit-compose-path"
+                              type="text"
+                              required
+                              value={editComposePath}
+                              onChange={(e) => setEditComposePath(e.target.value)}
+                              placeholder="docker-compose.yml"
+                              className="font-mono"
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-compose-service">
+                              Ingress Service <span className="opacity-70">(optional)</span>
+                            </FieldLabel>
+                            <Input
+                              id="app-edit-compose-service"
+                              type="text"
+                              value={editComposeService}
+                              onChange={(e) => setEditComposeService(e.target.value)}
+                              placeholder="Auto-detect (e.g. web, api)"
+                              className="font-mono"
+                            />
+                          </Field>
+                        </div>
+                      )}
+
+                      {editBuildType === 'spa' && (
+                        <div className="space-y-3 rounded-xl border border-border/80 bg-surface/60 p-3.5">
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="app-edit-spa-build">Build Command</FieldLabel>
+                              <Input
+                                id="app-edit-spa-build"
+                                type="text"
+                                value={editBuildCmd}
+                                onChange={(e) => setEditBuildCmd(e.target.value)}
+                                placeholder="npm run build"
+                                className="font-mono"
+                              />
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="app-edit-spa-output">Output Directory</FieldLabel>
+                              <Input
+                                id="app-edit-spa-output"
+                                type="text"
+                                required
+                                value={editStaticOutput}
+                                onChange={(e) => setEditStaticOutput(e.target.value)}
+                                placeholder="dist"
+                                className="font-mono"
+                              />
+                            </Field>
+                          </div>
+                          <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-foreground select-none">
+                            <Checkbox
+                              checked={editSpaFallback}
+                              onCheckedChange={(v) => {
+                                setEditSpaFallback(Boolean(v))
+                                setSettingsDirty(true)
+                              }}
+                            />
+                            SPA fallback routing (rewrite unknown paths to /index.html)
+                          </label>
+                        </div>
+                      )}
+
+                      {editBuildType === 'dockerfile' && (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-df-start-cmd">Start Command</FieldLabel>
+                            <Input
+                              id="app-edit-df-start-cmd"
+                              type="text"
+                              value={editStartCmd}
+                              onChange={(e) => setEditStartCmd(e.target.value)}
+                              placeholder="(Dockerfile CMD)"
+                              className="font-mono"
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-df-release-cmd">Release Command</FieldLabel>
+                            <Input
+                              id="app-edit-df-release-cmd"
+                              type="text"
+                              value={editReleaseCmd}
+                              onChange={(e) => setEditReleaseCmd(e.target.value)}
+                              placeholder="(optional)"
+                              className="font-mono"
+                            />
+                          </Field>
+                        </div>
+                      )}
+
+                      {(editBuildType === 'railpack' || editBuildType === 'auto') && (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-build-cmd">Build Command</FieldLabel>
+                            <Input
+                              id="app-edit-build-cmd"
+                              type="text"
+                              value={editBuildCmd}
+                              onChange={(e) => setEditBuildCmd(e.target.value)}
+                              placeholder="(auto)"
+                              className="font-mono"
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-start-cmd">Start Command</FieldLabel>
+                            <Input
+                              id="app-edit-start-cmd"
+                              type="text"
+                              value={editStartCmd}
+                              onChange={(e) => setEditStartCmd(e.target.value)}
+                              placeholder="(auto)"
+                              className="font-mono"
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="app-edit-release-cmd">Release Command</FieldLabel>
+                            <Input
+                              id="app-edit-release-cmd"
+                              type="text"
+                              value={editReleaseCmd}
+                              onChange={(e) => setEditReleaseCmd(e.target.value)}
+                              placeholder="(optional)"
+                              className="font-mono"
+                            />
+                          </Field>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-surface/60 px-4 py-3">
+                    <div>
+                      <div className="text-[13px] font-medium text-foreground">
+                        Scale-to-zero Idle Sleep
+                      </div>
+                      <div className="text-[12px] text-muted-foreground">
+                        Automatically pause container after inactivity; wakes on the next HTTP request.
+                      </div>
+                    </div>
+                    <Select
+                      value={
+                        SLEEP_OPTIONS.some((o) => o.value === editSleepSecs) ? editSleepSecs : '0'
+                      }
+                      onValueChange={(v) => {
+                        setEditSleepSecs(v)
+                        setSettingsDirty(true)
+                      }}
+                    >
+                      <SelectTrigger className="w-40" placeholder="Never sleep" />
+                      <SelectContent>
+                        {SLEEP_OPTIONS.map((o, idx) => (
+                          <SelectItem key={o.value} index={idx} value={o.value}>
+                            {o.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   )}
 
                   {app.source_kind === 'git' && (
-                    <Switch
-                      label="Auto-deploy on Git push webhook"
-                      checked={editAutoDeploy}
-                      onToggle={() => setEditAutoDeploy((v) => !v)}
-                    />
+                    <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-foreground select-none">
+                      <Checkbox
+                        checked={editAutoDeploy}
+                        onCheckedChange={(v) => {
+                          setEditAutoDeploy(Boolean(v))
+                          setSettingsDirty(true)
+                        }}
+                      />
+                      Auto-deploy on Git push webhook
+                    </label>
                   )}
 
-                  <div className="flex justify-end border-t border-border/80 pt-4">
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      leadingIcon={Save}
-                      loading={savingSettings}
-                    >
-                      Save Changes
-                    </Button>
-                  </div>
+                  {canDeploy ? (
+                    <div className="flex items-center justify-end gap-2 border-t border-border/80 pt-4">
+                      {settingsDirty && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={savingSettings}
+                          onClick={() => hydrateSettingsForm(app)}
+                        >
+                          Discard
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        leadingIcon={Save}
+                        loading={savingSettings}
+                        disabled={!settingsDirty || savingSettings}
+                      >
+                        Save Changes
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="border-t border-border/80 pt-4 text-[12.5px] text-muted-foreground">
+                      Developer role or higher required to edit settings.
+                    </p>
+                  )}
+                  </fieldset>
                 </form>
               </Panel>
 
-              {/* Deploy Webhook (CI / Git Push Trigger) */}
+              {/* Deploy Webhook (CI / Git Push Trigger) — only applies to Git and Docker Image apps */}
+              {canDeploy && app.source_kind !== 'local' && (
               <Panel
                 title={
                   <>
@@ -1112,105 +2542,113 @@ export function AppsView({
                     Deploy Webhook
                   </>
                 }
-                description="Trigger zero-downtime deployments from GitHub Actions, GitLab CI, or any HTTP POST with HMAC signing."
                 actions={
-                  <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="compact"
+                    loading={webhookLoading}
+                    onClick={() => void handleRevealWebhook()}
+                  >
+                    {webhook ? 'Hide' : 'Reveal'}
+                  </Button>
+                }
+              >
+                {webhook ? (
+                  <div className="space-y-3">
+                    <div className="space-y-2 rounded-lg border border-border/80 bg-surface p-3 font-mono text-[12px]">
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 text-muted-foreground">URL</span>
+                        <span className="min-w-0 flex-1 truncate text-foreground">
+                          {`${serverUrl.replace(/\/$/, '')}${webhook.path}`}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          aria-label="Copy webhook URL"
+                          onClick={() => {
+                            const full = `${serverUrl.replace(/\/$/, '')}${webhook.path}`
+                            void navigator.clipboard.writeText(full)
+                            toast.success('Copied webhook URL')
+                          }}
+                        >
+                          <Copy />
+                        </Button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 text-muted-foreground">Secret</span>
+                        <span className="min-w-0 flex-1 truncate text-ok">{webhook.secret}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          aria-label="Copy webhook secret"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(webhook.secret)
+                            toast.success('Copied webhook secret')
+                          }}
+                        >
+                          <Copy />
+                        </Button>
+                      </div>
+                    </div>
                     <Button
                       type="button"
                       variant="tertiary"
                       size="compact"
+                      leadingIcon={RefreshCw}
                       loading={webhookLoading}
-                      onClick={() => void handleRevealWebhook()}
+                      className="text-fail hover:text-fail"
+                      onClick={() =>
+                        setConfirmState({
+                          title: 'Rotate Deploy Webhook Secret',
+                          description:
+                            'Generates a new signing secret immediately. Existing CI pipelines or Git webhooks using the old secret will be rejected until updated.',
+                          target: app.name,
+                          confirmLabel: 'Rotate Secret',
+                          tone: 'warning',
+                          action: handleRotateWebhook,
+                        })
+                      }
                     >
-                      {webhook ? 'Hide Webhook' : 'Reveal Webhook'}
+                      Rotate Secret
                     </Button>
-                    {webhook && (
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="compact"
-                        leadingIcon={RefreshCw}
-                        loading={webhookLoading}
-                        onClick={() =>
-                          setConfirmState({
-                            title: 'Rotate Deploy Webhook Secret',
-                            description:
-                              'Generates a new signing secret immediately. Existing CI pipelines or Git webhooks using the old secret will be rejected until updated.',
-                            target: app.name,
-                            confirmLabel: 'Rotate Secret',
-                            tone: 'warning',
-                            action: handleRotateWebhook,
-                          })
-                        }
-                      >
-                        Rotate Secret
-                      </Button>
-                    )}
-                  </div>
-                }
-              >
-                {webhook ? (
-                  <div className="space-y-2.5 rounded-lg border border-border/80 bg-surface p-3.5 font-mono text-[12.5px]">
-                    <div className="flex items-center gap-3">
-                      <span className="w-20 shrink-0 text-muted-foreground">URL</span>
-                      <span className="min-w-0 flex-1 truncate text-foreground">
-                        {`${serverUrl.replace(/\/$/, '')}${webhook.path}`}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label="Copy webhook URL"
-                        onClick={() => {
-                          const full = `${serverUrl.replace(/\/$/, '')}${webhook.path}`
-                          void navigator.clipboard.writeText(full)
-                          toast.success('Copied webhook URL')
-                        }}
-                      >
-                        <Copy />
-                      </Button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="w-20 shrink-0 text-muted-foreground">Secret</span>
-                      <span className="min-w-0 flex-1 truncate text-ok">{webhook.secret}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label="Copy webhook secret"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(webhook.secret)
-                          toast.success('Copied webhook secret')
-                        }}
-                      >
-                        <Copy />
-                      </Button>
-                    </div>
                   </div>
                 ) : (
-                  <p className="text-[13px] text-muted-foreground">
-                    Click &ldquo;Reveal Webhook&rdquo; to inspect this app&rsquo;s payload URL and
-                    signing secret.
+                  <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                    HMAC-SHA256 signed POST trigger for CI pipelines and Git webhooks. Secret is
+                    hidden until revealed.
                   </p>
                 )}
               </Panel>
+              )}
 
-              <Panel
-                tone="danger"
-                title="Delete Application"
-                description={`Stops containers and permanently removes ${app.name}, its deployments, and domains.`}
-                actions={
+              {canAdmin && (
+              <Panel tone="danger" flush>
+                <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-medium text-fail">Delete Application</div>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+                      {isSpaApp
+                        ? `Permanently deletes ${app.name}, its static releases, deployments, domains, and environment variables.`
+                        : `Permanently stops containers and deletes ${app.name}, its volumes, deployments, domains, and environment variables.`}
+                    </p>
+                  </div>
                   <Button
                     type="button"
                     variant="destructive"
+                    size="compact"
                     leadingIcon={Trash2}
                     disabled={savingSettings}
                     onClick={() =>
                       setConfirmState({
                         title: 'Delete Application',
-                        description:
-                          'This permanently stops the container and deletes all deployments, environment variables, and domains for this app. This cannot be undone.',
+                        description: isSpaApp
+                          ? 'This permanently removes all static releases, deployments, environment variables, and domains for this app. This cannot be undone.'
+                          : 'This permanently stops containers and deletes all volumes, deployments, environment variables, and domains for this app. This cannot be undone.',
                         target: app.name,
+                        requireTypedTarget: true,
                         confirmLabel: 'Delete App',
                         tone: 'danger',
                         action: handleDeleteApp,
@@ -1219,12 +2657,9 @@ export function AppsView({
                   >
                     Delete App
                   </Button>
-                }
-              >
-                <p className="text-[13px] text-muted-foreground">
-                  This action cannot be undone.
-                </p>
+                </div>
               </Panel>
+              )}
             </div>
           )}
         </div>
@@ -1237,6 +2672,7 @@ export function AppsView({
           title={confirmState?.title ?? ''}
           description={confirmState?.description ?? ''}
           target={confirmState?.target}
+          requireTypedTarget={confirmState?.requireTypedTarget}
           confirmLabel={confirmState?.confirmLabel}
           tone={confirmState?.tone}
           onConfirm={async () => {
@@ -1247,20 +2683,8 @@ export function AppsView({
     )
   }
 
-  const query = appSearch.trim().toLowerCase()
-  const filteredApps = apps.filter((a) => {
-    if (projectFilter !== 'all' && a.project_id !== projectFilter) return false
-    if (!query) return true
-    return (
-      a.name.toLowerCase().includes(query) ||
-      a.project_name.toLowerCase().includes(query) ||
-      a.source_kind.toLowerCase().includes(query) ||
-      a.domains.some((d) => d.toLowerCase().includes(query))
-    )
-  })
-
   const projectTabs = [
-    { id: 'all', label: `All (${apps.length})` },
+    { id: 'all', label: `All (${primaryApps.length})` },
     ...projects.map((p) => ({ id: p.id, label: `${p.name} (${p.app_count})` })),
   ]
   const selectedProjectIdx = Math.max(
@@ -1268,29 +2692,33 @@ export function AppsView({
     projectTabs.findIndex((t) => t.id === projectFilter),
   )
 
-  const selectedProject = useMemo(
-    () => (projectFilter === 'all' ? null : projects.find((p) => p.id === projectFilter) ?? null),
-    [projectFilter, projects],
-  )
-
   return (
     <Page
-      title="Applications"
-      description="Manage deployed containers, inspect live logs, sync .env secrets, and attach domains."
+      title="Apps"
+      description={
+        primaryApps.length > 0 ? (
+          <span className="tabular-nums">
+            {runningPrimaryCount}/{primaryApps.length} running · {projects.length}{' '}
+            {projects.length === 1 ? 'project' : 'projects'}
+          </span>
+        ) : undefined
+      }
       actions={
-        <>
-          <Button
-            type="button"
-            variant="tertiary"
-            leadingIcon={FolderPlus}
-            onClick={() => setNewProjectOpen((v) => !v)}
-          >
-            New Project
-          </Button>
-          <Button type="button" variant="primary" leadingIcon={Rocket} onClick={onDeployNew}>
-            Deploy App
-          </Button>
-        </>
+        canDeploy ? (
+          <>
+            <Button
+              type="button"
+              variant="tertiary"
+              leadingIcon={FolderPlus}
+              onClick={() => setNewProjectOpen((v) => !v)}
+            >
+              New Project
+            </Button>
+            <Button type="button" variant="primary" leadingIcon={Rocket} onClick={onDeployNew}>
+              Deploy App
+            </Button>
+          </>
+        ) : undefined
       }
     >
       {newProjectOpen && (
@@ -1337,191 +2765,257 @@ export function AppsView({
       {/* Fluid Project Filter Tabs + Edit/Delete Project + Search */}
       {(projects.length > 0 || apps.length > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {projectTabs.length > 1 ? (
-              <Tabs
-                size="compact"
-                selectedIndex={selectedProjectIdx}
-                onSelect={(idx) => {
-                  const target = projectTabs[idx]
-                  if (target) setProjectFilter(target.id)
-                }}
-              >
-                {projectTabs.map((t, idx) => (
-                  <TabsItem key={t.id} index={idx} label={t.label} />
-                ))}
-              </Tabs>
+              <div className="max-w-full overflow-x-auto scrollbar-hide">
+                <Tabs
+                  size="compact"
+                  selectedIndex={selectedProjectIdx}
+                  onSelect={(idx) => {
+                    const target = projectTabs[idx]
+                    if (target) setProjectFilter(target.id)
+                  }}
+                >
+                  {projectTabs.map((t, idx) => (
+                    <TabsItem key={t.id} index={idx} label={t.label} />
+                  ))}
+                </Tabs>
+              </div>
             ) : (
-              <span className="text-[13px] text-muted-foreground">
-                {apps.length} {apps.length === 1 ? 'application' : 'applications'}
+              <span className="text-[13px] text-muted-foreground tabular-nums">
+                {primaryApps.length} {primaryApps.length === 1 ? 'app' : 'apps'}
               </span>
             )}
-            {selectedProject && (
+            {selectedProject && (canDeploy || canAdmin) && (
               <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="compact"
-                  leadingIcon={Pencil}
-                  onClick={() => setEditingProject(selectedProject)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="compact"
-                  leadingIcon={Trash2}
-                  onClick={() => setDeletingProject(selectedProject)}
-                  className="text-muted-foreground hover:text-fail"
-                >
-                  Delete
-                </Button>
+                {canDeploy && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="compact"
+                    leadingIcon={Pencil}
+                    onClick={() => setEditingProject(selectedProject)}
+                  >
+                    Edit
+                  </Button>
+                )}
+                {canAdmin && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="compact"
+                    leadingIcon={Trash2}
+                    onClick={() => setDeletingProject(selectedProject)}
+                    className="text-muted-foreground hover:text-fail"
+                  >
+                    Delete
+                  </Button>
+                )}
               </div>
             )}
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              size="compact"
-              type="text"
-              value={appSearch}
-              onChange={(e) => setAppSearch(e.target.value)}
-              placeholder="Filter apps or domains…"
-              className="pl-8"
-            />
-          </div>
+          <SearchInput
+            value={appSearch}
+            onChange={setAppSearch}
+            placeholder="Filter apps or domains…"
+            className="w-full sm:w-64"
+          />
         </div>
       )}
 
       {filteredApps.length === 0 ? (
-        <EmptyState
-          icon={Rocket}
-          title="No applications yet"
-          action={
-            <Button type="button" variant="primary" leadingIcon={Plus} onClick={onDeployNew}>
-              Deploy Your First App
-            </Button>
-          }
-        >
-          Deploy a local repository from this machine, a Docker image, or a Git repository.
-        </EmptyState>
+        primaryApps.length > 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No matching apps"
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setAppSearch('')
+                  setProjectFilter('all')
+                }}
+              >
+                Clear filters
+              </Button>
+            }
+          >
+            Try a different search query or switch back to all projects.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={Rocket}
+            title="No apps deployed"
+            action={
+              canDeploy ? (
+                <Button type="button" variant="primary" leadingIcon={Plus} onClick={onDeployNew}>
+                  Deploy App
+                </Button>
+              ) : undefined
+            }
+          >
+            {canDeploy
+              ? 'Deploy a local folder, GitHub repository, or container image.'
+              : 'Ask a developer or admin to deploy an application.'}
+          </EmptyState>
+        )
       ) : (
-        <CardGroup columns={2} border="outlined" separated className="grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filteredApps.map((app) => (
-            <Card
-              key={app.id}
-              onClick={() => onSelectApp(app.id)}
-              label={`Open ${app.name}`}
-              className="bg-card shadow-[var(--shadow-2)]"
-            >
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="truncate font-semibold">{app.name}</CardTitle>
-                  <Status tone={statusTone(app.status)} size="compact" variant="dot">
-                    {app.status}
-                  </Status>
-                </div>
-                <div className="font-mono text-[12px] text-muted-foreground">
-                  {app.project_name} · {app.source_kind} · port {app.port}
-                  {app.git_branch ? ` · ${app.git_branch}` : ''}
-                </div>
-              </CardHeader>
-
-              {(app.domains.length > 0 || app.last_crash?.reason) && (
-                <CardContent className="space-y-2">
-                  {app.domains.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {app.domains.slice(0, 2).map((d) => (
-                        <Badge key={d} variant="solid" color="emerald" size="compact" className="font-mono">
-                          {d}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                  {app.last_crash?.reason && (
-                    <Banner status="error" contrast="high" size="compact">
-                      <BannerDescription className="truncate text-[12px]">
-                        {app.last_crash.reason}
-                      </BannerDescription>
-                    </Banner>
-                  )}
-                </CardContent>
-              )}
-
-              <CardFooter className="mt-auto border-t border-border/70 pt-3 gap-1.5">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="compact"
-                  leadingIcon={Play}
-                  loading={busyActionId === `${app.id}:deploy`}
-                  disabled={busyActionId !== null}
-                  onClick={() => {
-                    if (app.source_kind === 'local') {
-                      onSelectApp(app.id)
-                      onSelectTab('local-git')
-                    } else {
-                      void runAction(app.id, app.name, 'deploy')
-                    }
-                  }}
+        <Panel flush>
+          <ul className="divide-y divide-border/80">
+            {filteredApps.map((app) => {
+              const primaryDomain = app.domains[0]
+              const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
+              return (
+                <li
+                  key={app.id}
+                  className="group flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-80 hover:bg-hover"
                 >
-                  Deploy
-                </Button>
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  size="compact"
-                  leadingIcon={RotateCcw}
-                  loading={busyActionId === `${app.id}:restart`}
-                  disabled={busyActionId !== null}
-                  onClick={() => void runAction(app.id, app.name, 'restart')}
-                >
-                  Restart
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="compact"
-                  leadingIcon={ScrollText}
-                  onClick={() => {
-                    onSelectApp(app.id)
-                    onSelectTab('logs')
-                  }}
-                >
-                  Logs
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="compact"
-                  leadingIcon={KeyRound}
-                  onClick={() => {
-                    onSelectApp(app.id)
-                    onSelectTab('env')
-                  }}
-                >
-                  Env
-                </Button>
-                {app.status === 'running' && (
-                  <Button
+                  <button
                     type="button"
-                    variant="secondary"
-                    size="compact"
-                    leadingIcon={Terminal}
-                    className="ml-auto"
                     onClick={() => {
                       onSelectApp(app.id)
-                      onSelectTab('terminal')
+                      onSelectTab(app.build_type === 'compose' ? 'services' : 'deployments')
                     }}
+                    className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left outline-none focus-visible:underline"
                   >
-                    Shell
-                  </Button>
-                )}
-              </CardFooter>
-            </Card>
-          ))}
-        </CardGroup>
+                    <div className="flex max-w-full flex-wrap items-center gap-2">
+                      <span className="truncate text-[14.5px] font-semibold text-foreground group-hover:text-primary transition-colors">
+                        {app.name}
+                      </span>
+                      <Status
+                        tone={statusTone(app.sleeping ? 'stopped' : app.status)}
+                        size="compact"
+                        variant="dot"
+                      >
+                        {app.sleeping ? 'sleeping' : app.status}
+                      </Status>
+                      {app.framework && (
+                        <Badge variant="solid" color="purple" size="compact">
+                          {app.framework}
+                        </Badge>
+                      )}
+                      {app.source_kind !== 'image' && buildTypeLabel(app.build_type) && (
+                        <Badge variant="solid" color="blue" size="compact">
+                          {buildTypeLabel(app.build_type)}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] text-muted-foreground tabular-nums">
+                      <span>{app.project_name}</span>
+                      <span>·</span>
+                      <span>{app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}</span>
+                      {!isSpa && (
+                        <>
+                          <span>·</span>
+                          <span>:{app.port}</span>
+                        </>
+                      )}
+                      {app.git_branch && (
+                        <>
+                          <span>·</span>
+                          <span className="truncate">{app.git_branch}</span>
+                        </>
+                      )}
+                    </div>
+
+                    {app.last_crash?.reason && (
+                      <div className="mt-0.5 flex max-w-full items-center gap-1.5 text-[12px] text-fail">
+                        <AlertTriangle className="size-3.5 shrink-0" />
+                        <span className="truncate font-mono">{app.last_crash.reason}</span>
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {primaryDomain && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="compact"
+                        trailingIcon={ExternalLink}
+                        title={`Open ${domainToUrl(primaryDomain)}`}
+                        onClick={() => void desktopApi.openExternalUrl(domainToUrl(primaryDomain))}
+                        className="max-w-[200px] font-mono text-[12px] text-ok hover:text-ok"
+                      >
+                        <span className="truncate">{primaryDomain}</span>
+                      </Button>
+                    )}
+                    {canDeploy && (
+                      app.source_kind === 'local' ? (
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="compact"
+                          leadingIcon={FolderGit2}
+                          onClick={() => {
+                            onSelectApp(app.id)
+                            onSelectTab('local-git')
+                          }}
+                        >
+                          Local
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="compact"
+                          leadingIcon={Play}
+                          loading={busyActionId === `${app.id}:deploy`}
+                          disabled={busyActionId !== null || app.status === 'deploying' || app.status === 'building'}
+                          onClick={() => void runAction(app.id, app.name, 'deploy')}
+                        >
+                          Deploy
+                        </Button>
+                      )
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="compact"
+                      leadingIcon={ScrollText}
+                      onClick={() => {
+                        onSelectApp(app.id)
+                        onSelectTab('logs')
+                      }}
+                    >
+                      Logs
+                    </Button>
+                    {!isSpa && app.status === 'running' && !app.sleeping && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="compact"
+                        leadingIcon={Terminal}
+                        onClick={() => {
+                          setAutoOpenTermSession(true)
+                          onSelectApp(app.id)
+                          onSelectTab('terminal')
+                        }}
+                      >
+                        Shell
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-compact"
+                      aria-label={`Open ${app.name}`}
+                      onClick={() => {
+                        onSelectApp(app.id)
+                        onSelectTab(app.build_type === 'compose' ? 'services' : 'deployments')
+                      }}
+                      className="text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground"
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
       )}
 
       <EditProjectDialog

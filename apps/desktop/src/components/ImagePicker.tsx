@@ -1,18 +1,23 @@
-import { ImageUp, Link2, RotateCcw, Sparkles } from 'lucide-react'
-import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { ImageUp, Link2, Loader2, RotateCcw, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
+import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { AVATAR_PRESETS } from './MediaImage'
+import { sentenceCaseError } from '@/lib/format'
+import { AVATAR_PRESETS, useExternalImagePreview } from './MediaImage'
+import { SegmentedControl } from './SegmentedControl'
 import { cn } from '@rig/ui/lib/utils'
 
+const MAX_RAW_UPLOAD_BYTES = 5 * 1024 * 1024
 const MAX_UPLOAD_BYTES = 750 * 1024
 const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 interface ImagePickerProps {
   currentUrl?: string | null
   presets?: boolean
+  /** Crop uploaded raster images to a square (avatars). */
+  square?: boolean
   busy?: boolean
   onUpload: (contentType: string, dataBase64: string) => Promise<void>
   onSelectUrl: (url: string) => Promise<void>
@@ -23,26 +28,33 @@ function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(new Error('Could not read the selected file'))
+    reader.onerror = () => reject(new Error('Could not read the selected file.'))
     reader.readAsDataURL(blob)
   })
 }
 
-async function prepareUpload(file: File): Promise<{ contentType: string; dataBase64: string }> {
+async function prepareUpload(
+  file: File,
+  { square = false }: { square?: boolean },
+): Promise<{ contentType: string; dataBase64: string }> {
+  if (file.size > MAX_RAW_UPLOAD_BYTES) {
+    throw new Error('Choose an image smaller than 5 MB.')
+  }
   const type = file.type.toLowerCase()
   if (!ACCEPTED_TYPES.has(type)) {
     throw new Error('Use a PNG, JPEG, WebP, or GIF image.')
   }
-  if (file.size <= MAX_UPLOAD_BYTES) {
+  // Keep small GIFs intact (preserves animation), and non-square small uploads as-is.
+  if (type === 'image/gif') {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new Error('GIF files must be 750 KB or smaller.')
+    }
     const dataUrl = await readAsDataUrl(file)
     const idx = dataUrl.indexOf(',')
     return { contentType: type, dataBase64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl }
   }
-  if (type === 'image/gif') {
-    throw new Error('GIF files must be 750 KB or smaller.')
-  }
 
-  // Client-side resize onto a 512px canvas so large photos upload cleanly.
+  // Decode and crop (square avatars -> 256px) or resize (logos -> 512px max).
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image()
     const objUrl = URL.createObjectURL(file)
@@ -52,23 +64,45 @@ async function prepareUpload(file: File): Promise<{ contentType: string; dataBas
     }
     el.onerror = () => {
       URL.revokeObjectURL(objUrl)
-      reject(new Error('Could not decode image'))
+      reject(new Error('Could not decode that image file.'))
     }
     el.src = objUrl
   })
 
-  const maxSide = 512
-  const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
-  const w = Math.max(1, Math.round(img.width * scale))
-  const h = Math.max(1, Math.round(img.height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas unavailable')
-  ctx.drawImage(img, 0, 0, w, h)
+  const maxSide = square ? 256 : 512
+  let sx = 0
+  let sy = 0
+  let sw = img.width
+  let sh = img.height
+  let dw = img.width
+  let dh = img.height
 
-  const outType = type === 'image/png' ? 'image/png' : 'image/jpeg'
+  if (square) {
+    const side = Math.min(img.width, img.height)
+    sx = Math.floor((img.width - side) / 2)
+    sy = Math.floor((img.height - side) / 2)
+    sw = side
+    sh = side
+    dw = Math.min(side, maxSide)
+    dh = dw
+  } else if (img.width > maxSide || img.height > maxSide) {
+    const scale = maxSide / Math.max(img.width, img.height)
+    dw = Math.max(1, Math.round(img.width * scale))
+    dh = Math.max(1, Math.round(img.height * scale))
+  } else if (file.size <= MAX_UPLOAD_BYTES) {
+    const dataUrl = await readAsDataUrl(file)
+    const idx = dataUrl.indexOf(',')
+    return { contentType: type, dataBase64: idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl }
+  }
+
+  const canvas = document.createElement('canvas')
+  canvas.width = dw
+  canvas.height = dh
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas unavailable.')
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh)
+
+  const outType = type === 'image/jpeg' ? 'image/jpeg' : 'image/png'
   const outUrl = canvas.toDataURL(outType, 0.88)
   const idx = outUrl.indexOf(',')
   const b64 = idx >= 0 ? outUrl.slice(idx + 1) : outUrl
@@ -83,32 +117,37 @@ async function prepareUpload(file: File): Promise<{ contentType: string; dataBas
 export function ImagePicker({
   currentUrl,
   presets = false,
+  square = false,
   busy = false,
   onUpload,
   onSelectUrl,
   onReset,
 }: ImagePickerProps) {
-  const modes = presets
-    ? ([
-        { id: 'presets', label: 'Presets', icon: Sparkles },
-        { id: 'upload', label: 'Upload', icon: ImageUp },
-        { id: 'link', label: 'Image URL', icon: Link2 },
-      ] as const)
-    : ([
-        { id: 'upload', label: 'Upload', icon: ImageUp },
-        { id: 'link', label: 'Image URL', icon: Link2 },
-      ] as const)
+  type PickerMode = 'presets' | 'upload' | 'link'
+  const modeOptions: { value: PickerMode; label: string; icon: typeof ImageUp }[] = presets
+    ? [
+        { value: 'presets', label: 'Presets', icon: Sparkles },
+        { value: 'upload', label: 'Upload', icon: ImageUp },
+        { value: 'link', label: 'Image URL', icon: Link2 },
+      ]
+    : [
+        { value: 'upload', label: 'Upload', icon: ImageUp },
+        { value: 'link', label: 'Image URL', icon: Link2 },
+      ]
 
-  const [modeIdx, setModeIdx] = useState(0)
-  const [urlInput, setUrlInput] = useState(
-    currentUrl && currentUrl.startsWith('https://') ? currentUrl : '',
-  )
+  const initialExternal = currentUrl && currentUrl.startsWith('https://') ? currentUrl : ''
+  const [mode, setMode] = useState<PickerMode>(presets ? 'presets' : 'upload')
+  const [urlInput, setUrlInput] = useState(initialExternal)
   const [dragOver, setDragOver] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const mode = modes[modeIdx]?.id ?? 'upload'
+  useEffect(() => {
+    setUrlInput(initialExternal)
+  }, [initialExternal])
+
+  const preview = useExternalImagePreview(mode === 'link' ? urlInput : '')
   const disabled = busy || working
 
   async function handleFile(file: File | undefined) {
@@ -116,10 +155,10 @@ export function ImagePicker({
     setError(null)
     setWorking(true)
     try {
-      const { contentType, dataBase64 } = await prepareUpload(file)
+      const { contentType, dataBase64 } = await prepareUpload(file, { square })
       await onUpload(contentType, dataBase64)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(sentenceCaseError(e))
     } finally {
       setWorking(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -136,8 +175,7 @@ export function ImagePicker({
     void handleFile(e.dataTransfer.files?.[0])
   }
 
-  async function handleLinkSubmit(e: FormEvent) {
-    e.preventDefault()
+  async function handleLinkSubmit() {
     const trimmed = urlInput.trim()
     if (!trimmed.startsWith('https://')) {
       setError('Image URL must start with https://')
@@ -148,7 +186,7 @@ export function ImagePicker({
     try {
       await onSelectUrl(trimmed)
     } catch (err) {
-      setError(String(err))
+      setError(sentenceCaseError(err))
     } finally {
       setWorking(false)
     }
@@ -160,7 +198,7 @@ export function ImagePicker({
     try {
       await onSelectUrl(id)
     } catch (err) {
-      setError(String(err))
+      setError(sentenceCaseError(err))
     } finally {
       setWorking(false)
     }
@@ -173,7 +211,7 @@ export function ImagePicker({
       await onReset()
       setUrlInput('')
     } catch (err) {
-      setError(String(err))
+      setError(sentenceCaseError(err))
     } finally {
       setWorking(false)
     }
@@ -182,18 +220,15 @@ export function ImagePicker({
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs
-          size="compact"
-          selectedIndex={modeIdx}
-          onSelect={(i) => {
-            setModeIdx(i)
+        <SegmentedControl<PickerMode>
+          aria-label="Image source"
+          value={mode}
+          onChange={(next) => {
+            setMode(next)
             setError(null)
           }}
-        >
-          {modes.map((m, idx) => (
-            <TabsItem key={m.id} index={idx} label={m.label} icon={m.icon} />
-          ))}
-        </Tabs>
+          options={modeOptions}
+        />
 
         {currentUrl && (
           <Button
@@ -225,9 +260,11 @@ export function ImagePicker({
                 type="button"
                 disabled={disabled}
                 title={p.label}
+                aria-label={`Choose ${p.label} avatar`}
+                aria-pressed={active}
                 onClick={() => void handlePreset(p.id)}
                 className={cn(
-                  'group relative aspect-square overflow-hidden rounded-xl border-2 p-0.5 transition-all outline-none',
+                  'group relative aspect-square overflow-hidden rounded-xl border-2 p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active
                     ? 'border-primary ring-2 ring-primary/25'
                     : 'border-border/80 hover:border-foreground/40',
@@ -269,7 +306,9 @@ export function ImagePicker({
             Drop an image here, or choose a file
           </div>
           <p className="text-[12px] text-muted-foreground">
-            PNG, JPEG, WebP, or GIF · large images are automatically resized to 512px
+            {square
+              ? 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically cropped and resized'
+              : 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically resized to 512px'}
           </p>
           <Button
             type="button"
@@ -285,19 +324,71 @@ export function ImagePicker({
       )}
 
       {mode === 'link' && (
-        <form onSubmit={handleLinkSubmit} className="flex flex-wrap items-center gap-2">
-          <Input
-            type="url"
-            required
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="https://example.com/logo.png"
-            className="min-w-[220px] flex-1 font-mono"
-          />
-          <Button type="submit" variant="primary" size="compact" loading={disabled}>
-            Use URL
-          </Button>
-        </form>
+        <div className="space-y-2.5">
+          <Field>
+            <FieldLabel htmlFor="desktop-image-url">Image URL</FieldLabel>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id="desktop-image-url"
+                type="url"
+                spellCheck={false}
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value)
+                  setError(null)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void handleLinkSubmit()
+                  }
+                }}
+                placeholder="https://example.com/avatar.png"
+                className="min-w-[220px] flex-1 font-mono"
+              />
+              <Button
+                type="button"
+                variant="primary"
+                size="compact"
+                loading={disabled}
+                disabled={!urlInput.trim()}
+                onClick={() => void handleLinkSubmit()}
+              >
+                Use URL
+              </Button>
+            </div>
+            <FieldDescription>
+              Direct HTTPS link to a publicly reachable PNG, JPEG, WebP, or GIF (max 768 KB).
+            </FieldDescription>
+          </Field>
+
+          {preview.valid && (
+            <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-surface/50 px-3 py-2">
+              <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/70 bg-card">
+                {preview.loading ? (
+                  <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                ) : preview.src ? (
+                  <img
+                    src={preview.src}
+                    alt="URL preview"
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[10px] text-muted-foreground">Error</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1 text-[12px]">
+                {preview.loading ? (
+                  <p className="text-muted-foreground">Loading preview…</p>
+                ) : preview.error ? (
+                  <p className="text-fail">{sentenceCaseError(preview.error)}</p>
+                ) : (
+                  <p className="truncate text-muted-foreground">Live preview ready</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   )

@@ -9,6 +9,8 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import type {
+  AccessMode,
+  AddDomainRequest,
   AlertEvent,
   ApiToken,
   App,
@@ -16,53 +18,82 @@ import type {
   AppWebhook,
   Backup,
   BackupReminder,
+  BudgetReport,
   ChangePasswordRequest,
+  ComposeFileView,
+  ComposeServiceStatus,
   CreateApiTokenRequest,
   CreateAppRequest,
   CreateDatabaseRequest,
   CreatedApiToken,
+  CreatePreviewRequest,
   Database,
   DatabaseCredentials,
   DatabaseEngineInfo,
   Deployment,
   DesktopAppInfo,
+  DetectReport,
   DeviceLoginResult,
   DiscoveredRepo,
   Domain,
   DownloadedFile,
+  DriftReport,
   EnvDiffItem,
   EnvDiffPreview,
   EnvVar,
   GithubBranch,
   GithubRepo,
   GithubStatus,
+  LocalBuildDeployResult,
+  LocalBuildEnv,
+  LocalBuildProgress,
+  LocalGitDiff,
   LocalGitStatus,
+  LocalRigTomlPatchResult,
+  LocalRigTomlState,
   LogChannelFrame,
   LogQueryResult,
+  McpPolicySetting,
   Member,
   MemberWithPassword,
   MetricRange,
   MetricSeries,
+  NetworkInfo,
   Organization,
   PairingCode,
   PerfDiagnostics,
+  PreviewInfo,
   ProbeServerResult,
   Project,
+  ProjectSecretMeta,
   RecoveryCodes,
   RevealedEnvVar,
+  RevealedSecret,
   Role,
   ServerEvent,
   ServerHealth,
+  ServerMeta,
   ServerSettingsSnapshot,
   ServerSnapshot,
   ServersStatePayload,
   ServerView,
+  SessionInfo,
   SetEnvVarRequest,
   SnapshotExportRequest,
   SnapshotExportResult,
   SnapshotInspectResult,
   SnapshotRestoreOptions,
   SnapshotRestoreReport,
+  SpecApplyOutcome,
+  SpecApplyRequest,
+  SpecChange,
+  SpecHead,
+  SpecMergeRequest,
+  SpecMergeResponse,
+  SpecPlan,
+  SpecPlanRequest,
+  SpecRevisionDetail,
+  SpecRevisionSummary,
   TerminalFrame,
   TotpEnrollment,
   TotpStatus,
@@ -96,6 +127,7 @@ export const desktopApi = {
     code: string
     serverName?: string
     pinnedTlsSha256?: string | null
+    replaceServerId?: string | null
   }) => invoke<ServerView>('pair_server', args),
   loginServer: (args: {
     url: string
@@ -103,8 +135,10 @@ export const desktopApi = {
     password: string
     totpCode?: string
     challengeToken?: string
+    newPassword?: string
     serverName?: string
     pinnedTlsSha256?: string | null
+    replaceServerId?: string | null
   }) => invoke<DeviceLoginResult>('login_server', args),
   selectServer: (serverId: string) => invoke<boolean>('select_server', { serverId }),
   removeServer: (serverId: string) => invoke<boolean>('remove_server', { serverId }),
@@ -115,6 +149,14 @@ export const desktopApi = {
       name: args.name ?? null,
       accent: args.accent ?? null,
     }),
+  updateServerTlsPin: (serverId: string, pinnedTlsSha256: string | null) =>
+    invoke<ServerView>('update_server_tls_pin', {
+      serverId,
+      pinnedTlsSha256,
+    }),
+  reconnectServer: (serverId: string) => invoke<void>('reconnect_server', { serverId }),
+  setNotificationsEnabled: (enabled: boolean) =>
+    invoke<void>('set_notifications_enabled', { enabled }),
 
   // ---- Projects & Apps ----
   getServerSnapshot: (serverId: string) =>
@@ -148,13 +190,26 @@ export const desktopApi = {
     invoke<Deployment>('rollback_deployment', { serverId, deploymentId }),
   cancelDeployment: (serverId: string, deploymentId: string) =>
     invoke<Deployment>('cancel_deployment', { serverId, deploymentId }),
-  addDomain: (
-    serverId: string,
-    appId: string,
-    req: { host: string; tls_mode: string; access: string; port?: number | null },
-  ) => invoke<Domain>('add_domain', { serverId, appId, req }),
+  addDomain: (serverId: string, appId: string, req: AddDomainRequest) =>
+    invoke<Domain>('add_domain', { serverId, appId, req }),
   deleteDomain: (serverId: string, appId: string, domainId: string) =>
     invoke<void>('delete_domain', { serverId, appId, domainId }),
+  listComposeServices: (serverId: string, appId: string) =>
+    invoke<ComposeServiceStatus[]>('list_compose_services', { serverId, appId }),
+  composeServiceAction: (
+    serverId: string,
+    appId: string,
+    service: string,
+    action: 'start' | 'stop' | 'restart',
+  ) =>
+    invoke<ComposeServiceStatus[]>('compose_service_action', {
+      serverId,
+      appId,
+      service,
+      action,
+    }),
+  getComposeFile: (serverId: string, appId: string) =>
+    invoke<ComposeFileView>('get_compose_file', { serverId, appId }),
 
   // ---- Databases & Backups ----
   listDatabaseEngines: (serverId: string) =>
@@ -194,6 +249,12 @@ export const desktopApi = {
   deleteOrgLogo: (serverId: string) => invoke<Organization>('delete_org_logo', { serverId }),
   fetchMediaDataUrl: (serverId: string, path: string) =>
     invoke<string>('fetch_media_data_url', { serverId, path }),
+  fetchExternalImageDataUrl: (url: string) =>
+    invoke<string>('fetch_external_image_data_url', { url }),
+  getMe: (serverId: string) => invoke<import('./types').Me>('get_me', { serverId }),
+  listSessions: (serverId: string) => invoke<SessionInfo[]>('list_sessions', { serverId }),
+  revokeSession: (serverId: string, sessionId: string) =>
+    invoke<void>('revoke_session', { serverId, sessionId }),
 
   // ---- Metrics, Webhooks & Backup Downloads ----
   getMetrics: (
@@ -294,8 +355,15 @@ export const desktopApi = {
   disconnectGithub: (serverId: string) =>
     invoke<void>('disconnect_github', { serverId }),
   listDevices: (serverId: string) => invoke<ApiToken[]>('list_devices', { serverId }),
-  createPairingCode: (serverId: string) =>
-    invoke<PairingCode>('create_pairing_code', { serverId }),
+  createPairingCode: (
+    serverId: string,
+    opts?: { role?: Role; expiresInSecs?: number },
+  ) =>
+    invoke<PairingCode>('create_pairing_code', {
+      serverId,
+      role: opts?.role ?? null,
+      expiresInSecs: opts?.expiresInSecs ?? null,
+    }),
   revokeDevice: (serverId: string, deviceId: string) =>
     invoke<void>('revoke_device', { serverId, deviceId }),
 
@@ -306,6 +374,7 @@ export const desktopApi = {
     streamId: string,
     onFrame: (frame: LogChannelFrame) => void,
     tail = 500,
+    service?: string | null,
   ) => {
     const channel = new Channel<LogChannelFrame>()
     channel.onmessage = onFrame
@@ -314,6 +383,7 @@ export const desktopApi = {
       appId,
       streamId,
       tail,
+      service: service ?? null,
       onFrame: channel,
     })
   },
@@ -381,14 +451,93 @@ export const desktopApi = {
   // ---- Local Repo Discovery & Git Checkout Deploy ----
   discoverLocalRepos: (extraRoots?: string[]) =>
     invoke<DiscoveredRepo[]>('discover_local_repos', { extraRoots: extraRoots ?? null }),
+  getDefaultScanRoots: () => invoke<string[]>('get_default_scan_roots'),
   inspectLocalGit: (path: string) => invoke<LocalGitStatus>('inspect_local_git', { path }),
-  deployLocalGit: (serverId: string, appId: string, path: string, dockerfilePath?: string) =>
-    invoke<Deployment>('deploy_local_git', {
+  inspectLocalGitDiff: (path: string) => invoke<LocalGitDiff>('inspect_local_git_diff', { path }),
+  cancelLocalBuild: (jobId: string) => invoke<boolean>('cancel_local_build', { jobId }),
+  deployLocalGit: (
+    serverId: string,
+    appId: string,
+    path: string,
+    dockerfilePath: string | undefined,
+    jobId: string | undefined,
+    onProgress: (progress: LocalBuildProgress) => void,
+  ) => {
+    const channel = new Channel<LocalBuildProgress>()
+    channel.onmessage = onProgress
+    return invoke<Deployment>('deploy_local_git', {
       serverId,
       appId,
       path,
       dockerfilePath: dockerfilePath ?? null,
-    }),
+      jobId: jobId ?? null,
+      onProgress: channel,
+    })
+  },
+  deployLocalBinary: (
+    serverId: string,
+    appId: string,
+    binaryPath: string,
+    opts: { port?: number; args?: string[]; baseImage?: string },
+    jobId: string | undefined,
+    onProgress: (progress: LocalBuildProgress) => void,
+  ) => {
+    const channel = new Channel<LocalBuildProgress>()
+    channel.onmessage = onProgress
+    return invoke<Deployment>('deploy_local_binary_cmd', {
+      serverId,
+      appId,
+      binaryPath,
+      port: opts.port ?? null,
+      args: opts.args ?? null,
+      baseImage: opts.baseImage ?? null,
+      jobId: jobId ?? null,
+      onProgress: channel,
+    })
+  },
+  checkLocalBuildEnv: () => invoke<LocalBuildEnv>('check_local_build_env'),
+  buildAndDeployLocalGit: (
+    serverId: string,
+    appId: string,
+    path: string,
+    dockerfilePath: string | undefined,
+    onProgress: (progress: LocalBuildProgress) => void,
+    jobId?: string,
+  ) => {
+    const channel = new Channel<LocalBuildProgress>()
+    channel.onmessage = onProgress
+    return invoke<LocalBuildDeployResult>('build_and_deploy_local_git', {
+      serverId,
+      appId,
+      path,
+      dockerfilePath: dockerfilePath ?? null,
+      jobId: jobId ?? null,
+      onProgress: channel,
+    })
+  },
+  buildAndDeployGitLocal: (
+    serverId: string,
+    appId: string,
+    gitUrl: string,
+    branch: string | undefined,
+    localPath: string | undefined,
+    dockerfilePath: string | undefined,
+    onProgress: (progress: LocalBuildProgress) => void,
+    jobId?: string,
+  ) => {
+    const channel = new Channel<LocalBuildProgress>()
+    channel.onmessage = onProgress
+    return invoke<LocalBuildDeployResult>('build_and_deploy_git_local_cmd', {
+      serverId,
+      appId,
+      gitUrl,
+      branch: branch ?? null,
+      localPath: localPath ?? null,
+      dockerfilePath: dockerfilePath ?? null,
+      jobId: jobId ?? null,
+      onProgress: channel,
+    })
+  },
 
   // ---- Container Terminal (WS in Rust -> Channel) ----
   openTerminal: (
@@ -398,6 +547,7 @@ export const desktopApi = {
     cols: number,
     rows: number,
     onFrame: (frame: TerminalFrame) => void,
+    service?: string | null,
   ) => {
     const channel = new Channel<TerminalFrame>()
     channel.onmessage = onFrame
@@ -407,6 +557,7 @@ export const desktopApi = {
       sessionId,
       cols,
       rows,
+      service: service ?? null,
       onFrame: channel,
     })
   },
@@ -418,7 +569,12 @@ export const desktopApi = {
 
   // ---- Push Events from Rust ConnectionManager ----
   onServerStatus: (
-    cb: (payload: { server_id: string; health: ServerHealth; error?: string | null }) => void,
+    cb: (payload: {
+      server_id: string
+      health: ServerHealth
+      error?: string | null
+      meta?: ServerMeta | null
+    }) => void,
   ): Promise<UnlistenFn> => listen('rig://server-status', (ev) => cb(ev.payload as never)),
   onServerEvent: (
     cb: (payload: { server_id: string; server_name: string; event: ServerEvent }) => void,
@@ -431,4 +587,99 @@ export const desktopApi = {
       last_snapshot_at?: string | null
     }) => void,
   ): Promise<UnlistenFn> => listen('rig://backup-reminder-due', (ev) => cb(ev.payload as never)),
+  onRigTomlChanged: (
+    cb: (payload: { dir: string; path: string }) => void,
+  ): Promise<UnlistenFn> => listen('rig://rig-toml-changed', (ev) => cb(ev.payload as never)),
+
+  // ---- rig.toml v2, Source Detection, Spec Sync, Budget, Secrets & Previews ----
+  detectLocalFolder: (path: string) => invoke<DetectReport>('detect_local_folder', { path }),
+  readLocalRigToml: (dir: string) => invoke<LocalRigTomlState>('read_local_rig_toml', { dir }),
+  writeLocalRigToml: (args: {
+    dir: string
+    content: string
+    baseRevision?: number | null
+    baseHash?: string | null
+    projectId?: string | null
+    serverUrl?: string | null
+  }) =>
+    invoke<LocalRigTomlState>('write_local_rig_toml', {
+      dir: args.dir,
+      content: args.content,
+      baseRevision: args.baseRevision ?? null,
+      baseHash: args.baseHash ?? null,
+      projectId: args.projectId ?? null,
+      serverUrl: args.serverUrl ?? null,
+    }),
+  patchLocalRigToml: (args: {
+    dir: string
+    changes: SpecChange[]
+    baseRevision?: number | null
+    baseHash?: string | null
+    projectId?: string | null
+    serverUrl?: string | null
+  }) =>
+    invoke<LocalRigTomlPatchResult>('patch_local_rig_toml', {
+      dir: args.dir,
+      changes: args.changes,
+      baseRevision: args.baseRevision ?? null,
+      baseHash: args.baseHash ?? null,
+      projectId: args.projectId ?? null,
+      serverUrl: args.serverUrl ?? null,
+    }),
+  startRigTomlWatch: (dir: string) => invoke<void>('start_rig_toml_watch', { dir }),
+
+  getProjectSpec: (serverId: string, projectId: string) =>
+    invoke<SpecHead>('get_project_spec', { serverId, projectId }),
+  listSpecRevisions: (serverId: string, projectId: string) =>
+    invoke<SpecRevisionSummary[]>('list_spec_revisions', { serverId, projectId }),
+  getSpecRevision: (serverId: string, projectId: string, revision: number) =>
+    invoke<SpecRevisionDetail>('get_spec_revision', { serverId, projectId, revision }),
+  planProjectSpec: (serverId: string, projectId: string, req: SpecPlanRequest) =>
+    invoke<SpecPlan>('plan_project_spec', { serverId, projectId, req }),
+  mergeProjectSpec: (serverId: string, projectId: string, req: SpecMergeRequest) =>
+    invoke<SpecMergeResponse>('merge_project_spec', { serverId, projectId, req }),
+  applyProjectSpec: (serverId: string, projectId: string, req: SpecApplyRequest) =>
+    invoke<SpecApplyOutcome>('apply_project_spec', { serverId, projectId, req }),
+  listSpecPlans: (serverId: string, projectId: string) =>
+    invoke<SpecPlan[]>('list_spec_plans', { serverId, projectId }),
+  approveSpecPlan: (serverId: string, projectId: string, planId: string) =>
+    invoke<SpecPlan>('approve_spec_plan', { serverId, projectId, planId }),
+  rejectSpecPlan: (serverId: string, projectId: string, planId: string, reason?: string | null) =>
+    invoke<SpecPlan>('reject_spec_plan', {
+      serverId,
+      projectId,
+      planId,
+      reason: reason ?? null,
+    }),
+  getProjectDrift: (serverId: string, projectId: string) =>
+    invoke<DriftReport>('get_project_drift', { serverId, projectId }),
+
+  getSystemBudget: (serverId: string) => invoke<BudgetReport>('get_system_budget', { serverId }),
+  getMcpPolicy: (serverId: string) => invoke<McpPolicySetting>('get_mcp_policy', { serverId }),
+  setMcpPolicy: (serverId: string, policy: 'allow' | 'approval' | 'deny') =>
+    invoke<McpPolicySetting>('set_mcp_policy', { serverId, policy }),
+  setDashboardAccess: (serverId: string, access: AccessMode) =>
+    invoke<NetworkInfo>('set_dashboard_access', { serverId, access }),
+  setDashboardDomain: (
+    serverId: string,
+    host: string | null,
+    tlsMode: 'auto' | 'internal' | 'tailscale' | 'off',
+  ) => invoke<NetworkInfo>('set_dashboard_domain', { serverId, host, tlsMode }),
+
+  listProjectSecrets: (serverId: string, projectId: string) =>
+    invoke<ProjectSecretMeta[]>('list_project_secrets', { serverId, projectId }),
+  putProjectSecret: (serverId: string, projectId: string, name: string, value: string) =>
+    invoke<ProjectSecretMeta>('put_project_secret', { serverId, projectId, name, value }),
+  deleteProjectSecret: (serverId: string, projectId: string, name: string) =>
+    invoke<void>('delete_project_secret', { serverId, projectId, name }),
+  revealProjectSecret: (serverId: string, projectId: string, name: string) =>
+    invoke<RevealedSecret>('reveal_project_secret', { serverId, projectId, name }),
+
+  listAppPreviews: (serverId: string, appId: string) =>
+    invoke<PreviewInfo[]>('list_app_previews', { serverId, appId }),
+  createAppPreview: (serverId: string, appId: string, req: CreatePreviewRequest) =>
+    invoke<PreviewInfo>('create_app_preview', { serverId, appId, req }),
+  deleteAppPreview: (serverId: string, appId: string, name: string) =>
+    invoke<void>('delete_app_preview', { serverId, appId, name }),
+  wakeApp: (serverId: string, appId: string) => invoke<unknown>('wake_app', { serverId, appId }),
 }

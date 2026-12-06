@@ -8,15 +8,22 @@
 
 @theme inline {
   --color-rail: var(--rail);
+  --color-terminal: var(--terminal-bg);
+  --color-terminal-foreground: var(--terminal-fg);
+  --color-terminal-muted: var(--terminal-muted);
 }
 
 /* Desktop-specific extensions on top of @rig/ui/styles.css:
    - Multi-server rail surface token
+   - Semantic terminal / log pane tokens harmonized with every surface preset
    - Slightly larger default type scale for desktop HiDPI readability
    - Extra dark surface tone presets (obsidian, oled, slate)
    - Viewport-locked shell layout */
 :root {
   --rail: oklch(0.942 0.004 75);
+  --terminal-bg: oklch(0.155 0.004 70);
+  --terminal-fg: oklch(0.92 0.004 75);
+  --terminal-muted: oklch(0.62 0.006 70);
   --fs-display: 28px; --lh-display: 34px; --fs-display-compact: 24px; --lh-display-compact: 30px;
   --fs-title: 17px; --lh-title: 24px; --fs-title-compact: 15px; --lh-title-compact: 20px;
   --fs-subtitle: 15px; --lh-subtitle: 22px; --fs-subtitle-compact: 13.5px; --lh-subtitle-compact: 19px;
@@ -27,12 +34,16 @@
 
 .dark {
   --rail: oklch(0.112 0.004 70);
+  --terminal-bg: oklch(0.118 0.0035 70);
+  --terminal-fg: oklch(0.92 0.004 75);
+  --terminal-muted: oklch(0.58 0.006 70);
 }
 
 .dark[data-surface="obsidian"] {
   --background: oklch(0.13 0.005 260);
   --surface: oklch(0.105 0.005 260);
   --rail: oklch(0.09 0.005 260);
+  --terminal-bg: oklch(0.088 0.005 260);
   --card: oklch(0.165 0.006 260);
   --popover: oklch(0.195 0.007 260);
   --sidebar: oklch(0.105 0.005 260);
@@ -50,6 +61,7 @@
   --background: oklch(0.04 0 0);
   --surface: oklch(0.02 0 0);
   --rail: oklch(0.01 0 0);
+  --terminal-bg: oklch(0.015 0 0);
   --card: oklch(0.11 0.002 70);
   --popover: oklch(0.145 0.003 70);
   --sidebar: oklch(0.03 0 0);
@@ -68,6 +80,7 @@
   --background: oklch(0.155 0.024 258);
   --surface: oklch(0.13 0.022 258);
   --rail: oklch(0.112 0.02 258);
+  --terminal-bg: oklch(0.108 0.02 258);
   --card: oklch(0.19 0.026 258);
   --popover: oklch(0.22 0.028 258);
   --sidebar: oklch(0.13 0.022 258);
@@ -99,6 +112,11 @@
     height: 100%;
     margin: 0;
     overflow: hidden;
+  }
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
   }
   body {
     font-size: 0.9375rem;

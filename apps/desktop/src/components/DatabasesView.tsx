@@ -11,11 +11,14 @@ import {
   KeyRound,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
+  Search,
   Square,
+  Terminal,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
@@ -34,8 +37,9 @@ import {
 import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { SearchInput } from './SearchInput'
 import { UsagePanel } from './UsagePanel'
-import { formatBytes, relativeTime } from '@/lib/format'
+import { formatBytes, relativeTime, WORKLOAD_STATUS_ORDER } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type {
   Backup,
@@ -50,9 +54,32 @@ interface DatabasesViewProps {
   serverId: string
   projects: Project[]
   databases: Database[]
+  focusDbId?: string | null
+  onConsumeFocusDb?: () => void
   autoOpenCreate?: boolean
   onConsumeAutoCreate?: () => void
   onRefresh: () => void
+}
+
+function quickConnectCommand(db: Database, creds: DatabaseCredentials): string {
+  switch (db.engine) {
+    case 'postgres':
+      return `psql '${creds.url}'`
+    case 'redis':
+      return `redis-cli -u '${creds.url}'`
+    case 'mongodb':
+      return `mongosh '${creds.url}'`
+    case 'mysql':
+    case 'mariadb':
+      return `mysql -h ${db.host} -P ${db.port} -u ${db.username} -p'${creds.password}' ${db.db_name}`
+    default:
+      return creds.url
+  }
+}
+
+function isBackupInProgress(status: string): boolean {
+  const s = status.toLowerCase()
+  return s === 'running' || s === 'pending' || s === 'queued' || s === 'in_progress'
 }
 
 const FALLBACK_ENGINES: DatabaseEngineInfo[] = [
@@ -67,10 +94,14 @@ export function DatabasesView({
   serverId,
   projects,
   databases,
+  focusDbId,
+  onConsumeFocusDb,
   autoOpenCreate,
   onConsumeAutoCreate,
   onRefresh,
 }: DatabasesViewProps) {
+  const [search, setSearch] = useState('')
+  const [highlightedDbId, setHighlightedDbId] = useState<string | null>(null)
   const [revealed, setRevealed] = useState<Record<string, DatabaseCredentials>>({})
   const [expandedBackups, setExpandedBackups] = useState<Record<string, Backup[]>>({})
   const [expandedMetrics, setExpandedMetrics] = useState<Record<string, boolean>>({})
@@ -94,6 +125,8 @@ export function DatabasesView({
   const [engine, setEngine] = useState<DatabaseEngine>('postgres')
   const [version, setVersion] = useState('17')
   const [creating, setCreating] = useState(false)
+  const defaultProjectIdRef = useRef<string>(projects[0]?.id ?? '__new__')
+  defaultProjectIdRef.current = projects[0]?.id ?? '__new__'
 
   const enginesQuery = useQuery({
     queryKey: ['desktop', serverId, 'db-engines'],
@@ -113,16 +146,81 @@ export function DatabasesView({
   }, [autoOpenCreate, onConsumeAutoCreate])
 
   useEffect(() => {
+    if (!focusDbId) return
+    setHighlightedDbId(focusDbId)
+    setSearch('')
+    const el = document.getElementById(`db-card-${focusDbId}`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    onConsumeFocusDb?.()
+    const timer = setTimeout(() => setHighlightedDbId((cur) => (cur === focusDbId ? null : cur)), 2400)
+    return () => clearTimeout(timer)
+  }, [focusDbId, onConsumeFocusDb])
+
+  useEffect(() => {
     if (createOpen) {
-      setProjectId(projects[0]?.id ?? '__new__')
+      setProjectId(defaultProjectIdRef.current)
     }
-  }, [createOpen, projects])
+  }, [createOpen])
 
   useEffect(() => {
     if (activeEngine && !activeEngine.versions.includes(version)) {
       setVersion(activeEngine.versions[0] ?? '')
     }
   }, [activeEngine, version])
+
+  const reloadBackups = useCallback(
+    async (dbId: string, silent = false) => {
+      if (!silent) setLoadingBackupDb(dbId)
+      try {
+        const list = await desktopApi.listBackups(serverId, dbId)
+        setExpandedBackups((prev) => ({ ...prev, [dbId]: list }))
+      } catch (e) {
+        if (!silent) toast.error(String(e))
+      } finally {
+        if (!silent) setLoadingBackupDb(null)
+      }
+    },
+    [serverId],
+  )
+
+  // Automatically poll any expanded database that has an in-progress backup so
+  // users see it finish and become downloadable without manual re-toggling.
+  const activeBackupDbIds = useMemo(
+    () =>
+      Object.entries(expandedBackups)
+        .filter(([, list]) => list.some((b) => isBackupInProgress(b.status)))
+        .map(([id]) => id),
+    [expandedBackups],
+  )
+
+  useEffect(() => {
+    if (activeBackupDbIds.length === 0) return
+    const timer = setInterval(() => {
+      for (const dbId of activeBackupDbIds) {
+        void reloadBackups(dbId, true)
+      }
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [activeBackupDbIds, reloadBackups])
+
+  const filteredDatabases = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = !q
+      ? databases
+      : databases.filter(
+          (d) =>
+            d.name.toLowerCase().includes(q) ||
+            d.engine.toLowerCase().includes(q) ||
+            d.project_name.toLowerCase().includes(q) ||
+            d.db_name.toLowerCase().includes(q),
+        )
+    return [...list].sort(
+      (a, b) =>
+        (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
+        a.name.localeCompare(b.name),
+    )
+  }, [databases, search])
+  const runningCount = databases.filter((d) => d.status === 'running').length
 
   async function toggleDb(db: Database, action: 'start' | 'stop') {
     setBusyId(db.id)
@@ -164,18 +262,6 @@ export function DatabasesView({
       return
     }
     await reloadBackups(db.id)
-  }
-
-  async function reloadBackups(dbId: string) {
-    setLoadingBackupDb(dbId)
-    try {
-      const list = await desktopApi.listBackups(serverId, dbId)
-      setExpandedBackups((prev) => ({ ...prev, [dbId]: list }))
-    } catch (e) {
-      toast.error(String(e))
-    } finally {
-      setLoadingBackupDb(null)
-    }
   }
 
   async function triggerBackup(db: Database) {
@@ -263,8 +349,14 @@ export function DatabasesView({
 
   return (
     <Page
-      title="Managed Databases"
-      description="Provision PostgreSQL, MySQL, MariaDB, Redis, or MongoDB instances with automatic credentials and one-click backups."
+      title="Databases"
+      description={
+        databases.length > 0 ? (
+          <span className="tabular-nums">
+            {runningCount}/{databases.length} running
+          </span>
+        ) : undefined
+      }
       actions={
         <Button type="button" variant="primary" leadingIcon={Plus} onClick={() => setCreateOpen(true)}>
           Create Database
@@ -274,7 +366,7 @@ export function DatabasesView({
       {databases.length === 0 ? (
         <EmptyState
           icon={DbIcon}
-          title="No managed databases yet"
+          title="No managed databases"
           action={
             <Button
               type="button"
@@ -282,28 +374,55 @@ export function DatabasesView({
               leadingIcon={Plus}
               onClick={() => setCreateOpen(true)}
             >
-              Create Your First Database
+              Create Database
             </Button>
           }
         >
-          Spin up a managed PostgreSQL, MySQL, MariaDB, Redis, or MongoDB instance on this server in
-          one click.
+          PostgreSQL, MySQL, MariaDB, Redis, or MongoDB with automatic credentials and backups.
         </EmptyState>
       ) : (
         <div className="space-y-4">
-          {databases.map((db) => {
+          {databases.length > 3 && (
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Filter databases by name, engine, or project…"
+              className="max-w-sm"
+            />
+          )}
+
+          {filteredDatabases.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="No matching databases"
+              action={
+                <Button type="button" variant="tertiary" onClick={() => setSearch('')}>
+                  Clear filter
+                </Button>
+              }
+            >
+              Try a different database name, engine, or project.
+            </EmptyState>
+          ) : (
+            filteredDatabases.map((db) => {
             const creds = revealed[db.id]
             const backups = expandedBackups[db.id]
+            const cliCmd = creds ? quickConnectCommand(db, creds) : null
             return (
-              <Panel key={db.id}>
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-hover text-busy">
-                      <DbIcon className="size-5" strokeWidth={1.7} />
+              <div
+                key={db.id}
+                id={`db-card-${db.id}`}
+                className={highlightedDbId === db.id ? 'rounded-xl ring-2 ring-primary/70 transition-shadow' : undefined}
+              >
+              <Panel flush>
+                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-busy">
+                      <DbIcon className="size-4.5" strokeWidth={1.7} />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[15px] font-semibold text-foreground">{db.name}</span>
+                        <span className="truncate text-[14.5px] font-semibold text-foreground">{db.name}</span>
                         <Status tone={statusTone(db.status)} size="compact" variant="dot">
                           {db.status}
                         </Status>
@@ -311,7 +430,7 @@ export function DatabasesView({
                           {db.project_name}
                         </Badge>
                       </div>
-                      <div className="mt-0.5 font-mono text-[12.5px] text-muted-foreground">
+                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
                         {db.engine} {db.version} · {db.host}:{db.port}
                         {db.db_name ? ` / ${db.db_name}` : ''}
                         {db.host_port ? ` · host:${db.host_port}` : ''}
@@ -319,10 +438,10 @@ export function DatabasesView({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
-                      variant="tertiary"
+                      variant="ghost"
                       size="compact"
                       leadingIcon={Activity}
                       active={Boolean(expandedMetrics[db.id])}
@@ -334,17 +453,17 @@ export function DatabasesView({
                     </Button>
                     <Button
                       type="button"
-                      variant="tertiary"
+                      variant="ghost"
                       size="compact"
                       leadingIcon={KeyRound}
                       active={Boolean(creds)}
                       onClick={() => void reveal(db)}
                     >
-                      {creds ? 'Hide Credentials' : 'Credentials'}
+                      {creds ? 'Hide Creds' : 'Credentials'}
                     </Button>
                     <Button
                       type="button"
-                      variant="tertiary"
+                      variant="ghost"
                       size="compact"
                       leadingIcon={Archive}
                       trailingIcon={backups ? ChevronUp : ChevronDown}
@@ -353,10 +472,11 @@ export function DatabasesView({
                     >
                       Backups
                     </Button>
+                    <span className="mx-1 h-4 w-px bg-border/80" aria-hidden="true" />
                     {db.status === 'running' ? (
                       <Button
                         type="button"
-                        variant="destructive"
+                        variant="tertiary"
                         size="compact"
                         leadingIcon={Square}
                         loading={busyId === db.id}
@@ -378,7 +498,7 @@ export function DatabasesView({
                     ) : (
                       <Button
                         type="button"
-                        variant="primary"
+                        variant="secondary"
                         size="compact"
                         leadingIcon={Play}
                         loading={busyId === db.id}
@@ -414,13 +534,15 @@ export function DatabasesView({
                 </div>
 
                 {db.error && (
-                  <Banner status="error" contrast="high" size="compact" className="mt-3.5">
-                    <BannerDescription>{db.error}</BannerDescription>
-                  </Banner>
+                  <div className="border-t border-border/80 px-5 py-3">
+                    <Banner status="error" contrast="high" size="compact">
+                      <BannerDescription>{db.error}</BannerDescription>
+                    </Banner>
+                  </div>
                 )}
 
                 {creds && (
-                  <div className="mt-4 space-y-2.5 rounded-lg border border-border/80 bg-surface p-3.5 font-mono text-[12.5px]">
+                  <div className="space-y-2 border-t border-border/80 bg-surface/55 px-5 py-3.5 font-mono text-[12.5px]">
                     <div className="flex items-center gap-3">
                       <span className="w-20 shrink-0 text-muted-foreground">URL</span>
                       <span className="min-w-0 flex-1 truncate text-ok">{creds.url}</span>
@@ -455,7 +577,31 @@ export function DatabasesView({
                         <Copy />
                       </Button>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2 text-[11.5px] text-muted-foreground">
+                    {cliCmd && (
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex w-20 shrink-0 items-center gap-1 text-muted-foreground">
+                          <Terminal className="size-3" />
+                          CLI
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-foreground/90">
+                          {cliCmd}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          aria-label="Copy CLI command"
+                          title="Copy CLI connect command"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(cliCmd)
+                            toast.success('Copied CLI connect command')
+                          }}
+                        >
+                          <Copy />
+                        </Button>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2 text-[11.5px] text-muted-foreground tabular-nums">
                       <span>user: {db.username}</span>
                       <span>host: {db.host}</span>
                       <span>port: {db.port}</span>
@@ -465,7 +611,7 @@ export function DatabasesView({
                 )}
 
                 {expandedMetrics[db.id] && (
-                  <div className="mt-4">
+                  <div className="border-t border-border/80 bg-surface/35 p-4">
                     <UsagePanel
                       serverId={serverId}
                       target={{ kind: 'database', id: db.id }}
@@ -475,119 +621,136 @@ export function DatabasesView({
                 )}
 
                 {backups && (
-                  <div className="mt-4 overflow-hidden rounded-lg border border-border/80 bg-surface">
-                    <div className="flex items-center justify-between border-b border-border/80 px-4 py-2.5">
-                      <span className="text-[13px] font-medium text-foreground">
+                  <div className="border-t border-border/80 bg-surface/55">
+                    <div className="flex items-center justify-between gap-2 border-b border-border/80 px-5 py-2.5">
+                      <span className="text-[13px] font-medium text-foreground tabular-nums">
                         Backups ({backups.length})
                       </span>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="compact"
-                        leadingIcon={Plus}
-                        loading={loadingBackupDb === db.id}
-                        onClick={() => void triggerBackup(db)}
-                      >
-                        Create Backup Now
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          loading={loadingBackupDb === db.id}
+                          aria-label="Refresh backups"
+                          title="Refresh backups"
+                          onClick={() => void reloadBackups(db.id)}
+                        >
+                          <RefreshCw />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="compact"
+                          leadingIcon={Plus}
+                          loading={loadingBackupDb === db.id}
+                          onClick={() => void triggerBackup(db)}
+                        >
+                          Create Backup
+                        </Button>
+                      </div>
                     </div>
                     {backups.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-[13px] text-muted-foreground">
-                        No backups yet. Click &ldquo;Create Backup Now&rdquo; to snapshot this
-                        database.
+                      <div className="px-5 py-5 text-center text-[13px] text-muted-foreground">
+                        No backups yet.
                       </div>
                     ) : (
                       <div className="divide-y divide-border/80">
                         {backups.map((b) => (
                           <div
                             key={b.id}
-                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]"
+                            className="space-y-1.5 px-5 py-2.5 text-[13px]"
                           >
-                            <div className="flex flex-wrap items-center gap-2.5 font-mono">
-                              <span className="text-foreground">{b.id.slice(-8)}</span>
-                              <Status tone={statusTone(b.status)} size="compact">
-                                {b.status}
-                              </Status>
-                              {b.size_bytes != null && (
-                                <span className="text-[12px] text-muted-foreground">
-                                  {formatBytes(b.size_bytes)}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2.5 font-mono">
+                                <span className="text-foreground">{b.id.slice(-8)}</span>
+                                <Status tone={statusTone(b.status)} size="compact">
+                                  {b.status}
+                                </Status>
+                                {b.size_bytes != null && (
+                                  <span className="text-[12px] text-muted-foreground tabular-nums">
+                                    {formatBytes(b.size_bytes)}
+                                  </span>
+                                )}
+                                <span className="text-[12px] text-muted-foreground tabular-nums">
+                                  {relativeTime(b.created_at)}
                                 </span>
-                              )}
-                              <span className="text-[12px] text-muted-foreground tabular-nums">
-                                {relativeTime(b.created_at)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {b.restorable && (
-                                <>
-                                  <Button
-                                    type="button"
-                                    variant="tertiary"
-                                    size="compact"
-                                    leadingIcon={Download}
-                                    loading={downloadingBackupId === b.id}
-                                    disabled={downloadingBackupId !== null}
-                                    onClick={() => void handleDownloadBackup(db, b)}
-                                  >
-                                    Download
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="tertiary"
-                                    size="compact"
-                                    leadingIcon={RotateCcw}
-                                    onClick={() =>
-                                      setConfirmState({
-                                        title: 'Restore Database Backup',
-                                        description:
-                                          'Overwrites the current database contents with this backup snapshot. Any data written since this backup was created will be lost.',
-                                        target: `${db.name} ← backup ${b.id.slice(-8)}`,
-                                        confirmLabel: 'Restore Backup',
-                                        tone: 'warning',
-                                        action: async () => {
-                                          try {
-                                            await desktopApi.restoreBackup(serverId, b.id)
-                                            toast.success('Backup restored')
-                                          } catch (err) {
-                                            toast.error(String(err))
-                                          }
-                                        },
-                                      })
-                                    }
-                                  >
-                                    Restore
-                                  </Button>
-                                </>
-                              )}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-compact"
-                                aria-label="Delete backup"
-                                onClick={() =>
-                                  setConfirmState({
-                                    title: 'Delete Backup',
-                                    description:
-                                      'Permanently deletes this backup snapshot from the server. This cannot be undone.',
-                                    target: `Backup ${b.id.slice(-8)} (${db.name})`,
-                                    confirmLabel: 'Delete Backup',
-                                    tone: 'danger',
-                                    action: async () => {
-                                      try {
-                                        await desktopApi.deleteBackup(serverId, b.id)
-                                        toast.success('Backup deleted')
-                                        await reloadBackups(db.id)
-                                      } catch (err) {
-                                        toast.error(String(err))
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {b.restorable && (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="tertiary"
+                                      size="compact"
+                                      leadingIcon={Download}
+                                      loading={downloadingBackupId === b.id}
+                                      disabled={downloadingBackupId !== null}
+                                      onClick={() => void handleDownloadBackup(db, b)}
+                                    >
+                                      Download
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="tertiary"
+                                      size="compact"
+                                      leadingIcon={RotateCcw}
+                                      onClick={() =>
+                                        setConfirmState({
+                                          title: 'Restore Database Backup',
+                                          description:
+                                            'Overwrites the current database contents with this backup snapshot. Any data written since this backup was created will be lost.',
+                                          target: `${db.name} ← backup ${b.id.slice(-8)}`,
+                                          confirmLabel: 'Restore Backup',
+                                          tone: 'warning',
+                                          action: async () => {
+                                            try {
+                                              await desktopApi.restoreBackup(serverId, b.id)
+                                              toast.success('Backup restored')
+                                            } catch (err) {
+                                              toast.error(String(err))
+                                            }
+                                          },
+                                        })
                                       }
-                                    },
-                                  })
-                                }
-                                className="text-muted-foreground hover:text-fail"
-                              >
-                                <Trash2 />
-                              </Button>
+                                    >
+                                      Restore
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-compact"
+                                  aria-label="Delete backup"
+                                  onClick={() =>
+                                    setConfirmState({
+                                      title: 'Delete Backup',
+                                      description:
+                                        'Permanently deletes this backup snapshot from the server. This cannot be undone.',
+                                      target: `Backup ${b.id.slice(-8)} (${db.name})`,
+                                      confirmLabel: 'Delete Backup',
+                                      tone: 'danger',
+                                      action: async () => {
+                                        try {
+                                          await desktopApi.deleteBackup(serverId, b.id)
+                                          toast.success('Backup deleted')
+                                          await reloadBackups(db.id)
+                                        } catch (err) {
+                                          toast.error(String(err))
+                                        }
+                                      },
+                                    })
+                                  }
+                                  className="text-muted-foreground hover:text-fail"
+                                >
+                                  <Trash2 />
+                                </Button>
+                              </div>
                             </div>
+                            {b.error && (
+                              <div className="text-[12px] text-fail">{b.error}</div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -595,8 +758,10 @@ export function DatabasesView({
                   </div>
                 )}
               </Panel>
+              </div>
             )
-          })}
+          })
+          )}
         </div>
       )}
 

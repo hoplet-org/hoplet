@@ -1,4 +1,6 @@
+import { statusTone } from '@rig/ui/app/state'
 import { getTimePreferences } from './preferences'
+import type { ServerHealth } from './types'
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -36,14 +38,41 @@ export function relativeTime(iso?: string | null): string {
   if (timeStyle === 'exact') {
     return formatExactTime(iso)
   }
-  const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000))
-  if (diffSec < 10) return 'just now'
-  if (diffSec < 60) return `${diffSec}s ago`
-  const mins = Math.floor(diffSec / 60)
+  const deltaSec = Math.floor((Date.now() - t) / 1000)
+  if (deltaSec < 0) {
+    const ahead = -deltaSec
+    if (ahead < 10) return 'in moments'
+    if (ahead < 60) return `in ${ahead}s`
+    const mins = Math.floor(ahead / 60)
+    if (mins < 60) return `in ${mins}m`
+    const hrs = Math.floor(mins / 60)
+    if (hrs < 24) return `in ${hrs}h`
+    return `in ${Math.floor(hrs / 24)}d`
+  }
+  if (deltaSec < 10) return 'just now'
+  if (deltaSec < 60) return `${deltaSec}s ago`
+  const mins = Math.floor(deltaSec / 60)
   if (mins < 60) return `${mins}m ago`
   const hrs = Math.floor(mins / 60)
   if (hrs < 24) return `${hrs}h ago`
   return `${Math.floor(hrs / 24)}d ago`
+}
+
+export function formatElapsed(startIso?: string | null, endIso?: string | null): string | null {
+  if (!startIso) return null
+  const start = Date.parse(startIso)
+  if (Number.isNaN(start)) return null
+  const end = endIso ? Date.parse(endIso) : Date.now()
+  if (Number.isNaN(end) || end < start) return null
+  return formatDurationMs(end - start)
+}
+
+export function domainToUrl(host: string, tlsMode?: string, port?: number | null): string {
+  const clean = host.trim()
+  if (/^https?:\/\//i.test(clean)) return clean
+  const scheme = tlsMode === 'off' ? 'http' : 'https'
+  const suffix = port ? `:${port}` : ''
+  return `${scheme}://${clean}${suffix}`
 }
 
 export function formatLogTime(iso: string): string {
@@ -112,4 +141,75 @@ export function formatDurationMs(ms: number): string {
   if (hrs < 24) return `${hrs}h ${mins % 60}m`
   const days = Math.floor(hrs / 24)
   return `${days}d ${hrs % 24}h`
+}
+
+/** Platform-native primary modifier label for keyboard shortcut caps. */
+export const IS_MAC =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+
+export const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl'
+
+/** Operational sort priority: broken/action-needed items surface at the top. */
+export const WORKLOAD_STATUS_ORDER: Record<string, number> = {
+  failed: 0,
+  crashed: 0,
+  error: 0,
+  degraded: 1,
+  deploying: 2,
+  building: 2,
+  queued: 2,
+  running: 3,
+  stopped: 4,
+}
+
+/** Sentence-cases raw error messages returned over Tauri IPC. */
+export function sentenceCaseError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  const trimmed = raw.trim()
+  if (!trimmed) return 'Request failed.'
+  const first = trimmed.charAt(0)
+  if (first >= 'a' && first <= 'z') {
+    return first.toUpperCase() + trimmed.slice(1)
+  }
+  return trimmed
+}
+
+/** Unified dot class derived from `statusTone` so rail, sidebar, and server list never disagree. */
+export function healthDotClass(health: ServerHealth): string {
+  switch (statusTone(health)) {
+    case 'ok':
+      return 'bg-ok'
+    case 'busy':
+      return 'bg-busy animate-pulse'
+    case 'warn':
+      return 'bg-warn'
+    case 'fail':
+      return 'bg-fail'
+    default:
+      return 'bg-idle'
+  }
+}
+
+export function healthLabel(health: ServerHealth): string {
+  switch (health) {
+    case 'tls_mismatch':
+      return 'TLS mismatch'
+    case 'unauthorized':
+      return 'Unauthorized'
+    default:
+      return health
+  }
+}
+
+/** Splits a colon-separated 32-byte SHA-256 fingerprint into two clean 16-byte rows. */
+export function formatFingerprintRows(fp?: string | null): string[] {
+  if (!fp) return ['Unavailable']
+  const bytes = fp
+    .trim()
+    .split(':')
+    .filter(Boolean)
+  if (bytes.length === 32) {
+    return [bytes.slice(0, 16).join(':'), bytes.slice(16).join(':')]
+  }
+  return [fp.trim()]
 }

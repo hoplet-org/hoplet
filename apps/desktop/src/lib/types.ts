@@ -1,8 +1,16 @@
-export type ServerHealth = 'connecting' | 'online' | 'deploying' | 'degraded' | 'offline'
+export type ServerHealth =
+  | 'connecting'
+  | 'online'
+  | 'deploying'
+  | 'degraded'
+  | 'offline'
+  | 'unauthorized'
+  | 'tls_mismatch'
 export type ServerMode = 'full' | 'headless'
 export type AccessMode = 'public' | 'lan' | 'tailscale' | 'local'
 export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
 export type SourceKind = 'image' | 'git' | 'local'
+export type BuildType = 'auto' | 'dockerfile' | 'railpack' | 'spa' | 'compose'
 export type DatabaseEngine = 'postgres' | 'mysql' | 'mariadb' | 'redis' | 'mongodb'
 export type AlertEvent = 'deploy_failed' | 'app_crashed' | 'app_down' | 'disk_low' | 'backup_failed'
 
@@ -12,6 +20,8 @@ export interface ServerMeta {
   mode?: ServerMode
   access?: AccessMode
   capabilities: string[]
+  sealed_box_public_key?: string | null
+  arch?: string | null
 }
 
 export interface SystemInfo {
@@ -59,6 +69,7 @@ export interface Project {
   slug: string
   description: string
   app_count: number
+  spec_revision?: number | null
   created_at: string
 }
 
@@ -68,6 +79,33 @@ export interface AppCrash {
   restarts: number
 }
 
+export type ServiceKind = 'server' | 'static'
+
+export interface StaticRedirect {
+  from: string
+  to: string
+  status: number
+}
+
+export interface StaticSiteSpec {
+  output: string
+  spa: boolean
+  headers?: Record<string, Record<string, string>>
+  redirects?: StaticRedirect[]
+}
+
+export interface RuntimeOptionsSpec {
+  shm_size_bytes?: number | null
+  ulimits?: Record<string, string>
+  cap_add?: string[]
+  read_only?: boolean | null
+  tmpfs?: string[]
+  user?: string | null
+  stop_signal?: string | null
+  stop_timeout_secs?: number | null
+  init?: boolean | null
+}
+
 export interface App {
   id: string
   project_id: string
@@ -75,10 +113,13 @@ export interface App {
   name: string
   slug: string
   source_kind: SourceKind
+  build_type?: BuildType
   image?: string | null
   git_url?: string | null
   git_branch?: string | null
   dockerfile_path: string
+  compose_path?: string
+  compose_service?: string | null
   port: number
   memory_mb?: number | null
   cpu_millis?: number | null
@@ -92,36 +133,81 @@ export interface App {
   auto_deploy: boolean
   created_at: string
   updated_at: string
+  framework?: string | null
+  service_kind?: ServiceKind
+  static_site?: StaticSiteSpec | null
+  build_cmd?: string | null
+  start_cmd?: string | null
+  release_cmd?: string | null
+  from_service?: string | null
+  memory_high_mb?: number | null
+  sleep_after_secs?: number | null
+  sleeping?: boolean
+  last_request_at?: string | null
+  secrets_restart_needed?: boolean
+  parent_app_id?: string | null
+  preview_name?: string | null
+  preview_expires_at?: string | null
 }
 
 export interface CreateAppRequest {
   project_id: string
   name: string
   source_kind: SourceKind
+  build_type?: BuildType | null
   image?: string | null
   git_url?: string | null
   git_branch?: string | null
   dockerfile_path?: string | null
+  compose_path?: string | null
+  compose_service?: string | null
   port: number
   memory_mb?: number | null
   cpu_millis?: number | null
   health_path?: string | null
   volumes?: string[]
   env?: SetEnvVarRequest[]
+  framework?: string | null
+  service_kind?: ServiceKind | null
+  build_cmd?: string | null
+  start_cmd?: string | null
+  release_cmd?: string | null
+  from_service?: string | null
+  memory_high_mb?: number | null
+  sleep_after_secs?: number | null
+  static_site?: StaticSiteSpec | null
+  build_env?: Record<string, string>
+  runtime?: RuntimeOptionsSpec | null
+  health_grace_secs?: number | null
 }
 
 export interface UpdateAppRequest {
   name?: string
+  build_type?: BuildType | null
   image?: string
   git_url?: string
   git_branch?: string
   dockerfile_path?: string
+  compose_path?: string | null
+  compose_service?: string | null
   port?: number
   memory_mb?: number
   cpu_millis?: number
   health_path?: string
   auto_deploy?: boolean
   volumes?: string[]
+  framework?: string | null
+  service_kind?: ServiceKind | null
+  build_cmd?: string | null
+  start_cmd?: string | null
+  release_cmd?: string | null
+  from_service?: string | null
+  memory_high_mb?: number | null
+  sleep_after_secs?: number | null
+  static_site?: StaticSiteSpec | null
+  build_env?: Record<string, string>
+  runtime?: RuntimeOptionsSpec | null
+  health_grace_secs?: number | null
 }
 
 export interface AppWebhook {
@@ -175,6 +261,16 @@ export interface TotpEnrollment {
 
 export interface RecoveryCodes {
   codes: string[]
+}
+
+export interface SessionInfo {
+  id: string
+  user_agent?: string | null
+  ip?: string | null
+  created_at: string
+  last_active_at?: string | null
+  expires_at: string
+  current: boolean
 }
 
 export interface BackupReminder {
@@ -328,7 +424,50 @@ export interface Domain {
   tls_mode: string
   access: AccessMode
   port?: number | null
+  path?: string
+  strip_path?: boolean
+  internal_path?: string | null
+  container_port?: number | null
+  service_name?: string | null
   created_at: string
+}
+
+export interface AddDomainRequest {
+  host: string
+  tls_mode: string
+  access: string
+  port?: number | null
+  path?: string | null
+  strip_path?: boolean
+  internal_path?: string | null
+  container_port?: number | null
+  service_name?: string | null
+}
+
+export interface ComposePublishedPort {
+  host_ip?: string | null
+  host_port: number
+  container_port: number
+}
+
+export interface ComposeServiceStatus {
+  name: string
+  is_primary?: boolean
+  container_id?: string | null
+  image?: string | null
+  status: string
+  ports?: number[]
+  published_ports?: ComposePublishedPort[]
+  cpu_percent?: number | null
+  memory_bytes?: number | null
+  memory_limit?: number | null
+  restart_count?: number
+}
+
+export interface ComposeFileView {
+  path: string
+  content: string
+  services?: string[]
 }
 
 export interface Database {
@@ -388,6 +527,7 @@ export interface ApiToken {
   last_used_at?: string | null
   expires_at?: string | null
   created_at: string
+  current?: boolean
 }
 
 export interface CreateApiTokenRequest {
@@ -578,6 +718,8 @@ export interface AppDetailSnapshot {
 export type DeviceLoginResult =
   | { status: 'paired'; server: ServerView }
   | { status: 'second_factor_required'; challenge_token?: string | null; message: string }
+  | { status: 'challenge_expired'; message: string }
+  | { status: 'password_change_required'; message: string }
 
 export interface AnsiSpan {
   text: string
@@ -655,6 +797,40 @@ export interface LocalGitStatus {
   unpushed_commits: number
   has_dockerfile: boolean
   stacks: string[]
+  rig_toml_app?: string | null
+  rig_toml_project?: string | null
+}
+
+export interface LocalGitDirtyFile {
+  status: string
+  path: string
+}
+
+export interface LocalGitDiff {
+  files: LocalGitDirtyFile[]
+  diff: string
+  truncated: boolean
+}
+
+export interface LocalBuildEnv {
+  engine: string | null
+  has_buildx: boolean
+  has_railpack: boolean
+  can_auto_fetch_railpack: boolean
+}
+
+export interface LocalBuildProgress {
+  stage: 'prepare' | 'build' | 'export' | 'upload' | 'deploy' | string
+  line: string
+}
+
+export interface LocalBuildDeployResult {
+  deployment: Deployment
+  mode: string
+  total_layers: number
+  uploaded_layers: number
+  cached_layers: number
+  uploaded_bytes_compressed: number
 }
 
 export interface DiscoveredRepo {
@@ -669,6 +845,8 @@ export interface DiscoveredRepo {
   has_dockerfile: boolean
   stacks: string[]
   modified_epoch: number
+  rig_toml_app?: string | null
+  rig_toml_project?: string | null
 }
 
 export type TerminalFrame =
@@ -703,6 +881,9 @@ export interface DesktopAppInfo {
   os: string
   arch: string
   registry_path: string
+  token_storage_backend: 'os_keychain' | 'file_fallback' | string
+  token_fallback_path?: string | null
+  registry_recovery_notice?: string | null
   repository_url: string
   cli: CliInfo
 }
@@ -716,4 +897,378 @@ export interface UpdateCheckResult {
   notes?: string | null
   checked_at: string
   error?: string | null
+}
+
+// ---- rig.toml v2, Source Deploys, Spec Sync, Budget, Vault Secrets & Previews ----
+
+export interface DetectHint {
+  code: string
+  severity: string
+  message: string
+}
+
+export interface DetectReport {
+  framework_id: string
+  framework_label: string
+  runtime: string
+  package_manager?: string | null
+  kind: ServiceKind
+  confidence: 'high' | 'medium' | 'low'
+  port: number
+  build_cmd?: string | null
+  start_cmd?: string | null
+  release_cmd?: string | null
+  static_output?: string | null
+  spa: boolean
+  health: {
+    path?: string | null
+    grace_secs: number
+  }
+  build_env_prefixes?: string[]
+  has_dockerfile?: boolean
+  has_compose?: boolean
+  compose_file?: string | null
+  recommended_build_type?: BuildType | null
+  reason?: string | null
+  hints: DetectHint[]
+}
+
+export interface MemorySpec {
+  high_bytes?: number | null
+  max_bytes?: number | null
+}
+
+export interface HealthSpec {
+  path?: string | null
+  grace_secs?: number | null
+}
+
+export type ServiceSourceSpec =
+  | { kind: 'local'; path: string }
+  | { kind: 'git'; url: string; branch?: string | null }
+  | { kind: 'image'; image: string }
+
+export interface ServiceSpec {
+  kind?: ServiceKind | null
+  source?: ServiceSourceSpec | null
+  from?: string | null
+  framework?: string | null
+  build?: string | null
+  start?: string | null
+  release?: string | null
+  dockerfile?: string | null
+  port?: number | null
+  domains?: string[]
+  memory?: MemorySpec | null
+  cpu?: number | null
+  sleep_after_secs?: number | null
+  health?: HealthSpec | null
+  volumes?: string[]
+  env?: Record<string, string>
+  build_env?: Record<string, string>
+  static_site?: StaticSiteSpec | null
+  runtime?: RuntimeOptionsSpec | null
+  build_where?: string | null
+}
+
+export interface DatabaseSpec {
+  engine: string
+  version?: string | null
+  memory?: MemorySpec | null
+  backups?: {
+    schedule: string
+    keep: number
+  } | null
+}
+
+export interface PreviewsSpec {
+  domain: string
+  ttl_secs?: number | null
+  sleep_after_secs?: number | null
+  services?: string[]
+  auto?: boolean
+  memory?: MemorySpec | null
+  env?: Record<string, string>
+}
+
+export interface ProjectSpec {
+  version: number
+  project: {
+    name: string
+    server?: string | null
+    node?: string | null
+  }
+  defaults?: {
+    memory?: MemorySpec | null
+    sleep_after_secs?: number | null
+    build_where?: string | null
+  } | null
+  sync?: {
+    annotate?: boolean
+  } | null
+  services: Record<string, ServiceSpec>
+  databases?: Record<string, DatabaseSpec>
+  previews?: PreviewsSpec | null
+}
+
+export interface SpecChange {
+  path: string
+  op: 'add' | 'change' | 'remove'
+  old?: unknown
+  new?: unknown
+}
+
+export interface SpecHead {
+  project_id: string
+  revision: number
+  hash: string
+  service_hashes: Record<string, string>
+  spec: ProjectSpec
+  source_text?: string | null
+}
+
+export interface SpecRevisionSummary {
+  id: string
+  project_id: string
+  revision: number
+  hash: string
+  origin: string
+  author_id?: string | null
+  summary: string
+  created_at: string
+}
+
+export interface SpecRevisionDetail {
+  summary: SpecRevisionSummary
+  spec: ProjectSpec
+  source_text?: string | null
+}
+
+export type BudgetSeverity = 'ok' | 'warning' | 'error'
+
+export interface BudgetItem {
+  kind: string
+  name: string
+  project_name?: string | null
+  memory_high_bytes: number
+  memory_max_bytes: number
+  sleeping: boolean
+}
+
+export interface BudgetReport {
+  host_total_bytes: number
+  system_reserve_bytes: number
+  databases_bytes: number
+  server_overhead_bytes: number
+  available_bytes: number
+  guaranteed_high_bytes: number
+  worst_case_max_bytes: number
+  overcommit_ratio: number
+  max_overcommit_ratio: number
+  status: BudgetSeverity
+  memory_high_supported: boolean
+  warnings: string[]
+  errors: string[]
+  items: BudgetItem[]
+}
+
+export interface PlanValidationIssue {
+  severity: string
+  path: string
+  message: string
+  fix_hint?: string | null
+}
+
+export interface SpecPlanRequest {
+  spec?: ProjectSpec | null
+  toml?: string | null
+  base_revision?: number | null
+  origin?: string | null
+  changed_sources?: string[]
+}
+
+export interface SpecPlan {
+  id: string
+  project_id: string
+  base_revision: number
+  head_revision: number
+  target_revision: number
+  spec_hash: string
+  spec: ProjectSpec
+  changes: SpecChange[]
+  rebuild_services: string[]
+  budget: BudgetReport
+  validation_issues: PlanValidationIssue[]
+  warnings: string[]
+  errors: string[]
+  requires_approval: boolean
+  destructive_ops: string[]
+  approval_status: string
+  rendered_diff: string
+  origin: string
+  created_by?: string | null
+  created_at: string
+  expires_at: string
+}
+
+export interface ConflictOrigin {
+  origin: string
+  author?: string | null
+  revision: number
+  at: string
+}
+
+export interface AutoMergedField {
+  path: string
+  from: string
+  change: string
+}
+
+export interface FieldConflict {
+  path: string
+  base?: unknown
+  local?: unknown
+  remote?: unknown
+  remote_origin?: ConflictOrigin | null
+}
+
+export interface SpecConflict {
+  kind: string
+  project: string
+  base_revision: number
+  head_revision: number
+  local_hash: string
+  auto_merged: AutoMergedField[]
+  conflicts: FieldConflict[]
+  choices: string[]
+}
+
+export interface SpecMergeRequest {
+  base_revision: number
+  spec?: ProjectSpec | null
+  toml?: string | null
+  strategy?: 'keep_local' | 'take_remote' | 'per_field' | null
+  fields?: Record<string, 'local' | 'remote'> | null
+  overrides?: Record<string, unknown> | null
+}
+
+export interface SpecMergeResponse {
+  status: 'merged' | 'conflict'
+  head_revision: number
+  merged_spec?: ProjectSpec | null
+  auto_merged: AutoMergedField[]
+  conflict?: SpecConflict | null
+}
+
+export interface SpecApplyRequest {
+  plan_id: string
+  expected_head: number
+  acknowledge_warnings?: boolean
+}
+
+export interface SpecApplyResult {
+  status: 'applied' | 'pending_approval' | 'failed'
+  plan_id: string
+  revision?: number | null
+  spec_hash?: string | null
+  deployment_ids: string[]
+  message?: string | null
+  failed_phase?: string | null
+}
+
+export type SpecApplyOutcome =
+  | { outcome: 'applied'; result: SpecApplyResult }
+  | { outcome: 'conflict'; conflict: SpecConflict }
+
+export interface RuntimeDriftItem {
+  service: string
+  kind: string
+  expected: string
+  actual: string
+}
+
+export interface DriftReport {
+  project_id: string
+  head_revision: number
+  head_hash: string
+  base_revision?: number | null
+  local_drift: SpecChange[]
+  remote_drift: SpecChange[]
+  runtime_drift: RuntimeDriftItem[]
+  conflict?: SpecConflict | null
+  in_sync: boolean
+}
+
+export interface McpPolicySetting {
+  mcp_apply: 'allow' | 'approval' | 'deny'
+}
+
+export interface ProjectSecretMeta {
+  path: string
+  version: number
+  created_by?: string | null
+  updated_at: string
+  referenced_by: string[]
+  needs_restart: boolean
+}
+
+export interface RevealedSecret {
+  path: string
+  value: string
+  version: number
+}
+
+export interface PreviewInfo {
+  id: string
+  parent_app_id: string
+  parent_app_name: string
+  project_id: string
+  preview_name: string
+  status: string
+  sleeping: boolean
+  last_request_at?: string | null
+  url?: string | null
+  domains: string[]
+  memory_mb?: number | null
+  sleep_after_secs?: number | null
+  expires_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CreatePreviewRequest {
+  preview_name: string
+  git_branch?: string | null
+  image_ref?: string | null
+  source_dir?: string | null
+  pr_number?: number | null
+  defer_deploy?: boolean
+}
+
+export interface LocalSyncState {
+  server: string
+  project_id: string
+  base_revision: number
+  base_hash: string
+}
+
+export interface LocalRigTomlState {
+  dir: string
+  path: string
+  exists: boolean
+  version?: number | null
+  raw_text?: string | null
+  spec?: ProjectSpec | null
+  spec_hash?: string | null
+  parse_error?: string | null
+  validation_errors: string[]
+  sync_state?: LocalSyncState | null
+}
+
+export interface LocalRigTomlPatchResult {
+  path: string
+  previous_text: string
+  next_text: string
+  spec_hash: string
+  changed: boolean
 }

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Logo } from '@rig/ui/app/logo'
 import { desktopApi } from '@/lib/ipc'
 import { cn } from '@rig/ui/lib/utils'
@@ -166,24 +166,55 @@ export function nameInitials(name: string): string {
 }
 
 /**
- * Resolves a Rig media path (`/api/v1/media/{id}`) through the Rust Tauri IPC
- * bridge (honoring bearer auth + pinned TLS + strict webview CSP) and caches
+ * Resolves a Rig media path (`/api/v1/media/{id}`) or external `https://` image
+ * URL through the Rust Tauri IPC bridge (honoring bearer auth, pinned TLS,
+ * SSRF checks, and strict `img-src 'self' data: blob:` webview CSP) and caches
  * the resulting `data:` URL in React Query.
  */
 export function useServerMediaUrl(serverId: string | null | undefined, url?: string | null) {
-  const isMedia = Boolean(serverId && url && url.startsWith('/api/v1/media/'))
+  const trimmed = url?.trim() ?? ''
+  const isMedia = Boolean(serverId && trimmed.startsWith('/api/v1/media/'))
+  const isExternal = /^https:\/\/.+/i.test(trimmed)
   const query = useQuery({
-    queryKey: ['desktop', serverId, 'media', url],
-    queryFn: () => desktopApi.fetchMediaDataUrl(serverId!, url!),
-    enabled: isMedia,
+    queryKey: isMedia
+      ? ['desktop', serverId, 'media', trimmed]
+      : ['desktop', 'external-image', trimmed],
+    queryFn: () =>
+      isMedia
+        ? desktopApi.fetchMediaDataUrl(serverId!, trimmed)
+        : desktopApi.fetchExternalImageDataUrl(trimmed),
+    enabled: isMedia || isExternal,
     staleTime: 1000 * 60 * 30,
     gcTime: 1000 * 60 * 60,
-    retry: 1,
+    retry: isMedia ? 1 : 0,
   })
-  if (!url) return null
-  if (url.startsWith('preset:')) return null
-  if (isMedia) return query.data ?? null
-  return url
+  if (!trimmed || trimmed.startsWith('preset:')) return null
+  if (isMedia || isExternal) return query.data ?? null
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed
+  return null
+}
+
+/**
+ * Fetches an external `https://` image through Rust IPC for live preview in
+ * `ImagePicker`, returning the data URL, loading state, and load error.
+ */
+export function useExternalImagePreview(url: string) {
+  const trimmed = url.trim()
+  const valid = /^https:\/\/[^/\s]+.+/i.test(trimmed)
+  const query = useQuery({
+    queryKey: ['desktop', 'external-image', trimmed],
+    queryFn: () => desktopApi.fetchExternalImageDataUrl(trimmed),
+    enabled: valid,
+    staleTime: 1000 * 60 * 10,
+    gcTime: 1000 * 60 * 30,
+    retry: 0,
+  })
+  return {
+    valid,
+    src: valid ? (query.data ?? null) : null,
+    loading: valid && query.isFetching,
+    error: valid && query.isError ? String(query.error) : null,
+  }
 }
 
 export function UserAvatar({
@@ -199,6 +230,7 @@ export function UserAvatar({
 }) {
   const preset = avatarUrl ? PRESET_MAP.get(avatarUrl) : undefined
   const resolved = useServerMediaUrl(serverId, avatarUrl)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   if (preset) {
     return (
@@ -213,12 +245,15 @@ export function UserAvatar({
     )
   }
 
-  if (resolved) {
+  if (resolved && failedSrc !== resolved) {
     return (
       <img
         src={resolved}
         alt={name}
+        width={64}
+        height={64}
         referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(resolved)}
         className={cn(
           'shrink-0 rounded-lg border border-border/70 bg-surface object-cover',
           className,
@@ -251,12 +286,17 @@ export function ServerOrgMark({
   className?: string
 }) {
   const resolved = useServerMediaUrl(serverId, logoUrl)
-  if (resolved) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+
+  if (resolved && failedSrc !== resolved) {
     return (
       <img
         src={resolved}
         alt={name ? `${name} logo` : 'Organization logo'}
+        width={64}
+        height={64}
         referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(resolved)}
         className={cn(
           'shrink-0 rounded-lg border border-border/70 bg-surface object-cover',
           className,

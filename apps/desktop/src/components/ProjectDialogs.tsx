@@ -101,7 +101,7 @@ export function EditProjectDialog({
             <Input
               id="edit-proj-desc"
               type="text"
-              maxLength={240}
+              maxLength={500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Optional summary"
@@ -237,8 +237,8 @@ export function DeleteProjectDialog({
                           Move databases to another project
                         </div>
                         <div className="text-[12px] text-muted-foreground">
-                          Databases stay running without interruption; only their project label
-                          changes.
+                          Running databases restart briefly to attach to the target project&rsquo;s
+                          network. Existing data and backups are preserved.
                         </div>
                         {dbAction === 'move' && (
                           <Select value={targetId} onValueChange={setTargetId}>

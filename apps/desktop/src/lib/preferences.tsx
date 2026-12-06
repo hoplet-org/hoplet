@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useShapeContext, type ShapeVariant } from '@rig/ui/lib/shape-context'
 import { useSizeContext } from '@rig/ui/lib/size-context'
+import { desktopApi } from './ipc'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type SurfacePreset = 'graphite' | 'obsidian' | 'oled' | 'slate'
@@ -18,7 +19,7 @@ export type UiDensity = 'compact' | 'default' | 'comfortable'
 export type SidebarLayout = 'expanded' | 'compact'
 export type TimeStyle = 'relative' | 'exact'
 export type TimeZoneMode = 'local' | 'utc'
-export type DefaultSection = 'overview' | 'apps' | 'local' | 'databases'
+export type DefaultSection = 'overview' | 'topology' | 'apps' | 'local' | 'databases'
 export type LogFontSize = 12 | 13 | 14 | 15
 
 export const MIN_ZOOM = 0.8
@@ -56,7 +57,7 @@ export const DEFAULT_PREFS: DesktopPreferences = {
   shape: 'rounded',
   zoom: 1.0,
   sidebarLayout: 'expanded',
-  showShortcutHints: true,
+  showShortcutHints: false,
   timeStyle: 'relative',
   timeZone: 'local',
   defaultSection: 'overview',
@@ -144,6 +145,7 @@ function loadPrefs(): DesktopPreferences {
       timeZone: p.timeZone === 'local' || p.timeZone === 'utc' ? p.timeZone : DEFAULT_PREFS.timeZone,
       defaultSection:
         p.defaultSection === 'overview' ||
+        p.defaultSection === 'topology' ||
         p.defaultSection === 'apps' ||
         p.defaultSection === 'local' ||
         p.defaultSection === 'databases'
@@ -242,6 +244,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void applyWebviewZoom(prefs.zoom)
   }, [prefs.zoom])
+
+  useEffect(() => {
+    const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+    if (isTauri) {
+      void desktopApi.setNotificationsEnabled(prefs.notificationsEnabled).catch(() => {})
+    }
+  }, [prefs.notificationsEnabled])
 
   const persist = useCallback((next: DesktopPreferences) => {
     liveSnapshot = next
