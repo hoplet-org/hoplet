@@ -65,9 +65,9 @@ rig up [path] \
 
 ### Deploy modes and deduplication
 
-- **Source Mode (local build — default):** When a `Dockerfile` or `Containerfile` exists and local `podman` or `docker` is installed, `rig up` builds the OCI image locally (keeping server RAM free), checks the server's SHA-256 blob cache (`POST /api/v1/uploads/blobs/check`), streams only changed `zstd`-compressed layers, loads the image on the server, and runs a health-checked zero-downtime swap.
-- **Source Mode (remote delta build — `--remote-build` or fallback):** Walks the directory respecting `.gitignore` and `.dockerignore`, computes SHA-256 file hashes, uploads only changed files in one `zstd` delta tarball, and builds remotely via `Dockerfile`, `Containerfile`, or Railpack.
-- **Direct Binary Mode:** Validates ELF magic and `PT_INTERP` headers. Statically linked binaries (e.g. Rust `musl` or Go `CGO_ENABLED=0`) are wrapped directly in a pure-Rust `FROM scratch` OCI image with zero network pull; dynamically linked Linux ELF binaries are wrapped onto `gcr.io/distroless/cc-debian12:nonroot`.
+- **Source Mode (local build — default):** When a `Dockerfile` or `Containerfile` exists (or Railpack local build is used) and local `docker` (preferred when Buildx is available) or `podman` is installed, `rig up` builds the OCI image locally to keep server RAM free, checks the server's SHA-256 blob cache (`POST /api/v1/uploads/blobs/check`), streams only changed `zstd`-compressed layers, resolves normalized `localhost/`/`docker.io/` tags when loading on the server, and runs a health-checked zero-downtime swap.
+- **Source Mode (remote delta build — `--remote-build` or fallback):** Walks the directory respecting `.gitignore` and `.dockerignore`, computes SHA-256 file hashes (scoped per `(server, app_id)` in `.rig/cache.json`), uploads only changed files in one `zstd` delta tarball, and builds remotely via `Dockerfile`, `Containerfile`, Static/SPA, or Railpack.
+- **Direct Binary Mode:** Validates Linux ELF magic, host OCI architecture compatibility (rejecting `arm64`-on-`amd64` mismatches before upload), and `PT_INTERP` headers. Statically linked binaries (e.g. Rust `musl` or Go `CGO_ENABLED=0`) are wrapped directly in a pure-Rust `FROM scratch` OCI image with zero network pull; dynamically linked Linux ELF binaries are wrapped onto `gcr.io/distroless/cc-debian12:nonroot`.
 
 ```sh
 # Build locally and push only changed zstd layers to your prod context
@@ -161,6 +161,8 @@ rig rollback production/web 91caec40
 ```
 
 ## Inspect and cancel deployments (`rig deployments`)
+
+All single-deployment subcommands (`show`, `logs`, `cancel`) accept either a full deployment UUID or the 4+ character short prefix/suffix printed by `rig deployments ls`:
 
 ```sh
 # List deployments for an app (newest first)

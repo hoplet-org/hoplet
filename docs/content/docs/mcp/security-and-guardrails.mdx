@@ -50,10 +50,18 @@ Choose the token role that matches what you want the AI agent to do:
 
 Create dedicated scoped tokens in the dashboard under **Settings → API tokens** (for example a 30-day `Viewer` token for an observability agent, or a 90-day `Developer` token for a coding & deployment assistant). API tokens are also prevented from minting new tokens, managing team members, disconnecting GitHub, or altering dashboard network controls.
 
-## 4. Destructive tool annotations (`annotations`)
+## 4. Plan-then-apply and MCP approval policy
+
+For declarative `rig.toml` v2 mutations, AI agents can never apply unreviewed arbitrary config directly:
+
+1. The agent must first call `rig_plan_config` to generate a server-side `plan_id` (valid 15 minutes) with structured ops, validation checks, and a host RAM budget report.
+2. Calling `rig_apply_config` requires that exact `plan_id` (bound to the calling principal) and `expected_head` revision.
+3. Owners/Admins can configure the server's **MCP Apply Policy** (`PUT /api/v1/system/mcp-policy`, or **Settings → General** in Web/Desktop) so destructive plans — or all MCP plans — pause in `pending_approval` until a human reviews and approves or rejects them in Rig Desktop's **Approval Inbox** or the Web dashboard.
+
+## 5. Destructive tool annotations (`annotations`)
 
 MCP clients such as Claude Code and Cursor inspect tool annotations to decide whether to ask for human confirmation before running a tool. `rig mcp` tags every tool with explicit hints:
 
-- **Read-only (`readOnlyHint: true`, `destructiveHint: false`):** `system_status`, `list_projects`, `list_apps`, `get_app`, `list_deployments`, `deployment_logs`, `app_logs`, `list_env`, `list_domains`, `get_metrics`, `list_databases`, `list_backups`, `discover_containers`, `preview_adopt`.
-- **Additive / non-destructive writes (`readOnlyHint: false`, `destructiveHint: false`):** `deploy_app`, `deploy_local`, `start_app`, `restart_app`, `rollback_app`, `cancel_deployment`, `set_env`, `add_domain`, `create_database`, `start_database`, `create_backup`.
-- **Destructive writes (`readOnlyHint: false`, `destructiveHint: true`):** `stop_app`, `remove_domain`, `stop_database`, `delete_database`, `restore_backup`, `delete_backup`, `adopt_container`.
+- **Read-only (`readOnlyHint: true`, `destructiveHint: false`):** `system_status`, `list_projects`, `list_apps`, `get_app`, `list_deployments`, `deployment_logs`, `app_logs`, `list_env`, `list_domains`, `get_metrics`, `list_databases`, `list_backups`, `discover_containers`, `preview_adopt`, `inspect_server_snapshot`, `rig_read_config`, `rig_check_drift`.
+- **Additive / non-destructive writes (`readOnlyHint: false`, `destructiveHint: false`):** `deploy_app`, `deploy_local`, `start_app`, `restart_app`, `rollback_app`, `cancel_deployment`, `set_env`, `add_domain`, `create_database`, `start_database`, `create_backup`, `export_server_snapshot`, `rig_plan_config`.
+- **Destructive writes (`readOnlyHint: false`, `destructiveHint: true`):** `stop_app`, `remove_domain`, `stop_database`, `delete_database`, `restore_backup`, `delete_backup`, `adopt_container`, `restore_server_snapshot`, `rig_apply_config`.

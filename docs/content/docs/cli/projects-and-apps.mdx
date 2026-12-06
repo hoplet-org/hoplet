@@ -16,10 +16,28 @@ rig status [--json]
 ```text
 Ada Lovelace (ada@example.com) in Acme, as owner
 Server   https://rig.example.com · Rig 0.1.0
+Mode     full · access: public
 Engine   podman 5.2.2
 Proxy    ready
 Apps     3 running of 4
 Load     CPU 6% · memory 620 MB of 3.8 GB · disk 4.2 GB of 38.4 GB
+```
+
+## Server network (`rig network`)
+
+Inspect the server's detected Public IP, private LAN addresses, Tailscale state, active dashboard domain, and access mode — or update dashboard access/domain directly from an interactive Owner session (e.g. `rig setup` or `rig login --email`/`--pair`):
+
+```sh
+# Show Public IP, LAN, Tailscale, Your IP, Access mode, and Dashboard domain
+rig network
+rig network show
+
+# Update who may reach the dashboard and API (Owner + interactive device token)
+rig network access <public|lan|tailscale|local>
+
+# Set or clear the dashboard's custom domain and TLS mode
+rig network domain <host> [--tls <auto|internal|tailscale|off>]
+rig network domain --clear
 ```
 
 ## Manage projects (`rig projects`)
@@ -108,7 +126,10 @@ rig apps create <name> \
   --project <project> \
   (--image <image-ref> | --git <repo-url>) \
   [--branch <branch>] \
+  [--build-type <auto|dockerfile|railpack|spa|compose>] \
   [--dockerfile <path>] \
+  [--compose-file <path>] \
+  [--output-dir <dir>] [--no-spa] [--release-cmd <cmd>] \
   [--port <port>] \
   [--memory <mb>] \
   [--cpu <millicores>] \
@@ -168,11 +189,15 @@ rig apps set [app] \
   [--image <ref>] \
   [--git <url>] \
   [--branch <branch>] \
+  [--build-type <auto|dockerfile|railpack|spa|compose>] \
   [--dockerfile <path>] \
+  [--compose-file <path>] \
+  [--output-dir <dir>] [--no-spa] [--release-cmd <cmd>] \
   [--port <port>] \
   [--memory <mb>] \
   [--cpu <millicores>] \
   [--health <path>] \
+  [--volume <container-path>...] \
   [--auto-deploy <true|false>]
 ```
 
@@ -225,4 +250,19 @@ Remove a domain by hostname or domain UUID:
 
 ```sh
 rig domains rm <app> <host-or-id> [--yes]
+```
+
+## Ephemeral previews (`rig previews`)
+
+List, open, or delete ephemeral preview deployments created via `rig deploy --preview <name>` or `rig up --preview <name>`:
+
+```sh
+# List active previews for an app (defaults to linked rig.toml app)
+rig previews ls [app]
+
+# Open a preview deployment's URL in your browser
+rig previews open <name> [--app <app>]
+
+# Delete a preview deployment and its container/domain
+rig previews rm <name> [--app <app>] [--yes]
 ```

@@ -42,13 +42,13 @@ sudo ./install.sh
 The interactive wizard clears the terminal and walks you through:
 
 - **Container engine:** rootless Podman (4.9+) or Docker. Missing packages are installed from your distro automatically, existing Docker installs are detected and pre-selected, older installed Podman (`< 4.9`) is upgraded when your distro ships `4.9+`, and unavailable options stay visible with clear guidance (e.g. `[upgrade needed]` on Debian 12's Podman 4.3).
-- **Mode:** Full (API + web dashboard; `Headless [coming soon]` is listed for visibility).
+- **Mode:** Full (API + web dashboard) or Headless (API only, managed from Rig Desktop or `rig` CLI).
 - **Dashboard address & HTTPS:** configure HTTPS right during installation so your initial password never crosses the network unencrypted:
   - **Custom domain + Let's Encrypt (`--domain rig.example.com --tls auto`)** with live DNS verification and retry;
   - **Tailscale HTTPS (`--tls tailscale`)** when Tailscale is installed and connected (shown as `[not installed]` or `[not connected]` otherwise);
   - **Self-signed HTTPS (`--tls internal`)** on your server IP or LAN hostname; or
   - **Plain HTTP (`--tls off`)** with an SSH tunnel tip.
-- **Dashboard access scope:** Public, LAN only, or Tailscale only (`--access public|lan|tailscale`).
+- **Dashboard access scope:** Public, LAN only, Tailscale only, or Local only (`--access public|lan|tailscale|local`).
 
 ### Installer flags
 
@@ -60,8 +60,8 @@ All choices can also be passed on the command line (or via `RIG_*` environment v
 | `--engine <podman\|docker>` | `RIG_ENGINE` | Explicit container engine |
 | `--domain <host>` | `RIG_DOMAIN` | Dashboard domain or IP |
 | `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | Dashboard HTTPS mode |
-| `--access <public\|lan\|tailscale>` | `RIG_ACCESS` | Who may reach the dashboard |
-| `--mode <full\|headless>` / `--headless` | `RIG_MODE` | Install mode (`full`; `headless` coming soon) |
+| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | Who may reach the API/dashboard (`local` = loopback only, no Caddy route) |
+| `--mode <full\|headless>` / `--headless` | `RIG_MODE` | Install mode: `full` (API + dashboard) or `headless` (API only) |
 | `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | Skip interactive prompts and use flags/defaults |
 | `--version <ver>` | `RIG_VERSION` | Pin GitHub Release version (default: latest) |
 | `--repo <owner/repo>` | `RIG_REPO` | Override GitHub Releases repository |
@@ -71,7 +71,15 @@ Running `install.sh` again on an existing server upgrades in place with zero wor
 
 ## 2. Create the owner account
 
-Open the printed address (`https://rig.example.com` or `https://<vm-ip>`), paste the one-time setup token (valid 30 minutes), and choose an email and password. Lost the token or it expired?
+For `--mode full` installs, open the printed address (`https://rig.example.com` or `https://<vm-ip>`), paste the one-time setup token (valid 30 minutes), and choose an email and password.
+
+For `--mode headless` or `--access local` installs (or to initialize from your terminal), run `rig setup` (which automatically prompts to pin self-signed `--tls internal` certificates, or accepts `--tls-pin <sha256>`):
+
+```sh
+rig setup https://rig.example.com
+```
+
+Lost the token or it expired?
 
 ```sh
 sudo -u rig rig-server --data-dir /var/lib/rig setup-token
@@ -152,11 +160,12 @@ rig snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
 | Settings | `/etc/rig/rig.env`, then restart |
 | Back up (portable snapshot) | `rig snapshot download --passphrase ...` or Rig Desktop **Settings → Backup & Restore** |
 | Back up (raw data dir) | `/var/lib/rig`; keep `master.key` safe, it decrypts your secrets |
-| CLI | `rig login https://rig.example.com`, then paste a token from **Account → Access tokens** |
-| Password reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in, revokes all sessions and API tokens, and clears login rate limits) |
+| CLI | `rig login https://rig.example.com --email you@example.com` (interactive password + 2FA), `rig login https://rig.example.com --pair <CODE>`, or `rig login https://rig.example.com` with a token from **Settings → Access tokens** (use `--tls-pin` or interactive TOFU for `--tls internal` servers) |
+| Network settings (CLI) | `rig network`, `rig network access <public\|lan\|tailscale\|local>`, `rig network domain <host> --tls auto` |
+| Password reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in via browser, Rig Desktop, or `rig login`, revokes all sessions and API tokens, and clears login rate limits) |
 | Two-factor reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset2fa you@example.com` (disables TOTP, removes recovery codes, and signs out all active sessions) |
-| Clear dashboard domain | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear` |
-| Reset dashboard access | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public` |
+| Clear dashboard domain | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear` (applied within 60s, or immediately on restart) |
+| Reset dashboard access | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public` (applied within 60s, or immediately on restart) |
 | Uninstall | `sudo ./install.sh --uninstall` (detaches the dashboard route and removes `rig.service` and binaries while leaving running apps, databases, `rig-caddy`, and `/var/lib/rig` untouched) |
 
 ## Security notes

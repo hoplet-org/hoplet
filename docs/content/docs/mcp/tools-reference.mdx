@@ -1,9 +1,9 @@
 ---
 title: MCP Tools Reference
-description: Complete schema reference, parameter constraints, annotations, and return payloads for all 32 Rig MCP tools.
+description: Complete schema reference, parameter constraints, annotations, and return payloads for all 39 Rig MCP tools.
 ---
 
-`rig mcp` exposes **32 tools** (`crates/rig-cli/src/mcp/tools.rs`). Every tool enforces strict input validation (`additionalProperties: false`) and returns both human-readable JSON text in `content` and machine-parsed data in `structuredContent`.
+`rig mcp` exposes **39 tools** (`crates/rig-cli/src/mcp/tools.rs`). Every tool enforces strict input validation (`additionalProperties: false`) and returns both human-readable JSON text in `content` and machine-parsed data in `structuredContent`.
 
 ## Tool summary matrix
 
@@ -41,6 +41,13 @@ description: Complete schema reference, parameter constraints, annotations, and 
 | [`discover_containers`](#discover_containers) | Adoption | <RoleBadge role="Admin" /> | `true` | `false` | Inspect unmanaged Docker/Podman containers eligible for adoption (secrets masked). |
 | [`preview_adopt`](#preview_adopt) | Adoption | <RoleBadge role="Admin" /> | `true` | `false` | Dry-run adoption preview returning `rig.toml`, Podman Quadlets, mounts, domains, and warnings. |
 | [`adopt_container`](#adopt_container) | Adoption | <RoleBadge role="Admin" /> | `false` | `true` | Execute safe container adoption with preserved mounts, vault secrets, and automatic rollback. |
+| [`export_server_snapshot`](#export_server_snapshot) | Snapshots | <RoleBadge role="Admin" /> | `false` | `false` | Download a portable full-server snapshot archive (optional Argon2id + XChaCha20-Poly1305 encryption). |
+| [`inspect_server_snapshot`](#inspect_server_snapshot) | Snapshots | <RoleBadge role="Admin" /> | `true` | `false` | Dry-run inspect a local server snapshot archive against a target server for conflicts and warnings. |
+| [`restore_server_snapshot`](#restore_server_snapshot) | Snapshots | <RoleBadge role="Admin" /> | `false` | `true` | Restore a portable snapshot archive onto a target Rig server (`merge` or `replace`), re-encrypting secrets. |
+| [`rig_read_config`](#rig_read_config) | Declarative Spec | <RoleBadge role="Viewer" /> | `true` | `false` | Read local `rig.toml` text, canonical `ProjectSpec`, server head revision, and drift summary. |
+| [`rig_plan_config`](#rig_plan_config) | Declarative Spec | <RoleBadge role="Developer" /> | `false` | `false` | Create a 15-minute server-side topology plan with diff, RAM budget check, validation, and 3-way conflict detection. |
+| [`rig_check_drift`](#rig_check_drift) | Declarative Spec | <RoleBadge role="Viewer" /> | `true` | `false` | Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts. |
+| [`rig_apply_config`](#rig_apply_config) | Declarative Spec | <RoleBadge role="Developer" /> | `false` | `true` | Apply a planned `plan_id` against `expected_head`, respecting RAM budgets and MCP approval policy. |
 
 ---
 
@@ -273,10 +280,14 @@ Deploys a local project directory or pre-compiled Linux ELF binary without Git (
 | `project` | `string` | No | Sole project or `rig.toml` | Project name or ID when creating a new local app. |
 | `node` | `string` | No | Active context | Optional Rig server context name or URL (`--node`). |
 | `remote_build` | `boolean` | No | `false` | Stream a minimal `zstd` delta tarball and build remotely on the server. |
+| `local_build` | `boolean` | No | `false` | Force a local container build even when a remote build would normally be selected. |
+| `force` | `boolean` | No | `false` | Bypass `.rig/cache.json` unchanged-tree deduplication and force a fresh build/deploy. |
+| `preview` | `string` | No | — | Deploy into a named ephemeral preview environment instead of the primary app. |
 | `port` | `integer` | No | `1..=65535` | Optional container port override. |
 | `dockerfile` | `string` | No | `Dockerfile` / `Containerfile` | Optional relative Dockerfile/Containerfile path. |
 | `health_path` | `string` | No | — | Optional HTTP health check path (for example `/health`). |
 | `base_image` | `string` | No | `scratch` / `distroless` | Optional base image override for direct binary deploys. |
+| `binary_args` | `string[]` | No | `[]` | Command-line arguments passed to the binary in Direct Binary Mode. |
 | `wait` | `boolean` | No | `true` | Wait for the deployment to finish and return logs + upload dedup stats (`mode`, `uploaded_assets`, `cached_assets`, `uploaded_bytes_compressed`). |
 
 ### `discover_containers`
@@ -314,3 +325,89 @@ Executes safe adoption of an external container into Rig with preserved bind/vol
 | `stop_old` | `boolean` | No | `true` | Gracefully stop the old container after healthy cutover. |
 | `remove_old` | `boolean` | No | `false` | Permanently remove the old container after stopping it. |
 | `node` | `string` | No | Active context | Optional Rig server context name or URL (`--node`). |
+
+---
+
+## Portable Server Snapshots
+
+### `export_server_snapshot`
+
+Streams a portable full-server snapshot archive (`zstd` tarball, optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 passphrase envelope) to local disk (<RoleBadge role="Admin" /> required, `destructiveHint: false`).
+
+| Parameter | Type | Required | Default | Description |
+| --- | --- | :---: | --- | --- |
+| `out_file` | `string` | No | Server-suggested filename in CWD | Destination file path on local disk. |
+| `include_databases` | `boolean` | No | `true` | Include live dumps of managed databases. |
+| `include_alerts` | `boolean` | No | `true` | Include alert channels and webhook configs. |
+| `include_github` | `boolean` | No | `false` | Include the organization's GitHub App private key and installation. |
+| `passphrase` | `string` | No | — | Optional passphrase to encrypt the snapshot archive. |
+| `node` | `string` | No | Active context | Optional Rig server context name or URL (`--node`). |
+
+### `inspect_server_snapshot`
+
+Dry-run inspects a local `.rig-snapshot.tar.zst` or `.enc` archive against a target Rig server to preview projects, apps, databases, naming conflicts, and warnings without making changes (<RoleBadge role="Admin" /> required, `readOnlyHint: true`).
+
+| Parameter | Type | Required | Description |
+| --- | --- | :---: | --- |
+| `file` | `string` | Yes | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `passphrase` | `string` | No | Passphrase if the snapshot archive is encrypted. |
+| `node` | `string` | No | Optional target Rig server context name or URL (`--node`). |
+
+### `restore_server_snapshot`
+
+Restores a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's `master.key` while preserving target users, sessions, and paired devices (<RoleBadge role="Admin" /> required, `destructiveHint: true`).
+
+| Parameter | Type | Required | Default | Description |
+| --- | --- | :---: | --- | --- |
+| `file` | `string` | Yes | — | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `mode` | `string` | No | `merge` (`merge\|replace`) | `merge` skips conflicting names; `replace` overwrites existing projects/apps/databases. |
+| `passphrase` | `string` | No | — | Passphrase if the snapshot archive is encrypted. |
+| `restore_org` | `boolean` | No | `true` | Restore organization name, branding, and logo. |
+| `restore_databases` | `boolean` | No | `true` | Provision databases and restore included database dumps. |
+| `restore_alerts` | `boolean` | No | `true` | Restore alert channels. |
+| `restore_github` | `boolean` | No | `true` | Restore GitHub App credentials if present in snapshot. |
+| `deploy_apps` | `boolean` | No | `true` | Queue deployments for previously running image/git apps. |
+| `node` | `string` | No | Active context | Optional target Rig server context name or URL (`--node`). |
+
+---
+
+## Declarative Topology (`rig.toml` v2)
+
+### `rig_read_config`
+
+Reads the local `rig.toml` file text, canonical `ProjectSpec`, server head revision, and drift summary (`readOnlyHint: true`).
+
+| Parameter | Type | Required | Description |
+| --- | --- | :---: | --- |
+| `project` | `string` | No | Optional project name or ID (defaults to CWD `rig.toml`). |
+
+### `rig_plan_config`
+
+Creates a server-side topology plan (TTL 15 minutes) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, host RAM budget check, validation errors, and any three-way merge conflicts (`destructiveHint: false`).
+
+| Parameter | Type | Required | Constraints / Default | Description |
+| --- | --- | :---: | --- | --- |
+| `project` | `string` | No | CWD `rig.toml` | Project name or ID. |
+| `toml` | `string` | No | — | Full proposed `rig.toml` v2 document. |
+| `patch` | `string` | No | — | JSON array of `{"path": "...", "value": ...}` field patches. |
+| `base_revision` | `integer` | No | `0..=1000000` | Base spec revision number for three-way merge. |
+
+### `rig_check_drift`
+
+Inspects local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts (`readOnlyHint: true`).
+
+| Parameter | Type | Required | Description |
+| --- | --- | :---: | --- |
+| `project` | `string` | No | Optional project name or ID (defaults to CWD `rig.toml`). |
+
+### `rig_apply_config`
+
+Applies a previously planned `plan_id` created by the calling principal against `expected_head`. Respects host RAM budget gates, the server's configurable MCP approval policy (`pending_approval` held for human review in Rig Desktop or Web), and optionally patches local `rig.toml` (`destructiveHint: true`).
+
+| Parameter | Type | Required | Constraints / Default | Description |
+| --- | --- | :---: | --- | --- |
+| `project` | `string` | No | CWD `rig.toml` | Project name or ID. |
+| `plan_id` | `string` | Yes | — | Plan ID returned by `rig_plan_config`. |
+| `expected_head` | `integer` | Yes | `1..=1000000` | Expected server head revision from `rig_plan_config`. |
+| `acknowledge_warnings` | `boolean` | No | `false` | Acknowledge host RAM overcommit warnings. |
+| `write_file` | `boolean` | No | `true` | Patch local `rig.toml` on disk after apply succeeds. |

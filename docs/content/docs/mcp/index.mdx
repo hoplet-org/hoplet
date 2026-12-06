@@ -3,7 +3,7 @@ title: MCP Overview & Architecture
 description: Expose your Rig server to AI assistants and coding agents over the Model Context Protocol using rig mcp.
 ---
 
-`rig mcp` runs a built-in **Model Context Protocol (MCP)** server over standard input and output (`stdio`, newline-delimited JSON-RPC 2.0). It exposes **32 schema-validated tools** backed by the exact same `rig_cli::ops` layer used by the `rig` terminal CLI, enabling AI coding agents such as Claude Code, Cursor, Windsurf, and custom MCP clients to inspect, deploy (from Git, local folders, or binaries), adopt existing containers, monitor, and manage applications and databases on your Rig server.
+`rig mcp` runs a built-in **Model Context Protocol (MCP)** server over standard input and output (`stdio`, newline-delimited JSON-RPC 2.0). It exposes **39 schema-validated tools** backed by the exact same `rig_cli::ops` and `rig-config` layers used by the `rig` terminal CLI, enabling AI coding agents such as Claude Code, Cursor, Windsurf, and custom MCP clients to inspect, deploy (from Git, local folders, or binaries), adopt existing containers, plan and apply `rig.toml` v2 topologies, export/restore portable server snapshots, monitor, and manage applications and databases on your Rig server.
 
 ```sh
 rig mcp
@@ -60,7 +60,7 @@ Response:
 
 ### 2. Tool discovery (`tools/list`)
 
-Returns the full JSON Schema (`inputSchema` with `additionalProperties: false`) and `annotations` for all 32 tools.
+Returns the full JSON Schema (`inputSchema` with `additionalProperties: false`) and `annotations` for all 39 tools.
 
 ### 3. Tool execution (`tools/call`)
 
@@ -81,7 +81,7 @@ Before invoking the HTTP client, `Tool::check` validates the incoming `arguments
   <Card
     href="/docs/mcp/tools-reference/"
     title="MCP tools reference"
-    description="Complete input schemas, annotations, and return structures for all 32 MCP tools."
+    description="Complete input schemas, annotations, and return structures for all 39 MCP tools."
   />
   <Card
     href="/docs/mcp/security-and-guardrails/"

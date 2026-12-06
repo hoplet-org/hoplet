@@ -26,6 +26,7 @@ Every `rig-server` flag can be passed on the command line or configured in `/etc
 | `--allow-private-alerts` | `RIG_ALLOW_PRIVATE_ALERTS` | `false` | Allow outbound alert webhook channels to connect to loopback or private/RFC1918 IP addresses (for self-hosted LAN receivers). |
 | `--allow-private-git` | `RIG_ALLOW_PRIVATE_GIT` | `false` | Allow Git app clones and branch polling against loopback or private/RFC1918 hosts (for self-hosted LAN Git servers). |
 | `--enable-api-docs` | `RIG_ENABLE_API_DOCS` | `false` | Enable the authenticated interactive Scalar API reference UI at `/api/docs`. |
+| `--mode <full\|headless>` | `RIG_MODE` | `full` | Install mode: `full` (API + embedded React dashboard) or `headless` (API only; `GET /` returns `404` with a CLI/Desktop hint). |
 | — | `RUST_LOG` | `info,tower_http=warn,sqlx=warn` | Tracing log filter for `journald` / stderr output. |
 
 ### Example `/etc/rig/rig.env`
@@ -57,7 +58,8 @@ Run administrative subcommands directly on the server as the `rig` OS user (`sud
 | **`reset-password`** | `rig-server --data-dir /var/lib/rig reset-password <email>` | Generate a new 15-character temporary password for `<email>` (valid 7 days; must be changed on next sign-in), revoke all active browser sessions and API tokens, clear login rate-limit lockouts, log `auth.password_reset` in the audit log, and print the temporary password once. |
 | **`reset2fa`** | `rig-server --data-dir /var/lib/rig reset2fa <email>` | Disable TOTP two-factor authentication, delete recovery codes, and revoke all active browser sessions for `<email>` if they lost their authenticator device. Records `auth.totp_reset` in the audit log. |
 | **`dashboard-domain`** | `rig-server --data-dir /var/lib/rig dashboard-domain <host> [--tls <auto\|internal\|tailscale\|off>]` or `--clear` | Set or clear the dashboard's hostname and TLS mode in SQLite. Applied within 60 seconds by a running server, or immediately on `sudo systemctl restart rig`. |
-| **`dashboard-access`** | `rig-server --data-dir /var/lib/rig dashboard-access <public\|lan\|tailscale>` | Set who may open the dashboard and API (`public`, `lan`, or `tailscale`). Restart `rig.service` for the change to take effect immediately. |
+| **`dashboard-access`** | `rig-server --data-dir /var/lib/rig dashboard-access <public\|lan\|tailscale\|local>` | Set who may open the dashboard and API (`public`, `lan`, `tailscale`, or `local`). Applied within 60 seconds by a running server, or immediately on `sudo systemctl restart rig`. |
+| **`devices`** | `rig-server --data-dir /var/lib/rig devices <pair\|list\|revoke>` | Generate a one-time pairing code (`pair [--email <addr>] [--role <role>] [--ttl <secs>]`), list paired Desktop/CLI devices (`list`), or revoke a device by full UUID, short ID tail (4+ chars), prefix, or name (`revoke <id>`). |
 | **`proxy-detach-dashboard`** | `rig-server --data-dir /var/lib/rig proxy-detach-dashboard` | Internal helper invoked by `install.sh --uninstall`: syncs `rig-caddy` with `dashboard_port: None` so the dashboard route is removed while all running application routes and TLS policies stay online. |
 | **`openapi`** | `rig-server openapi` | Print the complete OpenAPI 3.1 JSON specification to `stdout` and exit without touching the database or filesystem. |
 

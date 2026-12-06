@@ -179,3 +179,39 @@ SHORT      STATUS   SIZE      RESTORABLE   CREATED   ID
 81b4c920   ok       14.2 MB   yes          12m ago   019a1e30-...
 3f09a114   ok       14.1 MB   yes          1d ago    019a1d10-...
 ```
+
+## Project vault secrets (`rig secrets`)
+
+Manage project-scoped encrypted secrets referenced in `rig.toml` v2 as `vault:<path>` (values are read from `stdin` or a hidden prompt, never command-line arguments):
+
+```sh
+# Set or rotate a project vault secret (prompts securely or reads from stdin)
+rig secrets set prod/stripe_key [--project <project>]
+printf '%s' "$STRIPE_KEY" | rig secrets set prod/stripe_key
+
+# List secret paths and versions in a project (values are never printed)
+rig secrets ls [--project <project>]
+
+# Delete a project vault secret
+rig secrets rm prod/stripe_key [--project <project>] [--yes]
+```
+
+## Portable server snapshots (`rig snapshot`)
+
+Export, dry-run inspect, and restore full portable snapshots across any Rig server (<RoleBadge role="Admin" /> required):
+
+```sh
+# Download a passphrase-encrypted full server snapshot (Argon2id + XChaCha20-Poly1305)
+rig snapshot download [--node <ctx>] [-f <path>] \
+  [--passphrase <secret>] [--no-databases] [--no-alerts] [--include-github]
+
+# Dry-run inspect a local snapshot against a target server without modifying anything
+rig snapshot inspect <file> [--node <target-ctx>] [--passphrase <secret>]
+
+# Restore a snapshot onto any Rig server (merge safely by default, or --mode replace)
+rig snapshot restore <file> [--node <target-ctx>] [--mode <merge|replace>] \
+  [--passphrase <secret>] [--no-branding] [--no-databases] [--no-alerts] \
+  [--restore-github] [--no-deploy] [--yes]
+```
+
+Passphrases may also be supplied via `RIG_SNAPSHOT_PASSPHRASE` to keep them out of shell history. All secrets are decrypted on export and re-encrypted under the target server's own `master.key` on restore while preserving target users, sessions, and paired devices.

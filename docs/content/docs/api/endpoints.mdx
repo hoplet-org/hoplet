@@ -43,8 +43,36 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
   Creates a new scoped API token (`CreateApiTokenRequest: { name, role, expires_in_days? }`, capped at 25 active tokens per user). Requires an interactive browser session. Returns `201 Created` with `CreatedApiToken: { token, secret }`. The `secret` is shown once.
 </Endpoint>
 
+<Endpoint method="DELETE" path="/api/v1/tokens/current" role="Viewer">
+  Revokes whichever API or paired `device` token authenticated the request (`200 OK` with `ApiToken`). Used by `rig logout --revoke` and Rig Desktop when disconnecting a server.
+</Endpoint>
+
 <Endpoint method="DELETE" path="/api/v1/tokens/{id}" role="Viewer">
-  Revokes an API token belonging to the signed-in user (`204 No Content`). When authenticated with a Bearer API token, only self-revocation (`id` matches the calling token) is allowed; revoking *other* tokens requires an interactive browser session (<RoleBadge role="Session Only" />).
+  Revokes an API token belonging to the signed-in user (`204 No Content`). When authenticated with a Bearer API token, only self-revocation (`id` matches the calling token) is allowed; revoking *other* tokens requires an interactive browser session or paired device.
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/devices" role="Viewer">
+  Lists the signed-in user's paired Rig Desktop and CLI devices (`ApiToken[]`, marking the calling device with `current: true`).
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/devices/pair" role="Viewer">
+  Requires an interactive browser session or paired device (rejects `kind = 'api'` tokens with `403`). Generates a single-use pairing code (`CreatePairingRequest: { role?, expires_in_secs? }`) returning `PairingCode`.
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/devices/exchange" role="Public">
+  Exchanges a single-use pairing code (`ExchangePairingRequest: { code, device_name }`) for a revocable `kind = 'device'` bearer token (`PairedDevice`).
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/devices/login" role="Public">
+  Authenticates directly with email, password, optional TOTP/recovery code, and optional `new_password` (completing `must_change_password` on headless servers or Rig Desktop) to mint a `kind = 'device'` token (`PairedDevice`).
+</Endpoint>
+
+<Endpoint method="DELETE" path="/api/v1/devices/{id}" role="Viewer">
+  Revokes a paired device (`204 No Content`). Requires an interactive browser session or paired device (or self-revocation).
+</Endpoint>
+
+<Endpoint method="SSE" path="/api/v1/events" role="Viewer">
+  Streams organization-scoped live server events (`ServerEvent`) with `Last-Event-ID` / `?after=` ring-buffer resume and periodic `verify_still_valid` authorization checks.
 </Endpoint>
 
 <Endpoint method="GET" path="/api/v1/audit" role="Admin">
@@ -137,22 +165,50 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
 
 ---
 
-## System & Network
+## System, Network & Snapshots
+
+<Endpoint method="GET" path="/api/v1/meta" role="Public">
+  Returns server version, capabilities (`local_deploy`, `server_snapshot`, `project_spec`, etc.), `sealed_box_public_key`, and (when authenticated) active `mode` (`full` | `headless`) and `access` (`public` | `lan` | `tailscale` | `local`) (`ServerMeta`).
+</Endpoint>
 
 <Endpoint method="GET" path="/api/v1/system" role="Viewer">
   Returns host resource usage, container engine version, Caddy proxy status (served from a background-refreshed snapshot), and live SQLite app counts (`SystemInfo`).
 </Endpoint>
 
+<Endpoint method="GET" path="/api/v1/system/budget" role="Viewer">
+  Returns host memory capacity, allocated workload budgets, and headroom summary (`BudgetReport`).
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/system/mcp-policy" role="Viewer">
+  Returns the current server-wide approval policy for MCP `rig.toml` config applies (`McpPolicySetting`).
+</Endpoint>
+
+<Endpoint method="PUT" path="/api/v1/system/mcp-policy" role="Admin">
+  Requires an interactive browser session or paired device. Updates the MCP approval policy (`McpPolicySetting`).
+</Endpoint>
+
 <Endpoint method="GET" path="/api/v1/system/network" role="Viewer">
-  Returns private LAN IPv4 addresses and Tailscale MagicDNS/IP info (cached for 30 seconds), alongside live `dashboard_access`, caller's seen IP (`your_address`), and configured `dashboard_domain` (`NetworkInfo`).
+  Returns detected `public_ip`, private LAN IPv4 addresses, and Tailscale MagicDNS/IP info (cached for 30 seconds), alongside live `dashboard_access`, caller's seen IP (`your_address`), and configured `dashboard_domain` (`NetworkInfo`).
 </Endpoint>
 
 <Endpoint method="PUT" path="/api/v1/system/dashboard-access" role="Owner">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Updates who may reach the dashboard (`DashboardAccessRequest: { access: "public" | "lan" | "tailscale" }`). Refuses with `422` if the caller's current IP would be locked out. Returns `NetworkInfo`.
+  Requires an interactive browser session or paired device. Updates who may reach the dashboard/API (`DashboardAccessRequest: { access: "public" | "lan" | "tailscale" | "local" }`). Refuses with `422` if the caller's current IP (with container bridges excluded) would be locked out. Returns `NetworkInfo`.
 </Endpoint>
 
 <Endpoint method="PUT" path="/api/v1/system/dashboard-domain" role="Owner">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Sets or clears the dashboard hostname and TLS mode (`DashboardDomainRequest: { host: string | null, tls_mode?: "auto" | "internal" | "tailscale" | "off" }`). Returns `NetworkInfo`.
+  Requires an interactive browser session or paired device. Sets or clears the dashboard hostname and TLS mode (`DashboardDomainRequest: { host: string | null, tls_mode?: "auto" | "internal" | "tailscale" | "off" }`). Returns `NetworkInfo`.
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/system/snapshot/export" role="Admin">
+  Streams a portable `zstd` full-server snapshot tarball (optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 passphrase envelope) containing org branding/media, projects, apps, decrypted-for-portability secrets, domains, volumes, alerts, optional live DB dumps, and optional GitHub App.
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/system/snapshot/inspect" role="Admin">
+  Dry-run inspects a streamed snapshot archive against the target server, returning archive contents, naming conflicts, and warnings without modifying state.
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/system/snapshot/restore" role="Admin">
+  Restores a streamed snapshot archive (`merge` or `replace` mode), re-encrypting all secrets under the target server's `master.key` while preserving target users, active sessions, and paired devices.
 </Endpoint>
 
 <Endpoint method="GET" path="/api/v1/system/metrics" role="Viewer">
@@ -457,4 +513,40 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
 
 <Endpoint method="POST" path="/api/v1/adopt/execute" role="Admin">
   Executes safe adoption (`AdoptExecuteRequest: { container_id, project_id, app_name?, port?, health_path?, domains?, secret_keys?, plain_keys?, stop_old?, remove_old? }`): preserves host bind mounts and external volumes (`owned = 0`), encrypts secrets into `Vault`, starts and health-checks the adopted container, cuts over Caddy atomically, and rolls back automatically on failure. Returns `201 Created` with `AdoptExecuteResult`.
+</Endpoint>
+
+---
+
+## Declarative Spec (`rig.toml` v2), Vault Secrets & Previews
+
+<Endpoint method="POST" path="/api/v1/detect" role="Viewer">
+  Runs manifest-only framework and runtime detection (`DetectFilesRequest`) and returns a `DetectReport` with suggested build/start commands, port, static output dir, and optimization hints.
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/projects/{id}/spec" role="Viewer">
+  Returns the project's current declarative `SpecHead` (canonical `ProjectSpec`, revision number, hash, and preserved TOML source text).
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/projects/{id}/spec/revisions" role="Viewer">
+  Lists numbered `spec_revisions` for a project (`SpecRevisionSummary[]`). Fetch a specific revision via `GET /api/v1/projects/{id}/spec/revisions/{rev}`.
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/projects/{id}/spec/plan" role="Developer">
+  Plans a proposed `rig.toml` v2 document or JSON field patch (`SpecPlanRequest`) against `base_revision`, returning `SpecPlan` (diff, ops, RAM budget check, validation) or `409 Conflict` with structured `SpecConflict` entries for 3-way resolution (`POST /api/v1/projects/{id}/spec/merge`).
+</Endpoint>
+
+<Endpoint method="POST" path="/api/v1/projects/{id}/spec/apply" role="Developer">
+  Applies a planned `plan_id` against `expected_head` (`SpecApplyRequest`), returning `SpecApplyResult` (or holding in `pending_approval` under MCP approval policy; list/approve/reject pending plans via `GET /api/v1/projects/{id}/spec/plans` and `POST /api/v1/projects/{id}/spec/plans/{pid}/{approve,reject}`).
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/projects/{id}/drift" role="Viewer">
+  Compares the project's recorded spec revision against live runtime container/proxy state and returns `DriftReport`.
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/projects/{id}/secrets" role="Viewer">
+  Lists project-scoped `vault:` secret paths and versions (`ProjectSecretMeta[]`, values never returned). Create/rotate via `PUT /api/v1/projects/{id}/secrets/{*path}` (`Developer`), delete via `DELETE /api/v1/projects/{id}/secrets/{*path}` (`Developer`), or perform an audited reveal via `POST /api/v1/projects/{id}/secrets/reveal/{*path}` (`Developer`).
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/apps/{id}/previews" role="Viewer">
+  Lists ephemeral preview deployments for an app (`PreviewInfo[]`). Create/update via `POST /api/v1/apps/{id}/previews` (`Developer`), delete via `DELETE /api/v1/apps/{id}/previews/{name}` (`Developer`), or wake a sleeping app via `POST /api/v1/apps/{id}/wake` (`Developer`).
 </Endpoint>

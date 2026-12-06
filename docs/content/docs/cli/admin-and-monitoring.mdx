@@ -55,9 +55,25 @@ rig tokens ls
 rig tokens revoke <current-token> [--yes]
 ```
 
-<Callout type="info" title="Minting tokens and revoking other tokens requires a browser session">
-  To prevent a leaked API token from minting persistent tokens or revoking other credentials, `POST /api/v1/tokens` (up to 25 active tokens per user) and revoking *other* tokens require an interactive browser session in the dashboard (**Settings → API tokens**). Calling `rig tokens create` or `rig tokens revoke <other-token>` with a Bearer API token returns `403 Forbidden`.
+<Callout type="info" title="Minting tokens and revoking other tokens requires an interactive session or paired device">
+  To prevent a leaked CI/MCP `api` token from minting persistent tokens or revoking other credentials, `POST /api/v1/tokens` (up to 25 active API tokens per user) and revoking *other* tokens require an interactive browser session or paired `device` token (e.g. Rig Desktop, `rig setup`, or `rig login --email`/`--pair`). Calling `rig tokens create` or `rig tokens revoke <other-token>` with a non-interactive `api` token returns `403 Forbidden`.
 </Callout>
+
+## Paired devices (`rig devices`)
+
+Generate short-lived single-use pairing codes for Rig Desktop or CLI devices, list paired devices (marking the current device with `(this device)`), and revoke lost or unused devices (requires an interactive session or paired device token):
+
+```sh
+# List your paired devices
+rig devices
+rig devices ls
+
+# Generate a single-use pairing code (optional role ceiling and 60–900s TTL)
+rig devices pair [--role <viewer|developer|admin|owner>] [--ttl <seconds>]
+
+# Revoke a paired device by UUID, short ID tail (4+ chars), prefix, or name
+rig devices revoke <device> [--yes]
+```
 
 ## Organization members (`rig members`)
 
@@ -69,8 +85,8 @@ rig members
 rig members ls
 ```
 
-<Callout type="info" title="Member management requires a browser session">
-  Adding members, changing roles, resetting passwords, and removing members (`POST`/`PATCH`/`DELETE /api/v1/members/*`) require an interactive browser session in the dashboard (**Settings → Members**) and reject Bearer API tokens with `403 Forbidden`. To reset a locked-out user's password from the server console over SSH, use `sudo -u rig rig-server --data-dir /var/lib/rig reset-password <email>`.
+<Callout type="info" title="Member management requires an interactive session or paired device">
+  Adding members, changing roles, resetting passwords, and removing members (`POST`/`PATCH`/`DELETE /api/v1/members/*`) require an interactive browser session or paired `device` token and reject non-interactive `api` tokens with `403 Forbidden`. To reset a locked-out user's password from the server console over SSH, use `sudo -u rig rig-server --data-dir /var/lib/rig reset-password <email>`.
 </Callout>
 
 ## Audit log (`rig audit`)

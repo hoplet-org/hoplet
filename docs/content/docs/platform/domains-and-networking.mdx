@@ -18,13 +18,14 @@ Rig supports four TLS modes (`crates/rig-server/src/proxy.rs`):
 
 ## Network access scopes (`Access`)
 
-Each domain and the Rig dashboard can be restricted to one of three network scopes (`crates/rig-server/src/access.rs`). Rig uses the exact same CIDR definitions in Caddy's `remote_ip` matcher (for app domains) and in `access::guard` middleware (for the dashboard and API):
+Each app domain can be restricted to `public`, `lan`, or `tailscale`, and the Rig dashboard/API additionally supports `local` (`crates/rig-server/src/access.rs`). Rig uses the exact same CIDR definitions in Caddy's `remote_ip` matcher (for app domains) and in `access::guard` middleware (for the dashboard and API):
 
 | Access mode | Allowed CIDR ranges | Unmatched client behavior |
 | --- | --- | --- |
 | **`public`** | Any IPv4 or IPv6 address (`0.0.0.0/0`, `::/0`). | Allowed through to the app or dashboard. |
 | **`lan`** | Private networks and loopback: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `127.0.0.0/8`, `::1/128`, `fc00::/7`, `fe80::/10`, **excluding** local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`). | Caddy returns `403 Forbidden` (`"This address is not allowed to reach this app."`); the dashboard returns `403` (`"This Rig dashboard only answers on the local network."`). |
 | **`tailscale`** | Tailscale CGNAT and ULA ranges plus loopback: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, `127.0.0.0/8`, `::1/128`, **excluding** local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`). | Caddy returns `403 Forbidden`; the dashboard returns `403` (`"This Rig dashboard only answers on its tailnet."`). |
+| **`local`** *(dashboard/API)* | Direct loopback peer only (`127.0.0.1` / `::1`, ignoring forwarded headers). Omits the Rig dashboard route from Caddy while keeping app routes active. | Non-loopback requests receive `403`. Reach Rig via SSH port forwarding (`ssh -L 7460:127.0.0.1:7460 user@server`). |
 
 <Callout type="info" title="Deploy webhooks remain reachable">
   When `dashboard_access` is set to `lan` or `tailscale`, push-to-deploy webhook endpoints (`/api/v1/hooks/apps/{id}` and `/api/v1/hooks/github/{org_id}`) stay reachable from public Git hosts because they authenticate each request using HMAC-SHA256 webhook signatures.
@@ -52,15 +53,16 @@ Rig creates a dedicated Caddy server block (`rig_port_<port>`) for each custom l
 
 ## Dashboard domain and lockout prevention
 
-You can configure the Rig dashboard's own hostname and access scope during `install.sh` or at any time under **Settings → Network** (`PUT /api/v1/system/dashboard-domain` and `PUT /api/v1/system/dashboard-access`, interactive <RoleBadge role="Owner" /> browser session required):
+You can configure the Rig dashboard's own hostname and access scope during `install.sh`, under **Settings → Network** in Web or Rig Desktop, or via `rig network` (`PUT /api/v1/system/dashboard-domain` and `PUT /api/v1/system/dashboard-access`, interactive <RoleBadge role="Owner" /> browser session or paired device required):
 
-- **Lockout check on access changes:** When you switch `dashboard_access` to `lan` or `tailscale` in the dashboard, Rig checks your current connecting IP address first. If your current connection is not coming from a LAN or Tailscale IP, Rig rejects the change with `422 Unprocessable Entity` so you cannot accidentally lock out your active browser session.
+- **Lockout check on access changes:** When you switch `dashboard_access` to `lan`, `tailscale`, or `local`, Rig checks your current connecting IP address (using the same container-bridge exclusion list as `access::guard`) first. If your current connection would be blocked, Rig rejects the change with `422 Unprocessable Entity` so you cannot accidentally lock out your active session.
+- **Compose service-targeted routing & scale-to-zero:** For multi-service Docker Compose apps, domains can target a specific Compose service and port (`compose_service` / `compose_port`). For apps with `sleep_after_secs` configured, Caddy routes sleeping domains to Rig's `/__rig/wake/{app_id}` activator, which starts the container on demand and proxies the held request cleanly once healthy.
 - **HSTS over HTTPS:** Whenever the dashboard is served over HTTPS, `rig-server` emits `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
-- **Fallback behavior without a dashboard domain:** When no dashboard domain is set, Caddy serves the dashboard on port `80` for any hostname not claimed by an app, while preserving HTTP-to-HTTPS redirects for all HTTPS app domains.
+- **Fallback behavior without a dashboard domain:** When no dashboard domain is set (and access is not `local`), Caddy serves the dashboard on port `80` for any hostname not claimed by an app, while preserving HTTP-to-HTTPS redirects for all HTTPS app domains.
 
 ### Emergency console recovery
 
-If you change DNS or network interfaces and lock yourself out of the dashboard, run these commands on the server via SSH:
+If you change DNS or network interfaces and lock yourself out of the dashboard, run these commands on the server via SSH (both hot-apply within 60 seconds, or immediately after `sudo systemctl restart rig`):
 
 ```sh
 # Clear the dashboard domain and serve the dashboard over plain HTTP on the server's IP again
@@ -68,5 +70,4 @@ sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear
 
 # Reset dashboard network access back to public
 sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public
-sudo systemctl restart rig
 ```

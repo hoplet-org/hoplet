@@ -63,6 +63,7 @@ Before running the installer, verify that your server meets these requirements:
     - **Public:** Any IP address that can reach the server.
     - **LAN only:** Private network ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, and loopback), automatically excluding local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`) so workload containers on the host cannot bypass LAN restrictions.
     - **Tailscale only:** Your tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and loopback). Enabled only when Tailscale is connected so you cannot lock yourself out on first boot.
+    - **Local only (`--access local`):** Direct loopback (`127.0.0.1` / `::1`, ignoring forwarded headers) only. Omits the Rig dashboard route from Caddy while preserving app domains; reach Rig over an SSH tunnel (`ssh -L 7460:127.0.0.1:7460 user@server`) or locally on the host.
   </Step>
 
   <Step>
@@ -119,8 +120,8 @@ Pass CLI flags via `bash -s --` or set `RIG_*` environment variables to pre-fill
 | `--engine <podman\|docker>` | `RIG_ENGINE` | Auto-detected | Explicit container engine selection. |
 | `--domain <host>` | `RIG_DOMAIN` | Unset | Dashboard hostname or IP address for Caddy. |
 | `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | `auto` if `--domain` set, else `off` | Dashboard HTTPS certificate mode. |
-| `--access <public\|lan\|tailscale>` | `RIG_ACCESS` | `tailscale` if `--tls tailscale`, else `public` | Network access scope for the dashboard and API. |
-| `--mode <full\|headless>` | `RIG_MODE` | `full` | Install mode (`full` includes API + embedded dashboard). |
+| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `tailscale` if `--tls tailscale`, else `public` | Network access scope for the dashboard and API (`local` = direct loopback only, no Caddy dashboard route). |
+| `--mode <full\|headless>` / `--headless` | `RIG_MODE` | `full` (prompted interactively when unset) | Install mode: `full` (API + embedded dashboard) or `headless` (API only for Rig Desktop and `rig` CLI). |
 | `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | `false` | Skip interactive prompts and apply flags/defaults. |
 | `--version <ver>` | `RIG_VERSION` | `latest` | Pin a specific GitHub Release tag (for example `0.1.0` or `v0.1.0`). |
 | `--repo <owner/repo>` | `RIG_REPO` | `ksaurav24/rig` | Override the GitHub Releases repository. |

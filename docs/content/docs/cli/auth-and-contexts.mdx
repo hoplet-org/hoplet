@@ -5,19 +5,41 @@ description: Authenticate with Rig servers, manage multiple server contexts, use
 
 `rig` stores saved server connections as named **contexts** in `~/.config/rig/config.toml` (written atomically with mode `0600`), similar to `kubectl` contexts. You can also run any command statelessly in CI/CD using `--server` (`RIG_URL`) and `RIG_TOKEN`, or link a repository directory with `rig.toml`.
 
-## Sign in (`rig login`)
+## Initialize a server (`rig setup`)
 
-Save a server URL and API token as a named context and make it the active context:
+Initialize a freshly installed (including `--mode headless` or `--access local`) Rig server directly from your terminal without opening a browser:
 
 ```sh
-rig login <url> [--name <context-name>] [--token <token>]
+rig setup <url> [--token <setup-token>] [--name <owner-name>] [--email <email>] [--org <org>] [--context-name <ctx>] [--tls-pin <sha256>]
+```
+
+- **Self-signed / Private CA TLS (`--tls internal`):** `rig setup` automatically probes the server's TLS certificate and prompts for interactive Trust-On-First-Use (TOFU) SHA-256 confirmation (or accepts `--tls-pin <sha256>` / `--yes`), persisting `pinned_tls_sha256` inside `~/.config/rig/config.toml`.
+- **Automatic device login:** Validates email format and password confirmation locally, creates the initial Owner account, and automatically mints a paired `kind = 'device'` context so you can immediately manage the server (including `rig network`, `rig tokens`, and `rig devices`).
+
+## Sign in (`rig login`)
+
+Save a server connection as a named context and make it the active context. `rig login` supports three authentication flows:
+
+```sh
+# 1. Interactive email + password (with TOTP 2FA & forced temp-password reset support) -> mints a paired device token
+rig login <url> --email you@example.com [--device-name <label>] [--name <ctx>] [--tls-pin <sha256>]
+
+# 2. One-time pairing code (from `rig devices pair`, Web/Desktop Settings, or `rig-server devices pair`)
+rig login <url> --pair <XXXX-YYYY> [--device-name <label>] [--name <ctx>] [--tls-pin <sha256>]
+
+# 3. API token (prompted hidden without echo, or via RIG_TOKEN)
+rig login <url> [--name <ctx>] [--token <token>] [--tls-pin <sha256>]
 ```
 
 | Argument / Flag | Environment | Description |
 | --- | --- | --- |
 | `<url>` | — | Server address, such as `https://rig.example.com` or `rig.example.com` (`https://` is added automatically when omitted). |
+| `--email <addr>` | — | Sign in interactively with email, password, and optional 2FA code (also completes forced temporary-password changes on headless servers). Mints a revocable `device` token. |
+| `--pair <code>` | — | Exchange a single-use pairing code for a `device` token. |
+| `--device-name <label>` | — | Custom label shown in **Paired Devices** when authenticating via `--email` or `--pair`. |
 | `--name <name>` | — | Custom name for the saved context. Defaults to the server's hostname (for example `rig.example.com`). |
 | `--token <token>` | `RIG_TOKEN` | API token (`rig_...`). Omit on the command line to enter it interactively at a hidden terminal prompt (`read_secure_line`) so it stays out of shell history. |
+| `--tls-pin <sha256>` | — | Pin a self-signed / Private CA leaf certificate SHA-256 fingerprint (interactive TOFU prompt runs automatically if omitted on self-signed HTTPS). |
 
 When you run `rig login`, the CLI immediately calls `GET /api/v1/auth/me` to verify the token and records your email, organization name, and role alongside the context:
 
@@ -46,7 +68,7 @@ rig logout staging
 rig logout prod --revoke
 ```
 
-When `--revoke` is passed, `rig` queries `GET /api/v1/tokens`, matches the saved token's 8-character prefix, calls `DELETE /api/v1/tokens/{id}`, and then removes the context from `config.toml`.
+When `--revoke` is passed, `rig` calls `DELETE /api/v1/tokens/current` (revoking either an API token or a paired `device` token from `rig setup` / `rig login --email` / `--pair` directly on the server) and then removes the local context from `config.toml`.
 
 ## Manage server contexts (`rig context`)
 
@@ -70,9 +92,9 @@ rig context rename rig.example.com prod
 Example `rig context` output:
 
 ```text
-    NAME      SERVER                    USER              ORG
-*   prod      https://rig.example.com/  ada@example.com   Acme
-    homelab   https://box.tail1.ts.net/ ada@example.com   Homelab
+    NAME      SERVER                    USER              ORG       ROLE
+*   prod      https://rig.example.com/  ada@example.com   Acme      owner
+    homelab   https://box.tail1.ts.net/ ada@example.com   Homelab   owner
 ```
 
 ### Configuration file format (`~/.config/rig/config.toml`)
@@ -107,10 +129,43 @@ For every server command, `rig` resolves the target server and token in this exa
 2. **`--context <name>` / `RIG_CONTEXT`**: Uses the named saved context.
 3. **Repo-local `rig.toml`**: If the current working directory (or an ancestor directory) contains a `rig.toml` with `context` or `server`, uses that context.
 4. **Current context**: Uses `current` from `config.toml`.
+5. **Token override**: Whenever `RIG_TOKEN` is set in the environment, it overrides the resolved context's token even when `RIG_URL` is omitted.
+
+## Declarative topology (`rig.toml` v2)
+
+Use the `rig.toml` v2 workflow commands (`crates/rig-cli/src/commands/spec.rs`) to manage an entire project's services, databases, domains, RAM limits, idle sleep rules, and `vault:` secrets declaratively:
+
+```sh
+# Detect framework/runtime locally and write rig.toml (or pull an existing server project with --from)
+rig init [--from <project>] [--project <name>] [--service <name>] [--force]
+
+# Preview diff, RAM budget, validation checks, and 3-way conflicts (--fix seals plaintext secrets into vault)
+rig plan [--fix] [--detailed-exitcode]
+
+# Apply a plan transactionally to the server (use --plan <id> for a saved plan)
+rig apply [--plan <plan-id>] [--ack-warnings]
+
+# Pull server-side topology edits back into rig.toml while preserving comments and formatting
+rig pull [--dry-run]
+
+# Inspect local, remote, and live runtime drift
+rig drift
+
+# Validate rig.toml locally, migrate a v1 file to v2, or emit JSON Schema for editor completion
+rig config validate
+rig config migrate [--write]
+rig config schema > rig.schema.json
+
+# Export portable systemd Podman Quadlet (.container, .network, .volume) unit files from rig.toml
+rig export quadlet [--service <name>] [--out-dir <dir>]
+
+# Clear local .rig/cache.json so the next `rig up` runs a fresh build/upload check
+rig cache prune
+```
 
 ## Link a project directory (`rig link` and `rig.toml`)
 
-Link a local Git repository or project directory to a Rig application so commands like `rig deploy`, `rig logs`, `rig exec`, `rig env ls`, `rig domains ls`, and `rig open` automatically target that app when `<app>` is omitted:
+Link a local Git repository or project directory to a single Rig application so commands like `rig deploy`, `rig logs`, `rig exec`, `rig env ls`, `rig domains ls`, and `rig open` automatically target that app when `<app>` is omitted (`rig link` detects and refuses to overwrite declarative v2 `rig.toml` files unless `--force` is passed):
 
 ```sh
 # Link the current directory to an app

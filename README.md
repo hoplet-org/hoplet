@@ -11,7 +11,7 @@ server, with Caddy in front for domains and HTTPS. The full spec is in
 curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
 ```
 
-Or pass flags directly (e.g. `--podman`, `--docker`, `--domain rig.example.com`, `--tls auto|tailscale|internal|off`, `--access public|lan|tailscale`, `--yes`), or build a release bundle from source:
+Or pass flags directly (e.g. `--podman`, `--docker`, `--mode full|headless`, `--domain rig.example.com`, `--tls auto|tailscale|internal|off`, `--access public|lan|tailscale|local`, `--yes`), or build a release bundle from source:
 
 ```sh
 scripts/package.sh                      # -> dist/rig-<version>-x86_64-linux.tar.gz
@@ -19,26 +19,29 @@ scp dist/rig-*-x86_64-linux.tar.gz you@vm:
 ssh you@vm 'tar xzf rig-*.tar.gz && cd rig-*-linux && sudo ./install.sh'
 ```
 
-Then open the printed HTTPS address and enter the one-time setup token. The full walkthrough
+Then open the printed HTTPS address (or run `rig setup <url>` for headless/local installs) and enter the one-time setup token. The full walkthrough
 (CLI flags, HTTPS, password reset, first deploy, workspace branding, backups, upgrades) is in
 [docs/deploy-on-a-server.md](docs/deploy-on-a-server.md).
 
-## Local deploys, container adoption & portable server snapshots
+## Source deploys, declarative `rig.toml` v2, local deploys & snapshots
 
-- **Deploy without Git (`rig up`):** Deploy a local project directory or a pre-compiled Linux ELF binary straight from your laptop with zero Git push required. Respects `.gitignore` and `.dockerignore`, deduplicates unchanged files and OCI layers via a content-addressed blob cache, streams `zstd`-compressed deltas over Rig's API, wraps static/dynamic binaries automatically into `scratch`/`distroless` OCI images, and performs a health-checked zero-downtime swap.
+- **Zero-config source deploys & 5 build strategies:** Deploy apps via `auto` detection, `Dockerfile`/`Containerfile`, pinned [Railpack](https://railpack.com), **Static / SPA** (exported and pre-compressed `.br`/`.zst`/`.gz` served directly by Caddy with 0 MB idle RAM and atomic ~50 ms symlink rollbacks), or multi-service **Docker Compose** stacks with service-targeted domain routing.
+- **Declarative topology (`rig.toml` v2) & MCP approvals:** Describe projects, services, managed databases, RAM budgets, idle scale-to-zero sleep rules, previews, and `vault:` project secret references in `rig.toml` (`crates/rig-config`). Plan, apply, pull, and detect drift via `rig init|plan|apply|pull|drift|secrets|previews|config|export|cache`, Rig Desktop's **Topology** view (with 3-way conflict resolution and AI/MCP plan approval inbox), or MCP (`rig_read_config`, `rig_plan_config`, `rig_check_drift`, `rig_apply_config` — 39 tools total).
+- **Deploy without Git (`rig up`):** Deploy a local project directory or a pre-compiled Linux ELF binary straight from your laptop with zero Git push required. Respects `.gitignore` and `.dockerignore`, deduplicates unchanged files and OCI layers via a content-addressed blob cache, validates ELF host architecture before upload, streams `zstd`-compressed deltas over Rig's API, wraps static/dynamic binaries automatically into `scratch`/`distroless` OCI images, and performs a health-checked zero-downtime swap.
 - **One-click adopt (`rig adopt`):** Discover running Docker/Podman containers, Docker Compose stacks, or Coolify/Dokploy workloads, preview the generated `rig.toml` and Podman Quadlet (`.container` / `.network`) units before touching anything, encrypt detected secrets into Rig's vault, preserve exact host bind mounts and volumes in-place, and hand off traffic with automatic rollback on health-check failure.
 - **Full portable server snapshots (`rig snapshot` & MCP):** Download a single portable `zstd` snapshot archive of an entire Rig server (organization branding & media, projects, apps, decrypted-for-portability env secrets, domains, volumes, alerts, live database dumps, and optional GitHub App) with optional Argon2id + XChaCha20-Poly1305 passphrase encryption. Inspect and restore snapshots onto **any** Rig server (`merge` or `replace` mode) — all secrets are automatically re-encrypted under the target server's `master.key` while preserving target users, sessions, and paired devices. Exposed via CLI (`rig snapshot download|inspect|restore`), Rig Desktop, and MCP (`export_server_snapshot`, `inspect_server_snapshot`, `restore_server_snapshot`).
 
 ## Rig Desktop (`apps/desktop`)
 
-A native Tauri 2 multi-server desktop application (Linux, macOS, Windows) backed by `rig-client` with OS keychain token storage, pinned TLS certificates for LAN servers, zero direct HTTP in the webview, and native Rust log/terminal streaming:
+A native Tauri 2 multi-server desktop application (Linux, macOS, Windows) backed by `rig-client` with OS keychain token storage, pinned TLS certificates (with in-place certificate-rotation verification) for LAN servers, zero direct HTTP in the webview, and native Rust log/terminal streaming:
 
-- **Multi-server switcher & live health rail:** Switch between paired servers in `< 100 ms` via cached read-only snapshots, live SSE event feeds, and native OS notifications.
-- **App Catalog & full app lifecycle:** One-click deployment for 17 self-hosted Docker templates (auto-generated secrets & persistent volumes), GitHub App connect + repo/branch deploy, local folder deploys, `.env` secret diffing, interactive xterm.js container shell, deploy webhook reveal/rotate, CPU core limits (`cpu_millis`), persistent volumes, and project edit/delete dialogs (with safe database migration).
+- **Multi-server switcher & live health rail:** Switch between paired servers in `< 100 ms` via cached read-only snapshots, live SSE event feeds, inline re-authentication if a device token is revoked, and native OS notifications.
+- **Declarative Topology, Vault Secrets, Previews & MCP Approval Inbox:** Inspect and reconcile local `rig.toml` files against server revisions with 3-way conflict resolution, manage project-scoped `vault:` secrets, manage ephemeral preview environments, and approve or reject AI agent `rig.toml` plans.
+- **App Catalog, Local Repos & full app lifecycle:** One-click deployment for 17 self-hosted Docker templates (auto-generated secrets & persistent volumes), GitHub App connect + repo/branch deploy, local folder discovery & cancellable local/remote builds, `.env` secret diffing, interactive xterm.js container shell, deploy webhook reveal/rotate, CPU core limits (`cpu_millis`), persistent volumes, role-aware RBAC controls, and project edit/delete dialogs (with safe database migration).
 - **Historical metrics charts (`1h` / `6h` / `24h`):** Lightweight SVG area charts for CPU, memory, and network throughput across the host, individual apps, and managed databases.
 - **Managed databases & local backup downloads:** Provision PostgreSQL, MySQL, MariaDB, Redis, and MongoDB, inspect usage metrics, and stream database backups directly to local disk via native save dialogs.
 - **Server Snapshot Backup, Periodic Reminders & Cross-Server Restore (`Settings → Backup & Restore`):** Download encrypted or plaintext full-server snapshots, configure per-server periodic backup reminders (daily/weekly/biweekly/monthly/custom with 24h snooze, overview banner, and native OS notifications), dry-run inspect archives with conflict detection, and restore onto any paired Rig server.
-- **Account, 2FA & Organization Branding (`Settings → Account & 2FA`, `General & Network`):** Manage profile display name and avatar (12 presets, upload, URL, reset), change password, enroll/disable TOTP 2FA with QR codes and downloadable recovery codes, upload/reset organization logos, and configure environment badge colors.
+- **Account, Sessions, 2FA, Network & Organization Branding:** Manage profile display name and avatar (12 presets, upload, URL, reset), active browser sessions, personal API tokens, password & TOTP 2FA enrollment/recovery codes, dashboard domain & access modes (`public`/`lan`/`tailscale`/`local`), organization logos, and environment badge colors.
 
 ## Dashboard & customization
 

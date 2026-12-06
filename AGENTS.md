@@ -2,22 +2,40 @@
 
 ## Workspace Layout
 
-- `crates/rig-api` — Shared wire types and OpenAPI schemas (`utoipa`). Single source of truth for REST/SSE payloads.
-- `crates/rig-client` — Shared typed HTTP, resumable SSE, WebSocket, and TLS-pinning client used by `rig-cli` (CLI + MCP) and `apps/desktop`.
-- `crates/rig-server` — Rust + Axum + SQLite + Caddy control plane. Supports `--mode full|headless` and `--access public|lan|tailscale|local`.
-- `crates/rig-cli` — `rig` CLI and `rig mcp` stdio MCP server, thin adapter over `rig-client`.
-- `packages/ui` — Shared `@rig/ui` Fluid Functionalism component library, hooks, app primitives (`Logo`, `Page`, `Panel`, `Status`), and warm-graphite design tokens used by both `web` and `apps/desktop`.
+- `crates/rig-api` — Shared wire types and OpenAPI schemas (`utoipa`), including `rig.toml` v2 spec, plan, diff, budget, preview, and secret types (`src/spec.rs`). Single source of truth for REST/SSE payloads.
+- `crates/rig-config` — Shared `rig.toml` v2 parser/renderer (`toml_edit` format-preserving), framework auto-detector (`detect.rs`), canonical normalizer, 3-way merger/differ/patcher, secret classifier, and Podman Quadlet exporter used by `rig-server`, `rig-cli`, and `apps/desktop`.
+- `crates/rig-client` — Shared typed HTTP, resumable SSE, WebSocket, TLS-pinning (with explicit `TlsPinMismatch` detection), and sealed-box client (`src/seal.rs`) used by `rig-cli` (CLI + MCP) and `apps/desktop`.
+- `crates/rig-server` — Rust + Axum + SQLite + Caddy control plane. Supports `--mode full|headless`, `--access public|lan|tailscale|local`, 5 build types (`auto`, `dockerfile`, `railpack`, `spa`, `compose`), declarative `SpecService` revisions/plans/approvals, project vault secrets, ephemeral previews, and idle scale-to-zero activation.
+- `crates/rig-cli` — `rig` CLI and `rig mcp` stdio MCP server (39 tools), thin adapter over `rig-client` and `rig-config`.
+- `packages/ui` — Shared `@rig/ui` Fluid Functionalism component library, hooks, app primitives (`Logo`, `Page`, `Panel`, `Status`, `PasswordInput`), and warm-graphite design tokens used by both `web` and `apps/desktop`.
 - `apps/desktop` — Tauri 2 native multi-server desktop app (`src-tauri/` Rust core + `src/` React/Tailwind/TanStack Virtual/xterm.js shell). See `apps/desktop/AGENTS.md`.
 - `web` — Embedded single-server React dashboard compiled into `rig-server` for `--mode full`.
 
 ## Key Invariants
 
-- **One client transport**: Auth headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate pinning (`lan` / `internal`), and version negotiation (`GET /api/v1/meta`) live exclusively in `crates/rig-client`.
+- **One client transport**: Auth headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate pinning (`lan` / `internal`, surfacing `ClientError::TlsPinMismatch` on rotation), and version negotiation (`GET /api/v1/meta`) live exclusively in `crates/rig-client`.
 - **Desktop security boundary**: `apps/desktop/src/` never calls `fetch()` or opens browser WebSockets against Rig servers and never handles bearer tokens. All networking runs in `apps/desktop/src-tauri/` with tokens in the OS keychain.
 - **Local access mode**: `--access local` restricts API/dashboard requests to direct loopback peers (`127.0.0.1` / `::1`, ignoring forwarded headers) and omits the Rig dashboard route from Caddy while preserving app domains.
-- **Device pairing & interactive actions**: Device tokens live in `api_tokens` with `kind = 'device'`, inheriting existing RBAC ceilings, audit logging, and `verify_still_valid` stream revocation. Interactive user/account endpoints (password change, TOTP 2FA enrollment/disable/recovery codes, GitHub App connect/disconnect) use `auth.require_interactive(...)` so paired Desktop/mobile devices work alongside browser sessions while non-interactive `kind = 'api'` tokens remain blocked.
+- **Device pairing & interactive actions**: Device tokens live in `api_tokens` with `kind = 'device'`, inheriting existing RBAC ceilings, audit logging, and `verify_still_valid` stream revocation. Interactive user/account/network endpoints (password change, TOTP 2FA enrollment/disable/recovery codes, profile/avatar edits, active session list/revoke, device pairing/revocation, dashboard domain/access changes, MCP approval policy, GitHub App connect/disconnect) use `auth.require_interactive(...)` so paired Desktop/CLI devices work alongside browser sessions while non-interactive `kind = 'api'` tokens remain blocked.
+- **Declarative `rig.toml` v2 & single write path**: Topology mutations flow through `SpecService` (`crates/rig-server/src/spec_service.rs`) producing numbered `spec_revisions` for 3-way conflict detection, host RAM budget checks, and optional human approval of MCP plans.
 - **Portable server snapshots (`server_snapshot` capability)**: `POST /api/v1/system/snapshot/{export,inspect,restore}` stream zstd tarballs (optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 envelope) without buffering large archives in browser memory. Export decrypts app/alert/GitHub secrets for cross-server portability; restore re-encrypts them under the target server's `master.key` while preserving target users, sessions, and paired devices.
-- **CSP-safe media in Desktop**: Server-uploaded org logos and user avatars (`/api/v1/media/{id}`) are fetched through `rig-client` (`fetch_media_data_url` IPC) so strict Tauri CSP and pinned LAN TLS certificates are always honored.
+- **CSP-safe media in Desktop**: Server-uploaded org logos, user avatars (`/api/v1/media/{id}`), and validated external `https://` avatars/logos are fetched through native Rust IPC (`fetch_media_data_url`) so strict Tauri CSP (`img-src 'self' data: blob:`) and pinned LAN TLS certificates are always honored.
+
+## UI & Layout Skills (Web Dashboard & Desktop App)
+
+When designing, building, modifying, or auditing any UI in `web/`, `apps/desktop/`, or `packages/ui/`:
+
+1. **Start with `app-ui-architecture`** (`~/.gemini/config/skills/app-ui-architecture/SKILL.md` / `~/.agents/skills/app-ui-architecture/SKILL.md`):
+   - **Scope ownership ("Where does this belong?")**: Strictly respect Rig's 5-tier boundary — **Desktop App Preferences** (`DesktopSettingsView`: theme, zoom, density, shortcuts, local CLI, server list) → **Server / Workspace Settings** (`SettingsView` / `/settings`: org branding, team, alerts, MCP policy, snapshots, audit) → **Account** (profile, password, 2FA, personal tokens) → **Project** (services, `rig.toml`, project secrets, drift, approvals) → **App / Database** (env, domains, logs, deployments, backups). Never leak a higher-scope setting into a lower-scope view.
+   - **Signal-only data & zero fluff**: Omit redundant `<Page description>` / `<Panel description>` prose that restates the title, marketing punchlines, or obvious field descriptions. Replace prose with live metadata (URL, version, counts, status) or concise constraint/consequence notes only.
+   - **Symmetry & smart control placement**: Never leave orphan blank cells in fixed grids (e.g., 7 items in a 3-col grid); use vertical divided rows for settings, balanced splits (`1 + 2×3` or `3 + 4`) or dense tables/lists, right-aligned instant `Switch` controls separated from Save-button forms, `tabular-nums` for all live metrics/counts, and isolated `tone="danger"` sections for destructive actions.
+2. **Cross-verify for slop, UX, and polish** using the installed UI/UX skill suite:
+   - `impeccable` (`Operate` mode, `layout`, `critique`, `scripts/detect.mjs`) — craft floor, rhythm, and mechanical slop scan.
+   - `web-design-guidelines` — optical alignment, `min-w-0`/truncation, form ergonomics, keyboard/focus, accessibility, virtualization (`file:line`).
+   - `interface-design` — surface layering, token consistency, and cross-session design cohesion.
+   - `ux-heuristics` — Nielsen's 10 heuristics & Krug's laws usability audit.
+   - `ui-ux-pro-max`, `apple-design` / `emil-design-eng`, `refactoring-ui`, and `ux-writing` — stack/chart patterns, native desktop interaction feel, visual hierarchy, and crisp UI copy.
+   - *(Do not use marketing-only skills such as `design-taste-frontend` on Rig's authenticated dashboard or desktop views.)*
 
 ## Verification Commands
 

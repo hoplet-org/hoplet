@@ -15,16 +15,23 @@ Every application uses one of three `source_kind` values:
 | **`git`** | `git_url` (`https://` or `ssh://` URL) | Rig validates the URL and resolved remote IP (blocking loopback/private hosts unless `--allow-private-git` is enabled), clones the target branch with redirects and symlinks disabled, rejects symlinks in the checkout, records the commit SHA and message, and builds an image tagged `rig/<slug>:<deployment_short_id>`. |
 | **`local`** | None (pushed via `rig up`) | Deployed directly from a developer's local folder or pre-compiled Linux ELF binary without Git. Uses Rig's content-addressed `zstd` blob cache so unchanged files, OCI layers, and binaries are never re-uploaded. |
 
-### Dockerfile vs. Railpack builds
+### Build strategies (`auto`, `dockerfile`, `railpack`, `spa`, `compose`)
 
-For `git` apps, Rig checks whether `dockerfile_path` (default `Dockerfile`) exists inside the cloned repository (verifying via `symlink_metadata` that it is a regular file and not a symlink):
+For `git` and `local` apps, Rig supports five explicit build strategies (`build_type`):
 
-1. **Dockerfile build:** When `Dockerfile` (or your custom `dockerfile_path`, such as `apps/api/Dockerfile`) exists in the checkout, Rig packages the build context (respecting `.dockerignore`, skipping `.git`, always preserving the target Dockerfile, and with symlink following disabled for host safety) and builds the image through the container engine's build API.
-2. **Zero-config Railpack build:** When no `Dockerfile` is present at `dockerfile_path`, Rig automatically uses **[Railpack](https://railpack.com) (`v0.43.0`)**:
-   - On first use, Rig downloads the official `railpack-v0.43.0` static binary (`x86_64` or `aarch64`) into `<data_dir>/bin/railpack` and verifies its compiled-in SHA-256 checksum (`248a8f60...` on `x86_64`) before executing it.
-   - Rig runs `railpack prepare` with a stripped environment (`PATH`, `HOME`, `NO_COLOR=1`) and a 120-second timeout to inspect the source code and emit `railpack-plan.json`.
-   - BuildKit executes the plan using the digest-pinned frontend image `ghcr.io/railwayapp/railpack-frontend:v0.43.0@sha256:355ef61fae6f2551103cd8b10c710cb07167dd353d561f15c69b8d7ac1c676cc`.
-   - You can customize Railpack's auto-detection by placing a `railpack.json` file in your repository root.
+1. **`auto` (default):** Resolves deterministically: Docker Compose (`compose_file`) → `Dockerfile` / `Containerfile` → Static/SPA (when framework detection identifies a static build) → Railpack.
+2. **`dockerfile`:** Packages the build context (respecting `.dockerignore`, skipping `.git`, always preserving the target Dockerfile, and with symlink following disabled) and builds the image through Docker/Podman.
+3. **`railpack`:** Runs **[Railpack](https://railpack.com) (`v0.43.0`)** with a stripped environment (`PATH`, `HOME`, `NO_COLOR=1`) and digest-pinned BuildKit frontend (`ghcr.io/railwayapp/railpack-frontend:v0.43.0@sha256:355ef61...`). Supports custom `build_cmd`, `start_cmd`, `release_cmd`, and `build_env`.
+4. **`spa` (Static / SPA served by Caddy — 0 MB idle RAM):** Builds the frontend in BuildKit (`docker buildx` or `podman build --output type=local`), exports the static output directory (`dist`, `build`, `out`) to `<data_dir>/static/<app_id>/<deployment_id>/`, pre-compresses assets in parallel into `.br`, `.zst`, and `.gz`, and serves them directly from Caddy with `file_server`, optional SPA fallback routing (`try_files {path} /index.html`), and ~50 ms atomic symlink rollbacks across the last 5 releases.
+5. **`compose` (Multi-service Docker Compose stacks):** Stages the repository and `.rig.env` into a live stack directory, runs `docker compose` (pointed at Docker or Podman), tracks per-service container health, retains the previous staged directory until health checks succeed (automatically restoring on failure), and supports service-targeted domain routing (`compose_service`).
+
+### Declarative topology (`rig.toml` v2) & previews
+
+Projects can be managed declaratively with a `rig.toml` v2 file (`crates/rig-config`), reconciling between local files and numbered server `spec_revisions` via `rig init`, `rig plan`, `rig apply`, `rig pull`, and `rig drift` (as well as Rig Desktop's **Topology** view and MCP `rig_*_config` tools):
+
+- **Three-way merge & conflict resolution:** Changes are merged against the shared `base_revision` on canonical field paths so concurrent dashboard/CLI/Desktop edits auto-merge cleanly, surfacing structured conflicts only on true field collisions.
+- **Host RAM budgets & scale-to-zero:** `rig plan` evaluates memory allocations against host capacity before applying. Services can also configure `sleep_after` idle timeouts so unused containers stop automatically and wake cleanly on incoming HTTP requests via `/__rig/wake/{app_id}`.
+- **Ephemeral previews (`rig previews`):** Spin up branch or local preview deployments (`rig deploy --preview <name>` or `rig up --preview <name>`) with automatic TTL expiry and optional wildcard `[previews].domain` routing.
 
 ### Local folder & binary deploys (`rig up`)
 
@@ -79,7 +86,7 @@ Every deployment moves through a deterministic state machine (`DeploymentStatus`
 
 ## Rollbacks, restarts, and lifecycle actions
 
-- **Rollback (`POST /api/v1/deployments/{id}/rollback` or `rig rollback`):** Queues a deployment with `trigger = "rollback"` that reuses a prior `superseded` deployment's `image_ref` and `image_id` without rebuilding from Git. By default, `rig rollback <app>` selects the most recent `superseded` deployment that has an image.
+- **Rollback (`POST /api/v1/deployments/{id}/rollback` or `rig rollback`):** Queues a rollback deployment that reuses a prior `superseded` deployment's `image_ref` and `image_id` without rebuilding from Git — or, for `spa` static apps, performs an instant ~50 ms atomic symlink swap back to the previous release directory. By default, `rig rollback <app>` selects the most recent `superseded` deployment.
 - **Start (`POST /api/v1/apps/{id}/start` or `rig start`):** Starts a `stopped` or `failed` app, reusing its most recent built image when available so it comes back up in seconds.
 - **Restart (`POST /api/v1/apps/{id}/restart` or `rig restart`):** Performs a zero-downtime container swap reusing the currently running image (and applying any newly updated environment variables or resource limits).
 - **Stop (`POST /api/v1/apps/{id}/stop` or `rig stop`):** Stops and removes the running container and removes its active route from Caddy. Persistent volumes, environment variables, and domains remain intact.

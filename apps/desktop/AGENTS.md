@@ -18,6 +18,7 @@ Rig Desktop is a Tauri 2 native multi-server control app for Rig (Linux, macOS, 
    - A background ticker in `src-tauri/src/lib.rs` checks `BackupReminder` schedules every 15 minutes (throttled to 12h per server), emitting native OS notifications and `rig://backup-reminder-due` events.
    - Switching servers immediately cancels view-level streams (log SSEs + terminals) and switches via cached snapshots for `< 100ms` latency.
 5. **WebKitGTK Discipline**: Keep CSS animations minimal and avoid `backdrop-filter: blur(...)` on scrolling log/table panes. Use `@tanstack/react-virtual` for logs and long lists, and lightweight zero-dependency SVG charts (`src/components/UsagePanel.tsx`) for historical `1h`/`6h`/`24h` metrics.
+6. **UI & Layout Discipline**: Follow the `app-ui-architecture` skill (strict Desktop vs Server vs Account vs Project vs App scope boundaries, zero-fluff signal-only copy, orphan-free grid/row symmetry, smart control placement) and cross-verify UI edits with `impeccable` (Operate mode), `web-design-guidelines`, `interface-design`, `ux-heuristics`, `apple-design` / `emil-design-eng`, `refactoring-ui`, `ui-ux-pro-max`, and `ux-writing` (see root `AGENTS.md`).
 
 ## Commands
 
