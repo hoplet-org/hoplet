@@ -63,6 +63,7 @@ pub struct AuthSnapshot {
     pub org_id: String,
     pub via: Via,
     pub credential_hash: String,
+    pub token_id: Option<String>,
 }
 
 /// The authenticated principal, scoped to one organization.
@@ -89,6 +90,7 @@ pub struct Auth<R: MinRole = Viewer> {
 
 impl<R: MinRole> Auth<R> {
     /// Rejects API tokens on interactive account/identity/network endpoints.
+    #[allow(dead_code)]
     pub fn require_session(&self, msg: &'static str) -> ApiResult<()> {
         match self.via {
             Via::Session => Ok(()),
@@ -111,6 +113,7 @@ impl<R: MinRole> Auth<R> {
             org_id: self.org_id.clone(),
             via: self.via,
             credential_hash: self.credential_hash.clone(),
+            token_id: self.token_id.clone(),
         }
     }
 }

@@ -14,9 +14,10 @@ use axum::{
 };
 use futures_util::{Stream, StreamExt};
 use rig_api::{
-    Access, AddDomainRequest, App, AppStatus, AppWebhook, BulkSetEnvRequest, CreateAppRequest,
-    Deployment, DeploymentEndEvent, DeploymentStatus, Domain, EnvVar, ErrorBody, LogLine,
-    RevealedEnvVar, SetEnvVarRequest, SourceKind, TlsMode, UpdateAppRequest,
+    Access, AddDomainRequest, App, AppStatus, AppWebhook, BulkSetEnvRequest, ComposeFileView,
+    ComposeServiceStatus, CreateAppRequest, Deployment, DeploymentEndEvent, DeploymentStatus,
+    Domain, EnvVar, ErrorBody, LogLine, RevealedEnvVar, SetEnvVarRequest, SourceKind, TlsMode,
+    UpdateAppRequest,
 };
 use serde::Deserialize;
 use sqlx::Row;
@@ -58,6 +59,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(reveal_env))
         .routes(routes!(list_domains, add_domain))
         .routes(routes!(delete_domain))
+        .routes(routes!(list_compose_services))
+        .routes(routes!(compose_service_action))
+        .routes(routes!(get_compose_file))
 }
 
 // ---------------------------------------------------------------- validation
@@ -167,6 +171,16 @@ fn validate_env_value(value: &str) -> ApiResult<()> {
     Ok(())
 }
 
+fn validate_build_cmd(cmd: &str) -> ApiResult<String> {
+    let trimmed = cmd.trim();
+    if trimmed.contains('\n') || trimmed.contains('\r') || trimmed.contains('\0') {
+        return Err(ApiError::validation(
+            "build command must be a single line without newlines or NUL bytes",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 const MAX_CREATE_ENV: usize = 64;
 const MAX_VOLUMES: usize = 8;
 
@@ -218,6 +232,31 @@ fn validate_volumes(paths: &[String]) -> ApiResult<Vec<String>> {
     Ok(out)
 }
 
+/// Normalize a URL routing path prefix (e.g. `"api/"` -> `"/api"`, `""` -> `"/"`).
+fn validate_domain_path(raw: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "/" {
+        return Ok("/".to_string());
+    }
+    let normalized = if trimmed.starts_with('/') {
+        trimmed.trim_end_matches('/').to_string()
+    } else {
+        format!("/{}", trimmed.trim_end_matches('/'))
+    };
+    let ok = normalized.len() <= 200
+        && !normalized.contains("..")
+        && !normalized.contains('?')
+        && !normalized.contains('#')
+        && normalized.chars().all(|c| c.is_ascii_graphic());
+    if ok {
+        Ok(normalized)
+    } else {
+        Err(ApiError::validation(
+            "the domain path must start with / and contain no spaces, query strings, or ..",
+        ))
+    }
+}
+
 /// A lowercase DNS name. Rejects anything Caddy could read as a pattern.
 pub(crate) fn validate_host(host: &str) -> ApiResult<String> {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -244,9 +283,13 @@ macro_rules! app_select {
     ($tail:literal) => {
         concat!(
             "SELECT a.id, a.project_id, p.name AS project_name, a.name, a.slug, a.source_kind,
-        a.image, a.git_url, a.git_branch, a.dockerfile_path, a.port, a.memory_mb, a.cpu_millis,
+        a.build_type, a.image, a.git_url, a.git_branch, a.dockerfile_path, a.compose_path,
+        a.compose_service, a.port, a.memory_mb, a.cpu_millis,
         a.health_path, a.status, a.current_deployment_id, a.created_at, a.updated_at,
         a.restart_count, a.last_crash_at, a.last_crash_reason, a.auto_deploy,
+        a.framework, a.service_kind, a.static_config_json, a.build_cmd, a.start_cmd, a.release_cmd, a.from_service,
+        a.memory_high_mb, a.sleep_after_secs, a.sleeping, a.last_request_at,
+        a.parent_app_id, a.preview_name, a.preview_expires_at, a.secrets_restart_needed,
         d.host_port,
         (SELECT group_concat(h.host, char(10)) FROM
            (SELECT host FROM domains WHERE app_id = a.id ORDER BY host) h) AS domains,
@@ -277,10 +320,19 @@ fn app_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<App> {
         name: r.get("name"),
         slug: r.get("slug"),
         source_kind,
+        build_type: r
+            .try_get::<String, _>("build_type")
+            .ok()
+            .and_then(|s| rig_api::BuildType::parse(&s))
+            .unwrap_or_default(),
         image: r.get("image"),
         git_url: r.get("git_url"),
         git_branch: r.get("git_branch"),
         dockerfile_path: r.get("dockerfile_path"),
+        compose_path: r
+            .try_get::<String, _>("compose_path")
+            .unwrap_or_else(|_| crate::compose::DEFAULT_COMPOSE_FILE.to_string()),
+        compose_service: r.try_get("compose_service").ok().flatten(),
         port: u16::try_from(r.get::<i64, _>("port")).unwrap_or(80),
         memory_mb: opt_u32(r, "memory_mb"),
         cpu_millis: opt_u32(r, "cpu_millis"),
@@ -313,6 +365,33 @@ fn app_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<App> {
             _ => None,
         },
         auto_deploy: r.get::<i64, _>("auto_deploy") != 0,
+        framework: r.try_get("framework").ok().flatten(),
+        service_kind: r
+            .try_get::<String, _>("service_kind")
+            .ok()
+            .and_then(|s| rig_api::ServiceKind::parse(&s))
+            .unwrap_or_default(),
+        static_site: r
+            .try_get::<Option<String>, _>("static_config_json")
+            .ok()
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok()),
+        build_cmd: r.try_get("build_cmd").ok().flatten(),
+        start_cmd: r.try_get("start_cmd").ok().flatten(),
+        release_cmd: r.try_get("release_cmd").ok().flatten(),
+        from_service: r.try_get("from_service").ok().flatten(),
+        memory_high_mb: opt_u32(r, "memory_high_mb"),
+        sleep_after_secs: r
+            .try_get::<Option<i64>, _>("sleep_after_secs")
+            .ok()
+            .flatten()
+            .and_then(|v| u64::try_from(v).ok()),
+        sleeping: r.try_get::<i64, _>("sleeping").unwrap_or(0) != 0,
+        last_request_at: r.try_get("last_request_at").ok().flatten(),
+        parent_app_id: r.try_get("parent_app_id").ok().flatten(),
+        preview_name: r.try_get("preview_name").ok().flatten(),
+        preview_expires_at: r.try_get("preview_expires_at").ok().flatten(),
+        secrets_restart_needed: r.try_get::<i64, _>("secrets_restart_needed").unwrap_or(0) != 0,
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
     })
@@ -633,12 +712,101 @@ async fn create_app(
     let id = new_id();
     let at = now();
     let webhook_secret_enc = state.vault.encrypt(&random_token(24))?;
+    let build_type = if req.source_kind == SourceKind::Image {
+        rig_api::BuildType::Auto
+    } else if let Some(bt) = req.build_type {
+        bt
+    } else if req.service_kind == Some(rig_api::ServiceKind::Static) || req.static_site.is_some() {
+        rig_api::BuildType::Spa
+    } else {
+        rig_api::BuildType::Auto
+    };
+    let compose_path = req
+        .compose_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or(crate::compose::DEFAULT_COMPOSE_FILE);
+    validate_relative_path(compose_path).map_err(ApiError::validation)?;
+    let compose_service = match req
+        .compose_service
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(svc) => {
+            crate::compose::validate_compose_service(svc).map_err(ApiError::validation)?;
+            Some(svc.to_string())
+        }
+        None => None,
+    };
+    let service_kind = if build_type == rig_api::BuildType::Spa {
+        rig_api::ServiceKind::Static
+    } else if build_type != rig_api::BuildType::Auto {
+        rig_api::ServiceKind::Server
+    } else {
+        req.service_kind.unwrap_or(if req.static_site.is_some() {
+            rig_api::ServiceKind::Static
+        } else {
+            rig_api::ServiceKind::Server
+        })
+    }
+    .as_str();
+    let resolved_static_site = match &req.static_site {
+        Some(s) => {
+            let out = s.output.trim();
+            if !out.is_empty() {
+                validate_relative_path(out).map_err(ApiError::validation)?;
+            }
+            Some(rig_api::StaticSiteSpec {
+                output: if out.is_empty() { "dist".into() } else { out.to_string() },
+                spa: s.spa,
+                headers: s.headers.clone(),
+                redirects: s.redirects.clone(),
+            })
+        }
+        None if build_type == rig_api::BuildType::Spa => Some(rig_api::StaticSiteSpec {
+            output: "dist".into(),
+            spa: true,
+            headers: std::collections::BTreeMap::new(),
+            redirects: Vec::new(),
+        }),
+        None => None,
+    };
+    let memory_high_mb = req.memory_high_mb.filter(|&v| v > 0).map(i64::from);
+    let sleep_after_secs = req.sleep_after_secs.map(|v| v as i64);
+    let static_config_json = resolved_static_site
+        .as_ref()
+        .and_then(|s| serde_json::to_string(s).ok());
+    let build_cmd = req
+        .build_cmd
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(validate_build_cmd)
+        .transpose()?;
+    for (k, v) in &req.build_env {
+        validate_env_key(k)?;
+        validate_env_value(v)?;
+    }
+    let build_env_json = if req.build_env.is_empty() {
+        None
+    } else {
+        serde_json::to_string(&req.build_env).ok()
+    };
+    let runtime_opts_json = req
+        .runtime
+        .as_ref()
+        .and_then(|r| serde_json::to_string(r).ok());
+    let health_grace_secs = req.health_grace_secs.map(i64::from);
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, image, git_url,
-                           git_branch, dockerfile_path, port, memory_mb, cpu_millis, health_path,
-                           webhook_secret, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, build_type, image, git_url,
+                           git_branch, dockerfile_path, compose_path, compose_service, port, memory_mb, memory_high_mb, cpu_millis, health_path,
+                           health_grace_secs, webhook_secret, framework, service_kind, build_cmd, start_cmd,
+                           release_cmd, from_service, sleep_after_secs, static_config_json, build_env_json,
+                           runtime_opts_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&auth.org_id)
@@ -647,15 +815,30 @@ async fn create_app(
     .bind(&name)
     .bind(&slug)
     .bind(req.source_kind.as_str())
+    .bind(build_type.as_str())
     .bind(&source.image)
     .bind(&source.git_url)
     .bind(&source.git_branch)
     .bind(&source.dockerfile_path)
+    .bind(compose_path)
+    .bind(&compose_service)
     .bind(i64::from(port))
     .bind(memory_mb.map(i64::from))
+    .bind(memory_high_mb)
     .bind(cpu_millis.map(i64::from))
     .bind(&health_path)
+    .bind(health_grace_secs)
     .bind(&webhook_secret_enc)
+    .bind(&req.framework)
+    .bind(service_kind)
+    .bind(&build_cmd)
+    .bind(&req.start_cmd)
+    .bind(&req.release_cmd)
+    .bind(&req.from_service)
+    .bind(sleep_after_secs)
+    .bind(&static_config_json)
+    .bind(&build_env_json)
+    .bind(&runtime_opts_json)
     .bind(&at)
     .bind(&at)
     .execute(&mut *tx)
@@ -689,6 +872,14 @@ async fn create_app(
         .await?;
     }
     tx.commit().await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &req.project_id,
+        "api",
+        Some(&auth.user_id),
+        &format!("+service {name}"),
+    )
+    .await;
     auth.audit(&state, "app.create", Some(&id), Some(&name))
         .await?;
     Ok((
@@ -719,7 +910,23 @@ async fn update_app(
 ) -> ApiResult<Json<App>> {
     let app = load_app(&state, &auth.org_id, &id).await?;
     let name = match &req.name {
-        Some(n) => validate_name("app name", n, 64)?,
+        Some(n) => {
+            let valid = validate_name("app name", n, 64)?;
+            let taken: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM apps WHERE project_id = ? AND id != ? AND lower(name) = lower(?)",
+            )
+            .bind(&app.project_id)
+            .bind(&id)
+            .bind(&valid)
+            .fetch_one(&state.db)
+            .await?;
+            if taken > 0 {
+                return Err(ApiError::Conflict(format!(
+                    "an app named '{valid}' already exists in this project"
+                )));
+            }
+            valid
+        }
         None => app.name.clone(),
     };
     let source = validate_source_with(
@@ -760,24 +967,165 @@ async fn update_app(
     };
     let next_volumes = req.volumes.as_deref().map(validate_volumes).transpose()?;
 
+    let memory_high_mb = match req.memory_high_mb {
+        Some(0) => None,
+        Some(v) => Some(validate_memory(v)?),
+        None => app.memory_high_mb,
+    };
+    let sleep_after_secs = match req.sleep_after_secs {
+        Some(v) => Some(v as i64),
+        None => app.sleep_after_secs.map(|v| v as i64),
+    };
+    let build_type = if app.source_kind == SourceKind::Image {
+        rig_api::BuildType::Auto
+    } else if let Some(bt) = req.build_type {
+        bt
+    } else if req.service_kind == Some(rig_api::ServiceKind::Static) {
+        rig_api::BuildType::Spa
+    } else {
+        app.build_type
+    };
+    let compose_path = req
+        .compose_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or(&app.compose_path)
+        .to_string();
+    validate_relative_path(&compose_path).map_err(ApiError::validation)?;
+    let compose_service = match req.compose_service.as_deref().map(str::trim) {
+        Some("") => None,
+        Some(svc) => {
+            crate::compose::validate_compose_service(svc).map_err(ApiError::validation)?;
+            Some(svc.to_string())
+        }
+        None => app.compose_service.clone(),
+    };
+    let service_kind = if build_type == rig_api::BuildType::Spa {
+        rig_api::ServiceKind::Static
+    } else if req.build_type.is_some() && build_type != rig_api::BuildType::Auto {
+        rig_api::ServiceKind::Server
+    } else {
+        req.service_kind.unwrap_or(app.service_kind)
+    }
+    .as_str()
+    .to_string();
+    let static_site = match &req.static_site {
+        Some(s) => {
+            let out = s.output.trim();
+            if !out.is_empty() {
+                validate_relative_path(out).map_err(ApiError::validation)?;
+            }
+            Some(rig_api::StaticSiteSpec {
+                output: if out.is_empty() { "dist".into() } else { out.to_string() },
+                spa: s.spa,
+                headers: s.headers.clone(),
+                redirects: s.redirects.clone(),
+            })
+        }
+        None if build_type == rig_api::BuildType::Spa => Some(app.static_site.clone().unwrap_or(
+            rig_api::StaticSiteSpec {
+                output: "dist".into(),
+                spa: true,
+                headers: std::collections::BTreeMap::new(),
+                redirects: Vec::new(),
+            },
+        )),
+        None => app.static_site.clone(),
+    };
+    let static_config_json = static_site
+        .as_ref()
+        .and_then(|s| serde_json::to_string(s).ok());
+    let framework = req.framework.clone().or(app.framework.clone());
+    let opt_clearable = |incoming: &Option<String>, existing: &Option<String>| match incoming
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("") => None,
+        Some(s) => Some(s.to_string()),
+        None => existing.clone(),
+    };
+    let build_cmd = match opt_clearable(&req.build_cmd, &app.build_cmd) {
+        Some(cmd) => Some(validate_build_cmd(&cmd)?),
+        None => None,
+    };
+    let start_cmd = opt_clearable(&req.start_cmd, &app.start_cmd);
+    let release_cmd = opt_clearable(&req.release_cmd, &app.release_cmd);
+    let from_service = opt_clearable(&req.from_service, &app.from_service);
+
+    let (existing_build_env_json, existing_runtime_opts_json, existing_health_grace_secs): (
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+    ) = sqlx::query_as(
+        "SELECT build_env_json, runtime_opts_json, health_grace_secs FROM apps WHERE id = ? AND org_id = ?",
+    )
+    .bind(&id)
+    .bind(&auth.org_id)
+    .fetch_one(&state.db)
+    .await?;
+
+    let build_env_json = match &req.build_env {
+        Some(map) => {
+            for (k, v) in map {
+                validate_env_key(k)?;
+                validate_env_value(v)?;
+            }
+            if map.is_empty() {
+                None
+            } else {
+                serde_json::to_string(map).ok()
+            }
+        }
+        None => existing_build_env_json,
+    };
+    let runtime_opts_json = match &req.runtime {
+        Some(rt) => serde_json::to_string(rt).ok(),
+        None => existing_runtime_opts_json,
+    };
+    let health_grace_secs = match req.health_grace_secs {
+        Some(0) => None,
+        Some(v) => Some(i64::from(v)),
+        None => existing_health_grace_secs,
+    };
+
     // The slug is kept: it names containers and images that already exist.
     let at = now();
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "UPDATE apps SET name = ?, image = ?, git_url = ?, git_branch = ?, dockerfile_path = ?, port = ?,
-                memory_mb = ?, cpu_millis = ?, health_path = ?, auto_deploy = ?, updated_at = ?
+        "UPDATE apps SET name = ?, build_type = ?, image = ?, git_url = ?, git_branch = ?,
+                dockerfile_path = ?, compose_path = ?, compose_service = ?, port = ?,
+                memory_mb = ?, memory_high_mb = ?, cpu_millis = ?, health_path = ?, health_grace_secs = ?,
+                auto_deploy = ?, framework = ?, service_kind = ?, static_config_json = ?,
+                build_cmd = ?, start_cmd = ?, release_cmd = ?, from_service = ?,
+                sleep_after_secs = ?, build_env_json = ?, runtime_opts_json = ?, updated_at = ?
           WHERE id = ? AND org_id = ?",
     )
     .bind(&name)
+    .bind(build_type.as_str())
     .bind(&source.image)
     .bind(&source.git_url)
     .bind(&source.git_branch)
     .bind(&source.dockerfile_path)
+    .bind(&compose_path)
+    .bind(&compose_service)
     .bind(i64::from(port))
     .bind(memory_mb.map(i64::from))
+    .bind(memory_high_mb.map(i64::from))
     .bind(cpu_millis.map(i64::from))
     .bind(&health_path)
+    .bind(health_grace_secs)
     .bind(auto_deploy)
+    .bind(&framework)
+    .bind(&service_kind)
+    .bind(&static_config_json)
+    .bind(&build_cmd)
+    .bind(&start_cmd)
+    .bind(&release_cmd)
+    .bind(&from_service)
+    .bind(sleep_after_secs)
+    .bind(&build_env_json)
+    .bind(&runtime_opts_json)
     .bind(&at)
     .bind(&id)
     .bind(&auth.org_id)
@@ -817,6 +1165,14 @@ async fn update_app(
     }
 
     tx.commit().await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &app.project_id,
+        "api",
+        Some(&auth.user_id),
+        &format!("update {name}"),
+    )
+    .await;
     auth.audit(&state, "app.update", Some(&id), Some(&name))
         .await?;
     Ok(Json(load_app(&state, &auth.org_id, &id).await?))
@@ -837,6 +1193,7 @@ async fn delete_app(
         ));
     }
     // Containers go first: once the row is gone nothing would remember them.
+    let _ = crate::compose::compose_down(&state, &id, true).await;
     deploy::remove_app_containers(&state, &id)
         .await
         .map_err(|e| {
@@ -849,6 +1206,10 @@ async fn delete_app(
             "could not remove the app's volumes ({e:#}). Nothing was deleted"
         ))
     })?;
+    let static_dir = crate::static_site::app_static_base(&state.config.data_dir, &id);
+    if static_dir.exists() {
+        let _ = tokio::fs::remove_dir_all(&static_dir).await;
+    }
     sqlx::query("DELETE FROM apps WHERE id = ? AND org_id = ?")
         .bind(&id)
         .bind(&auth.org_id)
@@ -894,13 +1255,42 @@ macro_rules! deployment_select {
 }
 
 async fn load_deployment(state: &AppState, org_id: &str, id: &str) -> ApiResult<Deployment> {
-    let row = sqlx::query(deployment_select!("WHERE id = ? AND org_id = ?"))
+    if let Some(row) = sqlx::query(deployment_select!("WHERE id = ? AND org_id = ?"))
         .bind(id)
         .bind(org_id)
         .fetch_optional(&state.db)
         .await?
-        .ok_or(ApiError::NotFound("deployment"))?;
-    deployment_from_row(&row)
+    {
+        return deployment_from_row(&row);
+    }
+    let trimmed = id.trim();
+    if trimmed.len() >= 4
+        && trimmed.len() < 36
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        let prefix = format!("{trimmed}%");
+        let suffix = format!("%{trimmed}");
+        let rows = sqlx::query(deployment_select!(
+            "WHERE org_id = ? AND (id LIKE ? OR id LIKE ?) LIMIT 3"
+        ))
+        .bind(org_id)
+        .bind(&prefix)
+        .bind(&suffix)
+        .fetch_all(&state.db)
+        .await?;
+        match rows.len() {
+            0 => return Err(ApiError::NotFound("deployment")),
+            1 => return deployment_from_row(&rows[0]),
+            _ => {
+                return Err(ApiError::Conflict(format!(
+                    "'{trimmed}' matches multiple deployments; use a longer deployment ID"
+                )));
+            }
+        }
+    }
+    Err(ApiError::NotFound("deployment"))
 }
 
 pub(crate) async fn start_deployment<R: MinRole>(
@@ -925,12 +1315,38 @@ pub(crate) async fn start_deployment_with<R: MinRole>(
     source_dir: Option<&str>,
     commit_msg: Option<&str>,
 ) -> ApiResult<Deployment> {
+    start_deployment_with_logs(
+        state,
+        auth,
+        app_id,
+        trigger,
+        image_ref,
+        image_id,
+        source_dir,
+        commit_msg,
+        &[],
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn start_deployment_with_logs<R: MinRole>(
+    state: &AppState,
+    auth: &Auth<R>,
+    app_id: &str,
+    trigger: &str,
+    image_ref: Option<&str>,
+    image_id: Option<&str>,
+    source_dir: Option<&str>,
+    commit_msg: Option<&str>,
+    initial_logs: &[(&str, &str)],
+) -> ApiResult<Deployment> {
     if deployment_in_progress(state, app_id).await? {
         return Err(ApiError::Conflict(
             "a deployment is already in progress for this app. Wait for it to finish".into(),
         ));
     }
-    let id = deploy::enqueue(
+    let id = deploy::enqueue_with_logs(
         state,
         NewDeployment {
             org_id: &auth.org_id,
@@ -942,6 +1358,7 @@ pub(crate) async fn start_deployment_with<R: MinRole>(
             source_dir,
             commit_msg,
         },
+        initial_logs,
     )
     .await
     .map_err(|e| {
@@ -1018,13 +1435,18 @@ async fn rotate_webhook(
 
 /// Queue a deployment of the app's current source.
 #[utoipa::path(post, path = "/api/v1/apps/{id}/deploy", tag = "deployments", params(("id" = String, Path)),
-    responses((status = 202, body = Deployment), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+    responses((status = 202, body = Deployment), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn deploy_app(
     State(state): State<AppState>,
     auth: Auth<Developer>,
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
-    require_app(&state, &auth.org_id, &id).await?;
+    let app = load_app(&state, &auth.org_id, &id).await?;
+    if app.source_kind == SourceKind::Local {
+        return Err(ApiError::validation(
+            "Local apps must be deployed from your workstation via 'rig up' or Rig Desktop.",
+        ));
+    }
     let trigger = if auth.via == crate::auth::Via::ApiToken {
         "api"
     } else {
@@ -1036,7 +1458,116 @@ async fn deploy_app(
     Ok((StatusCode::ACCEPTED, Json(d)))
 }
 
-/// Deploy the image of an earlier deployment again.
+/// Atomically switch a Static/SPA app's `current` symlink to an already-built
+/// release directory on disk, record a completed deployment row, and sync Caddy.
+async fn activate_existing_static_release<R: MinRole>(
+    state: &AppState,
+    auth: &Auth<R>,
+    app: &App,
+    target: &Deployment,
+    target_static_dir: Option<&str>,
+    trigger: &str,
+) -> ApiResult<Deployment> {
+    if deployment_in_progress(state, &app.id).await? {
+        return Err(ApiError::Conflict(
+            "a deployment is already in progress for this app. Wait for it to finish".into(),
+        ));
+    }
+    let release_id = target_static_dir
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && *n != "current")
+        .unwrap_or(&target.id)
+        .to_string();
+
+    let data_dir = state.config.data_dir.clone();
+    let app_id = app.id.clone();
+    let release_for_swap = release_id.clone();
+    let current_link = tokio::task::spawn_blocking(move || {
+        crate::static_site::rollback_static_release(&data_dir, &app_id, &release_for_swap)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(anyhow::anyhow!("switching static release: {e}")))?
+    .map_err(|e| ApiError::validation(e.to_string()))?;
+
+    let current_str = current_link.display().to_string();
+    let release_str = crate::static_site::release_dir(&state.config.data_dir, &app.id, &release_id)
+        .display()
+        .to_string();
+    let dep_id = new_id();
+    let at = now();
+    let previous = app.current_deployment_id.as_deref();
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO deployments (id, org_id, app_id, status, trigger, static_dir, commit_sha, commit_msg, created_by, created_at, started_at, finished_at)
+         VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&dep_id)
+    .bind(&auth.org_id)
+    .bind(&app.id)
+    .bind(trigger)
+    .bind(&release_str)
+    .bind(&target.commit_sha)
+    .bind(&target.commit_msg)
+    .bind(&auth.user_id)
+    .bind(&at)
+    .bind(&at)
+    .bind(&at)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(prev) = previous {
+        sqlx::query(
+            "UPDATE deployments SET status = 'superseded' WHERE id = ? AND status = 'running'",
+        )
+        .bind(prev)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE apps SET status = 'running', current_deployment_id = ?, static_root = ?,
+                     sleeping = 0, updated_at = ? WHERE id = ?",
+    )
+    .bind(&dep_id)
+    .bind(&current_str)
+    .bind(&at)
+    .bind(&app.id)
+    .execute(&mut *tx)
+    .await?;
+    let log_msg = if trigger == "rollback" {
+        format!(
+            "Rolled back static site to release {} via atomic symlink swap",
+            &release_id[release_id.len().saturating_sub(8)..]
+        )
+    } else {
+        format!(
+            "Started static site using release {} via atomic symlink swap",
+            &release_id[release_id.len().saturating_sub(8)..]
+        )
+    };
+    sqlx::query(
+        "INSERT INTO deployment_logs (deployment_id, seq, ts, stream, line) VALUES (?, 1, ?, 'deploy', ?)",
+    )
+    .bind(&dep_id)
+    .bind(&at)
+    .bind(&log_msg)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    sync_proxy(state, "switching static site release").await;
+    state.events.publish(
+        &auth.org_id,
+        "deploy.finished",
+        format!("Switched static site {}", app.slug),
+        None,
+        Some(app.id.clone()),
+        Some(dep_id.clone()),
+        Some("running".into()),
+    );
+    load_deployment(state, &auth.org_id, &dep_id).await
+}
+
+/// Deploy the image (or static release) of an earlier deployment again.
 #[utoipa::path(post, path = "/api/v1/deployments/{id}/rollback", tag = "deployments",
     params(("id" = String, Path)),
     responses((status = 202, body = Deployment), (status = 404, body = ErrorBody),
@@ -1047,24 +1578,54 @@ async fn rollback(
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     let target = load_deployment(&state, &auth.org_id, &id).await?;
-    let image = match (&target.image_ref, target.status) {
-        (Some(image), rig_api::DeploymentStatus::Superseded) => image.clone(),
-        (_, rig_api::DeploymentStatus::Running) => {
+    let app = load_app(&state, &auth.org_id, &target.app_id).await?;
+    if app.build_type == rig_api::BuildType::Compose {
+        return Err(ApiError::validation(
+            "rollback is not supported for Docker Compose stacks; redeploy a specific branch or commit instead",
+        ));
+    }
+    match target.status {
+        rig_api::DeploymentStatus::Running => {
             return Err(ApiError::validation(
                 "that deployment is already the live one",
             ));
         }
+        rig_api::DeploymentStatus::Superseded => {}
         _ => {
             return Err(ApiError::validation(
                 "only a deployment that was live before can be rolled back to",
             ));
         }
-    };
-    let image_id: Option<String> =
-        sqlx::query_scalar("SELECT image_id FROM deployments WHERE id = ?")
-            .bind(&id)
+    }
+    let (image_id, static_dir): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT image_id, static_dir FROM deployments WHERE id = ?")
+            .bind(&target.id)
             .fetch_one(&state.db)
             .await?;
+
+    if (app.build_type == rig_api::BuildType::Spa
+        || app.service_kind == rig_api::ServiceKind::Static)
+        && static_dir.is_some()
+    {
+        let d = activate_existing_static_release(
+            &state,
+            &auth,
+            &app,
+            &target,
+            static_dir.as_deref(),
+            "rollback",
+        )
+        .await?;
+        auth.audit(&state, "app.rollback", Some(&target.app_id), Some(&target.id))
+            .await?;
+        return Ok((StatusCode::ACCEPTED, Json(d)));
+    }
+
+    let Some(image) = target.image_ref.clone() else {
+        return Err(ApiError::validation(
+            "only a deployment that was live before can be rolled back to",
+        ));
+    };
     let d = start_deployment(
         &state,
         &auth,
@@ -1074,12 +1635,12 @@ async fn rollback(
         image_id.as_deref(),
     )
     .await?;
-    auth.audit(&state, "app.rollback", Some(&target.app_id), Some(&id))
+    auth.audit(&state, "app.rollback", Some(&target.app_id), Some(&target.id))
         .await?;
     Ok((StatusCode::ACCEPTED, Json(d)))
 }
 
-/// Start a stopped or failed app, reusing its most recent built image when available.
+/// Start a stopped or failed app, reusing its most recent built image or static release when available.
 #[utoipa::path(post, path = "/api/v1/apps/{id}/start", tag = "apps", params(("id" = String, Path)),
     responses((status = 202, body = Deployment), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn start_app(
@@ -1091,28 +1652,74 @@ async fn start_app(
     if app.status == rig_api::AppStatus::Running {
         return Err(ApiError::Conflict(format!("{} is already running", app.name)));
     }
-    let last_image: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT image_ref, image_id FROM deployments
-          WHERE app_id = ? AND org_id = ? AND image_ref IS NOT NULL
-          ORDER BY created_at DESC, id DESC LIMIT 1",
-    )
-    .bind(&id)
-    .bind(&auth.org_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let (image_ref, image_id) = last_image.unwrap_or((None, None));
     let trigger = if auth.via == crate::auth::Via::ApiToken {
         "api"
     } else {
         "manual"
     };
-    let d = start_deployment(
+    if app.build_type == rig_api::BuildType::Spa || app.service_kind == rig_api::ServiceKind::Static
+    {
+        let last_static: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT id, static_dir FROM deployments
+              WHERE app_id = ? AND org_id = ? AND static_dir IS NOT NULL
+              ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(&id)
+        .bind(&auth.org_id)
+        .fetch_optional(&state.db)
+        .await?;
+        if let Some((dep_id, static_dir)) = last_static {
+            let target = load_deployment(&state, &auth.org_id, &dep_id).await?;
+            let release_id = static_dir
+                .as_deref()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty() && *n != "current")
+                .unwrap_or(&target.id);
+            let release_path =
+                crate::static_site::release_dir(&state.config.data_dir, &app.id, release_id);
+            if release_path.is_dir() {
+                let d = activate_existing_static_release(
+                    &state,
+                    &auth,
+                    &app,
+                    &target,
+                    static_dir.as_deref(),
+                    trigger,
+                )
+                .await?;
+                auth.audit(&state, "app.start", Some(&id), Some(&d.id))
+                    .await?;
+                return Ok((StatusCode::ACCEPTED, Json(d)));
+            }
+        }
+    }
+    let (image_ref, image_id, commit_msg) = if app.build_type == rig_api::BuildType::Compose {
+        (None, None, Some("Start compose stack"))
+    } else if app.build_type == rig_api::BuildType::Spa {
+        (None, None, None)
+    } else {
+        let last_image: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT image_ref, image_id FROM deployments
+              WHERE app_id = ? AND org_id = ? AND image_ref IS NOT NULL
+              ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(&id)
+        .bind(&auth.org_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let (ir, ii) = last_image.unwrap_or((None, None));
+        (ir, ii, None)
+    };
+    let d = start_deployment_with(
         &state,
         &auth,
         &id,
         trigger,
         image_ref.as_deref(),
         image_id.as_deref(),
+        None,
+        commit_msg,
     )
     .await?;
     auth.audit(&state, "app.start", Some(&id), Some(&d.id))
@@ -1122,13 +1729,35 @@ async fn start_app(
 
 /// Restart an app with a zero-downtime swap reusing its current image.
 #[utoipa::path(post, path = "/api/v1/apps/{id}/restart", tag = "apps", params(("id" = String, Path)),
-    responses((status = 202, body = Deployment), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+    responses((status = 202, body = Deployment), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn restart_app(
     State(state): State<AppState>,
     auth: Auth<Developer>,
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     let app = load_app(&state, &auth.org_id, &id).await?;
+    if app.build_type == rig_api::BuildType::Compose {
+        let trigger = if auth.via == crate::auth::Via::ApiToken {
+            "api"
+        } else {
+            "manual"
+        };
+        let d = start_deployment_with(
+            &state,
+            &auth,
+            &id,
+            trigger,
+            None,
+            None,
+            None,
+            Some("Restart compose stack"),
+        )
+        .await?;
+        auth.audit(&state, "app.restart", Some(&id), Some(&d.id))
+            .await?;
+        return Ok((StatusCode::ACCEPTED, Json(d)));
+    }
     let source_dep_id = app.current_deployment_id.clone();
     let image_pair: Option<(Option<String>, Option<String>)> = match source_dep_id {
         Some(dep_id) => {
@@ -1151,6 +1780,13 @@ async fn restart_app(
         }
     };
     let Some((Some(image_ref), image_id)) = image_pair else {
+        if app.build_type == rig_api::BuildType::Spa
+            || app.service_kind == rig_api::ServiceKind::Static
+        {
+            return Err(ApiError::validation(
+                "Static / SPA apps have no container to restart; Caddy serves them directly",
+            ));
+        }
         return Err(ApiError::Conflict(format!(
             "{} has not been deployed yet. Deploy it first",
             app.name
@@ -1185,6 +1821,7 @@ async fn cancel_deployment(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Deployment>> {
     let dep = load_deployment(&state, &auth.org_id, &id).await?;
+    let dep_id = dep.id;
     if dep.status.is_finished() {
         return Err(ApiError::Conflict(
             "this deployment has already finished".into(),
@@ -1196,7 +1833,7 @@ async fn cancel_deployment(
           WHERE id = ? AND org_id = ? AND status IN ('queued', 'building', 'deploying')",
     )
     .bind(&finished_at)
-    .bind(&id)
+    .bind(&dep_id)
     .bind(&auth.org_id)
     .execute(&state.db)
     .await?
@@ -1206,7 +1843,7 @@ async fn cancel_deployment(
             "this deployment has already finished".into(),
         ));
     }
-    state.deploys.signal_cancel(&id);
+    state.deploys.signal_cancel(&dep_id);
     sqlx::query(
         "UPDATE apps SET updated_at = ?,
                 status = CASE WHEN current_deployment_id IS NULL THEN 'idle' ELSE 'running' END
@@ -1216,10 +1853,10 @@ async fn cancel_deployment(
     .bind(&dep.app_id)
     .execute(&state.db)
     .await?;
-    state.deploys.touch_deployment(&id);
-    auth.audit(&state, "deployment.cancel", Some(&id), Some(&dep.app_id))
+    state.deploys.touch_deployment(&dep_id);
+    auth.audit(&state, "deployment.cancel", Some(&dep_id), Some(&dep.app_id))
         .await?;
-    Ok(Json(load_deployment(&state, &auth.org_id, &id).await?))
+    Ok(Json(load_deployment(&state, &auth.org_id, &dep_id).await?))
 }
 
 /// Stop an app's containers and take it off the proxy.
@@ -1389,7 +2026,8 @@ async fn deployment_logs(
     Query(q): Query<LogQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    load_deployment(&state, &auth.org_id, &id).await?;
+    let dep = load_deployment(&state, &auth.org_id, &id).await?;
+    let id = dep.id;
     let explicit_after = q
         .after
         .or_else(|| headers.get("last-event-id")?.to_str().ok()?.parse().ok());
@@ -1417,9 +2055,6 @@ async fn deployment_logs(
         let mut auth_tick = tokio::time::interval(Duration::from_secs(30));
         auth_tick.tick().await;
         loop {
-            if !auth::verify_still_valid(&state, &snap, rig_api::Role::Viewer).await {
-                return;
-            }
             let status: Option<String> =
                 sqlx::query_scalar("SELECT status FROM deployments WHERE id = ?")
                     .bind(&id)
@@ -1427,30 +2062,32 @@ async fn deployment_logs(
                     .await
                     .ok()
                     .flatten();
-            let rows = sqlx::query(
-                "SELECT seq, ts, stream, line FROM deployment_logs
-                  WHERE deployment_id = ? AND seq > ? ORDER BY seq LIMIT 500",
-            )
-            .bind(&id)
-            .bind(after)
-            .fetch_all(&state.db)
-            .await
-            .unwrap_or_default();
-            let drained = rows.len() < 500;
-            for r in &rows {
-                let line = LogLine {
-                    seq: r.get("seq"),
-                    ts: r.get("ts"),
-                    stream: r.get("stream"),
-                    line: r.get("line"),
-                };
-                after = line.seq;
-                if tx.send(Ok(log_event(&line))).await.is_err() {
-                    return; // the client went away
+            loop {
+                let rows = sqlx::query(
+                    "SELECT seq, ts, stream, line FROM deployment_logs
+                      WHERE deployment_id = ? AND seq > ? ORDER BY seq LIMIT 500",
+                )
+                .bind(&id)
+                .bind(after)
+                .fetch_all(&state.db)
+                .await
+                .unwrap_or_default();
+                let drained = rows.len() < 500;
+                for r in &rows {
+                    let line = LogLine {
+                        seq: r.get("seq"),
+                        ts: r.get("ts"),
+                        stream: r.get("stream"),
+                        line: r.get("line"),
+                    };
+                    after = line.seq;
+                    if tx.send(Ok(log_event(&line))).await.is_err() {
+                        return; // the client went away
+                    }
                 }
-            }
-            if !drained {
-                continue;
+                if drained {
+                    break;
+                }
             }
             // The status was read before the lines, so a finished status
             // means every line has been sent.
@@ -1479,7 +2116,11 @@ async fn deployment_logs(
             }
             tokio::select! {
                 changed = activity.changed() => if changed.is_err() { return },
-                _ = auth_tick.tick() => {}
+                _ = auth_tick.tick() => {
+                    if !auth::verify_still_valid(&state, &snap, rig_api::Role::Viewer).await {
+                        return;
+                    }
+                }
                 () = tx.closed() => return,
             }
         }
@@ -1500,6 +2141,8 @@ struct AppLogQuery {
     timestamps: Option<bool>,
     /// Case-insensitive substring filter applied to each log line.
     grep: Option<String>,
+    /// For Docker Compose apps: stream logs for one service name, or `"all"` for multiplexed stack logs.
+    service: Option<String>,
 }
 
 /// Parse a `since` query parameter into Unix seconds.
@@ -1552,8 +2195,8 @@ async fn app_logs(
         .filter(|s| !s.is_empty())
         .map(parse_since)
         .transpose()?;
-    let container: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT d.container_id FROM apps a
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT a.build_type, d.container_id FROM apps a
            LEFT JOIN deployments d ON d.id = a.current_deployment_id
           WHERE a.id = ? AND a.org_id = ?",
     )
@@ -1561,9 +2204,57 @@ async fn app_logs(
     .bind(&auth.org_id)
     .fetch_optional(&state.db)
     .await?;
-    let container = container.ok_or(ApiError::NotFound("app"))?.ok_or_else(|| {
-        ApiError::Conflict("the app is not running, so it has no logs yet. Deploy it first".into())
-    })?;
+    let (build_type_raw, default_container) = row.ok_or(ApiError::NotFound("app"))?;
+    let is_compose = rig_api::BuildType::parse(&build_type_raw) == Some(rig_api::BuildType::Compose);
+    let requested_service = q
+        .service
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    // Build the list of `(optional_service_prefix, container_id)` streams to follow.
+    let targets: Vec<(Option<String>, String)> = if let Some(svc) = requested_service {
+        if svc.eq_ignore_ascii_case("all") {
+            let list = crate::compose::list_service_containers(&state, &id)
+                .await
+                .unwrap_or_default();
+            if list.is_empty() {
+                return Err(ApiError::Conflict(
+                    "no running compose containers found for this app. Deploy it first".into(),
+                ));
+            }
+            list.into_iter().map(|(s, c)| (Some(s), c)).collect()
+        } else {
+            crate::compose::validate_compose_service(svc).map_err(ApiError::validation)?;
+            let cid = crate::compose::resolve_service_container(&state, &id, svc)
+                .await
+                .map_err(ApiError::Internal)?
+                .ok_or_else(|| {
+                    ApiError::NotFound("compose service container")
+                })?;
+            vec![(None, cid)]
+        }
+    } else if is_compose {
+        let list = crate::compose::list_service_containers(&state, &id)
+            .await
+            .unwrap_or_default();
+        if !list.is_empty() {
+            list.into_iter().map(|(s, c)| (Some(s), c)).collect()
+        } else if let Some(cid) = default_container {
+            vec![(None, cid)]
+        } else {
+            return Err(ApiError::Conflict(
+                "the compose stack is not running, so it has no logs yet. Deploy it first".into(),
+            ));
+        }
+    } else {
+        let cid = default_container.ok_or_else(|| {
+            ApiError::Conflict(
+                "the app is not running, so it has no logs yet. Deploy it first".into(),
+            )
+        })?;
+        vec![(None, cid)]
+    };
 
     let opts = LogOptions {
         tail: q.tail.unwrap_or(200).clamp(1, 10_000),
@@ -1579,16 +2270,27 @@ async fn app_logs(
     let snap = auth.snapshot();
     let (tx, rx) = mpsc::channel(256);
     tokio::spawn(async move {
-        let mut raw = state.runtime.logs_with(&container, opts);
+        let mut merged = futures_util::stream::SelectAll::new();
+        for (prefix, cid) in targets {
+            let s = state
+                .runtime
+                .logs_with(&cid, opts)
+                .map(move |item| (prefix.clone(), item));
+            merged.push(s);
+        }
         let mut seq = 0i64;
         let mut auth_tick = tokio::time::interval(Duration::from_secs(30));
         auth_tick.tick().await;
         loop {
             tokio::select! {
-                item = raw.next() => match item {
-                    Some(Ok(msg)) => {
+                item = merged.next() => match item {
+                    Some((prefix, Ok(msg))) => {
+                        let line_text = match prefix {
+                            Some(svc) => format!("[{svc}] {}", msg.line),
+                            None => msg.line,
+                        };
                         if let Some(needle) = &grep
-                            && !msg.line.to_lowercase().contains(needle)
+                            && !line_text.to_lowercase().contains(needle)
                         {
                             continue;
                         }
@@ -1597,13 +2299,14 @@ async fn app_logs(
                             seq,
                             ts: msg.ts.unwrap_or_else(now),
                             stream: msg.stream.to_string(),
-                            line: msg.line,
+                            line: line_text,
                         });
                         if tx.send(Ok(ev)).await.is_err() {
                             return;
                         }
                     }
-                    Some(Err(_)) | None => return,
+                    Some((_, Err(_))) => continue,
+                    None => return,
                 },
                 _ = auth_tick.tick() => {
                     if !auth::verify_still_valid(&state, &snap, rig_api::Role::Viewer).await {
@@ -1855,8 +2558,11 @@ async fn list_domains(
 ) -> ApiResult<Json<Vec<Domain>>> {
     require_app(&state, &auth.org_id, &id).await?;
     let rows = sqlx::query(
-        "SELECT id, host, tls_mode, access, port, created_at FROM domains
-         WHERE app_id = ? ORDER BY host, port",
+        "SELECT id, host, tls_mode, access, port, path, strip_path, internal_path,
+                container_port, service_name, created_at
+           FROM domains
+          WHERE app_id = ?
+          ORDER BY host, port, path",
     )
     .bind(&id)
     .fetch_all(&state.db)
@@ -1874,6 +2580,15 @@ async fn list_domains(
                 port: r
                     .get::<Option<i64>, _>("port")
                     .and_then(|p| u16::try_from(p).ok()),
+                path: r.try_get("path").unwrap_or_else(|_| "/".into()),
+                strip_path: r.try_get::<i64, _>("strip_path").unwrap_or(0) != 0,
+                internal_path: r.try_get("internal_path").ok().flatten(),
+                container_port: r
+                    .try_get::<Option<i64>, _>("container_port")
+                    .ok()
+                    .flatten()
+                    .and_then(|p| u16::try_from(p).ok()),
+                service_name: r.try_get("service_name").ok().flatten(),
                 created_at: r.get("created_at"),
             })
         })
@@ -1881,7 +2596,8 @@ async fn list_domains(
     Ok(Json(domains))
 }
 
-/// Route a hostname to the app. Applied to the proxy at once if the app is running.
+/// Route a hostname (and optional path / compose service / container port) to the app.
+/// Applied to the proxy at once if the app is running.
 #[utoipa::path(post, path = "/api/v1/apps/{id}/domains", tag = "domains", params(("id" = String, Path)),
     request_body = AddDomainRequest,
     responses((status = 201, body = Domain), (status = 404, body = ErrorBody),
@@ -1892,19 +2608,52 @@ async fn add_domain(
     Path(id): Path<String>,
     Json(req): Json<AddDomainRequest>,
 ) -> ApiResult<(StatusCode, Json<Domain>)> {
-    require_app(&state, &auth.org_id, &id).await?;
+    let app = load_app(&state, &auth.org_id, &id).await?;
+    let path = validate_domain_path(req.path.as_deref().unwrap_or("/"))?;
+    let internal_path = match req
+        .internal_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "/")
+    {
+        Some(p) => Some(validate_domain_path(p)?),
+        None => None,
+    };
+    let container_port = match req.container_port {
+        Some(p) => Some(validate_port(p)?),
+        None => None,
+    };
+    let service_name = match req
+        .service_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(svc) => {
+            crate::compose::validate_compose_service(svc).map_err(ApiError::validation)?;
+            Some(svc.to_string())
+        }
+        None if app.build_type == rig_api::BuildType::Compose => app.compose_service.clone(),
+        None => None,
+    };
     let domain = Domain {
         id: new_id(),
         host: validate_host(&req.host)?,
         tls_mode: req.tls_mode,
         access: req.access,
         port: req.port,
+        path,
+        strip_path: req.strip_path,
+        internal_path,
+        container_port,
+        service_name,
         created_at: now(),
     };
     check_domain(&state, &domain).await?;
     let inserted = sqlx::query(
-        "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, port, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, port,
+                              path, strip_path, internal_path, container_port, service_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&domain.id)
     .bind(&auth.org_id)
@@ -1913,6 +2662,11 @@ async fn add_domain(
     .bind(domain.tls_mode.as_str())
     .bind(domain.access.as_str())
     .bind(domain.port.map(i64::from))
+    .bind(&domain.path)
+    .bind(i64::from(domain.strip_path))
+    .bind(&domain.internal_path)
+    .bind(domain.container_port.map(i64::from))
+    .bind(&domain.service_name)
     .bind(&domain.created_at)
     .execute(&state.db)
     .await;
@@ -1920,8 +2674,13 @@ async fn add_domain(
         Ok(_) => {}
         Err(ApiError::Conflict(_)) => {
             let at = domain.port.map(|p| format!(":{p}")).unwrap_or_default();
+            let pfx = if domain.path == "/" {
+                String::new()
+            } else {
+                domain.path.clone()
+            };
             return Err(ApiError::Conflict(format!(
-                "{}{at} is already routed to an app",
+                "{}{at}{pfx} is already routed to an app",
                 domain.host
             )));
         }
@@ -1992,6 +2751,78 @@ async fn delete_domain(
     auth.audit(&state, "domain.remove", Some(&id), Some(&host))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------- compose stack
+
+/// List all services in a Docker Compose app with live container state, ports, and usage.
+#[utoipa::path(get, path = "/api/v1/apps/{id}/compose/services", tag = "apps",
+    params(("id" = String, Path)),
+    responses((status = 200, body = Vec<ComposeServiceStatus>), (status = 404, body = ErrorBody)))]
+async fn list_compose_services(
+    State(state): State<AppState>,
+    auth: Auth<Viewer>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<ComposeServiceStatus>>> {
+    let app = load_app(&state, &auth.org_id, &id).await?;
+    let services = crate::compose::list_services(&state, &id, app.compose_service.as_deref())
+        .await
+        .map_err(ApiError::Internal)?;
+    Ok(Json(services))
+}
+
+/// Start, stop, or restart an individual service inside a Docker Compose stack.
+#[utoipa::path(post, path = "/api/v1/apps/{id}/compose/services/{service}/{action}", tag = "apps",
+    params(("id" = String, Path), ("service" = String, Path), ("action" = String, Path)),
+    responses((status = 200, body = Vec<ComposeServiceStatus>), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+async fn compose_service_action(
+    State(state): State<AppState>,
+    auth: Auth<Developer>,
+    Path((id, service, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Vec<ComposeServiceStatus>>> {
+    let app = load_app(&state, &auth.org_id, &id).await?;
+    if app.build_type != rig_api::BuildType::Compose {
+        return Err(ApiError::validation(
+            "service controls are only available for Docker Compose apps",
+        ));
+    }
+    if !matches!(action.as_str(), "start" | "stop" | "restart") {
+        return Err(ApiError::validation(
+            "action must be `start`, `stop`, or `restart`",
+        ));
+    }
+    crate::compose::validate_compose_service(&service).map_err(ApiError::validation)?;
+    crate::compose::service_action(&state, &id, &app.compose_path, &service, &action)
+        .await
+        .map_err(|e| ApiError::Unavailable(format!("{e:#}")))?;
+    sync_proxy(&state, "compose service action").await;
+    auth.audit(
+        &state,
+        &format!("compose.service.{action}"),
+        Some(&id),
+        Some(&service),
+    )
+    .await?;
+    let services = crate::compose::list_services(&state, &id, app.compose_service.as_deref())
+        .await
+        .map_err(ApiError::Internal)?;
+    Ok(Json(services))
+}
+
+/// Read the staged Docker Compose YAML file for an app.
+#[utoipa::path(get, path = "/api/v1/apps/{id}/compose/file", tag = "apps",
+    params(("id" = String, Path)),
+    responses((status = 200, body = ComposeFileView), (status = 404, body = ErrorBody)))]
+async fn get_compose_file(
+    State(state): State<AppState>,
+    auth: Auth<Viewer>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ComposeFileView>> {
+    let app = load_app(&state, &auth.org_id, &id).await?;
+    let view = crate::compose::read_compose_file(&state, &id, &app.compose_path)
+        .await
+        .map_err(|_| ApiError::NotFound("compose file"))?;
+    Ok(Json(view))
 }
 
 #[cfg(test)]
@@ -2246,6 +3077,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(StubRuntime),
             proxy: Arc::new(StubProxy),
@@ -2253,6 +3085,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         // Seed org, user, token, two projects, and apps.
@@ -2685,6 +3518,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(StubRuntime),
             proxy: Arc::new(StubProxy),
@@ -2692,6 +3526,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         let owner_pw = "owner-super-secret-pw";
@@ -3239,6 +4074,347 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(med_304.status(), StatusCode::NOT_MODIFIED);
+
+        // BuildType (compose, spa, railpack, dockerfile) create & update validation.
+        let compose_create = http
+            .post(format!("{base}/api/v1/apps"))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "project_id": "perf-p1",
+                "name": "ComposeStack",
+                "source_kind": "git",
+                "build_type": "compose",
+                "git_url": "https://github.com/acme/stack.git",
+                "compose_path": "deploy/compose.prod.yml",
+                "compose_service": "web",
+                "port": 8080
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(compose_create.status(), StatusCode::CREATED);
+        let compose_app: App = compose_create.json().await.unwrap();
+        assert_eq!(compose_app.build_type, rig_api::BuildType::Compose);
+        assert_eq!(compose_app.compose_path, "deploy/compose.prod.yml");
+        assert_eq!(compose_app.compose_service.as_deref(), Some("web"));
+        assert_eq!(compose_app.service_kind, rig_api::ServiceKind::Server);
+
+        // Switching to SPA syncs service_kind = static & stores static_site config.
+        let spa_patch = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_type": "spa",
+                "compose_service": "",
+                "build_cmd": "pnpm build",
+                "static_site": { "output": "build", "spa": true }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(spa_patch.status(), StatusCode::OK);
+        let spa_app: App = spa_patch.json().await.unwrap();
+        assert_eq!(spa_app.build_type, rig_api::BuildType::Spa);
+        assert_eq!(spa_app.service_kind, rig_api::ServiceKind::Static);
+        assert_eq!(spa_app.compose_service, None);
+        assert_eq!(spa_app.build_cmd.as_deref(), Some("pnpm build"));
+        assert_eq!(
+            spa_app.static_site.as_ref().map(|s| (s.output.as_str(), s.spa)),
+            Some(("build", true))
+        );
+
+        // Invalid compose_path (traversal) is rejected with 422.
+        let bad_compose = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_type": "compose",
+                "compose_path": "../etc/passwd"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_compose.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Multi-service Compose domain routing: same host with different paths, container ports & strip_path.
+        let root_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "host": "stack.example.com",
+                "tls_mode": "auto",
+                "access": "public",
+                "path": "/",
+                "container_port": 3000,
+                "service_name": "web"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(root_dom_res.status(), StatusCode::CREATED);
+        let root_dom: Domain = root_dom_res.json().await.unwrap();
+        assert_eq!(root_dom.path, "/");
+        assert!(!root_dom.strip_path);
+        assert_eq!(root_dom.container_port, Some(3000));
+        assert_eq!(root_dom.service_name.as_deref(), Some("web"));
+
+        let api_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "host": "stack.example.com",
+                "tls_mode": "auto",
+                "access": "public",
+                "path": "/api/",
+                "strip_path": true,
+                "container_port": 8080,
+                "service_name": "api"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(api_dom_res.status(), StatusCode::CREATED);
+        let api_dom: Domain = api_dom_res.json().await.unwrap();
+        assert_eq!(api_dom.path, "/api");
+        assert!(api_dom.strip_path);
+        assert_eq!(api_dom.container_port, Some(8080));
+        assert_eq!(api_dom.service_name.as_deref(), Some("api"));
+
+        // Duplicate host + path is rejected with 409.
+        let dup_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "host": "stack.example.com",
+                "tls_mode": "auto",
+                "access": "public",
+                "path": "/api",
+                "container_port": 9000,
+                "service_name": "other"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dup_dom_res.status(), StatusCode::CONFLICT);
+
+        // Compose services listing returns 200 (empty before deploy).
+        let svc_res = http
+            .get(format!("{base}/api/v1/apps/{}/compose/services", compose_app.id))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(svc_res.status(), StatusCode::OK);
+
+        // M04 P0-3: Renaming an app to an existing name in the same project (case-insensitive) returns 409.
+        let dup_rename = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({ "name": "perfapp" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dup_rename.status(), StatusCode::CONFLICT);
+
+        // M04 P1-6: PATCH persists build_env, runtime, and health_grace_secs.
+        let patch_meta = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_env": { "NODE_ENV": "production", "API_URL": "https://api.example.com" },
+                "runtime": { "read_only": true, "shm_size_mb": 128 },
+                "health_grace_secs": 45
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(patch_meta.status(), StatusCode::OK);
+        let (be_json, rt_json, grace): (Option<String>, Option<String>, Option<i64>) =
+            sqlx::query_as(
+                "SELECT build_env_json, runtime_opts_json, health_grace_secs FROM apps WHERE id = ?",
+            )
+            .bind(&compose_app.id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert!(be_json.as_deref().unwrap_or("").contains("NODE_ENV"));
+        assert!(rt_json.as_deref().unwrap_or("").contains("\"read_only\":true"));
+        assert_eq!(grace, Some(45));
+
+        // M04 P2-8: Invalid build_env keys and multi-line build_cmd are rejected with 422.
+        let bad_env_key = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_env": { "1INVALID\nRUN evil": "x" }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_env_key.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bad_build_cmd = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_cmd": "npm run build\nRUN cat /etc/passwd"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_build_cmd.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // M04 P0-1: Static/SPA restart returns 422, rollback swaps symlink atomically, start reactivates static release.
+        let spa_rel1_id = "01940000-0000-7000-8000-0000spa11111";
+        let spa_rel2_id = "01940000-0000-7000-8000-0000spa22222";
+        let rel1_dir = crate::static_site::release_dir(dir.path(), &compose_app.id, spa_rel1_id);
+        let rel2_dir = crate::static_site::release_dir(dir.path(), &compose_app.id, spa_rel2_id);
+        std::fs::create_dir_all(&rel1_dir).unwrap();
+        std::fs::create_dir_all(&rel2_dir).unwrap();
+        std::fs::write(rel1_dir.join("index.html"), "<h1>v1</h1>").unwrap();
+        std::fs::write(rel2_dir.join("index.html"), "<h1>v2</h1>").unwrap();
+        crate::static_site::atomic_swap_symlink(
+            &crate::static_site::app_static_base(dir.path(), &compose_app.id),
+            spa_rel2_id,
+        )
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO deployments (id, org_id, app_id, status, trigger, static_dir, created_at)
+             VALUES (?, 'org1', ?, 'superseded', 'manual', ?, '2026-11-22T00:00:00Z'),
+                    (?, 'org1', ?, 'running', 'manual', ?, '2026-11-22T00:01:00Z')",
+        )
+        .bind(spa_rel1_id)
+        .bind(&compose_app.id)
+        .bind(rel1_dir.display().to_string())
+        .bind(spa_rel2_id)
+        .bind(&compose_app.id)
+        .bind(rel2_dir.display().to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE apps SET status = 'running', current_deployment_id = ? WHERE id = ?")
+            .bind(spa_rel2_id)
+            .bind(&compose_app.id)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // SPA restart returns 422 explaining Caddy serves static sites directly.
+        let spa_restart = http
+            .post(format!("{base}/api/v1/apps/{}/restart", compose_app.id))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(spa_restart.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // SPA rollback works with short ID (also exercises P1-3!) and swaps symlink to v1.
+        let spa_rb = http
+            .post(format!("{base}/api/v1/deployments/spa11111/rollback"))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(spa_rb.status(), StatusCode::ACCEPTED);
+        let spa_rb_dep: Deployment = spa_rb.json().await.unwrap();
+        assert_eq!(spa_rb_dep.status, DeploymentStatus::Running);
+        assert_eq!(spa_rb_dep.trigger, "rollback");
+        let current_target = std::fs::read_link(crate::static_site::app_current_link(
+            dir.path(),
+            &compose_app.id,
+        ))
+        .unwrap();
+        assert_eq!(current_target.to_string_lossy(), spa_rel1_id);
+
+        // Stopped SPA POST /start reactivates its latest static release cleanly.
+        sqlx::query("UPDATE apps SET status = 'stopped' WHERE id = ?")
+            .bind(&compose_app.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let spa_start = http
+            .post(format!("{base}/api/v1/apps/{}/start", compose_app.id))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(spa_start.status(), StatusCode::ACCEPTED);
+        let spa_start_dep: Deployment = spa_start.json().await.unwrap();
+        assert_eq!(spa_start_dep.status, DeploymentStatus::Running);
+
+        // M04 P1-3: Short 8-char deployment ID works for GET /deployments/{short} and POST /cancel,
+        // while an ambiguous short prefix returns 409 Conflict.
+        let short_get = http
+            .get(format!("{base}/api/v1/deployments/spa22222"))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(short_get.status(), StatusCode::OK);
+        let short_dep: Deployment = short_get.json().await.unwrap();
+        assert_eq!(short_dep.id, spa_rel2_id);
+
+        let ambig_get = http
+            .get(format!("{base}/api/v1/deployments/01940000"))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ambig_get.status(), StatusCode::CONFLICT);
+
+        let queued_id = "01940000-0000-7000-8000-0000abcd9999";
+        sqlx::query(
+            "INSERT INTO deployments (id, org_id, app_id, status, trigger, created_at)
+             VALUES (?, 'org1', 'perf-a1', 'queued', 'manual', '2026-11-22T00:02:00Z')",
+        )
+        .bind(queued_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let short_cancel = http
+            .post(format!("{base}/api/v1/deployments/abcd9999/cancel"))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(short_cancel.status(), StatusCode::OK);
+        let cancelled: Deployment = short_cancel.json().await.unwrap();
+        assert_eq!(cancelled.id, queued_id);
+        assert_eq!(cancelled.status, DeploymentStatus::Cancelled);
+
+        // M04 P0-2: Compose rollback is explicitly rejected with 422.
+        let compose_only = http
+            .post(format!("{base}/api/v1/apps"))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "project_id": "perf-p1",
+                "name": "ComposeRollbackTest",
+                "source_kind": "git",
+                "build_type": "compose",
+                "git_url": "https://github.com/acme/stack2.git",
+                "port": 8080
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(compose_only.status(), StatusCode::CREATED);
+        let compose_only_app: App = compose_only.json().await.unwrap();
+        let comp_dep_id = "01940000-0000-7000-8000-0000comp1111";
+        sqlx::query(
+            "INSERT INTO deployments (id, org_id, app_id, status, trigger, created_at)
+             VALUES (?, 'org1', ?, 'superseded', 'manual', '2026-11-22T00:00:00Z')",
+        )
+        .bind(comp_dep_id)
+        .bind(&compose_only_app.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let comp_rb = http
+            .post(format!("{base}/api/v1/deployments/{comp_dep_id}/rollback"))
+            .bearer_auth(api_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(comp_rb.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
         // RIG-SEC-03 self-revoke: API token CAN revoke itself (rig logout --revoke).
         assert_eq!(

@@ -59,12 +59,13 @@ async fn load_user(state: &AppState, user_id: &str) -> ApiResult<User> {
 /// Update your own display name or avatar (built-in preset, image URL, or empty to reset).
 #[utoipa::path(patch, path = "/api/v1/account/profile", tag = "account",
     request_body = UpdateProfileRequest,
-    responses((status = 200, body = User), (status = 422, body = ErrorBody)))]
+    responses((status = 200, body = User), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn update_profile(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
     Json(req): Json<UpdateProfileRequest>,
 ) -> ApiResult<Json<User>> {
+    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your profile")?;
     let current = load_user(&state, &auth.user_id).await?;
 
     let next_name = match req.name {
@@ -101,12 +102,13 @@ async fn update_profile(
 /// Upload a custom avatar image for your account.
 #[utoipa::path(post, path = "/api/v1/account/avatar", tag = "account",
     request_body = UploadImageRequest,
-    responses((status = 200, body = User), (status = 422, body = ErrorBody)))]
+    responses((status = 200, body = User), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn upload_avatar(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
     Json(req): Json<UploadImageRequest>,
 ) -> ApiResult<Json<User>> {
+    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your avatar")?;
     let (content_type, bytes) = validate_and_decode_image(&req)?;
     let current = load_user(&state, &auth.user_id).await?;
 
@@ -127,11 +129,12 @@ async fn upload_avatar(
 
 /// Remove your custom avatar and reset to initials.
 #[utoipa::path(delete, path = "/api/v1/account/avatar", tag = "account",
-    responses((status = 200, body = User)))]
+    responses((status = 200, body = User), (status = 403, body = ErrorBody)))]
 async fn delete_avatar(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<User>> {
+    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your avatar")?;
     let current = load_user(&state, &auth.user_id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET avatar_url = NULL WHERE id = ?")
@@ -310,7 +313,7 @@ async fn list_sessions(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<Vec<SessionInfo>>> {
-    auth.require_session("sign in to the dashboard to view active sessions")?;
+    auth.require_interactive("sign in to the dashboard or Rig Desktop to view active sessions")?;
     let rows = sqlx::query(
         "SELECT token_hash, user_agent, ip, created_at, last_active_at, expires_at
          FROM sessions
@@ -332,7 +335,7 @@ async fn list_sessions(
                     created_at: r.get("created_at"),
                     last_active_at: r.get("last_active_at"),
                     expires_at: r.get("expires_at"),
-                    current: hash == auth.credential_hash,
+                    current: auth.via == auth::Via::Session && hash == auth.credential_hash,
                 }
             })
             .collect(),
@@ -348,7 +351,7 @@ async fn revoke_session(
     auth: Auth<Viewer>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    auth.require_session("sign in to the dashboard to revoke sessions")?;
+    auth.require_interactive("sign in to the dashboard or Rig Desktop to revoke sessions")?;
     if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(ApiError::NotFound("session"));
     }
@@ -425,7 +428,16 @@ async fn totp_setup(
         .bind(&auth.user_id)
         .execute(&state.db)
         .await?;
-    let uri = totp::otpauth_uri("Rig", &auth.email, &secret);
+    let org_name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM organizations WHERE id = ?")
+            .bind(&auth.org_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let issuer = match org_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(name) => format!("Rig ({name})"),
+        None => "Rig".to_string(),
+    };
+    let uri = totp::otpauth_uri(&issuer, &auth.email, &secret);
     let qr_svg = totp::qr_svg(&uri)?;
     Ok(Json(TotpEnrollment {
         secret,

@@ -11,8 +11,11 @@ pub mod hooks;
 pub mod members;
 mod metrics;
 pub(crate) mod org;
+mod previews;
 mod projects;
+mod secrets;
 mod snapshot;
+mod spec;
 pub mod system;
 mod terminal;
 mod uploads;
@@ -106,6 +109,9 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(uploads::json_router())
         .merge(snapshot::json_router())
         .merge(adopt::router())
+        .merge(spec::router())
+        .merge(secrets::router())
+        .merge(previews::router())
 }
 
 /// The OpenAPI document, without building a server. Used by `rig-server openapi`.
@@ -158,10 +164,27 @@ pub fn app(state: AppState) -> Router {
             }),
         );
     }
+    router = router
+        .route(
+            "/__rig/wake/{app_id}",
+            axum::routing::any(crate::activator::wake_proxy_root),
+        )
+        .route(
+            "/__rig/wake/{app_id}/{*rest}",
+            axum::routing::any(crate::activator::wake_proxy_path),
+        );
     let router = if state.config.mode == rig_api::ServerMode::Full {
         router.fallback(crate::dashboard::serve)
     } else {
-        router
+        router.route(
+            "/",
+            get(|| async {
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    "Rig headless API — connect via rig CLI or Rig Desktop.\n",
+                )
+            }),
+        )
     };
     router
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))

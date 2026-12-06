@@ -297,6 +297,7 @@ async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
             row.volume.clone(),
             spec.data_dir.to_string(),
         )],
+        runtime_opts: None,
     };
     let started = state.runtime.run(&container).await?;
 
@@ -646,6 +647,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(DbRecoverRuntime { live_port }),
             proxy: Arc::new(NoopProxy),
@@ -653,6 +655,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ('org1', 'Acme', 'acme')")

@@ -101,6 +101,8 @@ pub struct BuildSpec {
     pub dockerfile: String,
     pub tag: String,
     pub labels: HashMap<String, String>,
+    /// Build-time arguments (`--build-arg KEY=VAL`).
+    pub build_args: Vec<(String, String)>,
 }
 
 /// A build from a BuildKit frontend plan (Railpack) rather than a Dockerfile.
@@ -114,6 +116,10 @@ pub struct PlanSpec {
     /// BuildKit frontend image, pinned by digest.
     pub frontend: String,
     pub tag: String,
+    /// Build-time env vars passed as `--build-arg`.
+    pub build_args: Vec<(String, String)>,
+    /// Optional per-app BuildKit cache key.
+    pub cache_key: Option<String>,
 }
 
 /// A volume or host bind mount attached to a container.
@@ -167,6 +173,8 @@ pub struct ContainerSpec {
     pub extra_networks: Vec<String>,
     /// Named volumes or host bind mounts.
     pub volumes: Vec<VolumeMount>,
+    /// Optional portable runtime options (`[services.<x>.runtime]`).
+    pub runtime_opts: Option<rig_api::RuntimeOptionsSpec>,
 }
 
 /// Full engine inspection snapshot of an unmanaged container for `rig adopt`.
@@ -297,9 +305,48 @@ pub trait Runtime: Send + Sync {
     /// Build `spec.tag` from a BuildKit frontend plan.
     async fn build_plan(&self, spec: PlanSpec, log: &LogSink) -> Result<()>;
 
+    /// Build a static site in BuildKit and export only the output directory into `dest_dir`.
+    async fn build_static_export(
+        &self,
+        _context: &std::path::Path,
+        _build_cmd: &str,
+        _output_dir: &str,
+        _build_env: &[(String, String)],
+        _dest_dir: &std::path::Path,
+        _log: &LogSink,
+    ) -> Result<()> {
+        anyhow::bail!("static site export is not supported by this runtime")
+    }
+
+    /// Run a one-off release/migration container from `spec`, streaming logs into `log`,
+    /// waiting up to `timeout`, removing the container afterwards, and returning its exit code.
+    async fn run_oneshot(
+        &self,
+        _spec: &ContainerSpec,
+        _timeout: std::time::Duration,
+        _log: &LogSink,
+    ) -> Result<i64> {
+        Ok(0)
+    }
+
     /// Load an OCI or Docker image tar archive into the local engine.
     async fn load_image(&self, _archive_path: &std::path::Path, _log: &LogSink) -> Result<()> {
         anyhow::bail!("loading image archives is not supported by this runtime")
+    }
+
+    /// Stream an OCI or Docker image tar directly into the local engine without writing a temp file.
+    /// Runtimes that only implement [`Runtime::load_image`] fall back to spooling to a temp file.
+    async fn load_image_stream(&self, mut reader: ByteReader, log: &LogSink) -> Result<()> {
+        let tmp = tempfile::Builder::new()
+            .prefix("rig-load-")
+            .suffix(".tar")
+            .tempfile()?;
+        let path = tmp.path().to_path_buf();
+        let mut file = tokio::fs::File::create(&path).await?;
+        tokio::io::copy(&mut reader, &mut file).await?;
+        file.sync_all().await?;
+        drop(file);
+        self.load_image(&path, log).await
     }
 
     /// Inspect all external (non-Rig-managed) containers on the engine socket.
@@ -309,6 +356,26 @@ pub trait Runtime: Send + Sync {
 
     /// Inspect one container in detail by id or name. Returns `None` if not found.
     async fn inspect_container_full(&self, _id: &str) -> Result<Option<InspectedContainer>> {
+        Ok(None)
+    }
+
+    /// Engine socket path, when backed by a local Unix socket (`docker` / `podman`).
+    fn socket_path(&self) -> Option<&str> {
+        None
+    }
+
+    /// Ensure a private bridge network exists on the engine.
+    async fn ensure_network(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Look up the host port bound to `container_port/tcp` on `id` (preferring loopback `127.0.0.1`).
+    async fn published_port(&self, _id: &str, _container_port: u16) -> Result<Option<u16>> {
+        Ok(None)
+    }
+
+    /// Return a container's reachable bridge IP address (if attached to a bridge network).
+    async fn container_bridge_ip(&self, _id: &str) -> Result<Option<String>> {
         Ok(None)
     }
 

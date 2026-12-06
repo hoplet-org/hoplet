@@ -10,8 +10,9 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
 };
 use rig_api::{
-    ErrorBody, GithubAppInfo, GithubBranch, GithubManifest, GithubManifestComplete,
-    GithubManifestRequest, GithubPushResult, GithubRepo, GithubStatus, TlsMode,
+    ErrorBody, GithubAppInfo, GithubBranch, GithubCloneToken, GithubManifest,
+    GithubManifestComplete, GithubManifestRequest, GithubPushResult, GithubRepo, GithubStatus,
+    TlsMode,
 };
 use sqlx::Row;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -32,6 +33,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(complete))
         .routes(routes!(repos))
         .routes(routes!(branches))
+        .routes(routes!(clone_token))
         .routes(routes!(push_hook))
 }
 
@@ -314,6 +316,42 @@ async fn branches(
         Ok(None) => Err(ApiError::NotFound("repository")),
         Err(e) => Err(ApiError::Unavailable(format!("{e:#}"))),
     }
+}
+
+/// Issue a short-lived read-only GitHub App installation token scoped to a single repository
+/// so interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.
+#[utoipa::path(post, path = "/api/v1/github/repos/{owner}/{repo}/clone-token", tag = "github",
+    params(("owner" = String, Path), ("repo" = String, Path)),
+    responses((status = 200, body = GithubCloneToken), (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody), (status = 503, body = ErrorBody)))]
+async fn clone_token(
+    State(state): State<AppState>,
+    auth: Auth<Developer>,
+    Path((owner, repo)): Path<(String, String)>,
+) -> ApiResult<Json<GithubCloneToken>> {
+    auth.require_interactive(
+        "sign in via Rig Desktop or the dashboard to mint a local-build clone token",
+    )?;
+    let ok = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('.')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    if !ok(&owner) || !ok(&repo) {
+        return Err(ApiError::validation("not a GitHub repository name"));
+    }
+    let Some(token) = github::repo_token(&state, &auth.org_id, &owner, &repo)
+        .await
+        .map_err(|e| ApiError::Unavailable(format!("{e:#}")))?
+    else {
+        return Err(ApiError::NotFound("repository"));
+    };
+    let full = format!("{owner}/{repo}");
+    auth.audit(&state, "github.clone_token", Some(&full), None)
+        .await?;
+    let clone_url = format!("{}/{owner}/{repo}.git", state.config.github_web);
+    Ok(Json(GithubCloneToken { token, clone_url }))
 }
 
 /// Push events from the organization's GitHub App.

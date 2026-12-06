@@ -100,10 +100,16 @@ pub struct SnapshotApp {
     pub name: String,
     pub slug: String,
     pub source_kind: SourceKind,
+    #[serde(default)]
+    pub build_type: rig_api::BuildType,
     pub image: Option<String>,
     pub git_url: Option<String>,
     pub git_branch: Option<String>,
     pub dockerfile_path: String,
+    #[serde(default = "default_snapshot_compose_path")]
+    pub compose_path: String,
+    #[serde(default)]
+    pub compose_service: Option<String>,
     pub port: u16,
     pub memory_mb: Option<u32>,
     pub cpu_millis: Option<u32>,
@@ -118,11 +124,25 @@ pub struct SnapshotApp {
     #[serde(default)]
     pub extra_networks: Option<String>,
     #[serde(default)]
+    pub service_kind: Option<String>,
+    #[serde(default)]
+    pub build_cmd: Option<String>,
+    #[serde(default)]
+    pub start_cmd: Option<String>,
+    #[serde(default)]
+    pub release_cmd: Option<String>,
+    #[serde(default)]
+    pub static_config_json: Option<String>,
+    #[serde(default)]
     pub volumes: Vec<SnapshotAppVolume>,
     #[serde(default)]
     pub domains: Vec<SnapshotDomain>,
     #[serde(default)]
     pub env: Vec<SnapshotEnvVar>,
+}
+
+fn default_snapshot_compose_path() -> String {
+    crate::compose::DEFAULT_COMPOSE_FILE.to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,12 +153,26 @@ pub struct SnapshotAppVolume {
     pub owned: bool,
 }
 
+fn default_snapshot_domain_path() -> String {
+    "/".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotDomain {
     pub host: String,
     pub tls_mode: TlsMode,
     pub access: Access,
     pub port: Option<u16>,
+    #[serde(default = "default_snapshot_domain_path")]
+    pub path: String,
+    #[serde(default)]
+    pub strip_path: bool,
+    #[serde(default)]
+    pub internal_path: Option<String>,
+    #[serde(default)]
+    pub container_port: Option<u16>,
+    #[serde(default)]
+    pub service_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -429,9 +463,10 @@ pub async fn export_snapshot(
 
     // Apps + env vars + domains + volumes
     let app_rows = sqlx::query(
-        "SELECT id, project_id, name, slug, source_kind, image, git_url, git_branch,
-                dockerfile_path, port, memory_mb, cpu_millis, health_path, status,
-                webhook_secret, auto_deploy, command, entrypoint, extra_networks
+        "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
+                dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis, health_path, status,
+                webhook_secret, auto_deploy, command, entrypoint, extra_networks,
+                service_kind, build_cmd, start_cmd, release_cmd, static_config_json
            FROM apps WHERE org_id = ? ORDER BY created_at",
     )
     .bind(org_id)
@@ -471,7 +506,8 @@ pub async fn export_snapshot(
             .collect();
 
         let dom_rows = sqlx::query(
-            "SELECT host, tls_mode, access, port FROM domains WHERE app_id = ? ORDER BY host",
+            "SELECT host, tls_mode, access, port, path, strip_path, internal_path, container_port, service_name
+               FROM domains WHERE app_id = ? ORDER BY host, path",
         )
         .bind(&app_id)
         .fetch_all(&state.db)
@@ -485,6 +521,13 @@ pub async fn export_snapshot(
                 port: dr
                     .get::<Option<i64>, _>("port")
                     .and_then(|p| u16::try_from(p).ok()),
+                path: dr.get("path"),
+                strip_path: dr.get::<i64, _>("strip_path") != 0,
+                internal_path: dr.get("internal_path"),
+                container_port: dr
+                    .get::<Option<i64>, _>("container_port")
+                    .and_then(|p| u16::try_from(p).ok()),
+                service_name: dr.get("service_name"),
             })
             .collect();
 
@@ -513,10 +556,14 @@ pub async fn export_snapshot(
             name: r.get("name"),
             slug: r.get("slug"),
             source_kind,
+            build_type: rig_api::BuildType::parse(r.get::<String, _>("build_type").as_str())
+                .unwrap_or_default(),
             image: r.get("image"),
             git_url: r.get("git_url"),
             git_branch: r.get("git_branch"),
             dockerfile_path: r.get("dockerfile_path"),
+            compose_path: r.get("compose_path"),
+            compose_service: r.get("compose_service"),
             port: u16::try_from(r.get::<i64, _>("port")).unwrap_or(80),
             memory_mb: r
                 .get::<Option<i64>, _>("memory_mb")
@@ -531,6 +578,11 @@ pub async fn export_snapshot(
             command: r.get("command"),
             entrypoint: r.get("entrypoint"),
             extra_networks: r.get("extra_networks"),
+            service_kind: r.try_get("service_kind").ok(),
+            build_cmd: r.try_get("build_cmd").ok().flatten(),
+            start_cmd: r.try_get("start_cmd").ok().flatten(),
+            release_cmd: r.try_get("release_cmd").ok().flatten(),
+            static_config_json: r.try_get("static_config_json").ok().flatten(),
             volumes,
             domains,
             env,
@@ -1214,11 +1266,12 @@ pub async fn restore_snapshot(
             &a.webhook_secret
         })?;
         sqlx::query(
-            "INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, image,
-                               git_url, git_branch, dockerfile_path, port, memory_mb, cpu_millis,
+            "INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, build_type, image,
+                               git_url, git_branch, dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis,
                                health_path, status, webhook_secret, auto_deploy, command,
-                               entrypoint, extra_networks, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?)",
+                               entrypoint, extra_networks, service_kind, build_cmd, start_cmd, release_cmd,
+                               static_config_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&app_id)
         .bind(org_id)
@@ -1227,10 +1280,13 @@ pub async fn restore_snapshot(
         .bind(&a.name)
         .bind(&a.slug)
         .bind(a.source_kind.as_str())
+        .bind(a.build_type.as_str())
         .bind(&a.image)
         .bind(&a.git_url)
         .bind(&a.git_branch)
         .bind(&a.dockerfile_path)
+        .bind(&a.compose_path)
+        .bind(&a.compose_service)
         .bind(i64::from(a.port))
         .bind(a.memory_mb.map(i64::from))
         .bind(a.cpu_millis.map(i64::from))
@@ -1240,6 +1296,11 @@ pub async fn restore_snapshot(
         .bind(&a.command)
         .bind(&a.entrypoint)
         .bind(&a.extra_networks)
+        .bind(a.service_kind.as_deref().unwrap_or(if a.build_type == rig_api::BuildType::Spa { "static" } else { "server" }))
+        .bind(&a.build_cmd)
+        .bind(&a.start_cmd)
+        .bind(&a.release_cmd)
+        .bind(&a.static_config_json)
         .bind(&at)
         .bind(&at)
         .execute(&state.db)
@@ -1284,23 +1345,31 @@ pub async fn restore_snapshot(
         }
 
         for dom in &a.domains {
+            let path = if dom.path.trim().is_empty() {
+                "/".to_string()
+            } else {
+                dom.path.clone()
+            };
             let taken: Option<i64> = sqlx::query_scalar(
-                "SELECT 1 FROM domains WHERE host = ? COLLATE NOCASE AND ifnull(port, 0) = ifnull(?, 0)",
+                "SELECT 1 FROM domains WHERE host = ? COLLATE NOCASE AND ifnull(port, 0) = ifnull(?, 0) AND path = ?",
             )
             .bind(&dom.host)
             .bind(dom.port.map(i64::from))
+            .bind(&path)
             .fetch_optional(&state.db)
             .await?;
             if taken.is_some() {
                 warnings.push(format!(
-                    "Skipped domain `{}` for `{}` because it is already bound on this server",
-                    dom.host, a.name
+                    "Skipped domain `{}{}` for `{}` because it is already bound on this server",
+                    dom.host,
+                    if path == "/" { "" } else { path.as_str() },
+                    a.name
                 ));
                 continue;
             }
             sqlx::query(
-                "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, port, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, port, path, strip_path, internal_path, container_port, service_name, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(new_id())
             .bind(org_id)
@@ -1309,6 +1378,11 @@ pub async fn restore_snapshot(
             .bind(dom.tls_mode.as_str())
             .bind(dom.access.as_str())
             .bind(dom.port.map(i64::from))
+            .bind(&path)
+            .bind(i64::from(dom.strip_path))
+            .bind(&dom.internal_path)
+            .bind(dom.container_port.map(i64::from))
+            .bind(&dom.service_name)
             .bind(&at)
             .execute(&state.db)
             .await?;
@@ -1600,6 +1674,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(DummyRuntime),
             proxy: Arc::new(DummyProxy),
@@ -1607,6 +1682,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         }
     }
 

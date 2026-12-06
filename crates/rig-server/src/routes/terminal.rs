@@ -107,6 +107,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 struct Size {
     cols: Option<u16>,
     rows: Option<u16>,
+    /// Optional Docker Compose service name to shell into.
+    service: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -138,8 +140,8 @@ async fn open(
         check_origin(&state, &headers, Some(addr.ip()))?;
     }
 
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT a.name, d.container_id FROM apps a
+    let row: Option<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT a.name, d.container_id, a.build_type FROM apps a
            LEFT JOIN deployments d ON d.id = a.current_deployment_id
           WHERE a.id = ? AND a.org_id = ? AND a.status = 'running'",
     )
@@ -147,11 +149,42 @@ async fn open(
     .bind(&auth.org_id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((name, Some(container))) = row else {
+    let Some((name, primary_container, build_type)) = row else {
         // One answer for "no such app" and "not running" is enough here.
         return Err(ApiError::Conflict(
             "the app is not running, so there is nothing to open a shell in".into(),
         ));
+    };
+
+    let requested_service = size
+        .service
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let container = if let Some(svc) = requested_service {
+        if build_type != "compose" {
+            return Err(ApiError::validation(
+                "selecting a service is only supported for Docker Compose apps",
+            ));
+        }
+        crate::compose::validate_compose_service(svc)
+            .map_err(|e| ApiError::validation(e.to_string()))?;
+        crate::compose::resolve_service_container(&state, &id, svc)
+            .await
+            .map_err(ApiError::Internal)?
+            .ok_or_else(|| {
+                ApiError::Conflict(format!(
+                    "compose service `{svc}` is not running, so there is nothing to open a shell in"
+                ))
+            })?
+    } else {
+        let Some(c) = primary_container else {
+            return Err(ApiError::Conflict(
+                "the app is not running, so there is nothing to open a shell in".into(),
+            ));
+        };
+        c
     };
 
     let lease = TerminalLease::acquire(id.clone(), auth.user_id.clone())?;
@@ -162,7 +195,8 @@ async fn open(
         .await
         .map_err(ApiError::Internal)?;
     let snap = auth.snapshot();
-    auth.audit(&state, "app.terminal", Some(&name), None)
+    let audit_detail = requested_service.map(|svc| format!("service={svc}"));
+    auth.audit(&state, "app.terminal", Some(&name), audit_detail.as_deref())
         .await?;
 
     Ok(upgrade

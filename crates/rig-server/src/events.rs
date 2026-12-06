@@ -29,6 +29,7 @@ pub struct OrgEvent {
 pub struct EventBus {
     next_id: AtomicU64,
     tx: broadcast::Sender<OrgEvent>,
+    revocations: broadcast::Sender<String>,
     ring: Mutex<VecDeque<OrgEvent>>,
 }
 
@@ -41,11 +42,24 @@ impl Default for EventBus {
 impl EventBus {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(CHANNEL_CAPACITY);
+        let (revocations, _) = broadcast::channel(64);
         Self {
             next_id: AtomicU64::new(1),
             tx,
+            revocations,
             ring: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
         }
+    }
+
+    /// Broadcasts an immediate token revocation signal so active SSE streams
+    /// authenticated with `token_id` disconnect immediately instead of waiting
+    /// for the periodic auth re-check interval.
+    pub fn notify_token_revoked(&self, token_id: impl Into<String>) {
+        let _ = self.revocations.send(token_id.into());
+    }
+
+    pub fn subscribe_revocations(&self) -> broadcast::Receiver<String> {
+        self.revocations.subscribe()
     }
 
     pub fn publish(

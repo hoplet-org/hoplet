@@ -185,7 +185,7 @@ static TOKENS: LazyLock<Mutex<HashMap<String, (String, Instant)>>> =
 
 /// A read-only token for one repository, or `None` when the App is not
 /// installed on it (a public repository then clones without one).
-async fn repo_token(
+pub async fn repo_token(
     state: &AppState,
     org_id: &str,
     owner: &str,

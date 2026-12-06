@@ -5,28 +5,61 @@
 //! from what the dashboard shows. Caddy applies a load without dropping
 //! connections.
 
-use std::time::Duration;
-
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use rig_api::{Access, DashboardDomain, TlsMode};
+use rig_api::{Access, DashboardDomain, StaticRedirect, TlsMode};
 use serde_json::{Value, json};
 use sqlx::Row;
 
 use crate::{access, state::AppState};
 
-/// One hostname routed to one app container.
+/// Where Caddy routes traffic for one hostname.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RouteTarget {
+    /// Standard reverse proxy to a running container's loopback port (`127.0.0.1:<port>`).
+    Upstream(u16),
+    /// Reverse proxy to an explicit `host:port` dial address (e.g. Compose service loopback or bridge IP).
+    UpstreamAddr(String),
+    /// Static site served directly by Caddy (`0 MB` idle RAM, no container).
+    StaticSite {
+        root: PathBuf,
+        spa: bool,
+        headers: BTreeMap<String, BTreeMap<String, String>>,
+        redirects: Vec<StaticRedirect>,
+    },
+    /// Sleeping app routed to rig-server's single-flight wake activator (`/__rig/wake/<app_id>`).
+    WakeActivator {
+        app_id: String,
+        activator_port: u16,
+    },
+}
+
+/// One hostname (and optional path prefix) routed to an app container, compose service, static release, or wake activator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
     pub host: String,
     pub tls: TlsMode,
-    /// Loopback port of the app's live container.
+    /// Loopback port of the app's live container (used when `target` is `Upstream`).
     pub upstream_port: u16,
     pub access: Access,
     /// A listener port of its own; None uses the standard ports.
     pub port: Option<u16>,
+    /// URL path prefix (default `"/"`, e.g. `"/api"`).
+    pub path: String,
+    /// Strip the matched `path` prefix before forwarding to the upstream.
+    pub strip_path: bool,
+    /// Optional internal path prefix prepended when forwarding upstream.
+    pub internal_path: Option<String>,
+    /// Optional rich target (defaults to `Upstream(upstream_port)` when `None`).
+    pub target: Option<RouteTarget>,
+    /// True when this hostname belongs to an ephemeral preview (uses Caddy on-demand TLS).
+    pub on_demand_tls: bool,
 }
 
 #[async_trait]
@@ -58,6 +91,11 @@ pub struct CaddyOptions {
     /// Current dashboard access mode; when `Access::Local`, Caddy publishes no
     /// route for the Rig API/dashboard while keeping app domains intact.
     pub dashboard_access: Option<access::DashboardAccess>,
+    /// Loopback port Rig's API listens on for internal `/api/v1/internal/tls/ask`
+    /// and `/__rig/wake/{app_id}` callbacks.
+    pub internal_port: Option<u16>,
+    /// Optional loopback TCP address for Caddy JSON access logs (scale-to-zero idle tracker).
+    pub access_log_addr: Option<std::net::SocketAddr>,
 }
 
 pub struct CaddyProxy {
@@ -167,10 +205,26 @@ pub fn caddy_config_with_blocked(
                 upstream_port: port,
                 access: Access::Public,
                 port: None,
+                path: "/".into(),
+                strip_path: false,
+                internal_path: None,
+                target: None,
+                on_demand_tls: false,
             }),
             None => fallback = Some(port),
         }
     }
+    // Sort more specific (longer) paths BEFORE root `/` on the same host so Caddy
+    // evaluates e.g. `/api/v2` -> `/api` -> `/` in the right order.
+    all.sort_by(|a, b| {
+        let a_root = a.path.is_empty() || a.path == "/";
+        let b_root = b.path.is_empty() || b.path == "/";
+        a.host
+            .cmp(&b.host)
+            .then_with(|| a_root.cmp(&b_root))
+            .then_with(|| b.path.len().cmp(&a.path.len()))
+            .then_with(|| a.path.cmp(&b.path))
+    });
     let routes = all.as_slice();
     let mut servers: BTreeMap<String, (u16, bool, Vec<Value>)> = BTreeMap::new();
     for r in routes {
@@ -181,15 +235,17 @@ pub fn caddy_config_with_blocked(
             None => ("rig_http".to_owned(), opts.http_port),
         };
         let entry = servers.entry(name).or_insert((port, secure, Vec::new()));
-        let proxy = json!([{
-            "handler": "reverse_proxy",
-            "upstreams": [{ "dial": format!("127.0.0.1:{}", r.upstream_port) }],
-        }]);
+        let handle = build_route_handlers(r);
+        let path_patterns = path_matchers(&r.path);
         let ranges = access::ranges(r.access);
         if ranges.is_empty() {
+            let mut m = json!({ "host": [r.host] });
+            if let Some(pats) = &path_patterns {
+                m["path"] = json!(pats);
+            }
             entry.2.push(json!({
-                "match": [{ "host": [r.host] }],
-                "handle": proxy,
+                "match": [m],
+                "handle": handle,
                 "terminal": true,
             }));
         } else {
@@ -197,6 +253,9 @@ pub fn caddy_config_with_blocked(
                 "host": [r.host],
                 "remote_ip": { "ranges": ranges },
             });
+            if let Some(pats) = &path_patterns {
+                allow_match["path"] = json!(pats);
+            }
             // Container engine bridge subnets fall inside RFC1918 (172.16/12,
             // 10/8); exclude them so a compromised container cannot reach
             // LAN/tailnet-only apps on another project through host Caddy.
@@ -205,11 +264,15 @@ pub fn caddy_config_with_blocked(
             }
             entry.2.push(json!({
                 "match": [allow_match],
-                "handle": proxy,
+                "handle": handle,
                 "terminal": true,
             }));
+            let mut deny_match = json!({ "host": [r.host] });
+            if let Some(pats) = &path_patterns {
+                deny_match["path"] = json!(pats);
+            }
             entry.2.push(json!({
-                "match": [{ "host": [r.host] }],
+                "match": [deny_match],
                 "handle": [{
                     "handler": "static_response",
                     "status_code": 403,
@@ -250,6 +313,9 @@ pub fn caddy_config_with_blocked(
         .into_iter()
         .map(|(name, (port, secure, routes))| {
             let mut server = json!({ "listen": [format!(":{port}")], "routes": routes });
+            if opts.access_log_addr.is_some() {
+                server["logs"] = json!({ "default_logger_name": "rig_access" });
+            }
             // A plain server on a port other than the HTTP port would
             // otherwise be given certificates.
             if !secure && port != opts.http_port {
@@ -262,7 +328,7 @@ pub fn caddy_config_with_blocked(
     let hosts = |mode: TlsMode| -> Vec<&str> {
         let mut h: Vec<&str> = routes
             .iter()
-            .filter(|r| r.tls == mode)
+            .filter(|r| r.tls == mode && !r.on_demand_tls)
             .map(|r| r.host.as_str())
             .collect();
         h.sort_unstable();
@@ -281,6 +347,17 @@ pub fn caddy_config_with_blocked(
             "get_certificate": [{ "via": "tailscale" }],
         }));
     }
+    let on_demand_hosts: Vec<&str> = routes
+        .iter()
+        .filter(|r| r.on_demand_tls && r.tls == TlsMode::Auto)
+        .map(|r| r.host.as_str())
+        .collect();
+    if !on_demand_hosts.is_empty() {
+        policies.push(json!({
+            "subjects": on_demand_hosts,
+            "on_demand": true,
+        }));
+    }
 
     let mut apps = serde_json::Map::new();
     apps.insert(
@@ -288,10 +365,18 @@ pub fn caddy_config_with_blocked(
         json!({ "http_port": opts.http_port, "https_port": opts.https_port, "servers": servers }),
     );
     if !policies.is_empty() {
-        apps.insert(
-            "tls".into(),
-            json!({ "automation": { "policies": policies } }),
-        );
+        let mut automation = json!({ "policies": policies });
+        if !on_demand_hosts.is_empty()
+            && let Some(ask_port) = opts.internal_port.or(opts.dashboard_port)
+        {
+            automation["on_demand"] = json!({
+                "permission": {
+                    "module": "http",
+                    "endpoint": format!("http://127.0.0.1:{ask_port}/api/v1/internal/tls/ask"),
+                }
+            });
+        }
+        apps.insert("tls".into(), json!({ "automation": automation }));
     }
 
     // Loading a config replaces the admin settings too, so restate the
@@ -301,7 +386,175 @@ pub fn caddy_config_with_blocked(
         opts.admin.host_str().unwrap_or("127.0.0.1"),
         opts.admin.port_or_known_default().unwrap_or(2019)
     );
-    json!({ "admin": { "listen": admin_listen }, "apps": apps })
+    let mut root = json!({ "admin": { "listen": admin_listen }, "apps": apps });
+    if let Some(addr) = opts.access_log_addr {
+        root["logging"] = json!({
+            "logs": {
+                "rig_access": {
+                    "writer": {
+                        "output": "net",
+                        "address": format!("tcp/{addr}"),
+                        "soft_start": true,
+                    },
+                    "encoder": { "format": "json" },
+                    "include": ["http.log.access"],
+                }
+            }
+        });
+    }
+    root
+}
+
+fn path_matchers(path: &str) -> Option<Vec<String>> {
+    let p = path.trim().trim_end_matches('/');
+    if p.is_empty() || p == "/" {
+        return None;
+    }
+    Some(vec![p.to_string(), format!("{p}/*")])
+}
+
+fn prepend_path_rewrites(r: &Route, mut handlers: Vec<Value>) -> Value {
+    let mut prefix_handlers = Vec::new();
+    let p = r.path.trim().trim_end_matches('/');
+    if r.strip_path && !p.is_empty() && p != "/" {
+        prefix_handlers.push(json!({
+            "handler": "rewrite",
+            "strip_path_prefix": p,
+        }));
+    }
+    if let Some(internal) = r
+        .internal_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "/")
+    {
+        let clean = internal.trim_end_matches('/');
+        prefix_handlers.push(json!({
+            "handler": "rewrite",
+            "uri": format!("{clean}{{http.request.uri}}"),
+        }));
+    }
+    prefix_handlers.append(&mut handlers);
+    Value::Array(prefix_handlers)
+}
+
+fn build_route_handlers(r: &Route) -> Value {
+    match r.target.as_ref() {
+        Some(RouteTarget::StaticSite {
+            root,
+            spa,
+            headers,
+            redirects,
+        }) => {
+            let root_str = root.display().to_string();
+            let mut subroutes: Vec<Value> = Vec::new();
+            for redir in redirects {
+                subroutes.push(json!({
+                    "match": [{ "path": [redir.from] }],
+                    "handle": [{
+                        "handler": "static_response",
+                        "status_code": redir.status,
+                        "headers": { "Location": [redir.to] },
+                    }],
+                    "terminal": true,
+                }));
+            }
+            // Immutable caching for hashed bundles.
+            subroutes.push(json!({
+                "match": [{ "path": ["/assets/*", "/_next/static/*"] }],
+                "handle": [{
+                    "handler": "headers",
+                    "response": { "set": { "Cache-Control": ["public, max-age=31536000, immutable"] } }
+                }],
+            }));
+            // No-cache for HTML documents.
+            subroutes.push(json!({
+                "match": [{ "path": ["*.html", "/"] }],
+                "handle": [{
+                    "handler": "headers",
+                    "response": { "set": { "Cache-Control": ["no-cache"] } }
+                }],
+            }));
+            // Custom user headers from rig.toml.
+            for (path_pat, hmap) in headers {
+                let mut set_map = serde_json::Map::new();
+                for (k, v) in hmap {
+                    set_map.insert(k.clone(), json!([v]));
+                }
+                subroutes.push(json!({
+                    "match": [{ "path": [path_pat] }],
+                    "handle": [{
+                        "handler": "headers",
+                        "response": { "set": set_map }
+                    }],
+                }));
+            }
+            if *spa {
+                subroutes.push(json!({
+                    "match": [{
+                        "file": {
+                            "root": root_str,
+                            "try_files": ["{http.request.uri.path}", "{http.request.uri.path}/", "/index.html"]
+                        }
+                    }],
+                    "handle": [{
+                        "handler": "rewrite",
+                        "uri": "{http.matchers.file.relative}"
+                    }],
+                }));
+            }
+            subroutes.push(json!({
+                "handle": [{
+                    "handler": "file_server",
+                    "root": root_str,
+                    "precompressed": { "zstd": {}, "br": {}, "gzip": {} }
+                }]
+            }));
+            prepend_path_rewrites(
+                r,
+                vec![json!({
+                    "handler": "subroute",
+                    "routes": subroutes,
+                })],
+            )
+        }
+        Some(RouteTarget::WakeActivator {
+            app_id,
+            activator_port,
+        }) => {
+            json!([
+                {
+                    "handler": "rewrite",
+                    "uri": format!("/__rig/wake/{app_id}{{http.request.uri}}"),
+                },
+                {
+                    "handler": "reverse_proxy",
+                    "upstreams": [{ "dial": format!("127.0.0.1:{activator_port}") }],
+                }
+            ])
+        }
+        Some(RouteTarget::UpstreamAddr(addr)) => prepend_path_rewrites(
+            r,
+            vec![json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": addr }],
+            })],
+        ),
+        Some(RouteTarget::Upstream(p)) => prepend_path_rewrites(
+            r,
+            vec![json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": format!("127.0.0.1:{p}") }],
+            })],
+        ),
+        None => prepend_path_rewrites(
+            r,
+            vec![json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": format!("127.0.0.1:{}", r.upstream_port) }],
+            })],
+        ),
+    }
 }
 
 /// The dashboard's own hostname, if the owner has set one.
@@ -356,34 +609,186 @@ pub fn parse_tls(s: &str) -> TlsMode {
 /// Rebuild the proxy's routes from the database and load them.
 pub async fn sync(state: &AppState) -> Result<()> {
     let rows = sqlx::query(
-        "SELECT d.host, d.tls_mode, d.access, d.port, dep.host_port
+        "SELECT d.host, d.tls_mode, d.access, d.port, d.path, d.strip_path, d.internal_path,
+                d.container_port, d.service_name,
+                a.id AS app_id, a.build_type, a.port AS app_port, a.service_kind, a.sleeping,
+                a.static_root, a.static_config_json, a.parent_app_id,
+                dep.container_id, dep.host_port
            FROM domains d
            JOIN apps a ON a.id = d.app_id
-           JOIN deployments dep ON dep.id = a.current_deployment_id
-          WHERE a.status = 'running' AND dep.host_port IS NOT NULL
-          ORDER BY d.host",
+           LEFT JOIN deployments dep ON dep.id = a.current_deployment_id
+          WHERE a.status = 'running'
+          ORDER BY d.host, d.path",
     )
     .fetch_all(&state.db)
     .await
     .context("reading routes")?;
-    let routes: Vec<Route> = rows
-        .iter()
-        .filter_map(|r| {
-            let tls = parse_tls(r.get::<String, _>("tls_mode").as_str());
-            let upstream_port = u16::try_from(r.get::<i64, _>("host_port")).ok()?;
-            let port = match r.get::<Option<i64>, _>("port") {
-                Some(p) => Some(u16::try_from(p).ok()?),
-                None => None,
+
+    let mut host_map = HashMap::new();
+    let mut routes: Vec<Route> = Vec::new();
+    for r in &rows {
+        let host: String = r.get("host");
+        let app_id: String = r.get("app_id");
+        let tls = parse_tls(r.get::<String, _>("tls_mode").as_str());
+        let access = access::parse(r.get("access"));
+        let port = match r.get::<Option<i64>, _>("port") {
+            Some(p) => Some(match u16::try_from(p) {
+                Ok(v) => v,
+                Err(_) => continue,
+            }),
+            None => None,
+        };
+        let path: String = r.try_get("path").unwrap_or_else(|_| "/".into());
+        let strip_path = r.try_get::<i64, _>("strip_path").unwrap_or(0) != 0;
+        let internal_path: Option<String> = r.try_get("internal_path").ok().flatten();
+        let domain_cport = r
+            .try_get::<Option<i64>, _>("container_port")
+            .ok()
+            .flatten()
+            .and_then(|p| u16::try_from(p).ok())
+            .filter(|&p| p > 0);
+        let service_name: Option<String> = r
+            .try_get::<Option<String>, _>("service_name")
+            .ok()
+            .flatten()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let app_port = u16::try_from(r.get::<i64, _>("app_port")).unwrap_or(80);
+        let service_kind: String = r.get("service_kind");
+        let sleeping = r.get::<i64, _>("sleeping") != 0;
+        let is_preview = r.get::<Option<String>, _>("parent_app_id").is_some();
+
+        host_map.insert(host.to_ascii_lowercase(), app_id.clone());
+
+        if service_kind == "static" {
+            let Some(root) = r.get::<Option<String>, _>("static_root") else {
+                continue;
             };
-            Some(Route {
-                host: r.get("host"),
+            let cfg: rig_api::StaticSiteSpec = r
+                .get::<Option<String>, _>("static_config_json")
+                .and_then(|j| serde_json::from_str(&j).ok())
+                .unwrap_or_default();
+            routes.push(Route {
+                host,
                 tls,
-                upstream_port,
-                access: access::parse(r.get("access")),
+                upstream_port: 0,
+                access,
                 port,
-            })
-        })
-        .collect();
+                path,
+                strip_path,
+                internal_path,
+                target: Some(RouteTarget::StaticSite {
+                    root: PathBuf::from(root),
+                    spa: cfg.spa,
+                    headers: cfg.headers,
+                    redirects: cfg.redirects,
+                }),
+                on_demand_tls: is_preview,
+            });
+            continue;
+        }
+
+        if sleeping {
+            routes.push(Route {
+                host,
+                tls,
+                upstream_port: state.config.listen_port,
+                access,
+                port,
+                path,
+                strip_path,
+                internal_path,
+                target: Some(RouteTarget::WakeActivator {
+                    app_id,
+                    activator_port: state.config.listen_port,
+                }),
+                on_demand_tls: is_preview,
+            });
+            continue;
+        }
+
+        // Multi-service Compose routing or explicit per-domain target container port.
+        let custom_target = service_name.is_some()
+            || domain_cport.is_some_and(|cp| cp != app_port);
+        if custom_target {
+            let target_port = domain_cport.unwrap_or(app_port);
+            let target_cid = if let Some(svc) = service_name.as_deref() {
+                crate::compose::resolve_service_container(state, &app_id, svc)
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                r.get::<Option<String>, _>("container_id")
+            };
+            if let Some(cid) = target_cid {
+                if let Ok(Some(hp)) = state.runtime.published_port(&cid, target_port).await {
+                    routes.push(Route {
+                        host,
+                        tls,
+                        upstream_port: hp,
+                        access,
+                        port,
+                        path,
+                        strip_path,
+                        internal_path,
+                        target: Some(RouteTarget::Upstream(hp)),
+                        on_demand_tls: is_preview,
+                    });
+                    continue;
+                }
+                if let Ok(Some(ip)) = state.runtime.container_bridge_ip(&cid).await {
+                    routes.push(Route {
+                        host,
+                        tls,
+                        upstream_port: target_port,
+                        access,
+                        port,
+                        path,
+                        strip_path,
+                        internal_path,
+                        target: Some(RouteTarget::UpstreamAddr(format!("{ip}:{target_port}"))),
+                        on_demand_tls: is_preview,
+                    });
+                    continue;
+                }
+            }
+            if service_name.is_some() {
+                // Explicitly targeted compose service is not running right now.
+                continue;
+            }
+        }
+
+        let Some(hp) = r
+            .get::<Option<i64>, _>("host_port")
+            .and_then(|p| u16::try_from(p).ok())
+        else {
+            continue;
+        };
+        routes.push(Route {
+            host,
+            tls,
+            upstream_port: hp,
+            access,
+            port,
+            path,
+            strip_path,
+            internal_path,
+            target: Some(RouteTarget::Upstream(hp)),
+            on_demand_tls: is_preview,
+        });
+    }
+    state.idle.update_host_map(host_map);
+    if let Ok(db_access) = access::load(&state.db).await {
+        let prev = state.access.get();
+        if db_access != prev {
+            tracing::info!(
+                from = prev.as_str(),
+                to = db_access.as_str(),
+                "reloaded dashboard access mode from database"
+            );
+            state.access.set(db_access);
+        }
+    }
     let dashboard = dashboard_domain(&state.db)
         .await
         .context("reading the dashboard domain")?;
@@ -435,7 +840,31 @@ mod tests {
             https_port: 443,
             dashboard_port: None,
             dashboard_access: None,
+            internal_port: None,
+            access_log_addr: None,
         }
+    }
+
+    #[test]
+    fn access_log_addr_uses_loopback_tcp_with_soft_start() {
+        let addr: std::net::SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        let o = CaddyOptions {
+            access_log_addr: Some(addr),
+            ..opts()
+        };
+        let c = caddy_config(&o, &[r("app.example.com", TlsMode::Auto, 32001)], None);
+        assert_eq!(
+            c["logging"]["logs"]["rig_access"]["writer"]["address"],
+            json!("tcp/127.0.0.1:41234")
+        );
+        assert_eq!(
+            c["logging"]["logs"]["rig_access"]["writer"]["soft_start"],
+            json!(true)
+        );
+        assert_eq!(
+            c["apps"]["http"]["servers"]["rig_https"]["logs"]["default_logger_name"],
+            json!("rig_access")
+        );
     }
 
     #[test]
@@ -515,6 +944,11 @@ mod tests {
             upstream_port: port,
             access: Access::Public,
             port: None,
+            path: "/".into(),
+            strip_path: false,
+            internal_path: None,
+            target: None,
+            on_demand_tls: false,
         }
     }
 
@@ -609,5 +1043,39 @@ mod tests {
             https[0]["match"][0]["not"][0]["remote_ip"]["ranges"],
             json!(["172.18.0.0/16", "10.89.0.0/24"])
         );
+    }
+
+    #[test]
+    fn path_strip_and_specificity_ordering_for_compose_routes() {
+        let root_web = r("app.example.com", TlsMode::Auto, 20001);
+        let api_strip = Route {
+            path: "/api".into(),
+            strip_path: true,
+            target: Some(RouteTarget::UpstreamAddr("172.20.0.5:8080".into())),
+            ..r("app.example.com", TlsMode::Auto, 8080)
+        };
+        let api_v2 = Route {
+            path: "/api/v2".into(),
+            strip_path: true,
+            internal_path: Some("/v2".into()),
+            ..r("app.example.com", TlsMode::Auto, 20002)
+        };
+        let c = caddy_config(&opts(), &[root_web, api_strip, api_v2], None);
+        let https = c["apps"]["http"]["servers"]["rig_https"]["routes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(https.len(), 3);
+        // Most specific path first: /api/v2, then /api, then /
+        assert_eq!(https[0]["match"][0]["path"], json!(["/api/v2", "/api/v2/*"]));
+        assert_eq!(https[0]["handle"][0]["strip_path_prefix"], "/api/v2");
+        assert_eq!(https[0]["handle"][1]["uri"], "/v2{http.request.uri}");
+        assert_eq!(https[0]["handle"][2]["upstreams"][0]["dial"], "127.0.0.1:20002");
+
+        assert_eq!(https[1]["match"][0]["path"], json!(["/api", "/api/*"]));
+        assert_eq!(https[1]["handle"][0]["strip_path_prefix"], "/api");
+        assert_eq!(https[1]["handle"][1]["upstreams"][0]["dial"], "172.20.0.5:8080");
+
+        assert!(https[2]["match"][0].get("path").is_none());
+        assert_eq!(https[2]["handle"][0]["upstreams"][0]["dial"], "127.0.0.1:20001");
     }
 }

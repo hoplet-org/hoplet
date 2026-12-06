@@ -240,25 +240,26 @@ pub fn materialize_context(
                     .with_context(|| format!("creating parent directory for {}", entry.path))?;
             }
             // Hardlink when possible (zero-copy!), falling back to copy across filesystems.
+            let want_exec = (entry.mode & 0o111) != 0;
+            let mut needs_chmod = true;
             if fs::hard_link(&blob, &dest).is_err() {
                 fs::copy(&blob, &dest)
                     .with_context(|| format!("materializing {}", entry.path))?;
             } else {
                 // If hard-linked, avoid mutating mode bits on the shared cache blob;
-                // copy when executable bit differs from the cached file.
-                let want_exec = (entry.mode & 0o111) != 0;
+                // copy only when executable bit differs from the cached file.
                 let has_exec = (fs::metadata(&dest)?.permissions().mode() & 0o111) != 0;
                 if want_exec != has_exec {
                     fs::remove_file(&dest)?;
                     fs::copy(&blob, &dest)?;
+                } else {
+                    needs_chmod = false;
                 }
             }
-            let mode = if (entry.mode & 0o111) != 0 {
-                0o755
-            } else {
-                0o644
-            };
-            let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(mode));
+            if needs_chmod {
+                let mode = if want_exec { 0o755 } else { 0o644 };
+                let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(mode));
+            }
         }
         Ok(())
     })();
@@ -270,58 +271,246 @@ pub fn materialize_context(
     Ok(root)
 }
 
-/// Reassembles a Docker/OCI image tarball from content-addressed blob entries
-/// and loads it into the container engine.
+/// Buffered `std::io::Write` adapter that streams chunks into a bounded async channel,
+/// letting `tar::Builder` stream directly into `docker load` with zero temp tar file on disk.
+struct ChannelWriter {
+    tx: tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>,
+    buf: Vec<u8>,
+}
+
+impl ChannelWriter {
+    const CHUNK_SIZE: usize = 256 * 1024;
+
+    fn new(tx: tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>) -> Self {
+        Self {
+            tx,
+            buf: Vec::with_capacity(Self::CHUNK_SIZE),
+        }
+    }
+
+    fn flush_buf(&mut self) -> std::io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let chunk = std::mem::replace(&mut self.buf, Vec::with_capacity(Self::CHUNK_SIZE));
+        self.tx
+            .blocking_send(Ok(bytes::Bytes::from(chunk)))
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "image load stream closed"))
+    }
+}
+
+impl Write for ChannelWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        if self.buf.len() >= Self::CHUNK_SIZE {
+            self.flush_buf()?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.flush_buf()
+    }
+}
+
+/// Streams a reassembled Docker/OCI image tarball from content-addressed blob entries
+/// directly into the container engine without writing an intermediate temp tarball to disk.
+/// Returns any `RepoTags` declared inside `manifest.json` so callers can match
+/// engine-normalized image tags (e.g. Podman's `localhost/` prefix).
 pub async fn load_reassembled_image(
     data_dir: &Path,
     runtime: &dyn Runtime,
     entries: &[ArchiveBlobEntry],
     log: &LogSink,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     if entries.is_empty() {
         bail!("image archive has no entries");
     }
-    let data_dir_owned = data_dir.to_path_buf();
-    let entries_owned = entries.to_vec();
 
-    let tmp_tar = tokio::task::spawn_blocking(move || -> Result<tempfile::NamedTempFile> {
-        let work_dir = contexts_dir(&data_dir_owned);
-        fs::create_dir_all(&work_dir).context("creating image reassembly directory")?;
-        let tmp = tempfile::Builder::new()
-            .prefix("img-")
-            .suffix(".tar")
-            .tempfile_in(&work_dir)
-            .context("creating temp image tar")?;
-        let mut builder = tar::Builder::new(tmp);
-        for entry in &entries_owned {
-            let rel = validate_context_rel_path(&entry.archive_path)?;
-            let blob = blob_path(&data_dir_owned, &entry.sha256)?;
-            if !blob.is_file() {
-                bail!(
-                    "missing uploaded image layer/blob {} ({})",
-                    entry.sha256,
-                    entry.archive_path
-                );
-            }
-            let mut f = File::open(&blob)
-                .with_context(|| format!("opening blob {}", entry.sha256))?;
-            let meta = f.metadata()?;
-            let mut header = tar::Header::new_gnu();
-            header.set_size(meta.len());
-            header.set_mode(if entry.mode == 0 { 0o644 } else { entry.mode & 0o777 });
-            header.set_cksum();
-            builder
-                .append_data(&mut header, &rel, &mut f)
-                .with_context(|| format!("appending {} to image archive", entry.archive_path))?;
+    // Validate every entry and verify all blobs exist up front before opening the engine stream.
+    let mut resolved: Vec<(PathBuf, PathBuf, u32)> = Vec::with_capacity(entries.len());
+    let mut manifest_tags: Vec<String> = Vec::new();
+    for entry in entries {
+        let rel = validate_context_rel_path(&entry.archive_path)?;
+        let blob = blob_path(data_dir, &entry.sha256)?;
+        if !blob.is_file() {
+            bail!(
+                "missing uploaded image layer/blob {} ({})",
+                entry.sha256,
+                entry.archive_path
+            );
         }
-        let mut tmp = builder.into_inner().context("finalizing image archive")?;
-        tmp.flush()?;
-        Ok(tmp)
-    })
-    .await
-    .context("reassembling image tar")??;
+        if rel == Path::new("manifest.json")
+            && let Ok(bytes) = fs::read(&blob)
+        {
+            manifest_tags.extend(extract_manifest_repo_tags(&bytes));
+        }
+        let mode = if entry.mode == 0 {
+            0o644
+        } else {
+            entry.mode & 0o777
+        };
+        resolved.push((rel, blob, mode));
+    }
 
-    runtime.load_image(tmp_tar.path(), log).await
+    log.line("build", "Streaming reassembled image into container engine")
+        .await;
+    let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<bytes::Bytes>>(16);
+    let reader = tokio_util::io::StreamReader::new(tokio_stream::wrappers::ReceiverStream::new(rx));
+
+    let producer = tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut writer = ChannelWriter::new(tx);
+        {
+            let mut builder = tar::Builder::new(&mut writer);
+            for (rel, blob, mode) in &resolved {
+                let mut f =
+                    File::open(blob).with_context(|| format!("opening blob {}", blob.display()))?;
+                let meta = f.metadata()?;
+                let mut header = tar::Header::new_gnu();
+                header.set_size(meta.len());
+                header.set_mode(*mode);
+                header.set_cksum();
+                builder
+                    .append_data(&mut header, rel, &mut f)
+                    .with_context(|| format!("streaming {} into image archive", rel.display()))?;
+            }
+            builder.finish().context("finalizing image archive")?;
+        }
+        writer.flush().context("flushing image archive stream")?;
+        Ok(())
+    });
+
+    let load_res = runtime.load_image_stream(Box::pin(reader), log).await;
+    let prod_res = producer.await.context("joining image archive producer")?;
+    load_res?;
+    prod_res?;
+    Ok(manifest_tags)
+}
+
+/// Parses `RepoTags` from a Docker/OCI `manifest.json` file.
+pub fn extract_manifest_repo_tags(manifest_json: &[u8]) -> Vec<String> {
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_slice::<serde_json::Value>(manifest_json) else {
+        return Vec::new();
+    };
+    let mut tags = Vec::new();
+    for item in items {
+        if let Some(arr) = item.get("RepoTags").and_then(|v| v.as_array()) {
+            for t in arr {
+                if let Some(s) = t.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    tags.push(s.to_owned());
+                }
+            }
+        }
+    }
+    tags
+}
+
+/// Maximum upload blob cache size before stale blobs are evicted (4 GiB).
+const MAX_BLOB_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Minimum age before a cached blob may be evicted during cache pruning (7 days).
+const MIN_BLOB_EVICT_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Maximum age of abandoned staged source contexts before cleanup (24 hours).
+const MAX_STAGED_CONTEXT_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Cleans leftover temp files, abandoned staged contexts, and evicts oldest stale blobs
+/// when the upload blob cache exceeds [`MAX_BLOB_CACHE_BYTES`].
+pub fn prune_blob_cache(data_dir: &Path) {
+    let now = std::time::SystemTime::now();
+
+    // Prune abandoned staged source/binary directories older than 24 hours.
+    let ctx_root = contexts_dir(data_dir);
+    if let Ok(entries) = fs::read_dir(&ctx_root) {
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let name_str = name.to_string_lossy();
+            if !(name_str.starts_with("ctx-")
+                || name_str.starts_with("bin-ctx-")
+                || name_str.starts_with("bin-img-"))
+            {
+                continue;
+            }
+            if let Ok(m) = e.metadata()
+                && m.modified()
+                    .ok()
+                    .and_then(|t| now.duration_since(t).ok())
+                    .is_some_and(|age| age > MAX_STAGED_CONTEXT_AGE)
+            {
+                if m.is_dir() {
+                    let _ = fs::remove_dir_all(e.path());
+                } else {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+
+    let root = blobs_dir(data_dir);
+    if !root.is_dir() {
+        return;
+    }
+    // Remove abandoned temp files older than 2 hours in `.tmp` / `.incoming`.
+    for tmp_name in [".tmp", ".incoming"] {
+        let dir = root.join(tmp_name);
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                if let Ok(m) = e.metadata()
+                    && m.is_file()
+                    && m.modified()
+                        .ok()
+                        .and_then(|t| now.duration_since(t).ok())
+                        .is_some_and(|age| age > std::time::Duration::from_secs(2 * 3600))
+                {
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+    let Ok(shards) = fs::read_dir(&root) else {
+        return;
+    };
+    for shard in shards.flatten() {
+        let name = shard.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with('.') {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(shard.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                let size = meta.len();
+                total_bytes = total_bytes.saturating_add(size);
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                files.push((mtime, size, entry.path()));
+            }
+        }
+    }
+    if total_bytes <= MAX_BLOB_CACHE_BYTES {
+        return;
+    }
+    // Evict oldest blobs first until under budget, keeping recently uploaded blobs.
+    files.sort_by_key(|(mtime, _, _)| *mtime);
+    for (mtime, size, path) in files {
+        if total_bytes <= MAX_BLOB_CACHE_BYTES {
+            break;
+        }
+        let old_enough = now
+            .duration_since(mtime)
+            .is_ok_and(|age| age >= MIN_BLOB_EVICT_AGE);
+        if !old_enough {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total_bytes = total_bytes.saturating_sub(size);
+        }
+    }
 }
 
 // ------------------------------------------------ Direct Linux Binary Wrapping
@@ -333,6 +522,55 @@ pub struct ElfInfo {
     pub arch: &'static str,
     /// True when the ELF has no `PT_INTERP` program header (statically linked, e.g. musl).
     pub is_static: bool,
+}
+
+/// Returns the OCI CPU architecture name for the host running `rig-server`.
+pub fn server_oci_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        "arm" => "arm",
+        "riscv64" => "riscv64",
+        other => other,
+    }
+}
+
+/// Returns an actionable cross-compilation hint for `target_arch`.
+pub fn cross_compile_hint(target_arch: &str) -> &'static str {
+    match target_arch {
+        "amd64" => "Recompile with `GOOS=linux GOARCH=amd64 go build` or `cargo build --release --target x86_64-unknown-linux-musl`",
+        "arm64" => "Recompile with `GOOS=linux GOARCH=arm64 go build` or `cargo build --release --target aarch64-unknown-linux-musl`",
+        _ => "Recompile for the server's CPU architecture",
+    }
+}
+
+/// Rejects ELF binaries whose architecture does not match the server's OCI architecture.
+pub fn validate_elf_for_server(elf: &ElfInfo, server_arch: &str) -> Result<()> {
+    if elf.arch != server_arch {
+        bail!(
+            "linux/{} binary cannot run on this linux/{} server. {}",
+            elf.arch,
+            server_arch,
+            cross_compile_hint(server_arch)
+        );
+    }
+    Ok(())
+}
+
+/// Reads and validates an uploaded binary blob (existence, ELF header, and server arch).
+pub fn inspect_binary_blob(data_dir: &Path, blob_sha256: &str) -> Result<ElfInfo> {
+    let bin_blob = blob_path(data_dir, blob_sha256)?;
+    if !bin_blob.is_file() {
+        bail!("uploaded binary blob {blob_sha256} not found in server cache");
+    }
+    let mut f = File::open(&bin_blob)?;
+    let mut head = vec![0u8; 16 * 1024];
+    let n = f.read(&mut head)?;
+    head.truncate(n);
+    let elf = inspect_elf(&head)?;
+    validate_elf_for_server(&elf, server_oci_arch())?;
+    Ok(elf)
 }
 
 /// Validates ELF magic and extracts architecture + static/dynamic linkage from
@@ -518,14 +756,16 @@ pub async fn wrap_binary_into_image(
         bail!("uploaded binary blob {blob_sha256} not found in server cache");
     }
 
-    // Read ELF header + program headers (first 16 KiB is more than enough).
+    // Read ELF header + program headers (first 16 KiB is more than enough) and verify server arch.
     let bin_for_elf = bin_blob.clone();
     let elf = tokio::task::spawn_blocking(move || -> Result<ElfInfo> {
         let mut f = File::open(&bin_for_elf)?;
         let mut head = vec![0u8; 16 * 1024];
         let n = f.read(&mut head)?;
         head.truncate(n);
-        inspect_elf(&head)
+        let elf = inspect_elf(&head)?;
+        validate_elf_for_server(&elf, server_oci_arch())?;
+        Ok(elf)
     })
     .await
     .context("inspecting uploaded binary")??;
@@ -597,6 +837,7 @@ pub async fn wrap_binary_into_image(
                     (LABEL_MANAGED.to_string(), "true".to_string()),
                     (LABEL_APP.to_string(), app_id.to_string()),
                 ]),
+                build_args: Vec::new(),
             },
             log,
         )
@@ -756,5 +997,169 @@ mod tests {
         assert!(names.iter().any(|n| n == "manifest.json"));
         assert!(names.iter().any(|n| n.ends_with(".json") && n != "manifest.json"));
         assert!(names.iter().any(|n| n.ends_with("/layer.tar")));
+    }
+
+    #[tokio::test]
+    async fn load_reassembled_image_streams_valid_tar_without_temp_file() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::AsyncReadExt;
+
+        struct CaptureRuntime(Arc<Mutex<Vec<u8>>>);
+
+        #[async_trait::async_trait]
+        impl Runtime for CaptureRuntime {
+            async fn info(&self) -> Result<crate::runtime::EngineInfo> {
+                unimplemented!()
+            }
+            async fn pull(&self, _: &str, _: &LogSink) -> Result<()> {
+                unimplemented!()
+            }
+            async fn build(&self, _: crate::runtime::BuildSpec, _: &LogSink) -> Result<()> {
+                unimplemented!()
+            }
+            async fn build_plan(&self, _: crate::runtime::PlanSpec, _: &LogSink) -> Result<()> {
+                unimplemented!()
+            }
+            async fn load_image_stream(
+                &self,
+                mut reader: crate::runtime::ByteReader,
+                _: &LogSink,
+            ) -> Result<()> {
+                let mut buf = Vec::new();
+                reader.read_to_end(&mut buf).await?;
+                *self.0.lock().unwrap() = buf;
+                Ok(())
+            }
+            async fn run(&self, _: &crate::runtime::ContainerSpec) -> Result<crate::runtime::Started> {
+                unimplemented!()
+            }
+            async fn state(&self, _: &str) -> Result<crate::runtime::ContainerState> {
+                unimplemented!()
+            }
+            async fn health(&self, _: &str) -> Result<Option<crate::runtime::Health>> {
+                unimplemented!()
+            }
+            async fn start(&self, _: &str) -> Result<()> {
+                unimplemented!()
+            }
+            async fn stop(&self, _: &str, _: u32) -> Result<()> {
+                unimplemented!()
+            }
+            async fn remove(&self, _: &str) -> Result<()> {
+                unimplemented!()
+            }
+            fn logs_with(&self, _: &str, _: crate::runtime::LogOptions) -> crate::runtime::LogStream {
+                unimplemented!()
+            }
+            async fn list_by_label(&self, _: &str, _: &str) -> Result<Vec<String>> {
+                unimplemented!()
+            }
+            async fn remove_volume(&self, _: &str) -> Result<()> {
+                unimplemented!()
+            }
+            async fn remove_network(&self, _: &str) -> Result<()> {
+                unimplemented!()
+            }
+            async fn shell(&self, _: &str, _: u16, _: u16) -> Result<crate::runtime::Shell> {
+                unimplemented!()
+            }
+            async fn image_id(&self, _: &str) -> Result<Option<String>> {
+                unimplemented!()
+            }
+            async fn usage(&self, _: &str) -> Result<Option<crate::runtime::Usage>> {
+                unimplemented!()
+            }
+            async fn resize_shell(&self, _: &str, _: u16, _: u16) -> Result<()> {
+                unimplemented!()
+            }
+            async fn exec(
+                &self,
+                _: &str,
+                _: Vec<String>,
+                _: Vec<String>,
+                _: Option<crate::runtime::ByteReader>,
+                _: crate::runtime::ByteWriter,
+            ) -> Result<crate::runtime::ExecOutcome> {
+                unimplemented!()
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = b"[{\"Config\":\"cfg.json\",\"RepoTags\":[\"localhost/rig/demo:up-1\"]}]";
+        let layer = b"layer-tar-payload";
+        let h_manifest = hex::encode(Sha256::digest(manifest));
+        let h_layer = hex::encode(Sha256::digest(layer));
+        store_blob_from_reader(dir.path(), &h_manifest, manifest.as_slice(), false).unwrap();
+        store_blob_from_reader(dir.path(), &h_layer, layer.as_slice(), false).unwrap();
+
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let rt = CaptureRuntime(captured.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let log = LogSink::new(tx);
+
+        let manifest_tags = load_reassembled_image(
+            dir.path(),
+            &rt,
+            &[
+                ArchiveBlobEntry {
+                    archive_path: "manifest.json".into(),
+                    sha256: h_manifest,
+                    mode: 0o644,
+                },
+                ArchiveBlobEntry {
+                    archive_path: "blobs/layer.tar".into(),
+                    sha256: h_layer,
+                    mode: 0o644,
+                },
+            ],
+            &log,
+        )
+        .await
+        .unwrap();
+        assert_eq!(manifest_tags, vec!["localhost/rig/demo:up-1".to_string()]);
+        drop(log);
+        drain.abort();
+
+        let raw_tar = captured.lock().unwrap().clone();
+        let mut archive = tar::Archive::new(raw_tar.as_slice());
+        let mut items = Vec::new();
+        for entry in archive.entries().unwrap() {
+            let mut e = entry.unwrap();
+            let path = e.path().unwrap().to_string_lossy().into_owned();
+            let mut data = Vec::new();
+            e.read_to_end(&mut data).unwrap();
+            items.push((path, data));
+        }
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0], ("manifest.json".into(), manifest.to_vec()));
+        assert_eq!(items[1], ("blobs/layer.tar".into(), layer.to_vec()));
+    }
+
+    #[test]
+    fn prune_blob_cache_keeps_recent_blobs_and_handles_empty_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        prune_blob_cache(dir.path()); // no-op when cache dir does not exist
+
+        let payload = b"fresh blob";
+        let digest = hex::encode(Sha256::digest(payload));
+        store_blob_from_reader(dir.path(), &digest, payload.as_slice(), false).unwrap();
+        prune_blob_cache(dir.path());
+        let (present, missing) = check_blobs(dir.path(), std::slice::from_ref(&digest)).unwrap();
+        assert_eq!(present, vec![digest]);
+        assert!(missing.is_empty());
+    }
+
+    #[test]
+    fn elf_arch_validation_rejects_mismatch_with_hint() {
+        let arm = ElfInfo {
+            arch: "arm64",
+            is_static: true,
+        };
+        assert!(validate_elf_for_server(&arm, "arm64").is_ok());
+        let err = validate_elf_for_server(&arm, "amd64").unwrap_err().to_string();
+        assert!(err.contains("linux/arm64"), "{err}");
+        assert!(err.contains("linux/amd64"), "{err}");
+        assert!(err.contains("GOARCH=amd64"), "{err}");
     }
 }

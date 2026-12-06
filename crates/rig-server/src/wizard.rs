@@ -452,14 +452,22 @@ async fn run_inner(args: &WizardArgs) -> Result<WizardOutcome> {
         }
     };
 
-    // Step 3: Dashboard address & HTTPS
-    let (domain, tls) = prompt_domain_and_tls(args, &ts_state, &server_ips).await?;
+    // Step 3 & 4: Dashboard address/HTTPS & access scope
+    let (mut domain, mut tls) = if args.access.as_deref() == Some("local") {
+        cliclack::log::step("Dashboard address: http://127.0.0.1:7460 (local-only mode)")?;
+        (String::new(), "off".to_string())
+    } else {
+        prompt_domain_and_tls(args, &ts_state, &server_ips).await?
+    };
 
-    // Step 4: Dashboard access scope
-    let access = prompt_access(args, &ts_state, &domain, &tls)?;
+    let access = prompt_access(args, &ts_state, &server_ips, &domain, &tls)?;
+    if access == AccessChoice::Local {
+        domain.clear();
+        tls = "off".to_string();
+    }
 
     // Build public URL & secure cookies flag
-    let (public_url, secure_cookies) = compute_public_url(&domain, &tls, &server_ips);
+    let (public_url, secure_cookies) = compute_public_url(&domain, &tls, access, &server_ips);
 
     let engine_note = match engine {
         EngineChoice::Podman => {
@@ -781,17 +789,19 @@ fn prompt_self_signed_host(server_ips: &ServerIps) -> Result<String> {
 fn prompt_access(
     args: &WizardArgs,
     ts_state: &TailscaleState,
+    server_ips: &ServerIps,
     domain: &str,
     tls: &str,
 ) -> Result<AccessChoice> {
+    let tunnel_addr = server_ips.best().unwrap_or("<server-ip>");
     if let Some(pre) = args.access.as_deref() {
         let choice = match pre {
             "public" => AccessChoice::Public,
             "lan" => AccessChoice::Lan,
             "local" => {
-                cliclack::log::warning(
-                    "The desktop app can reach this server only over an SSH tunnel (coming later) or from this machine.",
-                )?;
+                cliclack::log::warning(format!(
+                    "Local mode serves Rig on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
+                ))?;
                 AccessChoice::Local
             }
             "tailscale" => {
@@ -833,9 +843,9 @@ fn prompt_access(
             .initial_value(default_access)
             .interact()?;
         if picked == AccessChoice::Local {
-            cliclack::log::warning(
-                "The desktop app can reach this server only over an SSH tunnel (coming later) or from this machine.",
-            )?;
+            cliclack::log::warning(format!(
+                "Local mode serves Rig on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
+            ))?;
         }
         if picked == AccessChoice::Tailscale && !ts_state.is_connected() {
             match ts_state {
@@ -1048,7 +1058,15 @@ fn default_access_mode(tls: &str, domain: &str, tailscale_connected: bool) -> Ac
     }
 }
 
-fn compute_public_url(domain: &str, tls: &str, server_ips: &ServerIps) -> (String, bool) {
+fn compute_public_url(
+    domain: &str,
+    tls: &str,
+    access: AccessChoice,
+    server_ips: &ServerIps,
+) -> (String, bool) {
+    if access == AccessChoice::Local {
+        return ("http://127.0.0.1:7460".into(), false);
+    }
     let secure = tls != "off";
     if !domain.is_empty() {
         let scheme = if secure { "https" } else { "http" };
@@ -1330,5 +1348,18 @@ mod tests {
         assert!(out.contains("PLAN_ACCESS='public'\n"));
         assert!(out.contains("PLAN_PUBLIC_URL='https://rig.example.com'\n"));
         assert!(out.contains("PLAN_SECURE_COOKIES='true'\n"));
+
+        let ips = ServerIps {
+            public_ip: Some("203.0.113.10".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            compute_public_url("rig.example.com", "auto", AccessChoice::Local, &ips),
+            ("http://127.0.0.1:7460".into(), false)
+        );
+        assert_eq!(
+            compute_public_url("rig.example.com", "auto", AccessChoice::Public, &ips),
+            ("https://rig.example.com".into(), true)
+        );
     }
 }

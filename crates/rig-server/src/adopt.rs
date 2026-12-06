@@ -391,64 +391,7 @@ fn is_standard_runtime_env(key: &str) -> bool {
 
 /// Heuristic classifier identifying env vars that should be encrypted as secrets in Rig's vault.
 pub fn classify_secret_env(key: &str, value: &str) -> Option<&'static str> {
-    let upper = key.to_ascii_uppercase();
-    const SENSITIVE_PARTS: &[(&str, &str)] = &[
-        ("PASSWORD", "key contains PASSWORD"),
-        ("PASSWD", "key contains PASSWD"),
-        ("SECRET", "key contains SECRET"),
-        ("TOKEN", "key contains TOKEN"),
-        ("API_KEY", "key contains API_KEY"),
-        ("APIKEY", "key contains APIKEY"),
-        ("PRIVATE_KEY", "key contains PRIVATE_KEY"),
-        ("PRIV_KEY", "key contains PRIV_KEY"),
-        ("ACCESS_KEY", "key contains ACCESS_KEY"),
-        ("AUTH", "key contains AUTH"),
-        ("CREDENTIAL", "key contains CREDENTIAL"),
-        ("COOKIE_KEY", "key contains COOKIE_KEY"),
-        ("SIGNING_KEY", "key contains SIGNING_KEY"),
-        ("ENCRYPTION_KEY", "key contains ENCRYPTION_KEY"),
-        ("MASTER_KEY", "key contains MASTER_KEY"),
-        ("JWT", "key contains JWT"),
-        ("WEBHOOK", "key contains WEBHOOK"),
-        ("DATABASE_URL", "database connection string"),
-        ("REDIS_URL", "redis connection string"),
-        ("MONGO_URL", "database connection string"),
-        ("DSN", "key contains DSN"),
-        ("CONNECTION_STRING", "connection string"),
-        ("CLIENT_SECRET", "OAuth client secret"),
-        ("STRIPE", "payment key"),
-        ("OPENAI", "AI provider key"),
-        ("ANTHROPIC", "AI provider key"),
-        ("AWS_", "AWS credential"),
-    ];
-    for (needle, reason) in SENSITIVE_PARTS {
-        if upper.contains(needle) {
-            return Some(reason);
-        }
-    }
-    if upper.ends_with("_KEY") || upper.ends_with("_PASS") || upper.ends_with("_PWD") {
-        return Some("key name suggests a secret");
-    }
-    // Detect URLs containing embedded credentials (`scheme://user:pass@host`).
-    if let Some((_, rest)) = value.split_once("://")
-        && let Some((userinfo, _)) = rest.split_once('@')
-        && userinfo.contains(':')
-        && !userinfo.contains('/')
-    {
-        return Some("value contains URL credentials");
-    }
-    // Detect PEM private keys or common token prefixes.
-    if value.contains("-----BEGIN ")
-        || value.starts_with("sk-")
-        || value.starts_with("ghp_")
-        || value.starts_with("gho_")
-        || value.starts_with("glpat-")
-        || value.starts_with("xoxb-")
-        || value.starts_with("rig_")
-    {
-        return Some("value matches known secret format");
-    }
-    None
+    rig_config::classify_secret_env(key, value)
 }
 
 fn resolve_secret_set(
@@ -488,7 +431,7 @@ fn suggest_app_name(c: &DiscoveredContainer) -> String {
     }
 }
 
-/// Generate a preview of `rig.toml` for an adopted service.
+/// Generate a `rig.toml` v2 preview for an adopted service via `rig-config`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rig_toml(
     app_name: &str,
@@ -501,38 +444,45 @@ pub fn render_rig_toml(
     mounts: &[DiscoveredMount],
     domains: &[AddDomainRequest],
 ) -> String {
-    let mut out = String::new();
-    out.push_str(&format!("app = {:?}\n", app_name));
-    if let Some(proj) = project_name {
-        out.push_str(&format!("project = {:?}\n", proj));
-    }
-    out.push_str(&format!("image = {:?}\n", image));
-    out.push_str(&format!("port = {port}\n"));
-    if let Some(hp) = health_path {
-        out.push_str(&format!("health_path = {:?}\n", hp));
-    }
-    if let Some(mem) = memory_mb {
-        out.push_str(&format!("memory_mb = {mem}\n"));
-    }
-    if let Some(cpu) = cpu_millis {
-        out.push_str(&format!("cpu_millis = {cpu}\n"));
-    }
-    if !mounts.is_empty() {
-        out.push_str("volumes = [\n");
-        for m in mounts {
-            let suffix = if m.read_only { ":ro" } else { "" };
-            out.push_str(&format!("  {:?},\n", format!("{}:{}{suffix}", m.source, m.destination)));
-        }
-        out.push_str("]\n");
-    }
-    if !domains.is_empty() {
-        out.push_str("domains = [\n");
-        for d in domains {
-            out.push_str(&format!("  {:?},\n", d.host));
-        }
-        out.push_str("]\n");
-    }
-    out
+    let mut services = BTreeMap::new();
+    services.insert(
+        app_name.to_string(),
+        rig_api::ServiceSpec {
+            source: Some(rig_api::ServiceSourceSpec::Image {
+                image: image.to_string(),
+            }),
+            port: Some(port),
+            health: health_path.map(|p| rig_api::HealthSpec {
+                path: Some(p.to_string()),
+                grace_secs: None,
+            }),
+            memory: memory_mb.map(|mb| rig_api::MemorySpec {
+                high_bytes: None,
+                max_bytes: Some(rig_config::units::mb_to_bytes(mb)),
+            }),
+            cpu: cpu_millis.map(|m| f64::from(m) / 1000.0),
+            volumes: mounts
+                .iter()
+                .map(|m| {
+                    let suffix = if m.read_only { ":ro" } else { "" };
+                    format!("{}:{}{suffix}", m.source, m.destination)
+                })
+                .collect(),
+            domains: domains.iter().map(|d| d.host.clone()).collect(),
+            ..Default::default()
+        },
+    );
+    let spec = rig_api::ProjectSpec {
+        version: 2,
+        project: rig_api::ProjectMetaSpec {
+            name: project_name.unwrap_or(app_name).to_string(),
+            server: None,
+            node: None,
+        },
+        services,
+        ..Default::default()
+    };
+    rig_config::render_v2(&spec)
 }
 
 /// Generate Podman Quadlet `.container` and `.network` unit file previews.
@@ -684,6 +634,7 @@ pub async fn preview_adopt(
                 tls_mode: d.tls_mode,
                 access: Access::Public,
                 port: None,
+                ..Default::default()
             })
             .collect(),
     };
@@ -933,6 +884,7 @@ pub async fn execute_adopt(
                 tls_mode: d.tls_mode,
                 access: Access::Public,
                 port: None,
+                ..Default::default()
             })
             .collect(),
     };
@@ -1011,6 +963,7 @@ pub async fn execute_adopt(
         aliases: vec![slug.clone()],
         extra_networks: extra_networks.clone(),
         volumes: volume_mounts,
+        runtime_opts: None,
     };
 
     // ---- Cutover with automatic rollback
@@ -1278,6 +1231,7 @@ pub async fn execute_adopt(
             tls_mode: *t,
             access: *a,
             port: *p,
+            ..Default::default()
         })
         .collect();
     let env_preview: Vec<AdoptEnvPreview> = discovered

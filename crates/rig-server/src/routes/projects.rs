@@ -32,6 +32,7 @@ fn project_from_row(r: &sqlx::sqlite::SqliteRow) -> Project {
         slug: r.get("slug"),
         description: r.get("description"),
         app_count: u32::try_from(r.get::<i64, _>("app_count")).unwrap_or(0),
+        spec_revision: r.try_get("spec_revision").ok().flatten(),
         created_at: r.get("created_at"),
     }
 }
@@ -44,8 +45,8 @@ async fn list_projects(
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<Vec<Project>>> {
     let rows = sqlx::query(
-        "SELECT p.id, p.name, p.slug, p.description, p.created_at,
-                (SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id) AS app_count
+        "SELECT p.id, p.name, p.slug, p.description, p.spec_revision, p.created_at,
+                (SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id AND a.parent_app_id IS NULL) AS app_count
            FROM projects p WHERE p.org_id = ? ORDER BY p.name COLLATE NOCASE",
     )
     .bind(&auth.org_id)
@@ -75,6 +76,7 @@ async fn create_project(
         name,
         description: description.to_string(),
         app_count: 0,
+        spec_revision: Some(1),
         created_at: now(),
     };
     sqlx::query(
@@ -100,8 +102,8 @@ async fn create_project(
 
 async fn load_project(state: &AppState, org_id: &str, id: &str) -> ApiResult<Project> {
     sqlx::query(
-        "SELECT p.id, p.name, p.slug, p.description, p.created_at,
-                (SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id) AS app_count
+        "SELECT p.id, p.name, p.slug, p.description, p.spec_revision, p.created_at,
+                (SELECT COUNT(*) FROM apps a WHERE a.project_id = p.id AND a.parent_app_id IS NULL) AS app_count
            FROM projects p WHERE p.id = ? AND p.org_id = ?",
     )
     .bind(id)
@@ -275,21 +277,33 @@ async fn delete_project(
         .fetch_all(&state.db)
         .await?;
     // Containers go first: once the rows are gone nothing would remember them.
+    let mut removed_any = false;
     for app_id in &apps {
+        let _ = crate::compose::compose_down(&state, app_id, true).await;
         deploy::remove_app_containers(&state, app_id)
             .await
             .map_err(|e| {
+                let detail = if removed_any {
+                    "Some containers or volumes from earlier apps may already have been removed; the project record was kept so you can retry"
+                } else {
+                    "The project record was kept so you can retry"
+                };
                 ApiError::Unavailable(format!(
-                    "could not remove the project's containers ({e:#}). Nothing was deleted"
+                    "could not remove the project's containers ({e:#}). {detail}"
                 ))
             })?;
+        removed_any = true;
         deploy::remove_app_volumes(&state, app_id)
             .await
             .map_err(|e| {
                 ApiError::Unavailable(format!(
-                    "could not remove the project's volumes ({e:#}). Nothing was deleted"
+                    "could not remove the project's volumes ({e:#}). Some containers or earlier volumes may already have been removed; the project record was kept so you can retry"
                 ))
             })?;
+        let static_dir = crate::static_site::app_static_base(&state.config.data_dir, app_id);
+        if static_dir.exists() {
+            let _ = tokio::fs::remove_dir_all(&static_dir).await;
+        }
     }
     if let Some(target) = &move_to {
         for r in &db_rows {

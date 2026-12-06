@@ -52,6 +52,7 @@ async fn stream_events(
     let snap = auth.snapshot();
     let org_id = auth.org_id.clone();
     let mut rx_bus = state.events.subscribe();
+    let mut rx_revoked = state.events.subscribe_revocations();
     let backlog = last_event_id
         .map(|after| state.events.since(&org_id, after))
         .unwrap_or_default();
@@ -79,8 +80,25 @@ async fn stream_events(
 
         loop {
             tokio::select! {
+                rev = rx_revoked.recv() => {
+                    if let Ok(revoked_id) = rev
+                        && snap.token_id.as_deref() == Some(revoked_id.as_str())
+                    {
+                        let _ = tx
+                            .send(Ok(Event::default()
+                                .event("revoked")
+                                .data("{\"reason\":\"token_revoked\"}")))
+                            .await;
+                        break;
+                    }
+                }
                 _ = recheck.tick() => {
                     if !auth::verify_still_valid(&state, &snap, Role::Viewer).await {
+                        let _ = tx
+                            .send(Ok(Event::default()
+                                .event("revoked")
+                                .data("{\"reason\":\"auth_invalid\"}")))
+                            .await;
                         break;
                     }
                 }

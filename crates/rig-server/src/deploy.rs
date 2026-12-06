@@ -38,14 +38,29 @@ pub const LABEL_MANAGED: &str = "rig.managed";
 
 const DEPLOY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(90);
 /// How long the old container gets to finish in-flight requests.
 const STOP_GRACE_SECS: u32 = 10;
-/// Maximum concurrent deployments across different apps. Source builds still
-/// run one at a time via `build_lock` to protect RAM on small VPSes.
+/// Maximum concurrent deployments across different apps.
 const MAX_CONCURRENT_DEPLOYS: usize = 4;
 /// Number of most recent finished deployments per app whose raw build logs are kept.
 const RETAIN_LOG_DEPLOYMENTS_PER_APP: i64 = 30;
+
+/// Compute dynamic build concurrency: `max(1, floor(free_RAM / 1.5 GiB))`, capped at CPU count.
+fn auto_build_concurrency() -> usize {
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return 1;
+    };
+    sys.refresh_memory();
+    let free = sys.available_memory().max(sys.free_memory());
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let slot_bytes: u64 = 1536 * 1024 * 1024; // 1.5 GiB
+    let by_ram = usize::try_from(free / slot_bytes).unwrap_or(1).max(1);
+    by_ram.min(cpus).clamp(1, MAX_CONCURRENT_DEPLOYS)
+}
 
 /// Wakes the worker and per-deployment log followers.
 pub struct Deployer {
@@ -60,12 +75,15 @@ pub struct Deployer {
     shutdown: watch::Sender<bool>,
     /// Permits for concurrent deployments across different apps.
     slots: Arc<Semaphore>,
-    /// Single-permit lock protecting heavy Git/Railpack source builds.
+    /// Dynamic RAM-bounded lock protecting heavy Git/Railpack source builds.
     build_lock: Arc<Semaphore>,
+    /// Count of builds currently waiting for a build permit (for queue position logs).
+    build_waiting: std::sync::atomic::AtomicUsize,
 }
 
 impl Deployer {
     pub fn new() -> Result<Self> {
+        let concurrency = auto_build_concurrency();
         Ok(Self {
             queued: Notify::new(),
             activity: std::sync::Mutex::new(HashMap::new()),
@@ -77,7 +95,8 @@ impl Deployer {
             cancels: std::sync::Mutex::new(HashMap::new()),
             shutdown: watch::channel(false).0,
             slots: Arc::new(Semaphore::new(MAX_CONCURRENT_DEPLOYS)),
-            build_lock: Arc::new(Semaphore::new(1)),
+            build_lock: Arc::new(Semaphore::new(concurrency)),
+            build_waiting: std::sync::atomic::AtomicUsize::new(0),
         })
     }
 
@@ -160,11 +179,15 @@ pub struct NewDeployment<'a> {
     pub commit_msg: Option<&'a str>,
 }
 
-/// Queue a deployment and wake the worker. Returns the deployment id.
-/// Fails with a unique constraint error (mapped to 409 Conflict) if an active
-/// deployment already exists for `d.app_id`.
-pub async fn enqueue(state: &AppState, d: NewDeployment<'_>) -> Result<String, sqlx::Error> {
+/// Queue a deployment (optionally seeding initial pre-enqueue logs such as
+/// synchronous image load / binary wrap output) and wake the worker.
+pub async fn enqueue_with_logs(
+    state: &AppState,
+    d: NewDeployment<'_>,
+    initial_logs: &[(&str, &str)],
+) -> Result<String, sqlx::Error> {
     let id = new_id();
+    let ts = now();
     sqlx::query(
         "INSERT INTO deployments (id, org_id, app_id, status, trigger, image_ref, image_id, source_dir, commit_msg, created_by, created_at)
          VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
@@ -178,12 +201,36 @@ pub async fn enqueue(state: &AppState, d: NewDeployment<'_>) -> Result<String, s
     .bind(d.source_dir)
     .bind(d.commit_msg)
     .bind(d.created_by)
-    .bind(now())
+    .bind(&ts)
     .execute(&state.db)
     .await?;
+
+    if !initial_logs.is_empty() {
+        let mut qb: QueryBuilder<sqlx::Sqlite> = QueryBuilder::new(
+            "INSERT INTO deployment_logs (deployment_id, seq, ts, stream, line) ",
+        );
+        qb.push_values(initial_logs.iter().enumerate(), |mut b, (idx, (stream, line))| {
+            b.push_bind(&id)
+                .push_bind((idx + 1) as i64)
+                .push_bind(&ts)
+                .push_bind(*stream)
+                .push_bind(*line);
+        });
+        if let Err(e) = qb.build().execute(&state.db).await {
+            tracing::error!(error = %e, "seeding initial deployment logs");
+        }
+    }
+
     state.deploys.queued.notify_one();
     state.deploys.touch_deployment(&id);
     Ok(id)
+}
+
+/// Queue a deployment and wake the worker. Returns the deployment id.
+/// Fails with a unique constraint error (mapped to 409 Conflict) if an active
+/// deployment already exists for `d.app_id`.
+pub async fn enqueue(state: &AppState, d: NewDeployment<'_>) -> Result<String, sqlx::Error> {
+    enqueue_with_logs(state, d, &[]).await
 }
 
 /// Whether `e` is a SQLite unique-constraint violation from the active-deployment index.
@@ -196,7 +243,7 @@ pub fn is_active_deploy_conflict(e: &sqlx::Error) -> bool {
 /// containers that were paused for a volume swap.
 pub async fn recover(state: &AppState) {
     let interrupted_rows = sqlx::query(
-        "SELECT id, app_id FROM deployments WHERE status IN ('building', 'deploying')",
+        "SELECT id, app_id, source_dir FROM deployments WHERE status IN ('building', 'deploying')",
     )
     .fetch_all(&state.db)
     .await
@@ -208,6 +255,9 @@ pub async fn recover(state: &AppState) {
             for cid in cids {
                 let _ = state.runtime.remove(&cid).await;
             }
+        }
+        if let Some(sd) = r.get::<Option<String>, _>("source_dir") {
+            let _ = tokio::fs::remove_dir_all(&sd).await;
         }
     }
 
@@ -361,26 +411,42 @@ pub async fn worker(state: AppState) {
 
 struct AppRow {
     id: String,
+    name: String,
     slug: String,
     source_kind: String,
+    build_type: rig_api::BuildType,
     image: Option<String>,
     git_url: Option<String>,
     git_branch: Option<String>,
     dockerfile_path: String,
+    compose_path: String,
+    compose_service: Option<String>,
     port: u16,
     memory_mb: Option<u32>,
+    memory_high_mb: Option<u32>,
     cpu_millis: Option<u32>,
     health_path: Option<String>,
+    health_grace_secs: Option<u32>,
     current_deployment_id: Option<String>,
     project_id: String,
     org_id: String,
     command: Option<Vec<String>>,
     entrypoint: Option<Vec<String>>,
     extra_networks: Vec<String>,
+    framework: Option<String>,
+    service_kind: String,
+    build_cmd: Option<String>,
+    start_cmd: Option<String>,
+    release_cmd: Option<String>,
+    from_service: Option<String>,
+    static_config: Option<rig_api::StaticSiteSpec>,
+    build_env: Vec<(String, String)>,
+    runtime_opts: Option<rig_api::RuntimeOptionsSpec>,
 }
 
 /// An image or staged source fixed when the deployment was queued.
 struct Preset {
+    commit_msg: Option<String>,
     image_ref: Option<String>,
     image_id: Option<String>,
     source_dir: Option<String>,
@@ -395,10 +461,13 @@ fn parse_json_vec(raw: Option<String>) -> Option<Vec<String>> {
 
 async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Preset)> {
     let r = sqlx::query(
-        "SELECT a.id, a.slug, a.source_kind, a.image, a.git_url, a.git_branch, a.dockerfile_path,
-                a.port, a.memory_mb, a.cpu_millis, a.health_path, a.current_deployment_id,
-                a.project_id, a.org_id, a.command, a.entrypoint, a.extra_networks,
-                d.image_ref, d.image_id, d.source_dir
+        "SELECT a.id, a.name, a.slug, a.source_kind, a.build_type, a.image, a.git_url, a.git_branch,
+                a.dockerfile_path, a.compose_path, a.compose_service,
+                a.port, a.memory_mb, a.memory_high_mb, a.cpu_millis, a.health_path, a.health_grace_secs,
+                a.current_deployment_id, a.project_id, a.org_id, a.command, a.entrypoint, a.extra_networks,
+                a.framework, a.service_kind, a.build_cmd, a.start_cmd, a.release_cmd, a.from_service,
+                a.static_config_json, a.build_env_json, a.runtime_opts_json,
+                d.commit_msg, d.image_ref, d.image_id, d.source_dir
            FROM deployments d JOIN apps a ON a.id = d.app_id
           WHERE d.id = ?",
     )
@@ -406,30 +475,60 @@ async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Pres
     .fetch_one(&state.db)
     .await
     .context("loading the app")?;
+    let build_env: Vec<(String, String)> = r
+        .get::<Option<String>, _>("build_env_json")
+        .and_then(|j| serde_json::from_str::<std::collections::BTreeMap<String, String>>(&j).ok())
+        .map(|m| m.into_iter().collect())
+        .unwrap_or_default();
     let app = AppRow {
         id: r.get("id"),
+        name: r.get("name"),
         slug: r.get("slug"),
         source_kind: r.get("source_kind"),
+        build_type: rig_api::BuildType::parse(r.get::<String, _>("build_type").as_str())
+            .unwrap_or_default(),
         image: r.get("image"),
         git_url: r.get("git_url"),
         git_branch: r.get("git_branch"),
         dockerfile_path: r.get("dockerfile_path"),
+        compose_path: r.get("compose_path"),
+        compose_service: r.get("compose_service"),
         port: u16::try_from(r.get::<i64, _>("port")).context("app port out of range")?,
         memory_mb: r
             .get::<Option<i64>, _>("memory_mb")
+            .and_then(|v| u32::try_from(v).ok()),
+        memory_high_mb: r
+            .get::<Option<i64>, _>("memory_high_mb")
             .and_then(|v| u32::try_from(v).ok()),
         cpu_millis: r
             .get::<Option<i64>, _>("cpu_millis")
             .and_then(|v| u32::try_from(v).ok()),
         health_path: r.get("health_path"),
+        health_grace_secs: r
+            .get::<Option<i64>, _>("health_grace_secs")
+            .and_then(|v| u32::try_from(v).ok()),
         current_deployment_id: r.get("current_deployment_id"),
         project_id: r.get("project_id"),
         org_id: r.get("org_id"),
         command: parse_json_vec(r.get("command")),
         entrypoint: parse_json_vec(r.get("entrypoint")),
         extra_networks: parse_json_vec(r.get("extra_networks")).unwrap_or_default(),
+        framework: r.get("framework"),
+        service_kind: r.get("service_kind"),
+        build_cmd: r.get("build_cmd"),
+        start_cmd: r.get("start_cmd"),
+        release_cmd: r.get("release_cmd"),
+        from_service: r.get("from_service"),
+        static_config: r
+            .get::<Option<String>, _>("static_config_json")
+            .and_then(|j| serde_json::from_str(&j).ok()),
+        build_env,
+        runtime_opts: r
+            .get::<Option<String>, _>("runtime_opts_json")
+            .and_then(|j| serde_json::from_str(&j).ok()),
     };
     let preset = Preset {
+        commit_msg: r.get("commit_msg"),
         image_ref: r.get("image_ref"),
         image_id: r.get("image_id"),
         source_dir: r.get("source_dir"),
@@ -500,12 +599,14 @@ async fn run(state: &AppState, deployment_id: &str) {
         // The alternate form includes the cause chain, which is what tells
         // the user whether the image, the build or the container failed.
         let message = format!("{e:#}");
+        let is_oom = message.contains("OOM-killed") || message.contains("exit 137");
         log.line("deploy", format!("Deployment failed: {message}"))
             .await;
         let res = sqlx::query(
-            "UPDATE deployments SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
+            "UPDATE deployments SET status = 'failed', error = ?, oom_killed = ?, finished_at = ? WHERE id = ?",
         )
         .bind(&message)
+        .bind(i64::from(is_oom))
         .bind(now())
         .bind(deployment_id)
         .execute(&state.db)
@@ -663,25 +764,59 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     .await;
     ensure_disk_space_with_engine(state, Some(&engine.name)).await?;
 
-    // ---- image
+    // ---- image / static build
     // A rollback runs the exact image it ran before, if the engine still has it.
     let pinned = match &preset.image_id {
         Some(id) => state.runtime.image_id(id).await?,
         None => None,
     };
-    let image = if let Some(source_dir) = preset.source_dir.as_deref() {
-        let _build_permit = match state.deploys.build_lock.try_acquire() {
-            Ok(p) => p,
-            Err(_) => {
-                log.line("build", "Waiting for another build to finish").await;
-                state
-                    .deploys
-                    .build_lock
-                    .acquire()
-                    .await
-                    .context("build queue closed")?
-            }
+
+    // Docker Compose stack path: runs multi-service stack via `docker compose` / `podman compose`.
+    if app.build_type == rig_api::BuildType::Compose {
+        return run_compose_pipeline(state, deployment_id, &app, &preset, log).await;
+    }
+
+    // Static / SPA site path: served directly by Caddy (0 MB idle RAM, no container!).
+    // If a prebuilt OCI image was uploaded explicitly (e.g. Build Locally & Deploy),
+    // run that container image instead of trying to run a static build on the server.
+    if (app.build_type == rig_api::BuildType::Spa || app.service_kind == "static")
+        && preset.image_ref.is_none()
+    {
+        return run_static_pipeline(state, deployment_id, &app, &preset, log).await;
+    }
+
+    // `from_service` path: reuse a sibling service's live image without rebuilding.
+    let from_image = if preset.image_ref.is_none()
+        && preset.source_dir.is_none()
+        && let Some(sibling) = app.from_service.as_deref()
+    {
+        let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT d.image_ref, d.image_id
+               FROM apps a
+               JOIN deployments d ON d.id = a.current_deployment_id
+              WHERE a.project_id = ? AND a.name = ? AND a.parent_app_id IS NULL",
+        )
+        .bind(&app.project_id)
+        .bind(sibling)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some((Some(img_ref), img_id)) = row else {
+            bail!(
+                "service `{}` reuses image from `{sibling}`, but `{sibling}` has no live deployment yet",
+                app.name
+            );
         };
+        log.line("build", format!("Reusing image from service `{sibling}` ({img_ref})"))
+            .await;
+        Some((img_ref, img_id))
+    } else {
+        None
+    };
+
+    let image = if let Some((img_ref, _)) = &from_image {
+        img_ref.clone()
+    } else if let Some(source_dir) = preset.source_dir.as_deref() {
+        let _build_permit = acquire_build_permit(state, log).await?;
         let tag = format!("rig/{}:{short}", app.slug);
         let res = build_from_local_dir(state, &app, Path::new(source_dir), &tag, log).await;
         let _ = tokio::fs::remove_dir_all(source_dir).await;
@@ -703,18 +838,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
                 image
             }
             (None, "git") => {
-                let _build_permit = match state.deploys.build_lock.try_acquire() {
-                    Ok(p) => p,
-                    Err(_) => {
-                        log.line("build", "Waiting for another build to finish").await;
-                        state
-                            .deploys
-                            .build_lock
-                            .acquire()
-                            .await
-                            .context("build queue closed")?
-                    }
-                };
+                let _build_permit = acquire_build_permit(state, log).await?;
                 let tag = format!("rig/{}:{short}", app.slug);
                 build_from_git(state, deployment_id, &app, &tag, log).await?;
                 tag
@@ -730,7 +854,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             }
         }
     };
-    let image_id = match pinned {
+    let image_id = match pinned.or_else(|| from_image.and_then(|(_, id)| id)) {
         Some(id) => id,
         None => state.runtime.image_id(&image).await?.with_context(|| {
             format!("the image {image} is not available after pulling or building it")
@@ -745,11 +869,68 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
 
     // ---- container
     set_status(state, deployment_id, "deploying").await?;
-    let mut env = load_env(state, &app.id).await?;
-    if !env.iter().any(|(k, _)| k == "PORT") {
-        env.push(("PORT".into(), app.port.to_string()));
-    }
+    let env = load_and_resolve_env(state, &app).await?;
     let volumes = app_volumes(state, &app.id).await?;
+
+    // ---- release command (migrations etc.) runs in a one-off container BEFORE traffic switch
+    if let Some(release_cmd) = app.release_cmd.as_deref().filter(|s| !s.trim().is_empty()) {
+        log.line("deploy", format!("Running release command: {release_cmd}"))
+            .await;
+        let release_spec = ContainerSpec {
+            name: format!("rig-rel-{}-{short}", app.slug),
+            image: image_id.clone(),
+            port: app.port,
+            env: env.clone(),
+            labels: HashMap::from([
+                (LABEL_MANAGED.to_string(), "true".to_string()),
+                (LABEL_DEPLOYMENT.to_string(), deployment_id.to_string()),
+                ("rig.release".to_string(), "true".to_string()),
+            ]),
+            memory_mb: Some(app.memory_mb.unwrap_or(DEFAULT_APP_MEMORY_MB)),
+            cpu_millis: app.cpu_millis,
+            command: Some(vec!["sh".into(), "-c".into(), release_cmd.to_string()]),
+            entrypoint: None,
+            network: Some(project_network(&app.project_id)),
+            aliases: Vec::new(),
+            extra_networks: app.extra_networks.clone(),
+            volumes: volumes.clone(),
+            runtime_opts: app.runtime_opts.clone(),
+        };
+        let code = state
+            .runtime
+            .run_oneshot(&release_spec, RELEASE_TIMEOUT, log)
+            .await
+            .context("running release command")?;
+        if code != 0 {
+            bail!(
+                "release command `{release_cmd}` exited with code {code}; aborting deploy (previous version kept)"
+            );
+        }
+        log.line("deploy", "Release command succeeded").await;
+    }
+
+    let start_command = app.command.clone().or_else(|| {
+        app.start_cmd
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|cmd| {
+                // Prefix simple commands with `exec` so the app process becomes PID 1
+                // and handles SIGTERM immediately instead of stalling 10s in `sh`.
+                let is_simple = !cmd.starts_with("exec ")
+                    && !cmd.contains("&&")
+                    && !cmd.contains("||")
+                    && !cmd.contains(';')
+                    && !cmd.contains('|')
+                    && !cmd.contains('\n');
+                let shell_cmd = if is_simple {
+                    format!("exec {cmd}")
+                } else {
+                    cmd.to_string()
+                };
+                vec!["sh".into(), "-c".into(), shell_cmd]
+            })
+    });
     let spec = ContainerSpec {
         name: format!("rig-{}-{short}", app.slug),
         image: image_id.clone(),
@@ -763,13 +944,14 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         // Small servers must survive one leaky app, so nothing runs unbounded.
         memory_mb: Some(app.memory_mb.unwrap_or(DEFAULT_APP_MEMORY_MB)),
         cpu_millis: app.cpu_millis,
-        command: app.command.clone(),
+        command: start_command,
         entrypoint: app.entrypoint.clone(),
         // Shared with the project's databases, so apps reach them by name.
         network: Some(project_network(&app.project_id)),
         aliases: vec![app.slug.clone()],
         extra_networks: app.extra_networks.clone(),
         volumes: volumes.clone(),
+        runtime_opts: app.runtime_opts.clone(),
     };
 
     // Two containers must never write one volume, so stateful apps with writable
@@ -797,6 +979,18 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             return Err(e);
         }
     };
+
+    // Best-effort cgroup v2 memory.high throttle threshold.
+    if let Some(high_mb) = app.memory_high_mb {
+        let high_bytes = rig_config::units::mb_to_bytes(high_mb);
+        match crate::budget::apply_cgroup_memory_high(&started.id, high_bytes) {
+            Ok(true) => {
+                log.line("deploy", format!("Applied cgroup v2 memory.high = {high_mb}M"))
+                    .await;
+            }
+            _ => {}
+        }
+    }
 
     if let Err(e) = wait_healthy(state, &started, &app, log).await {
         tail_container(state, &started.id, log).await;
@@ -831,6 +1025,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     }
     sqlx::query(
         "UPDATE apps SET status = 'running', current_deployment_id = ?, restart_count = 0,
+                     sleeping = 0, secrets_restart_needed = 0,
                      last_crash_at = NULL, last_crash_reason = NULL, updated_at = ? WHERE id = ?",
     )
     .bind(deployment_id)
@@ -865,25 +1060,38 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         }
     }
 
+    log.line("deploy", format!("Live on 127.0.0.1:{}", started.host_port))
+        .await;
+
     // ---- retire everything else that belongs to this app
-    for id in state
+    // Traffic has already switched to the new container, so graceful draining/removal of old
+    // stateless containers runs in the background instead of adding up to 10s to every deploy.
+    let stale_ids: Vec<String> = state
         .runtime
         .list_by_label(LABEL_APP, &app.id)
         .await
         .unwrap_or_default()
-    {
-        if id == started.id {
-            continue;
-        }
-        if let Err(e) = state.runtime.stop(&id, STOP_GRACE_SECS).await {
-            tracing::warn!(error = %format!("{e:#}"), "stopping an old container");
-        }
-        if let Err(e) = state.runtime.remove(&id).await {
-            tracing::warn!(error = %format!("{e:#}"), "removing an old container");
+        .into_iter()
+        .filter(|id| *id != started.id)
+        .collect();
+    if !stale_ids.is_empty() {
+        let runtime = state.runtime.clone();
+        let retire = async move {
+            for id in stale_ids {
+                if let Err(e) = runtime.stop(&id, STOP_GRACE_SECS).await {
+                    tracing::warn!(error = %format!("{e:#}"), "stopping an old container");
+                }
+                if let Err(e) = runtime.remove(&id).await {
+                    tracing::warn!(error = %format!("{e:#}"), "removing an old container");
+                }
+            }
+        };
+        if has_writable_volumes {
+            retire.await;
+        } else {
+            tokio::spawn(retire);
         }
     }
-    log.line("deploy", format!("Live on 127.0.0.1:{}", started.host_port))
-        .await;
     Ok(())
 }
 
@@ -980,6 +1188,580 @@ pub async fn remove_app_volumes(state: &AppState, app_id: &str) -> Result<()> {
     Ok(())
 }
 
+async fn acquire_build_permit<'a>(
+    state: &'a AppState,
+    log: &LogSink,
+) -> Result<tokio::sync::SemaphorePermit<'a>> {
+    use std::sync::atomic::Ordering;
+    if let Ok(p) = state.deploys.build_lock.try_acquire() {
+        return Ok(p);
+    }
+    let pos = state.deploys.build_waiting.fetch_add(1, Ordering::SeqCst) + 1;
+    log.line(
+        "build",
+        format!("Build queued (position #{pos}); waiting for a build slot"),
+    )
+    .await;
+    let permit = state
+        .deploys
+        .build_lock
+        .acquire()
+        .await
+        .context("build queue closed");
+    state.deploys.build_waiting.fetch_sub(1, Ordering::SeqCst);
+    permit
+}
+
+async fn run_static_pipeline(
+    state: &AppState,
+    deployment_id: &str,
+    app: &AppRow,
+    preset: &Preset,
+    log: &LogSink,
+) -> Result<()> {
+    let static_cfg = app.static_config.clone().unwrap_or_else(|| rig_api::StaticSiteSpec {
+        output: "dist".into(),
+        spa: true,
+        headers: std::collections::BTreeMap::new(),
+        redirects: Vec::new(),
+    });
+    let build_cmd = app
+        .build_cmd
+        .clone()
+        .unwrap_or_else(|| "npm run build".into());
+
+    let _permit = acquire_build_permit(state, log).await?;
+    let builds = state.config.data_dir.join("builds");
+    tokio::fs::create_dir_all(&builds).await?;
+    let work = tempfile::Builder::new()
+        .prefix("static-")
+        .tempdir_in(&builds)?;
+    let export_dir = work.path().join("out");
+
+    let source_dir = if let Some(sd) = preset.source_dir.as_deref() {
+        Path::new(sd).to_path_buf()
+    } else if app.source_kind == "git" {
+        let checkout = work.path().join("src");
+        clone_git_repo(state, deployment_id, app, &checkout, log).await?;
+        checkout
+    } else {
+        bail!("static site requires a local upload or Git repository");
+    };
+
+    log.line(
+        "build",
+        format!(
+            "Static build strategy: `{build_cmd}` → `{}` (served directly by Caddy, 0 MB RAM)",
+            static_cfg.output
+        ),
+    )
+    .await;
+
+    let build_env = resolve_env_entries(state, app, &app.build_env).await?;
+    let build_res = state
+        .runtime
+        .build_static_export(
+            &source_dir,
+            &build_cmd,
+            &static_cfg.output,
+            &build_env,
+            &export_dir,
+            log,
+        )
+        .await;
+
+    if let Some(sd) = preset.source_dir.as_deref() {
+        let _ = tokio::fs::remove_dir_all(sd).await;
+    }
+    build_res?;
+
+    set_status(state, deployment_id, "deploying").await?;
+    let data_dir = state.config.data_dir.clone();
+    let app_id = app.id.clone();
+    let dep_id = deployment_id.to_string();
+    let (current_link, stats) = tokio::task::spawn_blocking(move || {
+        crate::static_site::activate_static_release(&data_dir, &app_id, &dep_id, &export_dir)
+    })
+    .await
+    .context("activating static release")??;
+
+    log.line(
+        "deploy",
+        format!(
+            "Pre-compressed {}/{} static assets (.br/.zst/.gz) and swapped symlink atomically",
+            stats.files_compressed, stats.files_total
+        ),
+    )
+    .await;
+
+    let current_str = current_link.display().to_string();
+    let release_str = crate::static_site::release_dir(&state.config.data_dir, &app.id, deployment_id)
+        .display()
+        .to_string();
+    let previous = app
+        .current_deployment_id
+        .as_deref()
+        .filter(|p| *p != deployment_id);
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "UPDATE deployments SET status = 'running', static_dir = ?, finished_at = ? WHERE id = ?",
+    )
+    .bind(&release_str)
+    .bind(now())
+    .bind(deployment_id)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(prev) = previous {
+        sqlx::query(
+            "UPDATE deployments SET status = 'superseded' WHERE id = ? AND status = 'running'",
+        )
+        .bind(prev)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE apps SET status = 'running', current_deployment_id = ?, static_root = ?,
+                     sleeping = 0, updated_at = ? WHERE id = ?",
+    )
+    .bind(deployment_id)
+    .bind(&current_str)
+    .bind(now())
+    .bind(&app.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let _ = proxy::sync(state).await;
+    state.events.publish(
+        &app.org_id,
+        "deploy.finished",
+        format!("Deployed static site {}", app.slug),
+        None,
+        Some(app.id.clone()),
+        Some(deployment_id.to_owned()),
+        Some("running".into()),
+    );
+    log.line("deploy", "Static site live via Caddy (0 MB idle RAM)")
+        .await;
+    Ok(())
+}
+
+/// Deploy a Docker Compose stack from a Git repo, staged local upload, or existing staged dir.
+async fn run_compose_pipeline(
+    state: &AppState,
+    deployment_id: &str,
+    app: &AppRow,
+    preset: &Preset,
+    log: &LogSink,
+) -> Result<()> {
+    let short = &deployment_id[deployment_id.len().saturating_sub(8)..];
+    let live_dir = crate::compose::app_compose_dir(&state.config.data_dir, &app.id);
+    let compose_parent = state.config.data_dir.join("compose");
+    tokio::fs::create_dir_all(&compose_parent)
+        .await
+        .context("creating compose directory")?;
+
+    let fast_restart = preset
+        .commit_msg
+        .as_deref()
+        .is_some_and(|m| m == "Restart compose stack" || m == "Start compose stack")
+        && preset.source_dir.is_none()
+        && live_dir.is_dir();
+
+    let (work_dir, staged_temp): (std::path::PathBuf, Option<std::path::PathBuf>) = if fast_restart
+    {
+        log.line(
+            "deploy",
+            "Reusing staged Docker Compose stack for fast start/restart",
+        )
+        .await;
+        (live_dir.clone(), None)
+    } else {
+        let _permit = acquire_build_permit(state, log).await?;
+        let next_dir = compose_parent.join(format!("{}.next-{short}", app.id));
+        if next_dir.exists() {
+            let _ = tokio::fs::remove_dir_all(&next_dir).await;
+        }
+        if let Some(sd) = preset.source_dir.as_deref() {
+            let src = Path::new(sd);
+            if tokio::fs::rename(src, &next_dir).await.is_err() {
+                let src_owned = src.to_path_buf();
+                let dst_owned = next_dir.clone();
+                tokio::task::spawn_blocking(move || copy_tree(&src_owned, &dst_owned))
+                    .await
+                    .context("copying uploaded compose context")??;
+                let _ = tokio::fs::remove_dir_all(src).await;
+            }
+            let check = next_dir.clone();
+            tokio::task::spawn_blocking(move || verify_no_symlinks(&check))
+                .await
+                .context("verifying uploaded compose context safety")??;
+        } else if app.source_kind == "git" {
+            clone_git_repo(state, deployment_id, app, &next_dir, log).await?;
+        } else {
+            bail!("Docker Compose apps require a Git repository or local folder upload");
+        }
+        (next_dir.clone(), Some(next_dir))
+    };
+
+    // Resolve user-configured env vars (including vault: secrets & ${databases.*.url})
+    // without force-injecting PORT unless the user set it.
+    let raw_env = load_env(state, &app.id).await?;
+    let env = resolve_env_entries(state, app, &raw_env).await?;
+
+    // Swap staged directory into its stable path BEFORE `compose up` so relative paths,
+    // bind mounts, and `.rig.env` remain valid after the deployment finishes. Keep `backup_dir`
+    // until `compose_up` and `wait_healthy` succeed so a broken deploy never clobbers the
+    // previous healthy stack's staged files and `.rig.env`.
+    let (active_dir, backup_dir) = if let Some(next_dir) = staged_temp {
+        let backup_dir = compose_parent.join(format!("{}.prev-{short}", app.id));
+        if backup_dir.exists() {
+            let _ = tokio::fs::remove_dir_all(&backup_dir).await;
+        }
+        let had_live = live_dir.exists();
+        if had_live {
+            tokio::fs::rename(&live_dir, &backup_dir)
+                .await
+                .context("rotating previous compose directory")?;
+        }
+        if let Err(e) = tokio::fs::rename(&next_dir, &live_dir).await {
+            if had_live {
+                let _ = tokio::fs::rename(&backup_dir, &live_dir).await;
+            }
+            let _ = tokio::fs::remove_dir_all(&next_dir).await;
+            return Err(e).context("activating compose staging directory");
+        }
+        (live_dir.clone(), had_live.then_some(backup_dir))
+    } else {
+        (work_dir, None)
+    };
+
+    let restore_backup = |live: std::path::PathBuf, backup: Option<std::path::PathBuf>| async move {
+        if let Some(bak) = backup
+            && bak.exists()
+        {
+            let _ = tokio::fs::remove_dir_all(&live).await;
+            let _ = tokio::fs::rename(&bak, &live).await;
+        }
+    };
+
+    set_status(state, deployment_id, "deploying").await?;
+    let outcome = match crate::compose::compose_up(
+        state,
+        &active_dir,
+        &app.compose_path,
+        app.compose_service.as_deref(),
+        &app.id,
+        &app.name,
+        &app.slug,
+        &app.project_id,
+        deployment_id,
+        app.port,
+        &env,
+        !fast_restart,
+        log,
+    )
+    .await
+    {
+        Ok(o) => o,
+        Err(e) => {
+            restore_backup(live_dir, backup_dir).await;
+            return Err(e);
+        }
+    };
+
+    let started = Started {
+        id: outcome.primary_container_id.clone(),
+        host_port: outcome.host_port,
+    };
+    if let Err(e) = wait_healthy(state, &started, app, log).await {
+        tail_container(state, &started.id, log).await;
+        restore_backup(live_dir, backup_dir).await;
+        return Err(e);
+    }
+
+    if let Some(bak) = backup_dir
+        && bak.exists()
+    {
+        let _ = tokio::fs::remove_dir_all(&bak).await;
+    }
+
+    let previous = app
+        .current_deployment_id
+        .as_deref()
+        .filter(|p| *p != deployment_id);
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "UPDATE deployments SET status = 'running', container_id = ?, host_port = ?, finished_at = ?
+          WHERE id = ?",
+    )
+    .bind(&started.id)
+    .bind(i64::from(started.host_port))
+    .bind(now())
+    .bind(deployment_id)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(prev) = previous {
+        sqlx::query(
+            "UPDATE deployments SET status = 'superseded' WHERE id = ? AND status = 'running'",
+        )
+        .bind(prev)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE apps SET status = 'running', current_deployment_id = ?, restart_count = 0,
+                     sleeping = 0, secrets_restart_needed = 0,
+                     last_crash_at = NULL, last_crash_reason = NULL, updated_at = ? WHERE id = ?",
+    )
+    .bind(deployment_id)
+    .bind(now())
+    .bind(&app.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    log.line(
+        "deploy",
+        format!(
+            "Compose stack {} (primary service: {}) is live",
+            outcome.resolved_file, outcome.primary_service
+        ),
+    )
+    .await;
+
+    state.events.publish(
+        &app.org_id,
+        "deploy.finished",
+        format!("Deployed compose stack {}", app.slug),
+        None,
+        Some(app.id.clone()),
+        Some(deployment_id.to_owned()),
+        Some("running".into()),
+    );
+
+    match proxy::sync(state).await {
+        Ok(()) => log.line("deploy", "Proxy routes updated").await,
+        Err(e) => {
+            log.line(
+                "deploy",
+                format!(
+                    "Warning: the proxy was not updated ({e:#}). Ingress service `{}` is running on 127.0.0.1:{}.",
+                    outcome.primary_service, started.host_port
+                ),
+            )
+            .await;
+        }
+    }
+
+    // Retire any leftover non-compose containers from earlier build types (e.g. if switched from Dockerfile -> Compose).
+    let live_dep_cids: std::collections::HashSet<String> = state
+        .runtime
+        .list_by_label(LABEL_DEPLOYMENT, deployment_id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let stale_ids: Vec<String> = state
+        .runtime
+        .list_by_label(LABEL_APP, &app.id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| *id != started.id && !live_dep_cids.contains(id))
+        .collect();
+    if !stale_ids.is_empty() {
+        let runtime = state.runtime.clone();
+        tokio::spawn(async move {
+            for id in stale_ids {
+                let _ = runtime.stop(&id, STOP_GRACE_SECS).await;
+                let _ = runtime.remove(&id).await;
+            }
+        });
+    }
+
+    log.line(
+        "deploy",
+        format!(
+            "Compose stack live ({} services) · ingress `{}` on 127.0.0.1:{}",
+            outcome.service_names.len(),
+            outcome.primary_service,
+            started.host_port
+        ),
+    )
+    .await;
+    Ok(())
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            bail!("symbolic links are not allowed in uploaded compose context");
+        }
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ft.is_dir() {
+            copy_tree(&from, &to)?;
+        } else if ft.is_file() {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+async fn load_and_resolve_env(state: &AppState, app: &AppRow) -> Result<Vec<(String, String)>> {
+    let raw = load_env(state, &app.id).await?;
+    let mut env = resolve_env_entries(state, app, &raw).await?;
+    if !env.iter().any(|(k, _)| k == "PORT") {
+        env.push(("PORT".into(), app.port.to_string()));
+    }
+    // Framework runtime defaults:
+    let fw = app.framework.as_deref().unwrap_or("");
+    if fw == "nextjs" && !env.iter().any(|(k, _)| k == "HOSTNAME") {
+        env.push(("HOSTNAME".into(), "0.0.0.0".into()));
+    }
+    if matches!(fw, "django" | "flask" | "fastapi" | "python")
+        && !env.iter().any(|(k, _)| k == "WEB_CONCURRENCY")
+    {
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(2);
+        let mem_bytes = app.memory_mb.map(rig_config::units::mb_to_bytes);
+        let workers = rig_config::detect::recommended_python_concurrency(mem_bytes, cpus);
+        env.push(("WEB_CONCURRENCY".into(), workers.to_string()));
+    }
+    if fw == "django" {
+        let domains: Vec<String> =
+            sqlx::query_scalar("SELECT host FROM domains WHERE app_id = ? ORDER BY host")
+                .bind(&app.id)
+                .fetch_all(&state.db)
+                .await
+                .unwrap_or_default();
+        if !domains.is_empty() {
+            if !env.iter().any(|(k, _)| k == "ALLOWED_HOSTS") {
+                let mut hosts = domains.clone();
+                hosts.push("127.0.0.1".into());
+                hosts.push("localhost".into());
+                env.push(("ALLOWED_HOSTS".into(), hosts.join(",")));
+            }
+            if !env.iter().any(|(k, _)| k == "CSRF_TRUSTED_ORIGINS") {
+                let origins: Vec<String> = domains
+                    .iter()
+                    .map(|h| format!("https://{h}"))
+                    .collect();
+                env.push(("CSRF_TRUSTED_ORIGINS".into(), origins.join(",")));
+            }
+        }
+    }
+    Ok(env)
+}
+
+async fn resolve_env_entries(
+    state: &AppState,
+    app: &AppRow,
+    entries: &[(String, String)],
+) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::with_capacity(entries.len());
+    for (k, raw_v) in entries {
+        let mut val = raw_v.clone();
+        if let Some(vault_path) = val.trim().strip_prefix("vault:") {
+            let path = vault_path.trim();
+            let enc: Option<String> = sqlx::query_scalar(
+                "SELECT value_enc FROM project_secrets WHERE project_id = ? AND path = ?",
+            )
+            .bind(&app.project_id)
+            .bind(path)
+            .fetch_optional(&state.db)
+            .await?;
+            let Some(enc) = enc else {
+                bail!(
+                    "env {k} references `vault:{path}` which does not exist (run `rig secrets set {path}`)"
+                );
+            };
+            val = state
+                .vault
+                .decrypt(&enc)
+                .with_context(|| format!("decrypting vault:{path}"))?;
+        } else if val.contains("${services.") || val.contains("${databases.") {
+            val = resolve_interpolations(state, &app.project_id, &val).await?;
+        }
+        out.push((k.clone(), val));
+    }
+    Ok(out)
+}
+
+async fn resolve_interpolations(
+    state: &AppState,
+    project_id: &str,
+    input: &str,
+) -> Result<String> {
+    let mut result = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("${") {
+        result.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            result.push_str(&rest[start..]);
+            return Ok(result);
+        };
+        let expr = after[..end].trim();
+        if let Some(svc_part) = expr.strip_prefix("services.")
+            && let Some(svc_name) = svc_part.strip_suffix(".url")
+        {
+            let row: Option<(String, i64)> = sqlx::query_as(
+                "SELECT slug, port FROM apps WHERE project_id = ? AND name = ? AND parent_app_id IS NULL",
+            )
+            .bind(project_id)
+            .bind(svc_name)
+            .fetch_optional(&state.db)
+            .await?;
+            if let Some((slug, port)) = row {
+                result.push_str(&format!("http://{slug}:{port}"));
+            } else {
+                bail!("interpolation `${{{expr}}}`: service `{svc_name}` not found");
+            }
+        } else if let Some(db_part) = expr.strip_prefix("databases.")
+            && let Some(db_name) = db_part.strip_suffix(".url")
+        {
+            let row = sqlx::query(
+                "SELECT engine, slug, port, username, db_name, password_enc
+                   FROM databases WHERE project_id = ? AND name = ?",
+            )
+            .bind(project_id)
+            .bind(db_name)
+            .fetch_optional(&state.db)
+            .await?;
+            if let Some(r) = row {
+                let engine = rig_api::DatabaseEngine::parse(r.get("engine"))
+                    .unwrap_or(rig_api::DatabaseEngine::Postgres);
+                let password = state.vault.decrypt(&r.get::<String, _>("password_enc"))?;
+                let host: String = r.get("slug");
+                let port = u16::try_from(r.get::<i64, _>("port")).unwrap_or(5432);
+                let username: String = r.get("username");
+                let db_name_col: String = r.get("db_name");
+                let url = crate::databases::engine_spec(engine).url(
+                    &username,
+                    &password,
+                    &host,
+                    port,
+                    &db_name_col,
+                );
+                result.push_str(&url);
+            } else {
+                bail!("interpolation `${{{expr}}}`: database `{db_name}` not found");
+            }
+        } else {
+            result.push_str(&format!("${{{expr}}}"));
+        }
+        rest = &after[end + 1..];
+    }
+    result.push_str(rest);
+    Ok(result)
+}
+
 async fn load_env(state: &AppState, app_id: &str) -> Result<Vec<(String, String)>> {
     let rows = sqlx::query("SELECT key, value_enc FROM env_vars WHERE app_id = ? ORDER BY key")
         .bind(app_id)
@@ -1004,6 +1786,18 @@ pub async fn wait_container_healthy(
     started: &Started,
     port: u16,
     health_path: Option<&str>,
+    log: &LogSink,
+) -> Result<()> {
+    wait_container_healthy_with_timeout(state, started, port, health_path, HEALTH_TIMEOUT, log)
+        .await
+}
+
+pub async fn wait_container_healthy_with_timeout(
+    state: &AppState,
+    started: &Started,
+    port: u16,
+    health_path: Option<&str>,
+    timeout: Duration,
     log: &LogSink,
 ) -> Result<()> {
     const BACKOFF_MS: &[u64] = &[100, 150, 250, 500, 700];
@@ -1043,14 +1837,18 @@ pub async fn wait_container_healthy(
             .await;
             return Ok(());
         }
-        if begin.elapsed() > HEALTH_TIMEOUT {
+        if begin.elapsed() > timeout {
             bail!(
                 "nothing answered on {what} within {}s. Check that the app listens on 0.0.0.0:{port} \
                  (not 127.0.0.1) and that the port setting matches",
-                HEALTH_TIMEOUT.as_secs(),
+                timeout.as_secs(),
             );
         }
-        let delay_ms = BACKOFF_MS[attempt.min(BACKOFF_MS.len() - 1)];
+        let delay_ms = if passes > 0 {
+            100
+        } else {
+            BACKOFF_MS[attempt.min(BACKOFF_MS.len() - 1)]
+        };
         attempt += 1;
         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
     }
@@ -1063,7 +1861,16 @@ async fn wait_healthy(
     app: &AppRow,
     log: &LogSink,
 ) -> Result<()> {
-    wait_container_healthy(state, started, app.port, app.health_path.as_deref(), log).await
+    let deadline = HEALTH_TIMEOUT + Duration::from_secs(u64::from(app.health_grace_secs.unwrap_or(0)));
+    wait_container_healthy_with_timeout(
+        state,
+        started,
+        app.port,
+        app.health_path.as_deref(),
+        deadline,
+        log,
+    )
+    .await
 }
 
 /// The engine network shared by one project's apps and databases. Projects
@@ -1117,39 +1924,54 @@ async fn build_from_local_dir(
         .await
         .context("verifying uploaded context safety")??;
 
-    // Resolve Dockerfile or Containerfile when using default dockerfile_path.
-    let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
-        vec![DEFAULT_DOCKERFILE, "Containerfile"]
+    // Resolve Dockerfile or Containerfile unless BuildType::Railpack explicitly skips Dockerfiles.
+    let chosen_dockerfile = if app.build_type == rig_api::BuildType::Railpack {
+        None
     } else {
-        vec![app.dockerfile_path.as_str()]
-    };
-    let mut chosen_dockerfile = None;
-    for candidate in candidates {
-        let meta = tokio::fs::symlink_metadata(context.join(candidate)).await;
-        match meta {
-            Ok(m) if m.file_type().is_symlink() => {
-                bail!("the {candidate} path cannot be a symbolic link");
+        let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
+            vec![DEFAULT_DOCKERFILE, "Containerfile"]
+        } else {
+            vec![app.dockerfile_path.as_str()]
+        };
+        let mut found = None;
+        for candidate in candidates {
+            let meta = tokio::fs::symlink_metadata(context.join(candidate)).await;
+            match meta {
+                Ok(m) if m.file_type().is_symlink() => {
+                    bail!("the {candidate} path cannot be a symbolic link");
+                }
+                Ok(m) if m.is_file() => {
+                    found = Some(candidate.to_string());
+                    break;
+                }
+                _ => {}
             }
-            Ok(m) if m.is_file() => {
-                chosen_dockerfile = Some(candidate.to_string());
-                break;
-            }
-            _ => {}
         }
-    }
+        found
+    };
 
     let Some(dockerfile) = chosen_dockerfile else {
-        if app.dockerfile_path != DEFAULT_DOCKERFILE {
+        if app.build_type == rig_api::BuildType::Dockerfile
+            || (app.build_type == rig_api::BuildType::Auto
+                && app.dockerfile_path != DEFAULT_DOCKERFILE)
+        {
             bail!(
-                "no file at {} in the uploaded directory",
+                "no Dockerfile found at {} in the uploaded directory. Check the Dockerfile path or switch build type to Railpack in settings",
                 app.dockerfile_path
             );
         }
+        let detected = rig_config::detect_dir(context);
         log.line(
             "build",
-            "No Dockerfile or Containerfile found, building with Railpack",
+            format!(
+                "Detected {} ({}) · strategy: Railpack",
+                detected.framework_label, detected.runtime
+            ),
         )
         .await;
+        for hint in &detected.hints {
+            log.line("build", format!("Hint: {}", hint.message)).await;
+        }
         let builds = state.config.data_dir.join("builds");
         tokio::fs::create_dir_all(&builds).await?;
         let work = tempfile::Builder::new()
@@ -1157,7 +1979,14 @@ async fn build_from_local_dir(
             .tempdir_in(&builds)?;
         let bin = crate::railpack::binary(&state.config.data_dir, log).await?;
         let plan_dir = work.path().join("plan");
-        crate::railpack::prepare(&bin, context, &plan_dir, log).await?;
+        let resolved_build_env = resolve_env_entries(state, app, &app.build_env).await?;
+        let prep_opts = crate::railpack::PrepareOptions {
+            build_cmd: app.build_cmd.as_deref().or(detected.build_cmd.as_deref()),
+            start_cmd: app.start_cmd.as_deref().or(detected.start_cmd.as_deref()),
+            packages: None,
+            build_env: &resolved_build_env,
+        };
+        crate::railpack::prepare_with(&bin, context, &plan_dir, &prep_opts, log).await?;
         log.line("build", format!("Building {tag}")).await;
         return state
             .runtime
@@ -1168,12 +1997,15 @@ async fn build_from_local_dir(
                     work_dir: work.path().to_path_buf(),
                     frontend: crate::railpack::FRONTEND.to_string(),
                     tag: tag.to_string(),
+                    build_args: resolved_build_env,
+                    cache_key: Some(format!("rig-app-{}", app.id)),
                 },
                 log,
             )
             .await;
     };
 
+    let resolved_build_env = resolve_env_entries(state, app, &app.build_env).await?;
     log.line(
         "build",
         format!("Building {tag} from uploaded context ({dockerfile})"),
@@ -1190,6 +2022,7 @@ async fn build_from_local_dir(
                     (LABEL_MANAGED.to_string(), "true".to_string()),
                     (LABEL_APP.to_string(), app.id.clone()),
                 ]),
+                build_args: resolved_build_env,
             },
             log,
         )
@@ -1198,11 +2031,13 @@ async fn build_from_local_dir(
 
 // ------------------------------------------------------------------ git build
 
-async fn build_from_git(
+/// Shallow-clone `app`'s Git repository into `checkout` using safe Git flags and
+/// GitHub App auth when available, verify no symlinks, and record commit SHA/subject.
+async fn clone_git_repo(
     state: &AppState,
     deployment_id: &str,
     app: &AppRow,
-    tag: &str,
+    checkout: &Path,
     log: &LogSink,
 ) -> Result<()> {
     let url = app
@@ -1211,32 +2046,16 @@ async fn build_from_git(
         .context("the app has no repository URL set")?;
     validate_git_url_with(url, state.config.allow_private_git).map_err(|m| anyhow!(m))?;
     validate_git_remote_ip(url, state.config.allow_private_git).await?;
-    validate_relative_path(&app.dockerfile_path).map_err(|m| anyhow!(m))?;
-
-    let builds = state.config.data_dir.join("builds");
-    tokio::fs::create_dir_all(&builds)
-        .await
-        .context("creating the build directory")?;
-    let dir = tempfile::Builder::new()
-        .prefix("build-")
-        .tempdir_in(&builds)
-        .context("creating a build directory")?;
-    let checkout = dir.path().join("src");
 
     log.line("build", format!("Cloning {url}")).await;
     let mut cmd = tokio::process::Command::new("git");
-    // Strict protocol allowlist, no HTTP redirects (which could hop from a public
-    // host to an internal address), and no filesystem symlinks (so host-side
-    // Railpack cannot follow a symlink to host secrets).
     cmd.args(GIT_SAFE_CONFIG)
         .args(["clone", "--depth", "1", "--single-branch", "--no-tags"]);
     if let Some(branch) = app.git_branch.as_deref().filter(|b| !b.is_empty()) {
         cmd.args(["--branch", branch]);
     }
-    cmd.arg("--").arg(url).arg(&checkout);
-    // A repository the GitHub App is installed on is cloned with a short-lived
-    // installation token. It travels in the environment (never the argument
-    // list, the URL or .git/config) and is not logged.
+    cmd.arg("--").arg(url).arg(checkout);
+
     let auth = crate::github::clone_auth(state, &app.org_id, url).await;
     match &auth {
         Ok(Some(env)) => {
@@ -1258,17 +2077,15 @@ async fn build_from_git(
          public or the GitHub App is installed on it",
     )?;
 
-    // Defense in depth: verify the checked-out tree contains no symlinks
-    // before reading any file or running host-side Railpack.
-    let checkout_for_check = checkout.clone();
+    let checkout_for_check = checkout.to_path_buf();
     tokio::task::spawn_blocking(move || verify_no_symlinks(&checkout_for_check))
         .await
         .context("verifying checkout safety")??;
 
-    let sha = git_output(&checkout, &["rev-parse", "HEAD"])
+    let sha = git_output(checkout, &["rev-parse", "HEAD"])
         .await
         .unwrap_or_default();
-    let msg = git_output(&checkout, &["log", "-1", "--pretty=%s"])
+    let msg = git_output(checkout, &["log", "-1", "--pretty=%s"])
         .await
         .unwrap_or_default();
     if !sha.is_empty() {
@@ -1284,29 +2101,88 @@ async fn build_from_git(
             .execute(&state.db)
             .await?;
     }
+    Ok(())
+}
 
-    let dockerfile_meta = tokio::fs::symlink_metadata(checkout.join(&app.dockerfile_path)).await;
-    let has_dockerfile = match dockerfile_meta {
-        Ok(m) if m.file_type().is_symlink() => {
-            bail!("the Dockerfile path cannot be a symbolic link");
+async fn build_from_git(
+    state: &AppState,
+    deployment_id: &str,
+    app: &AppRow,
+    tag: &str,
+    log: &LogSink,
+) -> Result<()> {
+    validate_relative_path(&app.dockerfile_path).map_err(|m| anyhow!(m))?;
+
+    let builds = state.config.data_dir.join("builds");
+    tokio::fs::create_dir_all(&builds)
+        .await
+        .context("creating the build directory")?;
+    let dir = tempfile::Builder::new()
+        .prefix("build-")
+        .tempdir_in(&builds)
+        .context("creating a build directory")?;
+    let checkout = dir.path().join("src");
+
+    clone_git_repo(state, deployment_id, app, &checkout, log).await?;
+
+    let chosen_dockerfile = if app.build_type == rig_api::BuildType::Railpack {
+        None
+    } else {
+        let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
+            vec![DEFAULT_DOCKERFILE, "Containerfile"]
+        } else {
+            vec![app.dockerfile_path.as_str()]
+        };
+        let mut found = None;
+        for candidate in candidates {
+            match tokio::fs::symlink_metadata(checkout.join(candidate)).await {
+                Ok(m) if m.file_type().is_symlink() => {
+                    bail!("the Dockerfile path cannot be a symbolic link");
+                }
+                Ok(m) if m.is_file() => {
+                    found = Some(candidate.to_string());
+                    break;
+                }
+                _ => {}
+            }
         }
-        Ok(m) => m.is_file(),
-        Err(_) => false,
+        found
     };
-    if !has_dockerfile {
-        // With no Dockerfile at the default path, Railpack works out the
-        // build from the source. A custom path that is missing is a mistake.
-        if app.dockerfile_path != DEFAULT_DOCKERFILE {
+
+    let Some(dockerfile) = chosen_dockerfile else {
+        // Explicit Dockerfile mode (or a custom path in Auto mode) must fail clearly
+        // instead of silently falling back to Railpack.
+        if app.build_type == rig_api::BuildType::Dockerfile
+            || (app.build_type == rig_api::BuildType::Auto
+                && app.dockerfile_path != DEFAULT_DOCKERFILE)
+        {
             bail!(
-                "no file at {} in the repository. Set the Dockerfile path in the app's settings",
+                "no Dockerfile found at {} in the repository. Set the Dockerfile path or switch build type to Railpack in the app's settings",
                 app.dockerfile_path
             );
         }
-        log.line("build", "No Dockerfile found, building with Railpack")
-            .await;
+        let detected = rig_config::detect_dir(&checkout);
+        log.line(
+            "build",
+            format!(
+                "Detected {} ({}) · strategy: Railpack",
+                detected.framework_label, detected.runtime
+            ),
+        )
+        .await;
+        for hint in &detected.hints {
+            log.line("build", format!("Hint: {}", hint.message)).await;
+        }
         let bin = crate::railpack::binary(&state.config.data_dir, log).await?;
         let plan_dir = dir.path().join("plan");
-        crate::railpack::prepare(&bin, &checkout, &plan_dir, log).await?;
+        let resolved_build_env = resolve_env_entries(state, app, &app.build_env).await?;
+        let prep_opts = crate::railpack::PrepareOptions {
+            build_cmd: app.build_cmd.as_deref().or(detected.build_cmd.as_deref()),
+            start_cmd: app.start_cmd.as_deref().or(detected.start_cmd.as_deref()),
+            packages: None,
+            build_env: &resolved_build_env,
+        };
+        crate::railpack::prepare_with(&bin, &checkout, &plan_dir, &prep_opts, log).await?;
         log.line("build", format!("Building {tag}")).await;
         return state
             .runtime
@@ -1317,24 +2193,29 @@ async fn build_from_git(
                     work_dir: dir.path().to_path_buf(),
                     frontend: crate::railpack::FRONTEND.to_string(),
                     tag: tag.to_string(),
+                    build_args: resolved_build_env,
+                    cache_key: Some(format!("rig-app-{}", app.id)),
                 },
                 log,
             )
             .await;
-    }
+    };
 
-    log.line("build", format!("Building {tag}")).await;
+    let resolved_build_env = resolve_env_entries(state, app, &app.build_env).await?;
+    log.line("build", format!("Building {tag} ({dockerfile})"))
+        .await;
     state
         .runtime
         .build(
             BuildSpec {
                 context: checkout,
-                dockerfile: app.dockerfile_path.clone(),
+                dockerfile,
                 tag: tag.to_string(),
                 labels: HashMap::from([
                     (LABEL_MANAGED.to_string(), "true".to_string()),
                     (LABEL_APP.to_string(), app.id.clone()),
                 ]),
+                build_args: resolved_build_env,
             },
             log,
         )
@@ -1538,40 +2419,39 @@ pub fn validate_relative_path(path: &str) -> Result<(), &'static str> {
 
 // ----------------------------------------------------------------------- logs
 
-/// Persist log lines in batched multi-row inserts so a chatty build costs few
-/// transactions and minimal statement overhead.
+/// Persist log lines in batched single-statement multi-row inserts so a chatty
+/// build costs minimal overhead and a transient `SQLITE_FULL` error can never
+/// strand an uncommitted transaction lock in the connection pool.
 async fn write_logs(state: AppState, deployment_id: String, mut rx: mpsc::Receiver<LogMsg>) {
-    let mut seq: i64 = 0;
-    let mut batch = Vec::with_capacity(128);
+    let mut seq: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(seq), 0) FROM deployment_logs WHERE deployment_id = ?",
+    )
+    .bind(&deployment_id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    let mut batch = Vec::with_capacity(100);
     while let Some(first) = rx.recv().await {
         batch.push(first);
-        while batch.len() < 256 {
+        while batch.len() < 100 {
             match rx.try_recv() {
                 Ok(m) => batch.push(m),
                 Err(_) => break,
             }
         }
         let ts = now();
-        let result: Result<(), sqlx::Error> = async {
-            let mut tx = state.db.begin().await?;
-            for chunk in batch.chunks(100) {
-                let mut qb: QueryBuilder<sqlx::Sqlite> = QueryBuilder::new(
-                    "INSERT INTO deployment_logs (deployment_id, seq, ts, stream, line) ",
-                );
-                qb.push_values(chunk, |mut b, m| {
-                    seq += 1;
-                    b.push_bind(&deployment_id)
-                        .push_bind(seq)
-                        .push_bind(&ts)
-                        .push_bind(m.stream)
-                        .push_bind(&m.line);
-                });
-                qb.build().execute(&mut *tx).await?;
-            }
-            tx.commit().await
-        }
-        .await;
-        if let Err(e) = result {
+        let mut qb: QueryBuilder<sqlx::Sqlite> = QueryBuilder::new(
+            "INSERT INTO deployment_logs (deployment_id, seq, ts, stream, line) ",
+        );
+        qb.push_values(&batch, |mut b, m| {
+            seq += 1;
+            b.push_bind(&deployment_id)
+                .push_bind(seq)
+                .push_bind(&ts)
+                .push_bind(m.stream)
+                .push_bind(&m.line);
+        });
+        if let Err(e) = qb.build().execute(&state.db).await {
             tracing::error!(error = %e, "writing deployment logs");
         }
         batch.clear();
@@ -1581,6 +2461,7 @@ async fn write_logs(state: AppState, deployment_id: String, mut rx: mpsc::Receiv
 
 /// Stop and remove every container of an app. Used by stop and delete.
 pub async fn remove_app_containers(state: &AppState, app_id: &str) -> Result<()> {
+    let _ = crate::compose::compose_down(state, app_id, false).await;
     for id in state.runtime.list_by_label(LABEL_APP, app_id).await? {
         state.runtime.stop(&id, STOP_GRACE_SECS).await?;
         state.runtime.remove(&id).await?;
@@ -1808,6 +2689,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(MockRuntime(mock.clone())),
             proxy: Arc::new(NoopProxy),
@@ -1815,6 +2697,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ('org1', 'Acme', 'acme')")

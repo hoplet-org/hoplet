@@ -35,6 +35,10 @@ pub const BACKUP_CHUNK_SIZE: usize = 64 * 1024;
 pub struct Vault {
     cipher: XChaCha20Poly1305,
     hmac_key: [u8; KEY_LEN],
+    /// Deterministic 32-byte X25519 private key seed derived from `master.key`
+    /// for unsealing client-encrypted `vault:` secrets.
+    seal_seed: [u8; KEY_LEN],
+    seal_pub: [u8; KEY_LEN],
 }
 
 fn derive_hmac_key(master: &[u8]) -> [u8; KEY_LEN] {
@@ -42,6 +46,24 @@ fn derive_hmac_key(master: &[u8]) -> [u8; KEY_LEN] {
     h.update(b"rig-hmac-subkey-v1:");
     h.update(master);
     h.finalize().into()
+}
+
+fn derive_seal_keypair(master: &[u8]) -> ([u8; KEY_LEN], [u8; KEY_LEN]) {
+    let mut h = Sha256::new();
+    h.update(b"rig-x25519-seal-v1:");
+    h.update(master);
+    let seed: [u8; KEY_LEN] = h.finalize().into();
+    let priv_key = aws_lc_rs::agreement::PrivateKey::from_private_key(
+        &aws_lc_rs::agreement::X25519,
+        &seed,
+    )
+    .expect("32-byte X25519 private key is always valid");
+    let pub_key = priv_key
+        .compute_public_key()
+        .expect("X25519 public key computation never fails");
+    let mut pub_bytes = [0u8; KEY_LEN];
+    pub_bytes.copy_from_slice(pub_key.as_ref());
+    (seed, pub_bytes)
 }
 
 impl Vault {
@@ -79,17 +101,76 @@ impl Vault {
         let cipher =
             XChaCha20Poly1305::new_from_slice(&key).map_err(|_| anyhow!("bad key length"))?;
         let hmac_key = derive_hmac_key(&key);
-        Ok(Self { cipher, hmac_key })
+        let (seal_seed, seal_pub) = derive_seal_keypair(&key);
+        Ok(Self {
+            cipher,
+            hmac_key,
+            seal_seed,
+            seal_pub,
+        })
     }
 
     #[cfg(test)]
     pub fn ephemeral() -> Self {
         let mut key = [0u8; KEY_LEN];
         rand::fill(&mut key[..]);
+        let (seal_seed, seal_pub) = derive_seal_keypair(&key);
         Self {
             cipher: XChaCha20Poly1305::new_from_slice(&key).unwrap(),
             hmac_key: derive_hmac_key(&key),
+            seal_seed,
+            seal_pub,
         }
+    }
+
+    /// Base64-encoded 32-byte X25519 public key advertised on `GET /api/v1/meta`.
+    pub fn sealed_box_public_key_b64(&self) -> String {
+        STANDARD_NO_PAD.encode(self.seal_pub)
+    }
+
+    /// Unseal a client-encrypted secret (`0x01 || eph_pub(32) || xnonce(24) || ciphertext`).
+    pub fn unseal_box(&self, sealed_b64: &str) -> Result<String> {
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(sealed_b64.trim())
+            .or_else(|_| STANDARD_NO_PAD.decode(sealed_b64.trim()))
+            .context("sealed_box is not valid base64")?;
+        if raw.len() < 1 + 32 + NONCE_LEN + 16 {
+            bail!("sealed_box payload is truncated");
+        }
+        if raw[0] != 0x01 {
+            bail!("unsupported sealed_box version {}", raw[0]);
+        }
+        let eph_pub = &raw[1..33];
+        let nonce: [u8; NONCE_LEN] = raw[33..33 + NONCE_LEN]
+            .try_into()
+            .expect("exact nonce slice");
+        let ct = &raw[33 + NONCE_LEN..];
+
+        let priv_key = aws_lc_rs::agreement::PrivateKey::from_private_key(
+            &aws_lc_rs::agreement::X25519,
+            &self.seal_seed,
+        )
+        .map_err(|_| anyhow!("loading X25519 private key"))?;
+        let peer = aws_lc_rs::agreement::UnparsedPublicKey::new(
+            &aws_lc_rs::agreement::X25519,
+            eph_pub,
+        );
+        let sym_key: [u8; 32] = aws_lc_rs::agreement::agree(&priv_key, peer, (), |shared| {
+            let mut h = Sha256::new();
+            h.update(b"rig-sealed-box-v1:");
+            h.update(shared);
+            h.update(eph_pub);
+            h.update(self.seal_pub);
+            Ok(h.finalize().into())
+        })
+        .map_err(|_| anyhow!("X25519 key agreement failed"))?;
+
+        let box_cipher = XChaCha20Poly1305::new_from_slice(&sym_key)
+            .map_err(|_| anyhow!("invalid derived key"))?;
+        let pt = box_cipher
+            .decrypt(&XNonce::from(nonce), ct)
+            .map_err(|_| anyhow!("sealed_box authentication failed"))?;
+        String::from_utf8(pt).context("sealed_box plaintext is not UTF-8")
     }
 
     /// Keyed HMAC-SHA256 hex digest using a subkey derived from `master.key`.

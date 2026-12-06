@@ -71,16 +71,8 @@ pub(crate) fn validate_external_image_url(raw: &str) -> ApiResult<String> {
 
 pub(crate) fn validate_avatar_preset(raw: &str) -> ApiResult<String> {
     let trimmed = raw.trim();
-    let Some(slug) = trimmed.strip_prefix("preset:") else {
-        return Err(ApiError::validation("invalid avatar preset"));
-    };
-    if slug.is_empty()
-        || slug.len() > 32
-        || !slug
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-    {
-        return Err(ApiError::validation("invalid avatar preset"));
+    if !rig_api::AVATAR_PRESETS.contains(&trimmed) {
+        return Err(ApiError::validation("unknown avatar preset"));
     }
     Ok(trimmed.to_string())
 }
@@ -415,7 +407,8 @@ mod tests {
 
     #[test]
     fn validates_presets() {
-        assert!(validate_avatar_preset("preset:orb-emerald").is_ok());
+        assert!(validate_avatar_preset("preset:emerald-orbit").is_ok());
+        assert!(validate_avatar_preset("preset:nonexistent").is_err());
         assert!(validate_avatar_preset("preset:").is_err());
         assert!(validate_avatar_preset("preset:BAD_NAME").is_err());
         assert!(validate_avatar_preset("other:foo").is_err());

@@ -46,19 +46,26 @@ const CAPABILITIES: &[&str] = &[
     "terminal_ws",
     "env_bulk",
     "server_snapshot",
+    "project_spec",
+    "static_sites",
+    "previews",
+    "scale_to_zero",
+    "vault",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(server_meta))
         .routes(routes!(system_info))
+        .routes(routes!(system_budget))
+        .routes(routes!(get_mcp_policy, set_mcp_policy))
         .routes(routes!(network_info))
         .routes(routes!(set_dashboard_access))
         .routes(routes!(set_dashboard_domain))
 }
 
 /// Server version and capability negotiation. Returns minimal info without auth;
-/// includes `mode` and `access` when authenticated.
+/// includes `mode`, `access`, and `sealed_box_public_key` when authenticated.
 #[utoipa::path(get, path = "/api/v1/meta", tag = "system",
     responses((status = 200, body = ServerMeta)))]
 async fn server_meta(
@@ -66,13 +73,60 @@ async fn server_meta(
     headers: HeaderMap,
 ) -> Json<ServerMeta> {
     let authed = auth::is_authenticated_request(&state, &headers).await;
+    let mut capabilities: Vec<String> = CAPABILITIES.iter().map(|s| (*s).to_owned()).collect();
+    if crate::budget::memory_high_supported() {
+        capabilities.push("memory_high".into());
+    }
     Json(ServerMeta {
         server_version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION,
         mode: authed.then_some(state.config.mode),
         access: authed.then(|| state.access.get()),
-        capabilities: CAPABILITIES.iter().map(|s| (*s).to_owned()).collect(),
+        capabilities,
+        sealed_box_public_key: authed.then(|| state.vault.sealed_box_public_key_b64()),
+        arch: authed.then(|| crate::uploads::server_oci_arch().to_owned()),
     })
+}
+
+/// Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown).
+#[utoipa::path(get, path = "/api/v1/system/budget", tag = "system",
+    responses((status = 200, body = rig_api::BudgetReport)))]
+async fn system_budget(
+    State(state): State<AppState>,
+    auth: Auth<Viewer>,
+) -> ApiResult<Json<rig_api::BudgetReport>> {
+    crate::budget::compute_budget(&state, &auth.org_id, None, None)
+        .await
+        .map(Json)
+        .map_err(ApiError::Internal)
+}
+
+/// Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`).
+#[utoipa::path(get, path = "/api/v1/system/mcp-policy", tag = "system",
+    responses((status = 200, body = rig_api::McpPolicySetting)))]
+async fn get_mcp_policy(
+    State(state): State<AppState>,
+    _auth: Auth<Viewer>,
+) -> Json<rig_api::McpPolicySetting> {
+    Json(rig_api::McpPolicySetting {
+        mcp_apply: crate::spec_service::get_mcp_policy(&state).await,
+    })
+}
+
+/// Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`).
+#[utoipa::path(put, path = "/api/v1/system/mcp-policy", tag = "system",
+    request_body = rig_api::McpPolicySetting,
+    responses((status = 200, body = rig_api::McpPolicySetting), (status = 422, body = ErrorBody)))]
+async fn set_mcp_policy(
+    State(state): State<AppState>,
+    auth: Auth<crate::auth::Admin>,
+    Json(req): Json<rig_api::McpPolicySetting>,
+) -> ApiResult<Json<rig_api::McpPolicySetting>> {
+    auth.require_interactive("change MCP apply policy from the dashboard or Rig Desktop")?;
+    let policy = crate::spec_service::set_mcp_policy(&state, &req.mcp_apply).await?;
+    auth.audit(&state, "system.mcp_policy", None, Some(&policy))
+        .await?;
+    Ok(Json(rig_api::McpPolicySetting { mcp_apply: policy }))
 }
 
 /// Health of the server Rig runs on: engine, proxy and resource usage.
@@ -297,22 +351,28 @@ async fn set_dashboard_access(
     headers: HeaderMap,
     Json(req): Json<DashboardAccessRequest>,
 ) -> ApiResult<Json<NetworkInfo>> {
-    auth.require_session("sign in to the dashboard to change network access settings")?;
+    auth.require_interactive("Sign in to the dashboard or Rig Desktop to change network access settings")?;
     let you = if req.access == Access::Local {
         addr.ip()
     } else {
         real_ip(&headers, addr.ip())
     };
-    if !access::allows(req.access, you) {
-        return Err(ApiError::validation(match req.access {
-            Access::Tailscale => {
-                "you are not connected over Tailscale, so this would lock you out; open the dashboard on its tailnet address first"
+    let blocked = state.access.blocked_bridges();
+    if !access::allows_with_blocked(req.access, you, &blocked) {
+        let msg = if access::allows(req.access, you) {
+            "Your connection comes from a container bridge subnet, which is excluded from LAN/Tailnet access and would lock you out"
+        } else {
+            match req.access {
+                Access::Tailscale => {
+                    "You are not connected over Tailscale, so this would lock you out; open Rig on its tailnet address first"
+                }
+                Access::Local => {
+                    "You are not connected over loopback (127.0.0.1 / ::1), so local mode would lock you out"
+                }
+                _ => "You are not on the local network, so this would lock you out",
             }
-            Access::Local => {
-                "you are not connected over loopback (127.0.0.1 / ::1), so local mode would lock you out"
-            }
-            _ => "you are not on the local network, so this would lock you out",
-        }));
+        };
+        return Err(ApiError::validation(msg));
     }
     let prev = state.access.get();
     access::store(&state.db, req.access).await?;
@@ -347,14 +407,14 @@ async fn set_dashboard_domain(
     headers: HeaderMap,
     Json(req): Json<DashboardDomainRequest>,
 ) -> ApiResult<Json<NetworkInfo>> {
-    auth.require_session("sign in to the dashboard to change the dashboard domain")?;
+    auth.require_interactive("Sign in to the dashboard or Rig Desktop to change the dashboard domain")?;
     let tls = req.tls_mode.unwrap_or(TlsMode::Auto);
     let host = match req.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
         Some(h) => {
             let h = super::apps::validate_host(h)?;
             if tls == TlsMode::Auto && h.parse::<IpAddr>().is_ok() {
                 return Err(ApiError::validation(
-                    "automatic HTTPS requires a domain name, not an IP address; choose Private CA for an IP",
+                    "Automatic HTTPS requires a domain name, not an IP address; choose Private CA for an IP",
                 ));
             }
             let taken: Option<i64> =
@@ -363,7 +423,7 @@ async fn set_dashboard_domain(
                     .fetch_optional(&state.db)
                     .await?;
             if taken.is_some() {
-                return Err(ApiError::validation("an app already uses this name"));
+                return Err(ApiError::validation("An app already uses this name"));
             }
             Some(h)
         }

@@ -85,6 +85,56 @@ impl DockerRuntime {
 }
 
 impl DockerRuntime {
+    /// Docker: BuildKit Dockerfile build through `docker buildx build`.
+    /// Returns `Ok(false)` when the `docker` CLI is not installed so callers can fall back to Bollard.
+    async fn build_dockerfile_buildx(&self, spec: &BuildSpec, log: &LogSink) -> Result<bool> {
+        let mut cmd = tokio::process::Command::new("docker");
+        cmd.env("DOCKER_HOST", format!("unix://{}", self.socket))
+            .env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
+            .args([
+                "buildx",
+                "build",
+                "--progress",
+                "plain",
+                "--provenance=false",
+                "--load",
+            ])
+            .arg("-f")
+            .arg(spec.context.join(&spec.dockerfile))
+            .arg("-t")
+            .arg(&spec.tag);
+        for (k, v) in &spec.labels {
+            cmd.arg("--label").arg(format!("{k}={v}"));
+        }
+        for (k, v) in &spec.build_args {
+            cmd.arg("--build-arg").arg(format!("{k}={v}"));
+        }
+        cmd.arg("--")
+            .arg(&spec.context)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(anyhow!(e).context("starting docker buildx")),
+        };
+        let out = child.stdout.take().context("no stdout")?;
+        let err = child.stderr.take().context("no stderr")?;
+        let (_, _, status) = tokio::join!(pump_lines(out, log), pump_lines(err, log), child.wait());
+        let status = status.context("waiting for docker buildx")?;
+        if !status.success() {
+            if status.code() == Some(137) {
+                bail!(
+                    "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                );
+            }
+            bail!("the build failed ({status}). See the build log above");
+        }
+        Ok(true)
+    }
+
     /// Docker: its built-in BuildKit, through the `docker buildx` CLI.
     async fn build_plan_buildx(&self, spec: &PlanSpec, log: &LogSink) -> Result<()> {
         let mut cmd = tokio::process::Command::new("docker");
@@ -98,8 +148,15 @@ impl DockerRuntime {
                 "--provenance=false",
             ])
             .arg("--build-arg")
-            .arg(format!("BUILDKIT_SYNTAX={}", spec.frontend))
-            .arg("-f")
+            .arg(format!("BUILDKIT_SYNTAX={}", spec.frontend));
+        for (k, v) in &spec.build_args {
+            cmd.arg("--build-arg").arg(format!("{k}={v}"));
+        }
+        if let Some(key) = &spec.cache_key {
+            cmd.arg("--build-arg")
+                .arg(format!("RAILPACK_CACHE_KEY={key}"));
+        }
+        cmd.arg("-f")
             .arg(spec.plan_dir.join("railpack-plan.json"))
             .arg("--output")
             .arg(format!("type=docker,name={}", spec.tag))
@@ -123,6 +180,11 @@ impl DockerRuntime {
         let (_, _, status) = tokio::join!(pump_lines(out, log), pump_lines(err, log), child.wait());
         let status = status.context("waiting for docker buildx")?;
         if !status.success() {
+            if status.code() == Some(137) {
+                bail!(
+                    "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                );
+            }
             bail!("the build failed ({status}). See the build log above");
         }
         Ok(())
@@ -261,9 +323,15 @@ impl DockerRuntime {
         let mut wait = self.long.wait_container(id, None);
         match wait.next().await {
             Some(Ok(r)) if r.status_code == 0 => Ok(()),
+            Some(Ok(r)) if r.status_code == 137 => bail!(
+                "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+            ),
             Some(Ok(r)) => bail!(
                 "the build failed (exit {}). See the build log above",
                 r.status_code
+            ),
+            Some(Err(EngineError::DockerContainerWaitError { code: 137, .. })) => bail!(
+                "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
             ),
             Some(Err(EngineError::DockerContainerWaitError { code, .. })) => {
                 bail!("the build failed (exit {code}). See the build log above")
@@ -321,6 +389,69 @@ fn is_not_modified(e: &EngineError) -> bool {
 
 #[async_trait]
 impl Runtime for DockerRuntime {
+    fn socket_path(&self) -> Option<&str> {
+        Some(&self.socket)
+    }
+
+    async fn ensure_network(&self, name: &str) -> Result<()> {
+        DockerRuntime::ensure_network(self, name).await
+    }
+
+    async fn published_port(&self, id: &str, container_port: u16) -> Result<Option<u16>> {
+        let port_key = format!("{container_port}/tcp");
+        for _ in 0..20 {
+            let c = match self.api.inspect_container(id, None).await {
+                Ok(c) => c,
+                Err(e) if is_not_found(&e) => return Ok(None),
+                Err(e) => return Err(anyhow!(e).context("inspecting container")),
+            };
+            if let Some(bindings) = c
+                .network_settings
+                .as_ref()
+                .and_then(|n| n.ports.as_ref())
+                .and_then(|p| p.get(&port_key))
+                .and_then(|b| b.as_ref())
+            {
+                let loopback = bindings
+                    .iter()
+                    .filter(|b| {
+                        matches!(
+                            b.host_ip.as_deref(),
+                            Some("127.0.0.1") | Some("::1") | Some("localhost")
+                        )
+                    })
+                    .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
+                    .filter(|p| *p != 0);
+                let any = bindings
+                    .iter()
+                    .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
+                    .filter(|p| *p != 0);
+                if let Some(port) = loopback.or(any) {
+                    return Ok(Some(port));
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        Ok(None)
+    }
+
+    async fn container_bridge_ip(&self, id: &str) -> Result<Option<String>> {
+        let c = match self.api.inspect_container(id, None).await {
+            Ok(c) => c,
+            Err(e) if is_not_found(&e) => return Ok(None),
+            Err(e) => return Err(anyhow!(e).context("inspecting container network")),
+        };
+        if let Some(nets) = c.network_settings.and_then(|n| n.networks) {
+            for ep in nets.values() {
+                if let Some(ip) = ep.ip_address.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                {
+                    return Ok(Some(ip.to_string()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     async fn info(&self) -> Result<EngineInfo> {
         let v = self
             .api
@@ -388,23 +519,38 @@ impl Runtime for DockerRuntime {
     }
 
     async fn build(&self, spec: BuildSpec, log: &LogSink) -> Result<()> {
+        // Prefer BuildKit (`docker buildx build`) on Docker for parallel multi-stage
+        // builds, `--mount=type=cache`, and zero temp-tarball packing overhead.
+        if !self.is_podman().await.unwrap_or(true) {
+            match self.build_dockerfile_buildx(&spec, log).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => {
+                    // `docker` CLI / buildx unavailable on host: fall back to Bollard Engine API.
+                }
+                Err(e) => return Err(e),
+            }
+        }
         let context = spec.context.clone();
         let dockerfile = spec.dockerfile.clone();
         let tarball = tokio::task::spawn_blocking(move || pack_context(&context, &dockerfile))
             .await
             .context("packing build context")??;
         let file = tokio::fs::File::from_std(tarball);
-        let body = ReaderStream::with_capacity(file, 64 * 1024)
+        let body = ReaderStream::with_capacity(file, 256 * 1024)
             .take_while(|chunk| std::future::ready(chunk.is_ok()))
             .filter_map(|chunk| std::future::ready(chunk.ok()));
 
-        let opts = BuildImageOptionsBuilder::default()
+        let buildargs_map: HashMap<String, String> = spec.build_args.into_iter().collect();
+        let mut opts_builder = BuildImageOptionsBuilder::default()
             .dockerfile(&spec.dockerfile)
             .t(&spec.tag)
             .labels(&spec.labels)
             .rm(true)
-            .forcerm(true)
-            .build();
+            .forcerm(true);
+        if !buildargs_map.is_empty() {
+            opts_builder = opts_builder.buildargs(&buildargs_map);
+        }
+        let opts = opts_builder.build();
         let mut stream = self.long.build_image(opts, None, Some(body_stream(body)));
         while let Some(item) = stream.next().await {
             let info = item.context("building image")?;
@@ -436,6 +582,218 @@ impl Runtime for DockerRuntime {
             })?
     }
 
+    async fn build_static_export(
+        &self,
+        context: &Path,
+        build_cmd: &str,
+        output_dir: &str,
+        build_env: &[(String, String)],
+        dest_dir: &Path,
+        log: &LogSink,
+    ) -> Result<()> {
+        tokio::fs::create_dir_all(dest_dir).await?;
+        let tmp = tempfile::tempdir().context("creating static build dockerfile dir")?;
+        let has_bun = context.join("bun.lock").is_file() || context.join("bun.lockb").is_file();
+        let mut df = if has_bun {
+            String::from("FROM oven/bun:1-alpine AS builder\nWORKDIR /app\n")
+        } else {
+            String::from(
+                "FROM node:22-alpine AS builder\nWORKDIR /app\nRUN corepack enable 2>/dev/null || true\n",
+            )
+        };
+        df.push_str("ENV NEXT_TELEMETRY_DISABLED=1\n");
+
+        // Copy only dependency manifests first so source edits reuse the installed
+        // `node_modules` layer instead of reinstalling everything on every deploy.
+        let manifest_files: Vec<&str> = [
+            "package.json",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+            "yarn.lock",
+            "package-lock.json",
+            "bun.lock",
+            "bun.lockb",
+            ".npmrc",
+            ".yarnrc.yml",
+            ".yarnrc",
+        ]
+        .into_iter()
+        .filter(|name| context.join(name).is_file())
+        .collect();
+
+        if !manifest_files.is_empty() {
+            df.push_str(&format!("COPY {} ./\n", manifest_files.join(" ")));
+            if has_bun {
+                df.push_str(
+                    "RUN --mount=type=cache,id=rig-bun-cache,target=/root/.bun/install/cache \
+                     bun install --frozen-lockfile || bun install\n",
+                );
+            } else {
+                df.push_str(
+                    "RUN --mount=type=cache,id=rig-pnpm-store,target=/root/.local/share/pnpm/store \
+                     --mount=type=cache,id=rig-npm-cache,target=/root/.npm \
+                     --mount=type=cache,id=rig-yarn-cache,target=/usr/local/share/.cache/yarn \
+                     if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile || pnpm install; \
+                     elif [ -f yarn.lock ]; then yarn install --frozen-lockfile || yarn install; \
+                     elif [ -f package-lock.json ]; then npm ci || npm install; \
+                     elif [ -f package.json ]; then npm install; fi\n",
+                );
+            }
+        }
+
+        if build_cmd.contains('\n') || build_cmd.contains('\r') || build_cmd.contains('\0') {
+            bail!("build command must be a single line without newlines or NUL bytes");
+        }
+        for (k, _) in build_env {
+            let mut chars = k.chars();
+            let valid = !k.is_empty()
+                && k.len() <= 128
+                && chars
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !valid {
+                bail!("invalid build environment variable name: {k:?}");
+            }
+            df.push_str(&format!("ARG {k}\nENV {k}=${k}\n"));
+        }
+        df.push_str("COPY . .\n");
+        df.push_str(&format!("RUN {build_cmd}\n"));
+        df.push_str(&format!(
+            "FROM scratch AS export\nCOPY --from=builder /app/{} /\n",
+            output_dir.trim_matches('/')
+        ));
+        let df_path = tmp.path().join("Dockerfile.static");
+        tokio::fs::write(&df_path, df).await?;
+
+        let is_podman = self.is_podman().await.unwrap_or(false);
+        let mut cmd = if is_podman {
+            let mut c = tokio::process::Command::new("podman");
+            c.env("CONTAINER_HOST", format!("unix://{}", self.socket))
+                .env("DOCKER_HOST", format!("unix://{}", self.socket))
+                .args(["build", "--target", "export"]);
+            c
+        } else {
+            let mut c = tokio::process::Command::new("docker");
+            c.env("DOCKER_HOST", format!("unix://{}", self.socket))
+                .env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
+                .args([
+                    "buildx",
+                    "build",
+                    "--progress",
+                    "plain",
+                    "--provenance=false",
+                    "--target",
+                    "export",
+                ]);
+            c
+        };
+        cmd.arg("-f")
+            .arg(&df_path)
+            .arg("--output")
+            .arg(format!("type=local,dest={}", dest_dir.display()));
+        for (k, v) in build_env {
+            cmd.arg("--build-arg").arg(format!("{k}={v}"));
+        }
+        cmd.arg("--")
+            .arg(context)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd.spawn().with_context(|| {
+            if is_podman {
+                "starting podman build for static site export"
+            } else {
+                "starting docker buildx for static site export"
+            }
+        })?;
+        let out = child.stdout.take().context("no stdout")?;
+        let err = child.stderr.take().context("no stderr")?;
+        let (_, _, status) = tokio::join!(pump_lines(out, log), pump_lines(err, log), child.wait());
+        let status = status.context("waiting for static site build")?;
+        if !status.success() {
+            if status.code() == Some(137) {
+                bail!("static build was OOM-killed (exit 137)");
+            }
+            bail!("static site build failed ({status})");
+        }
+        Ok(())
+    }
+
+    async fn run_oneshot(
+        &self,
+        spec: &ContainerSpec,
+        timeout: Duration,
+        log: &LogSink,
+    ) -> Result<i64> {
+        if let Some(network) = &spec.network {
+            self.ensure_network(network).await?;
+        }
+        let host = HostConfig {
+            network_mode: spec.network.clone(),
+            binds: (!spec.volumes.is_empty()).then(|| {
+                spec.volumes.iter().map(|v| v.bind_spec()).collect()
+            }),
+            memory: spec.memory_mb.map(|mb| i64::from(mb) * 1024 * 1024),
+            pids_limit: Some(512),
+            cap_drop: Some(vec!["NET_RAW".into()]),
+            security_opt: Some(vec!["no-new-privileges".into()]),
+            ..Default::default()
+        };
+        let body = ContainerCreateBody {
+            image: Some(spec.image.clone()),
+            env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
+            labels: Some(spec.labels.clone()),
+            cmd: spec.command.clone(),
+            entrypoint: spec.entrypoint.clone(),
+            host_config: Some(host),
+            ..Default::default()
+        };
+        let opts = CreateContainerOptionsBuilder::default()
+            .name(&spec.name)
+            .build();
+        let id = self
+            .api
+            .create_container(Some(opts), body)
+            .await
+            .with_context(|| format!("creating release container {}", spec.name))?
+            .id;
+
+        let work = async {
+            self.api
+                .start_container(&id, None)
+                .await
+                .context("starting release container")?;
+            let log_opts = LogsOptionsBuilder::default()
+                .stdout(true)
+                .stderr(true)
+                .follow(true)
+                .tail("all")
+                .build();
+            let mut logs = self.long.logs(&id, Some(log_opts));
+            while let Some(Ok(chunk)) = logs.next().await {
+                for line in String::from_utf8_lossy(chunk.as_ref()).lines() {
+                    log.line("deploy", line).await;
+                }
+            }
+            let mut wait = self.long.wait_container(&id, None);
+            match wait.next().await {
+                Some(Ok(r)) => Ok(r.status_code),
+                Some(Err(EngineError::DockerContainerWaitError { code, .. })) => Ok(code),
+                Some(Err(e)) => Err(e).context("waiting for release container"),
+                None => Ok(0),
+            }
+        };
+
+        let res = tokio::time::timeout(timeout, work).await;
+        let _ = self.remove(&id).await;
+        match res {
+            Ok(code) => code,
+            Err(_) => bail!("release command timed out after {}s", timeout.as_secs()),
+        }
+    }
+
     async fn run(&self, spec: &ContainerSpec) -> Result<Started> {
         let port_key = format!("{}/tcp", spec.port);
         if let Some(network) = &spec.network {
@@ -456,7 +814,7 @@ impl Runtime for DockerRuntime {
         let pinned_port = allocate_loopback_port()
             .map(|p| p.to_string())
             .unwrap_or_default();
-        let host = HostConfig {
+        let mut host = HostConfig {
             network_mode: spec.network.clone(),
             binds: (!spec.volumes.is_empty()).then(|| {
                 spec.volumes
@@ -486,6 +844,37 @@ impl Runtime for DockerRuntime {
             security_opt: Some(vec!["no-new-privileges".into()]),
             ..Default::default()
         };
+        let mut user_opt = None;
+        let mut stop_signal_opt = None;
+        let mut stop_timeout_opt = None;
+        if let Some(rt) = &spec.runtime_opts {
+            if let Some(shm) = rt.shm_size_bytes {
+                host.shm_size = Some(shm as i64);
+            }
+            if let Some(ro) = rt.read_only {
+                host.readonly_rootfs = Some(ro);
+            }
+            if let Some(init) = rt.init {
+                host.init = Some(init);
+            }
+            if !rt.cap_add.is_empty() {
+                host.cap_add = Some(rt.cap_add.clone());
+            }
+            if !rt.tmpfs.is_empty() {
+                let mut map = HashMap::new();
+                for entry in &rt.tmpfs {
+                    if let Some((path, opts)) = entry.split_once(':') {
+                        map.insert(path.to_string(), opts.to_string());
+                    } else {
+                        map.insert(entry.clone(), String::new());
+                    }
+                }
+                host.tmpfs = Some(map);
+            }
+            user_opt = rt.user.clone();
+            stop_signal_opt = rt.stop_signal.clone();
+            stop_timeout_opt = rt.stop_timeout_secs.map(i64::from);
+        }
         let mut body = ContainerCreateBody {
             image: Some(spec.image.clone()),
             env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
@@ -493,6 +882,9 @@ impl Runtime for DockerRuntime {
             exposed_ports: Some(vec![port_key.clone()]),
             cmd: spec.command.clone(),
             entrypoint: spec.entrypoint.clone(),
+            user: user_opt,
+            stop_signal: stop_signal_opt,
+            stop_timeout: stop_timeout_opt,
             networking_config: spec.network.as_ref().map(|network| NetworkingConfig {
                 endpoints_config: Some(HashMap::from([(
                     network.clone(),
@@ -860,7 +1252,11 @@ impl Runtime for DockerRuntime {
         let file = tokio::fs::File::open(archive_path)
             .await
             .with_context(|| format!("opening image archive {}", archive_path.display()))?;
-        let stream = ReaderStream::with_capacity(file, 64 * 1024);
+        self.load_image_stream(Box::pin(file), log).await
+    }
+
+    async fn load_image_stream(&self, reader: ByteReader, log: &LogSink) -> Result<()> {
+        let stream = ReaderStream::with_capacity(reader, 256 * 1024);
         let mut load = self.long.import_image_stream(
             bollard::query_parameters::ImportImageOptions::default(),
             stream,
@@ -1172,7 +1568,7 @@ impl DockerRuntime {
 /// Picks a free TCP port on `127.0.0.1` in `20000..=32000` (below the Linux
 /// ephemeral outbound range `32768..60999`) so a pinned container port is not
 /// stolen by random outbound host connections across restarts or reboots.
-fn allocate_loopback_port() -> Option<u16> {
+pub(crate) fn allocate_loopback_port() -> Option<u16> {
     const BASE: u16 = 20_000;
     const SPAN: u16 = 12_000;
     let start = rand::random::<u16>() % SPAN;

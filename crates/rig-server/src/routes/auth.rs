@@ -30,6 +30,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(logout))
         .routes(routes!(me))
         .routes(routes!(list_tokens, create_token))
+        .routes(routes!(delete_current_token))
         .routes(routes!(delete_token))
         .routes(routes!(list_audit))
 }
@@ -64,18 +65,18 @@ pub(crate) fn validate_email(email: &str) -> ApiResult<String> {
     if ok {
         Ok(email)
     } else {
-        Err(ApiError::validation("enter a valid email address"))
+        Err(ApiError::validation("Enter a valid email address"))
     }
 }
 
 pub(crate) fn validate_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < 10 {
         return Err(ApiError::validation(
-            "password must be at least 10 characters",
+            "Password must be at least 10 characters",
         ));
     }
     if password.len() > 256 {
-        return Err(ApiError::validation("password must be at most 256 bytes"));
+        return Err(ApiError::validation("Password must be at most 256 bytes"));
     }
     Ok(())
 }
@@ -161,12 +162,12 @@ async fn complete_setup(
 
     if setup::is_complete(&state).await? {
         return Err(ApiError::Conflict(
-            "setup has already been completed".into(),
+            "Setup has already been completed".into(),
         ));
     }
     if !setup::token_matches(&state, req.token.trim()).await? {
         auth::record_failure(&state, &rate_key).await?;
-        return Err(ApiError::Forbidden("setup token is invalid or has expired"));
+        return Err(ApiError::Forbidden("Setup token is invalid or has expired"));
     }
 
     let password = req.password;
@@ -276,6 +277,33 @@ pub(crate) struct VerifiedLogin {
     pub ip: String,
 }
 
+async fn resolve_audit_org_id(state: &AppState, user_id: Option<&str>) -> Option<String> {
+    if let Some(uid) = user_id {
+        if let Ok(Some(org_id)) = sqlx::query_scalar::<_, String>(
+            "SELECT org_id FROM memberships WHERE user_id = ? ORDER BY created_at LIMIT 1",
+        )
+        .bind(uid)
+        .fetch_optional(&state.db)
+        .await
+        {
+            return Some(org_id);
+        }
+    }
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM organizations")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if count == 1 {
+        sqlx::query_scalar("SELECT id FROM organizations ORDER BY created_at LIMIT 1")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    }
+}
+
 /// Shared password + TOTP verification used by both browser session login
 /// (`/api/v1/auth/login`) and Rig Desktop device login (`/api/v1/devices/login`).
 pub(crate) async fn verify_login_credentials(
@@ -314,16 +342,17 @@ pub(crate) async fn verify_login_credentials(
             .await?;
             let Some(prow) = prow else {
                 auth::record_failure(state, &ip_key).await?;
-                return Err(ApiError::Unauthorized);
+                return Err(ApiError::ChallengeExpired);
             };
             let bound_ip: Option<String> = prow.get("ip");
             let bound_ua: Option<String> = prow.get("user_agent");
-            if bound_ip.as_deref() != Some(ip.as_str())
-                || bound_ua.as_deref() != ua.as_deref()
-                || prow.get::<i64, _>("disabled") != 0
-            {
+            if prow.get::<i64, _>("disabled") != 0 {
                 auth::record_failure(state, &ip_key).await?;
                 return Err(ApiError::Unauthorized);
+            }
+            if bound_ip.as_deref() != Some(ip.as_str()) || bound_ua.as_deref() != ua.as_deref() {
+                auth::record_failure(state, &ip_key).await?;
+                return Err(ApiError::ChallengeExpired);
             }
             let user_id: String = prow.get("user_id");
             let email: String = prow.get("email");
@@ -335,10 +364,11 @@ pub(crate) async fn verify_login_credentials(
             if !super::account::check_code(state, &user_id, &secret, code).await? {
                 auth::record_failure(state, &ip_key).await?;
                 auth::record_failure(state, &totp_key).await?;
+                let audit_org = resolve_audit_org_id(state, Some(&user_id)).await;
                 auth::audit(
                     state,
                     AuditEvent {
-                        org_id: None,
+                        org_id: audit_org.as_deref(),
                         user_id: Some(&user_id),
                         actor: &email,
                         action: "auth.login_failed",
@@ -356,7 +386,7 @@ pub(crate) async fn verify_login_credentials(
                 .await?
                 .rows_affected();
             if consumed != 1 {
-                return Err(ApiError::Unauthorized);
+                return Err(ApiError::ChallengeExpired);
             }
             auth::clear_failures(state, &totp_key).await?;
             let must_change = prow.get::<i64, _>("must_change_password") != 0;
@@ -391,6 +421,7 @@ pub(crate) async fn verify_login_credentials(
             .fetch_optional(&state.db)
             .await?;
 
+            let matched_user_id: Option<String> = row.as_ref().map(|r| r.get("id"));
             let (stored, found) = match &row {
                 Some(r) if r.get::<i64, _>("disabled") == 0 => {
                     (r.get::<String, _>("password_hash"), true)
@@ -407,11 +438,12 @@ pub(crate) async fn verify_login_credentials(
                 auth::record_failure(state, &ip_key).await?;
                 auth::record_failure(state, &pair_key).await?;
                 auth::record_failure(state, &global_email_key).await?;
+                let audit_org = resolve_audit_org_id(state, matched_user_id.as_deref()).await;
                 auth::audit(
                     state,
                     AuditEvent {
-                        org_id: None,
-                        user_id: None,
+                        org_id: audit_org.as_deref(),
+                        user_id: matched_user_id.as_deref(),
                         actor: &email,
                         action: "auth.login_failed",
                         target: None,
@@ -450,10 +482,11 @@ pub(crate) async fn verify_login_credentials(
                     .bind(&expires)
                     .execute(&state.db)
                     .await?;
+                    let audit_org = resolve_audit_org_id(state, Some(&user_id)).await;
                     auth::audit(
                         state,
                         AuditEvent {
-                            org_id: None,
+                            org_id: audit_org.as_deref(),
                             user_id: Some(&user_id),
                             actor: &email,
                             action: "auth.login_challenge",
@@ -470,10 +503,11 @@ pub(crate) async fn verify_login_credentials(
                 if !super::account::check_code(state, &user_id, &secret, code).await? {
                     auth::record_failure(state, &ip_key).await?;
                     auth::record_failure(state, &totp_key).await?;
+                    let audit_org = resolve_audit_org_id(state, Some(&user_id)).await;
                     auth::audit(
                         state,
                         AuditEvent {
-                            org_id: None,
+                            org_id: audit_org.as_deref(),
                             user_id: Some(&user_id),
                             actor: &email,
                             action: "auth.login_failed",
@@ -647,9 +681,11 @@ async fn me(State(state): State<AppState>, auth: Auth<Viewer>) -> ApiResult<Json
     }))
 }
 
-fn token_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiToken {
+fn token_from_row(r: &sqlx::sqlite::SqliteRow, current_token_id: Option<&str>) -> ApiToken {
+    let id: String = r.get("id");
+    let current = current_token_id == Some(id.as_str());
     ApiToken {
-        id: r.get("id"),
+        id,
         name: r.get("name"),
         prefix: r.get("prefix"),
         role: Role::parse(r.get("role")).unwrap_or(Role::Viewer),
@@ -658,6 +694,7 @@ fn token_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiToken {
         last_used_at: r.get("last_used_at"),
         expires_at: r.get("expires_at"),
         created_at: r.get("created_at"),
+        current,
     }
 }
 
@@ -676,7 +713,12 @@ async fn list_tokens(
     .bind(&auth.user_id)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(rows.iter().map(token_from_row).collect()))
+    let current_id = auth.token_id.as_deref();
+    Ok(Json(
+        rows.iter()
+            .map(|r| token_from_row(r, current_id))
+            .collect(),
+    ))
 }
 
 /// Create an API token for the CLI or MCP. The secret is returned once.
@@ -698,7 +740,8 @@ async fn create_token(
     }
     let active_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM api_tokens
-          WHERE org_id = ? AND user_id = ? AND (expires_at IS NULL OR expires_at > ?)",
+          WHERE org_id = ? AND user_id = ? AND kind = 'api'
+            AND (expires_at IS NULL OR expires_at > ?)",
     )
     .bind(&auth.org_id)
     .bind(&auth.user_id)
@@ -744,9 +787,48 @@ async fn create_token(
             last_used_at: None,
             expires_at,
             created_at,
+            current: false,
         },
         secret,
     }))
+}
+
+/// Revoke the bearer token authenticating this request (API or paired device token).
+#[utoipa::path(delete, path = "/api/v1/tokens/current", tag = "tokens",
+    responses((status = 200, body = ApiToken), (status = 422, body = ErrorBody)))]
+async fn delete_current_token(
+    State(state): State<AppState>,
+    auth: Auth<Viewer>,
+) -> ApiResult<Json<ApiToken>> {
+    let Some(token_id) = auth.token_id.as_deref() else {
+        return Err(ApiError::validation(
+            "this endpoint requires a bearer token; use /api/v1/auth/logout for browser sessions",
+        ));
+    };
+    let row = sqlx::query(
+        "SELECT id, name, prefix, role, kind, last_ip, last_used_at, expires_at, created_at
+         FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ?",
+    )
+    .bind(token_id)
+    .bind(&auth.org_id)
+    .bind(&auth.user_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(ApiError::NotFound("token"))?;
+    let token = token_from_row(&row, Some(token_id));
+    sqlx::query("DELETE FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ?")
+        .bind(token_id)
+        .bind(&auth.org_id)
+        .bind(&auth.user_id)
+        .execute(&state.db)
+        .await?;
+    state.events.notify_token_revoked(token_id);
+    let action = match token.kind {
+        TokenKind::Device => "device.revoke",
+        TokenKind::Api => "token.revoke",
+    };
+    auth.audit(&state, action, Some(&token.id), None).await?;
+    Ok(Json(token))
 }
 
 /// Revoke one of your API tokens. An API token may only revoke itself
@@ -777,6 +859,7 @@ async fn delete_token(
     if n == 0 {
         return Err(ApiError::NotFound("token"));
     }
+    state.events.notify_token_revoked(&id);
     auth.audit(&state, "token.revoke", Some(&id), None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -789,13 +872,28 @@ async fn list_audit(
     auth: Auth<Admin>,
 ) -> ApiResult<Json<Vec<AuditEntry>>> {
     debug_assert!(Admin::ROLE >= Role::Admin);
-    let rows = sqlx::query(
-        "SELECT id, actor, action, target, detail, ip, created_at
-         FROM audit_log WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
-    )
-    .bind(&auth.org_id)
-    .fetch_all(&state.db)
-    .await?;
+    let org_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM organizations")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(1);
+    let rows = if org_count == 1 {
+        sqlx::query(
+            "SELECT id, actor, action, target, detail, ip, created_at
+             FROM audit_log WHERE org_id = ? OR org_id IS NULL
+             ORDER BY created_at DESC, id DESC LIMIT 200",
+        )
+        .bind(&auth.org_id)
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT id, actor, action, target, detail, ip, created_at
+             FROM audit_log WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
+        )
+        .bind(&auth.org_id)
+        .fetch_all(&state.db)
+        .await?
+    };
     Ok(Json(
         rows.iter()
             .map(|r| AuditEntry {

@@ -279,6 +279,9 @@ pub async fn sampler(state: AppState) {
                 tracing::warn!("pruning metrics: {e}");
             }
             crate::auth::prune_expired(&state.db).await;
+            let data_dir = state.config.data_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || crate::uploads::prune_blob_cache(&data_dir))
+                .await;
         }
     }
 }
@@ -492,7 +495,7 @@ async fn collect(
 
     let mut tx = state.db.begin().await?;
     for (r, cpu, rx, sent) in rows {
-        sqlx::query(
+        if let Err(e) = sqlx::query(
             "INSERT OR REPLACE INTO metrics (ts, scope, cpu_pct, mem_bytes, mem_total, net_rx, net_tx)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
@@ -504,7 +507,11 @@ async fn collect(
         .bind(rx)
         .bind(sent)
         .execute(&mut *tx)
-        .await?;
+        .await
+        {
+            let _ = tx.rollback().await;
+            return Err(e.into());
+        }
     }
     tx.commit().await?;
     Ok(())

@@ -456,6 +456,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(PortShiftRuntime),
             proxy: Arc::new(RecordingProxy(applied_routes.clone())),
@@ -463,6 +464,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(crate::state::RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ('org1', 'Acme', 'acme')")

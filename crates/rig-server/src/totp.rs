@@ -74,7 +74,7 @@ pub fn step_of(unix: i64) -> i64 {
 /// Checks `code` against the steps around `unix`. Returns the matching step
 /// when it is later than `last_step`, so a code is never accepted twice.
 pub fn verify(secret: &str, code: &str, unix: i64, last_step: Option<i64>) -> Option<i64> {
-    let code = code.trim().replace(' ', "");
+    let code = code.trim().replace([' ', '-'], "");
     if code.len() != DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -93,7 +93,11 @@ pub fn verify(secret: &str, code: &str, unix: i64, last_step: Option<i64>) -> Op
 
 /// The `otpauth://` URI authenticator apps import, usually as a QR code.
 pub fn otpauth_uri(issuer: &str, account: &str, secret: &str) -> String {
-    let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+    let enc = |s: &str| {
+        url::form_urlencoded::byte_serialize(s.as_bytes())
+            .collect::<String>()
+            .replace('+', "%20")
+    };
     format!(
         "otpauth://totp/{}:{}?secret={secret}&issuer={}&algorithm=SHA1&digits={DIGITS}&period={STEP_SECS}",
         enc(issuer),
@@ -197,8 +201,10 @@ mod tests {
 
     #[test]
     fn otpauth_uri_escapes_labels() {
-        let uri = otpauth_uri("Rig", "a b@x.io", "ABC");
-        assert!(uri.starts_with("otpauth://totp/Rig:a+b%40x.io?secret=ABC&issuer=Rig"));
+        let uri = otpauth_uri("Rig (Northstar Labs)", "a b@x.io", "ABC");
+        assert!(uri.starts_with(
+            "otpauth://totp/Rig%20%28Northstar%20Labs%29:a%20b%40x.io?secret=ABC&issuer=Rig%20%28Northstar%20Labs%29"
+        ));
         assert!(qr_svg(&uri).unwrap().starts_with("<?xml"));
     }
 }

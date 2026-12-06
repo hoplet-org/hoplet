@@ -4,7 +4,7 @@
 //! - Remote delta source deploy (materialize context -> build Dockerfile/Containerfile/Railpack)
 //! - Direct Linux binary deploy (zero-Dockerfile scratch/distroless wrap)
 
-use std::io::Write;
+use std::io::Read;
 
 use axum::{
     Json, Router,
@@ -13,6 +13,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     routing::{post, put},
 };
+use bytes::Bytes;
 use futures_util::StreamExt;
 use rig_api::{
     BinaryDeployRequest, CheckBlobsRequest, CheckBlobsResponse, Deployment, ErrorBody,
@@ -26,8 +27,8 @@ use crate::{
     auth::{Auth, Developer},
     deploy::validate_relative_path,
     error::{ApiError, ApiResult},
-    routes::apps::{load_app, require_app, start_deployment_with},
-    runtime::LogSink,
+    routes::apps::{load_app, require_app, start_deployment_with, start_deployment_with_logs},
+    runtime::{LogMsg, LogSink, Runtime},
     state::{AppState, new_id, now},
     uploads::{self, MAX_BLOB_BYTES},
 };
@@ -90,24 +91,12 @@ async fn upload_blob(
     uploads::validate_sha256(&sha256).map_err(|e| ApiError::validation(format!("{e:#}")))?;
     let is_zstd = is_zstd_request(&headers);
 
-    // Stream incoming request body to a temp file first so blocking zstd+sha256 runs off the reactor.
-    let tmp_dir = uploads::blobs_dir(&state.config.data_dir).join(".incoming");
-    tokio::fs::create_dir_all(&tmp_dir)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
-    let tmp = tempfile::NamedTempFile::new_in(&tmp_dir).map_err(|e| ApiError::Internal(e.into()))?;
-    let tmp_path = tmp.into_temp_path();
-    stream_body_to_file(body, &tmp_path, MAX_BLOB_BYTES).await?;
-
     let data_dir = state.config.data_dir.clone();
     let sha_clone = sha256.clone();
-    let size = tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::open(&tmp_path)?;
-        uploads::store_blob_from_reader(&data_dir, &sha_clone, file, is_zstd)
+    let size = stream_body_into_blocking(body, MAX_BLOB_BYTES, move |reader| {
+        uploads::store_blob_from_reader(&data_dir, &sha_clone, reader, is_zstd)
     })
-    .await
-    .map_err(|e| ApiError::Internal(e.into()))?
-    .map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    .await?;
 
     Ok((StatusCode::CREATED, Json(StoredBlob { sha256, size })))
 }
@@ -118,27 +107,85 @@ async fn upload_blob_batch(
     _auth: Auth<Developer>,
     body: Body,
 ) -> ApiResult<(StatusCode, Json<StoredBlobBatch>)> {
-    let tmp_dir = uploads::blobs_dir(&state.config.data_dir).join(".incoming");
-    tokio::fs::create_dir_all(&tmp_dir)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
-    let tmp = tempfile::NamedTempFile::new_in(&tmp_dir).map_err(|e| ApiError::Internal(e.into()))?;
-    let tmp_path = tmp.into_temp_path();
-    stream_body_to_file(body, &tmp_path, uploads::MAX_BATCH_BYTES).await?;
-
     let data_dir = state.config.data_dir.clone();
-    let (stored, bytes) = tokio::task::spawn_blocking(move || {
-        let file = std::fs::File::open(&tmp_path)?;
-        uploads::store_blob_batch_zstd(&data_dir, file)
-    })
-    .await
-    .map_err(|e| ApiError::Internal(e.into()))?
-    .map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    let (stored, bytes) =
+        stream_body_into_blocking(body, uploads::MAX_BATCH_BYTES, move |reader| {
+            uploads::store_blob_batch_zstd(&data_dir, reader)
+        })
+        .await?;
 
     Ok((
         StatusCode::CREATED,
         Json(StoredBlobBatch { stored, bytes }),
     ))
+}
+
+/// Resolves the loaded image tag and ID across the requested `image_ref`,
+/// engine-normalized prefixes (`localhost/`, `docker.io/`), and any `RepoTags`
+/// declared inside the uploaded archive's `manifest.json`.
+async fn resolve_loaded_image(
+    runtime: &dyn Runtime,
+    image_ref: &str,
+    manifest_tags: &[String],
+) -> ApiResult<Option<(String, String)>> {
+    let mut candidates: Vec<String> = Vec::with_capacity(3 + manifest_tags.len());
+    let mut push_unique = |cand: String| {
+        if !cand.is_empty() && !candidates.iter().any(|c| c == &cand) {
+            candidates.push(cand);
+        }
+    };
+    push_unique(image_ref.to_owned());
+    if !image_ref.starts_with("localhost/") {
+        push_unique(format!("localhost/{image_ref}"));
+    }
+    if !image_ref.starts_with("docker.io/") {
+        push_unique(format!("docker.io/{image_ref}"));
+    }
+    for t in manifest_tags {
+        push_unique(t.clone());
+    }
+
+    for candidate in candidates {
+        if let Some(id) = runtime
+            .image_id(&candidate)
+            .await
+            .map_err(|e| ApiError::Unavailable(format!("inspecting loaded image: {e:#}")))?
+        {
+            return Ok(Some((candidate, id)));
+        }
+    }
+    Ok(None)
+}
+
+fn spawn_log_collector(
+    mut rx: mpsc::Receiver<LogMsg>,
+) -> tokio::task::JoinHandle<Vec<(String, String)>> {
+    tokio::spawn(async move {
+        let mut lines = Vec::new();
+        while let Some(msg) = rx.recv().await {
+            if lines.len() < 512 {
+                lines.push((msg.stream.to_owned(), msg.line));
+            }
+        }
+        lines
+    })
+}
+
+fn format_error_with_logs(prefix: &str, err: anyhow::Error, logs: &[(String, String)]) -> String {
+    let tail: Vec<&str> = logs
+        .iter()
+        .rev()
+        .take(6)
+        .map(|(_, line)| line.as_str())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if tail.is_empty() {
+        format!("{prefix}: {err:#}")
+    } else {
+        format!("{prefix}: {err:#}\n{}", tail.join("\n"))
+    }
 }
 
 /// Deploy a locally built OCI/Docker image by reassembling cached + uploaded layers,
@@ -168,8 +215,8 @@ async fn deploy_local_image(
         return Err(ApiError::validation("image_ref is required"));
     }
 
-    let (tx, mut rx) = mpsc::channel(64);
-    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let (tx, rx) = mpsc::channel(128);
+    let collector = spawn_log_collector(rx);
     let log = LogSink::new(tx);
     let loaded = uploads::load_reassembled_image(
         &state.config.data_dir,
@@ -179,29 +226,43 @@ async fn deploy_local_image(
     )
     .await;
     drop(log);
-    drain.abort();
-    loaded.map_err(|e| ApiError::validation(format!("loading uploaded image: {e:#}")))?;
+    let captured_logs = collector.await.unwrap_or_default();
+    let manifest_tags = loaded.map_err(|e| {
+        ApiError::validation(format_error_with_logs(
+            "loading uploaded image",
+            e,
+            &captured_logs,
+        ))
+    })?;
 
-    let image_id = state
-        .runtime
-        .image_id(image_ref)
-        .await
-        .map_err(|e| ApiError::Unavailable(format!("inspecting loaded image: {e:#}")))?;
+    let (resolved_ref, resolved_id) =
+        resolve_loaded_image(state.runtime.as_ref(), image_ref, &manifest_tags)
+            .await?
+            .ok_or_else(|| {
+                ApiError::validation(format!(
+                    "loaded image `{image_ref}` was not found in the container engine after load"
+                ))
+            })?;
 
     let msg = req
         .label
         .as_deref()
         .map(|l| format!("Local image deploy ({l})"))
         .unwrap_or_else(|| "Local image deploy".into());
-    let dep = start_deployment_with(
+    let initial_logs: Vec<(&str, &str)> = captured_logs
+        .iter()
+        .map(|(s, l)| (s.as_str(), l.as_str()))
+        .collect();
+    let dep = start_deployment_with_logs(
         &state,
         &auth,
         &id,
         "local",
-        Some(image_ref),
-        image_id.as_deref(),
+        Some(&resolved_ref),
+        Some(&resolved_id),
         None,
         Some(&msg),
+        &initial_logs,
     )
     .await?;
     auth.audit(&state, "app.deploy.local_image", Some(&id), Some(&dep.id))
@@ -230,17 +291,17 @@ async fn deploy_local_source(
     Json(req): Json<LocalSourceDeployRequest>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     require_app(&state, &auth.org_id, &id).await?;
-    if let Some(df) = req.dockerfile.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let validated_df = req
+        .dockerfile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(df) = validated_df.as_deref() {
         validate_relative_path(df).map_err(ApiError::validation)?;
-        sqlx::query("UPDATE apps SET dockerfile_path = ?, updated_at = ? WHERE id = ? AND org_id = ?")
-            .bind(df)
-            .bind(now())
-            .bind(&id)
-            .bind(&auth.org_id)
-            .execute(&state.db)
-            .await?;
     }
 
+    // Validate and materialize all blobs BEFORE mutating any app columns.
     let staging_id = new_id();
     let data_dir = state.config.data_dir.clone();
     let files = req.files;
@@ -250,6 +311,22 @@ async fn deploy_local_source(
     .await
     .map_err(|e| ApiError::Internal(e.into()))?
     .map_err(|e| ApiError::validation(format!("{e:#}")))?;
+
+    if let Some(df) = validated_df.as_deref() {
+        if let Err(e) = sqlx::query(
+            "UPDATE apps SET dockerfile_path = ?, updated_at = ? WHERE id = ? AND org_id = ?",
+        )
+        .bind(df)
+        .bind(now())
+        .bind(&id)
+        .bind(&auth.org_id)
+        .execute(&state.db)
+        .await
+        {
+            let _ = tokio::fs::remove_dir_all(&staged).await;
+            return Err(e.into());
+        }
+    }
 
     let staged_str = staged.to_string_lossy().into_owned();
     let msg = req
@@ -303,10 +380,13 @@ async fn deploy_binary(
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     let app = load_app(&state, &auth.org_id, &id).await?;
     uploads::validate_sha256(&req.sha256).map_err(|e| ApiError::validation(format!("{e:#}")))?;
-    if let Some(base) = req.base_image.as_deref() {
-        let base = base.trim();
-        let valid = !base.is_empty()
-            && base.len() <= 255
+    let base_image = req
+        .base_image
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(base) = base_image {
+        let valid = base.len() <= 255
             && base
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c));
@@ -316,22 +396,23 @@ async fn deploy_binary(
     }
     let port = match req.port {
         Some(0) => return Err(ApiError::validation("port must be between 1 and 65535")),
-        Some(p) => {
-            sqlx::query("UPDATE apps SET port = ?, updated_at = ? WHERE id = ? AND org_id = ?")
-                .bind(i64::from(p))
-                .bind(now())
-                .bind(&id)
-                .bind(&auth.org_id)
-                .execute(&state.db)
-                .await?;
-            p
-        }
+        Some(p) => p,
         None => app.port,
     };
 
+    // Validate blob presence, ELF header, and server CPU architecture BEFORE mutating DB or wrapping.
+    {
+        let data_dir = state.config.data_dir.clone();
+        let sha = req.sha256.clone();
+        tokio::task::spawn_blocking(move || uploads::inspect_binary_blob(&data_dir, &sha))
+            .await
+            .map_err(|e| ApiError::Internal(e.into()))?
+            .map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    }
+
     let tag = format!("rig/{}:bin-{}", app.slug, &req.sha256[..12]);
-    let (tx, mut rx) = mpsc::channel(64);
-    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let (tx, rx) = mpsc::channel(128);
+    let collector = spawn_log_collector(rx);
     let log = LogSink::new(tx);
     let elf = uploads::wrap_binary_into_image(
         &state.config.data_dir,
@@ -341,35 +422,58 @@ async fn deploy_binary(
         &tag,
         port,
         &req.args,
-        req.base_image.as_deref(),
+        base_image,
         &log,
     )
     .await;
     drop(log);
-    drain.abort();
-    let elf = elf.map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    let captured_logs = collector.await.unwrap_or_default();
+    let elf = elf.map_err(|e| {
+        ApiError::validation(format_error_with_logs(
+            "wrapping binary image",
+            e,
+            &captured_logs,
+        ))
+    })?;
 
-    let image_id = state
-        .runtime
-        .image_id(&tag)
-        .await
-        .map_err(|e| ApiError::Unavailable(format!("inspecting binary image: {e:#}")))?;
+    let (resolved_tag, resolved_id) =
+        resolve_loaded_image(state.runtime.as_ref(), &tag, &[])
+            .await?
+            .ok_or_else(|| {
+                ApiError::validation(format!(
+                    "wrapped binary image `{tag}` was not found in the container engine"
+                ))
+            })?;
 
+    if let Some(p) = req.port {
+        sqlx::query("UPDATE apps SET port = ?, updated_at = ? WHERE id = ? AND org_id = ?")
+            .bind(i64::from(p))
+            .bind(now())
+            .bind(&id)
+            .bind(&auth.org_id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    let base_label = base_image.unwrap_or(if elf.is_static { "scratch" } else { "distroless" });
     let msg = format!(
         "Direct binary deploy: {} (linux/{}, {})",
-        req.filename,
-        elf.arch,
-        if elf.is_static { "scratch" } else { "distroless" }
+        req.filename, elf.arch, base_label
     );
-    let dep = start_deployment_with(
+    let initial_logs: Vec<(&str, &str)> = captured_logs
+        .iter()
+        .map(|(s, l)| (s.as_str(), l.as_str()))
+        .collect();
+    let dep = start_deployment_with_logs(
         &state,
         &auth,
         &id,
         "local",
-        Some(&tag),
-        image_id.as_deref(),
+        Some(&resolved_tag),
+        Some(&resolved_id),
         None,
         Some(&msg),
+        &initial_logs,
     )
     .await?;
     auth.audit(&state, "app.deploy.binary", Some(&id), Some(&req.filename))
@@ -389,22 +493,91 @@ fn is_zstd_request(headers: &HeaderMap) -> bool {
     ct.contains("zstd") || ce.eq_ignore_ascii_case("zstd")
 }
 
-async fn stream_body_to_file(body: Body, path: &std::path::Path, max_bytes: u64) -> ApiResult<()> {
+/// Bridges an async HTTP body stream directly into a blocking `std::io::Read` consumer
+/// without writing an intermediate temp file or blocking the Tokio reactor.
+struct ChannelReader {
+    rx: mpsc::Receiver<std::io::Result<Bytes>>,
+    current: Bytes,
+    pos: usize,
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+        while self.pos >= self.current.len() {
+            match self.rx.blocking_recv() {
+                Some(Ok(chunk)) => {
+                    self.current = chunk;
+                    self.pos = 0;
+                }
+                Some(Err(err)) => return Err(err),
+                None => return Ok(0),
+            }
+        }
+        let avail = &self.current[self.pos..];
+        let n = avail.len().min(dst.len());
+        dst[..n].copy_from_slice(&avail[..n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+async fn stream_body_into_blocking<T, F>(body: Body, max_bytes: u64, consumer: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(ChannelReader) -> anyhow::Result<T> + Send + 'static,
+{
+    let (tx, rx) = mpsc::channel::<std::io::Result<Bytes>>(16);
+    let worker = tokio::task::spawn_blocking(move || {
+        consumer(ChannelReader {
+            rx,
+            current: Bytes::new(),
+            pos: 0,
+        })
+    });
+
     let mut stream = body.into_data_stream();
-    let mut file = std::fs::File::create(path).map_err(|e| ApiError::Internal(e.into()))?;
     let mut written = 0u64;
+    let mut body_err: Option<ApiError> = None;
     while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|e| ApiError::validation(format!("reading upload body: {e}")))?;
+        let bytes = match chunk {
+            Ok(b) => b,
+            Err(e) => {
+                let msg = format!("reading upload body: {e}");
+                let _ = tx
+                    .send(Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        msg.clone(),
+                    )))
+                    .await;
+                body_err = Some(ApiError::validation(msg));
+                break;
+            }
+        };
         written = written.saturating_add(bytes.len() as u64);
         if written > max_bytes {
-            return Err(ApiError::validation(format!(
+            let msg = format!(
                 "upload exceeds limit of {} MiB",
                 max_bytes / (1024 * 1024)
-            )));
+            );
+            let _ = tx
+                .send(Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    msg.clone(),
+                )))
+                .await;
+            body_err = Some(ApiError::validation(msg));
+            break;
         }
-        file.write_all(&bytes)
-            .map_err(|e| ApiError::Internal(e.into()))?;
+        if tx.send(Ok(bytes)).await.is_err() {
+            // Consumer returned early (e.g. blob already cached or checksum/format error).
+            break;
+        }
     }
-    file.flush().map_err(|e| ApiError::Internal(e.into()))?;
-    Ok(())
+    drop(tx);
+
+    let res = worker.await.map_err(|e| ApiError::Internal(e.into()))?;
+    if let Some(err) = body_err {
+        return Err(err);
+    }
+    res.map_err(|e| ApiError::validation(format!("{e:#}")))
 }

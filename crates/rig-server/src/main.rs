@@ -1,8 +1,11 @@
 mod access;
+mod activator;
 mod adopt;
 mod alerts;
 mod auth;
 mod backups;
+mod budget;
+mod compose;
 mod crypto;
 mod dashboard;
 mod databases;
@@ -11,13 +14,16 @@ mod error;
 mod events;
 mod github;
 mod metrics;
+mod previews;
 mod proxy;
 mod railpack;
 mod routes;
 mod runtime;
 mod setup;
 mod snapshot;
+mod spec_service;
 mod state;
+mod static_site;
 mod totp;
 mod uploads;
 mod watch;
@@ -183,8 +189,8 @@ enum Command {
     #[command(hide = true)]
     InstallWizard(wizard::WizardArgs),
     /// Set who may open the dashboard/API: public, lan, tailscale or local.
-    /// Use `public` to get back in after locking yourself out. Takes effect on
-    /// the next start.
+    /// Use `public` to get back in after locking yourself out. Applied within
+    /// a minute by a running server.
     DashboardAccess {
         #[arg(value_parser = ["public", "lan", "tailscale", "local"])]
         mode: String,
@@ -283,7 +289,7 @@ async fn main() -> Result<()> {
     }
     if let Some(Command::DashboardAccess { mode }) = &cli.command {
         access::store(&db, access::parse(mode)).await?;
-        println!("Dashboard access is now {mode}. Restart Rig for it to take effect.");
+        println!("Dashboard access is now {mode}. Applied within a minute by a running server (or immediately after restarting Rig).");
         return Ok(());
     }
     if let Some(Command::Devices { action }) = &cli.command {
@@ -303,11 +309,14 @@ async fn main() -> Result<()> {
                 https_port: cli.https_port,
                 dashboard_port: None,
                 dashboard_access: None,
+                internal_port: Some(cli.listen.port()),
+                access_log_addr: None,
             })?),
             deploys: Arc::new(deploy::Deployer::new()?),
             access: access::DashboardAccess::default(),
             caches: Arc::new(state::RuntimeCaches::default()),
             events: Arc::new(events::EventBus::new()),
+            idle: Arc::new(activator::IdleTracker::default()),
             config: Arc::new(Config {
                 data_dir: cli.data_dir,
                 secure_cookies: cli.secure_cookies,
@@ -318,6 +327,7 @@ async fn main() -> Result<()> {
                 allow_private_git: cli.allow_private_git,
                 enable_api_docs: cli.enable_api_docs,
                 mode: server_mode,
+                listen_port: cli.listen.port(),
             }),
         };
         proxy::sync(&state).await?;
@@ -333,6 +343,8 @@ async fn main() -> Result<()> {
             .await
             .unwrap_or_default(),
     );
+    let access_log_bound = activator::bind_access_log_listener().await;
+    let access_log_addr = access_log_bound.as_ref().map(|(_, addr)| *addr);
     let state = AppState {
         db,
         vault,
@@ -345,11 +357,14 @@ async fn main() -> Result<()> {
             https_port: cli.https_port,
             dashboard_port: cli.proxy_dashboard.then(|| cli.listen.port()),
             dashboard_access: Some(dashboard_access.clone()),
+            internal_port: Some(cli.listen.port()),
+            access_log_addr,
         })?),
         deploys: Arc::new(deploy::Deployer::new()?),
         access: dashboard_access,
         caches: Arc::new(state::RuntimeCaches::default()),
         events: Arc::new(events::EventBus::new()),
+        idle: Arc::new(activator::IdleTracker::default()),
         config: Arc::new(Config {
             data_dir: cli.data_dir,
             secure_cookies: cli.secure_cookies,
@@ -360,6 +375,7 @@ async fn main() -> Result<()> {
             allow_private_git: cli.allow_private_git,
             enable_api_docs: cli.enable_api_docs,
             mode: server_mode,
+            listen_port: cli.listen.port(),
         }),
     };
 
@@ -383,6 +399,9 @@ async fn main() -> Result<()> {
         }
     }
     let _ = setup::dummy_hash();
+    if let Err(e) = spec_service::bootstrap_revisions(&state).await {
+        tracing::warn!(error = %format!("{e:#}"), "bootstrapping spec revisions");
+    }
     databases::recover(&state).await?;
     backups::recover(&state).await?;
     tokio::spawn(deploy::worker(state.clone()));
@@ -392,6 +411,11 @@ async fn main() -> Result<()> {
     dashboard::init_csp(&state.config.github_web);
     tokio::spawn(github::poller(state.clone()));
     tokio::spawn(proxy::supervisor(state.clone()));
+    if let Some((access_listener, _)) = access_log_bound {
+        tokio::spawn(activator::access_log_listener(access_listener, state.clone()));
+    }
+    tokio::spawn(activator::idle_sweeper(state.clone()));
+    tokio::spawn(previews::ttl_sweeper(state.clone()));
 
     let listener = tokio::net::TcpListener::bind(cli.listen)
         .await
@@ -623,18 +647,37 @@ async fn run_devices_command(db: &sqlx::SqlitePool, action: &DevicesCommand) -> 
             Ok(())
         }
         DevicesCommand::Revoke { id } => {
-            let n = sqlx::query(
-                "DELETE FROM api_tokens WHERE kind = 'device' AND (id = ? OR prefix = ?)",
+            let needle = id.trim();
+            let rows = sqlx::query(
+                "SELECT id, name, prefix FROM api_tokens WHERE kind = 'device'",
             )
-            .bind(id)
-            .bind(id)
-            .execute(db)
-            .await?
-            .rows_affected();
-            if n == 0 {
-                anyhow::bail!("no paired device matches '{id}'");
-            }
-            println!("Revoked paired device {id}.");
+            .fetch_all(db)
+            .await?;
+            let matches: Vec<(String, String)> = rows
+                .into_iter()
+                .filter_map(|r| {
+                    let row_id: String = r.get("id");
+                    let name: String = r.get("name");
+                    let prefix: String = r.get("prefix");
+                    let matched = row_id == needle
+                        || prefix == needle
+                        || name.eq_ignore_ascii_case(needle)
+                        || (needle.len() >= 4 && row_id.ends_with(needle));
+                    matched.then_some((row_id, name))
+                })
+                .collect();
+            let (target_id, target_name) = match matches.len() {
+                0 => anyhow::bail!("no paired device matches '{needle}'"),
+                1 => matches.into_iter().next().unwrap(),
+                _ => anyhow::bail!(
+                    "'{needle}' matches multiple paired devices; pass the full device id"
+                ),
+            };
+            sqlx::query("DELETE FROM api_tokens WHERE kind = 'device' AND id = ?")
+                .bind(&target_id)
+                .execute(db)
+                .await?;
+            println!("Revoked paired device {target_name} ({target_id}).");
             Ok(())
         }
     }
@@ -743,5 +786,82 @@ mod tests {
         assert_eq!(audit_action, "auth.password_reset");
 
         assert!(reset_password(&db, "missing@example.com").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn devices_revoke_supports_short_ids_names_and_rejects_ambiguity() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = state::open_db(&format!("sqlite://{}", dir.path().join("rig.db").display()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ('org1', 'Acme', 'acme')")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, name, password_hash) VALUES ('u1', 'owner@example.com', 'Owner', 'hash')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO memberships (org_id, user_id, role) VALUES ('org1', 'u1', 'owner')")
+            .execute(&db)
+            .await
+            .unwrap();
+        for (id, name, prefix) in [
+            ("019abc00-0000-7000-8000-11113abe4d2e", "laptop-a", "rig_aa1111"),
+            ("019abc00-0000-7000-8000-22223abe4d2e", "laptop-b", "rig_bb2222"),
+            ("019abc00-0000-7000-8000-999988887777", "desktop-main", "rig_cc3333"),
+        ] {
+            sqlx::query(
+                "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role, kind, created_at)
+                 VALUES (?, 'org1', 'u1', ?, ?, ?, 'owner', 'device', '2026-11-29T00:00:00Z')",
+            )
+            .bind(id)
+            .bind(name)
+            .bind(format!("hash-{id}"))
+            .bind(prefix)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        // Ambiguous suffix matches two devices -> rejected without deleting either.
+        let err = run_devices_command(
+            &db,
+            &DevicesCommand::Revoke {
+                id: "3abe4d2e".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("matches multiple"));
+
+        // Unique 8-char suffix revokes cleanly.
+        run_devices_command(
+            &db,
+            &DevicesCommand::Revoke {
+                id: "88887777".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        // Case-insensitive device name revokes cleanly.
+        run_devices_command(
+            &db,
+            &DevicesCommand::Revoke {
+                id: "LAPTOP-A".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        let remaining: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM api_tokens WHERE kind = 'device'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(remaining, 1);
     }
 }

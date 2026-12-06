@@ -15,14 +15,22 @@ pub enum ApiError {
     Validation(String),
     #[error("not signed in")]
     Unauthorized,
+    #[error("pairing code is invalid, expired, or already used")]
+    InvalidPairingCode,
     #[error("enter the code from your authenticator app")]
     SecondFactorRequired(Option<String>),
+    #[error("your sign-in session expired; enter your password again")]
+    ChallengeExpired,
+    #[error("you must set a new password before continuing")]
+    PasswordChangeRequired,
     #[error("{0}")]
     Forbidden(&'static str),
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{0}")]
     Conflict(String),
+    #[error("spec conflict")]
+    SpecConflict(rig_api::SpecConflict),
     #[error("too many attempts, try again later")]
     RateLimited,
     #[error("{0}")]
@@ -42,10 +50,14 @@ impl ApiError {
         match self {
             Self::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation"),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::InvalidPairingCode => (StatusCode::UNAUTHORIZED, "invalid_pairing_code"),
             Self::SecondFactorRequired(_) => (StatusCode::UNAUTHORIZED, "second_factor_required"),
+            Self::ChallengeExpired => (StatusCode::UNAUTHORIZED, "challenge_expired"),
+            Self::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            Self::SpecConflict(_) => (StatusCode::CONFLICT, "spec_conflict"),
             Self::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -66,6 +78,9 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        if let Self::SpecConflict(conflict) = self {
+            return (StatusCode::CONFLICT, Json(conflict)).into_response();
+        }
         let (status, code) = self.parts();
         let message = match &self {
             Self::Internal(e) => {

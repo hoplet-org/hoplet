@@ -288,6 +288,7 @@ mod tests {
                 allow_private_git: false,
                 enable_api_docs: false,
                 mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
             }),
             runtime: Arc::new(MockRuntime(mock_state)),
             proxy: Arc::new(RecordingProxy(Arc::clone(&proxy_hosts))),
@@ -295,6 +296,7 @@ mod tests {
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(RuntimeCaches::default()),
             events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
         };
 
         let org_id = "01940000-0000-7000-8000-000000000001";
