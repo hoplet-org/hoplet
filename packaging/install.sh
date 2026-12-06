@@ -120,7 +120,7 @@ done
 
 # Environment fallbacks (explicit CLI flags win).
 OPT_ENGINE=${OPT_ENGINE:-${RIG_ENGINE:-}}
-OPT_MODE=${OPT_MODE:-${RIG_MODE:-full}}
+OPT_MODE=${OPT_MODE:-${RIG_MODE:-}}
 OPT_DOMAIN=${OPT_DOMAIN:-${RIG_DOMAIN:-}}
 OPT_TLS=${OPT_TLS:-${RIG_TLS:-}}
 OPT_ACCESS=${OPT_ACCESS:-${RIG_ACCESS:-}}
@@ -128,10 +128,12 @@ OPT_VERSION=${OPT_VERSION:-${RIG_VERSION:-}}
 OPT_REPO=${OPT_REPO:-${RIG_REPO:-$DEFAULT_REPO}}
 [ "${RIG_YES:-0}" = 1 ] && NON_INTERACTIVE=1
 
-case "$OPT_MODE" in
-  full | headless) ;;
-  *) die "invalid mode '$OPT_MODE' (expected full or headless)" ;;
-esac
+if [ -n "$OPT_MODE" ]; then
+  case "$OPT_MODE" in
+    full | headless) ;;
+    *) die "invalid mode '$OPT_MODE' (expected full or headless)" ;;
+  esac
+fi
 if [ -n "$OPT_ENGINE" ]; then
   case "$OPT_ENGINE" in docker | podman) ;; *) die "RIG_ENGINE / --engine must be docker or podman, not '$OPT_ENGINE'" ;; esac
 fi
@@ -208,7 +210,6 @@ uninstall() {
 if [ "$DO_UNINSTALL" = 1 ]; then uninstall; exit 0; fi
 
 # --- preflight & package helpers ---------------------------------------------
-[ "$(uname -m)" = x86_64 ] || die "Rig release bundles are currently for x86_64, not $(uname -m)"
 # shellcheck disable=SC1091
 . /etc/os-release
 
@@ -275,6 +276,7 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
 fi
 
 if [ -z "$HERE" ]; then
+  [ "$(uname -m)" = x86_64 ] || die "GitHub release bundles are currently built for x86_64, not $(uname -m) (run from a locally built bundle for $(uname -m))"
   for tool in curl tar; do
     command -v "$tool" >/dev/null || { say "installing $tool"; install_pkgs "$tool" ca-certificates; }
   done
@@ -366,7 +368,7 @@ else
     has_tty=1
   fi
   all_specified=0
-  if [ -n "$OPT_ENGINE" ] && { [ -n "$OPT_DOMAIN" ] || [ -n "$OPT_TLS" ]; } && [ -n "$OPT_ACCESS" ]; then
+  if [ -n "$OPT_ENGINE" ] && { [ "$OPT_ACCESS" = local ] || [ -n "$OPT_DOMAIN" ] || [ -n "$OPT_TLS" ]; } && [ -n "$OPT_ACCESS" ]; then
     all_specified=1
   fi
 
@@ -426,12 +428,12 @@ else
       PLAN_TLS=off
     fi
 
-    PLAN_MODE=$OPT_MODE
+    PLAN_MODE=${OPT_MODE:-full}
     PLAN_DOMAIN=$OPT_DOMAIN
     case "$PLAN_TLS" in
       auto)
         [ -n "$PLAN_DOMAIN" ] || die "--tls auto requires --domain <hostname>"
-        if printf '%s' "$PLAN_DOMAIN" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+        if printf '%s' "$PLAN_DOMAIN" | grep -Eq '(^[0-9]+(\.[0-9]+){3}$)|:'; then
           die "--tls auto requires a domain name, not an IP address (use --tls internal for an IP)"
         fi
         ;;
@@ -461,7 +463,12 @@ else
       command -v tailscale >/dev/null 2>&1 || die "--access tailscale requires Tailscale to be installed and running"
     fi
 
-    if [ "$PLAN_TLS" != off ]; then
+    if [ "$PLAN_ACCESS" = local ]; then
+      PLAN_DOMAIN=""
+      PLAN_TLS=off
+      PLAN_PUBLIC_URL="http://$LISTEN"
+      PLAN_SECURE_COOKIES=false
+    elif [ "$PLAN_TLS" != off ]; then
       PLAN_PUBLIC_URL="https://$PLAN_DOMAIN"
       PLAN_SECURE_COOKIES=true
     elif [ -n "$PLAN_DOMAIN" ]; then
@@ -731,16 +738,71 @@ done
 curl -fsS -o /dev/null "http://$LISTEN/api/v1/setup" \
   || die "Rig did not start; see: journalctl -u rig -n 50"
 
-# Wait briefly for Rig's proxy supervisor to push the initial route to Caddy.
-for _ in $(seq 1 15); do
-  curl -fsS http://127.0.0.1:2019/config/apps/http/servers 2>/dev/null | grep -q 'rig_' && break
-  sleep 1
-done
+# Wait briefly for Rig's proxy supervisor to push the initial route to Caddy
+# (skipped in local mode where Caddy intentionally publishes no dashboard route).
+if [ "$PLAN_ACCESS" != local ]; then
+  for _ in $(seq 1 15); do
+    curl -fsS http://127.0.0.1:2019/config/apps/http/servers 2>/dev/null | grep -q 'rig_' && break
+    sleep 1
+  done
+fi
 
 # shellcheck disable=SC1090
-url=$(. "$ENV_FILE"; echo "$RIG_PUBLIC_URL")
+url=$(. "$ENV_FILE"; echo "${RIG_PUBLIC_URL:-http://$LISTEN}")
+# shellcheck disable=SC1090
+installed_mode=$(. "$ENV_FILE"; echo "${RIG_MODE:-full}")
 if token=$(runuser -u rig -- "$BIN_DIR/rig-server" --data-dir "$DATA_DIR" setup-token 2>/dev/null); then
-  cat <<EOF
+  if [ "$existing_install" = 0 ] && [ "$PLAN_ACCESS" = local ]; then
+    addr=${RIG_PUBLIC_ADDRESS:-$(public_ip)}
+    addr=${addr%%:*}
+    cat <<EOF
+
+  Rig is running in local-only mode ($url — loopback only, no Caddy route).
+
+  One-time setup token (valid 30 minutes):
+
+      $token
+
+  Forward port 7460 from your workstation over SSH:
+      ssh -L 7460:127.0.0.1:7460 <user>@${addr:-<server-ip>}
+EOF
+    if [ "$installed_mode" = headless ]; then
+      cat <<EOF
+
+  Then initialize with rig CLI or Rig Desktop:
+      rig setup http://127.0.0.1:7460
+EOF
+    else
+      cat <<EOF
+
+  Then open http://127.0.0.1:7460 in your browser (or run: rig setup http://127.0.0.1:7460).
+EOF
+    fi
+  elif [ "$installed_mode" = headless ]; then
+    cat <<EOF
+
+  Rig is running in headless mode (API only at $url).
+
+  One-time setup token (valid 30 minutes):
+
+      $token
+
+  Initialize from your workstation using rig CLI or Rig Desktop:
+      rig setup $url
+EOF
+    if [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = tailscale ]; then
+      cat <<'EOF'
+
+  Note: make sure HTTPS Certificates are enabled in your Tailscale admin console.
+EOF
+    elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = internal ]; then
+      cat <<'EOF'
+
+  Note: rig setup and Rig Desktop will prompt you to verify and pin the self-signed TLS fingerprint.
+EOF
+    fi
+  else
+    cat <<EOF
 
   Rig is running.
 
@@ -748,25 +810,26 @@ if token=$(runuser -u rig -- "$BIN_DIR/rig-server" --data-dir "$DATA_DIR" setup-
 
       $token
 EOF
-  if [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = tailscale ]; then
-    cat <<'EOF'
+    if [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = tailscale ]; then
+      cat <<'EOF'
 
   Note: make sure HTTPS Certificates are enabled in your Tailscale admin console.
 EOF
-  elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = internal ]; then
-    cat <<'EOF'
+    elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = internal ]; then
+      cat <<'EOF'
 
   Note: your browser will show a one-time certificate warning for the self-signed cert;
         traffic and your setup password are still encrypted.
 EOF
-  elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = off ]; then
-    addr=${RIG_PUBLIC_ADDRESS:-$(public_ip)}
-    addr=${addr%%:*}
-    cat <<EOF
+    elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = off ]; then
+      addr=${RIG_PUBLIC_ADDRESS:-$(public_ip)}
+      addr=${addr%%:*}
+      cat <<EOF
 
   Tip: to avoid sending your setup password over plain HTTP, tunnel over SSH:
        ssh -L 7460:127.0.0.1:7460 <user>@${addr:-<server-ip>}  then open http://localhost:7460
 EOF
+    fi
   fi
 else
   say "Rig is $( [ "$upgrading" = 1 ] && echo upgraded || echo running ) at $url"

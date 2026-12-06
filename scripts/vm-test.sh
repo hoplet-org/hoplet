@@ -81,9 +81,10 @@ vm sh -c 'cd /root && tar xzf rig.tar.gz'
 DIR=$(vm sh -c 'ls -d /root/rig-*-x86_64-linux')
 check "no other engine in the VM" "$(vm sh -c 'command -v docker podman' | wc -l)" 0
 check "--help works" "$(vm sh -c "cd $DIR && ./install.sh --help >/dev/null && echo ok")" ok
-check "--headless rejected cleanly" "$(vm sh -c "cd $DIR && ./install.sh --headless 2>&1 | grep -qi 'coming soon' && echo ok")" ok
+check "--mode rejects invalid value" "$(vm sh -c "cd $DIR && ./install.sh --mode bogus 2>&1 | grep -qi 'invalid mode' && echo ok")" ok
 check "conflicting engine flags rejected" "$(vm sh -c "cd $DIR && ./install.sh --podman --docker 2>&1 | grep -qi 'conflicting' && echo ok")" ok
-check "--tls auto rejects bare IP" "$(vm sh -c "cd $DIR && ./install.sh --yes --domain 203.0.113.10 --tls auto 2>&1 | grep -qi 'domain name' && echo ok")" ok
+check "--tls auto rejects bare IPv4" "$(vm sh -c "cd $DIR && ./install.sh --yes --domain 203.0.113.10 --tls auto 2>&1 | grep -qi 'domain name' && echo ok")" ok
+check "--tls auto rejects bare IPv6" "$(vm sh -c "cd $DIR && ./install.sh --yes --domain 2001:db8::1 --tls auto 2>&1 | grep -qi 'domain name' && echo ok")" ok
 if vm sh -c "cd $DIR && RIG_PUBLIC_ADDRESS=localhost:$HTTP_PORT ./install.sh" > /tmp/rig-vm-install.log 2>&1; then
   pass "install.sh succeeded"
 else
@@ -153,7 +154,7 @@ wait_for 90 "app served after the reboot" sh -c "curl -fsS -H 'host: hello.vm.te
 check "still signed in after the reboot" "$(curl -s -b "$JAR" "$BASE/api/v1/auth/me" | jq -r .user.email)" owner@example.com
 
 echo "== CLI password reset"
-NEW_PW=$(vm runuser -u rig -- rig-server --data-dir /var/lib/rig reset-password owner@example.com | awk '/New password:/ { getline; getline; gsub(/^ +| +$/, ""); print; exit }')
+NEW_PW=$(vm runuser -u rig -- rig-server --data-dir /var/lib/rig reset-password owner@example.com | awk '/New temporary password/ { getline; getline; gsub(/^ +| +$/, ""); print; exit }')
 check "new random password generated" "$([ "${#NEW_PW}" -ge 10 ] && echo yes)" yes
 check "old session invalidated after password reset" "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/api/v1/auth/me")" 401
 check "old password rejected" "$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: $BASE" -X POST "$BASE/api/v1/auth/login" -d '{"email":"owner@example.com","password":"correct horse battery staple"}')" 401
