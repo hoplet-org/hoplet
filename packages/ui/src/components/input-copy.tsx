@@ -223,12 +223,11 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
     const actionElement = variant === "button" ? (
       <span
         className={cn(
-          "shrink-0 flex items-center gap-1.5 px-1.5 transition-colors duration-80",
-          rowPy,
+          "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1 transition-colors duration-80",
           sizeClasses.text,
-          "text-muted-foreground group-hover:text-foreground",
+          "text-muted-foreground group-hover:border-foreground/20 group-hover:text-foreground",
         )}
-        style={{ fontVariationSettings: fontWeights.normal }}
+        style={{ fontVariationSettings: fontWeights.semibold }}
       >
         <AnimatePresence mode="wait" initial={false}>
           {status === "error" ? (
@@ -327,9 +326,8 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
     ) : (
       <span
         className={cn(
-          "shrink-0 px-1.5 transition-colors duration-80",
-          rowPy,
-          "text-muted-foreground group-hover:text-foreground",
+          "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors duration-80",
+          "text-muted-foreground group-hover:border-border/80 group-hover:bg-card group-hover:text-foreground",
         )}
       >
         {iconSwitch}
@@ -344,7 +342,6 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
           "flex-1 min-w-0 text-left text-foreground font-mono select-none truncate",
           sizeClasses.text,
           rowPy,
-          align === "left" ? "pl-1" : "pl-0"
         )}
         style={{ fontVariationSettings: fontWeights.normal }}
       >
@@ -379,7 +376,8 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
         }
         aria-labelledby={label ? `${buttonId} ${labelId}` : undefined}
         className={cn(
-          "group flex items-center w-full cursor-pointer outline-none transition-[color,background-color,border-radius,box-shadow] duration-80",
+          "group flex w-full min-w-0 items-center gap-2.5 border border-border/90 bg-surface px-3 py-1 cursor-pointer outline-none transition-[color,background-color,border-color,border-radius,box-shadow] duration-80",
+          "hover:border-foreground/25 hover:bg-card/80 dark:border-white/10 dark:bg-surface/90 dark:hover:border-white/20 dark:hover:bg-card",
           "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
           shape.input
         )}
@@ -392,7 +390,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
       <div
         ref={ref}
         className={cn(
-          "flex flex-col gap-0.5",
+          "flex min-w-0 flex-col gap-1.5",
           disabled && "opacity-50 pointer-events-none",
           className
         )}

@@ -24,17 +24,16 @@ import { spring, exitFallbackMs } from "../lib/springs";
 import { omit } from "../lib/omit";
 import { useShape } from "../lib/shape-context";
 import { useSize, useSizeVariant, typeClass } from "../lib/size-context";
-import { SurfaceProvider, useSurface } from "../lib/surface-context";
-import { surfaceClasses } from "../lib/surface-classes";
+import { SurfaceProvider } from "../lib/surface-context";
 import { Button } from "./button";
-
-const DIALOG_OFFSET = 4;
 
 interface DialogProps {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   modal?: boolean;
+  /** When false, backdrop clicks, Escape, and Close triggers will not dismiss the dialog. @default true */
+  dismissible?: boolean;
   children?: ReactNode;
 }
 
@@ -46,7 +45,11 @@ type DialogActions = DialogPrimitive.Root.Actions;
 // until the content calls actionsRef.unmount(). A close made by setting
 // `open` never reaches onOpenChange, so the root stays open until that close
 // is replayed through actionsRef.close(), which does.
-function usePopupExit(open: boolean, setOpen: (open: boolean) => void) {
+function usePopupExit(
+  open: boolean,
+  setOpen: (open: boolean) => void,
+  dismissible = true
+) {
   const actionsRef = useRef<DialogActions | null>(null);
   const [rootOpen, setRootOpen] = useState(open);
   if (open && !rootOpen) setRootOpen(true);
@@ -59,8 +62,12 @@ function usePopupExit(open: boolean, setOpen: (open: boolean) => void) {
   }, [open, rootOpen]);
   const onOpenChange = (
     next: boolean,
-    details: { preventUnmountOnClose: () => void }
+    details: { preventUnmountOnClose: () => void; cancel?: () => void }
   ) => {
+    if (!next && !dismissible) {
+      details.cancel?.();
+      return;
+    }
     if (!next) {
       details.preventUnmountOnClose();
       setRootOpen(false);
@@ -83,6 +90,7 @@ function Dialog({
   defaultOpen = false,
   onOpenChange,
   modal,
+  dismissible = true,
 }: DialogProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const open = openProp ?? uncontrolledOpen;
@@ -92,7 +100,8 @@ function Dialog({
   };
   const { actionsRef, rootOpen, onOpenChange: handleOpenChange } = usePopupExit(
     open,
-    setOpen
+    setOpen,
+    dismissible
   );
   const exit = useMemo(() => ({ open, actionsRef }), [open, actionsRef]);
 
@@ -187,8 +196,6 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     const icons = useIcons();
     const XIcon = icons.x;
     const shape = useShape();
-    const substrate = useSurface();
-    const dialogLevel = Math.min(substrate + DIALOG_OFFSET, 8);
     // The size ladder narrows the dialog one notch in compact regions —
     // width only, the padding stays put (see /docs/sizes).
     const compact = useSize().variant === "compact";
@@ -232,7 +239,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                 {...rest}
                 className={cn(
                   container ? "absolute" : "fixed",
-                  "inset-0 z-[var(--z-overlay,40)] bg-black/40 dark:bg-black/80"
+                  "inset-0 z-[var(--z-overlay,40)] bg-black/55 dark:bg-black/80"
                 )}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: exiting ? 0 : 1 }}
@@ -274,7 +281,8 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                   container ? "absolute" : "fixed",
                   "left-1/2 z-[var(--z-modal,50)] w-[calc(100%-2rem)]",
                   position === "top" ? "top-[12dvh]" : "top-1/2",
-                  surfaceClasses(dialogLevel),
+                  "bg-card text-foreground border border-border/90 shadow-[var(--shadow-6)]",
+                  "dark:bg-background dark:border-white/12 dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85),inset_0_1px_0_0_rgba(255,255,255,0.06)]",
                   "p-6 focus:outline-none",
                   size === "sm" && (compact ? "max-w-[360px]" : "max-w-[400px]"),
                   size === "lg" && (compact ? "max-w-[480px]" : "max-w-[540px]"),
@@ -298,7 +306,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                   if (exiting) exitActionsRef?.current?.unmount();
                 }}
               >
-                <SurfaceProvider value={dialogLevel}>
+                <SurfaceProvider value={1}>
                   {children}
                   {showCloseButton && (
                     <DialogPrimitive.Close
@@ -306,7 +314,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          className="absolute right-3 top-3"
+                          className="absolute right-3 top-3 text-muted-foreground hover:text-foreground"
                         >
                           <XIcon />
                           <span className="sr-only">Close</span>

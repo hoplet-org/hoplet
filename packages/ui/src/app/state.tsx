@@ -33,6 +33,8 @@ export function statusTone(status: string): Tone {
     case 'failed':
     case 'crashed':
     case 'error':
+    case 'unauthorized':
+    case 'tls_mismatch':
       return 'fail'
     default:
       return 'idle'

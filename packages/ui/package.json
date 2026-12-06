@@ -24,6 +24,7 @@
     "./fluid-hover-highlight": "./src/components/fluid-hover-highlight.tsx",
     "./input": "./src/components/input.tsx",
     "./input-copy": "./src/components/input-copy.tsx",
+    "./password-input": "./src/components/password-input.tsx",
     "./menu-item": "./src/components/menu-item.tsx",
     "./radio-group": "./src/components/radio-group.tsx",
     "./scroll-area": "./src/components/scroll-area.tsx",

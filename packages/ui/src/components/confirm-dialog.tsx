@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./dialog";
+import { Input } from "./input";
 import { cn } from "../lib/utils";
 
 export interface ConfirmDialogProps {
@@ -20,6 +21,8 @@ export interface ConfirmDialogProps {
   description: ReactNode;
   /** Optional target identifier highlighted in a mono pill (e.g. app/db/server name). */
   target?: string;
+  /** When true and `target` is set, requires the user to type `target` to unlock confirmation. */
+  requireTypedTarget?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "danger" | "warning";
@@ -32,14 +35,24 @@ export function ConfirmDialog({
   title,
   description,
   target,
+  requireTypedTarget = false,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   tone = "danger",
   onConfirm,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState("");
+
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open, target]);
+
+  const needsTyped = Boolean(requireTypedTarget && target);
+  const canConfirm = !needsTyped || typed.trim() === target;
 
   async function handleConfirm() {
+    if (!canConfirm) return;
     setBusy(true);
     try {
       await onConfirm();
@@ -88,6 +101,27 @@ export function ConfirmDialog({
           </div>
         ) : null}
 
+        {needsTyped && target ? (
+          <div className="mt-4 space-y-1.5">
+            <label
+              htmlFor="confirm-dialog-typed-target"
+              className="block text-[12.5px] text-muted-foreground"
+            >
+              Type <code className="font-mono font-medium text-foreground">{target}</code> to confirm
+            </label>
+            <Input
+              id="confirm-dialog-typed-target"
+              type="text"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder={target}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+            />
+          </div>
+        ) : null}
+
         <DialogFooter className="mt-6">
           <Button
             type="button"
@@ -101,6 +135,7 @@ export function ConfirmDialog({
             type="button"
             variant={isDanger ? "destructive" : "primary"}
             loading={busy}
+            disabled={!canConfirm}
             onClick={() => void handleConfirm()}
           >
             {confirmLabel}
