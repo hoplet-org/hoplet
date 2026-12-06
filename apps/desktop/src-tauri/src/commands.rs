@@ -11,17 +11,21 @@ use std::time::Instant;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook,
-    AuditEntry, Backup, ChangePasswordRequest, CreateAlertChannelRequest, CreateApiTokenRequest,
-    CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest,
-    CreatedAlertChannel, CreatedApiToken, Database, DatabaseCredentials, DatabaseEngineInfo,
-    Deployment, DeviceLoginRequest, Domain, EnvVar, ExchangePairingRequest, GithubBranch,
-    GithubRepo, GithubStatus, LogLine, Me, Member, MemberWithPassword, MetricRange, MetricSeries,
-    NetworkInfo, Organization, PairingCode, PasswordConfirm, Project, RecoveryCodes,
-    RevealedEnvVar, ServerEvent, ServerMeta, SetEnvVarRequest, SetupRequest, SetupStatus,
-    SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions, SnapshotRestoreReport,
-    SystemInfo, TotpCode, TotpDisable, TotpEnrollment, TotpStatus, UpdateAppRequest,
-    UpdateMemberRequest, UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest,
-    UploadImageRequest, User,
+    AuditEntry, Backup, BudgetReport, ChangePasswordRequest, ComposeFileView,
+    ComposeServiceStatus, CreateAlertChannelRequest,
+    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
+    CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, Database,
+    DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport, DeviceLoginRequest, Domain,
+    DriftReport, EnvVar, ExchangePairingRequest, GithubBranch, GithubRepo, GithubStatus, LogLine,
+    McpPolicySetting, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
+    Organization, PairingCode, PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta,
+    RecoveryCodes, RevealedEnvVar, RevealedSecret, ServerEvent, ServerMeta, SessionInfo,
+    SetEnvVarRequest, SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
+    SnapshotRestoreOptions, SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange,
+    SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest,
+    SpecRevisionDetail, SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment,
+    TotpStatus, UpdateAppRequest, UpdateMemberRequest, UpdateOrganizationRequest,
+    UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest, User,
 };
 use rig_client::{AppLogQuery, Client, ClientError, ClientOptions, MIN_API_VERSION, TlsProbe};
 use serde::{Deserialize, Serialize};
@@ -32,7 +36,10 @@ use crate::env_diff::{EnvDiffItem, EnvDiffPreview, diff_env, to_bulk_request};
 use crate::github_oauth::{GithubConnectController, run_github_connect};
 use crate::keychain::TokenStore;
 use crate::local_git::{
-    DiscoveredRepo, LocalGitStatus, deploy_local_checkout, discover_repos, inspect_repo,
+    DiscoveredRepo, LocalBuildDeployResult, LocalBuildEnv, LocalBuildProgress, LocalGitDiff,
+    LocalGitStatus, build_and_deploy_git_local, build_and_deploy_local, default_scan_roots,
+    deploy_local_binary, deploy_local_checkout, detect_local_build_env, discover_repos,
+    inspect_repo, inspect_repo_diff,
 };
 use crate::log_engine::{
     FRAME_FLUSH_INTERVAL, LogBufferStats, LogChannelFrame, LogEngine, LogQueryResult,
@@ -41,17 +48,24 @@ use crate::log_engine::{
 use crate::registry::{
     BackupReminder, CachedServerSnapshot, ServerEntry, ServerHealth, ServerRegistry,
 };
+use crate::spec_sync::{
+    LocalRigTomlPatchResult, LocalRigTomlState, RigTomlWatcher, detect_folder, patch_local_toml,
+    read_local_toml, write_local_toml,
+};
 use crate::terminal::{TerminalFrame, TerminalManager};
 use tokio::sync::RwLock;
 
 pub struct DesktopState {
     pub started_at: Instant,
     pub registry: Arc<RwLock<ServerRegistry>>,
+    pub registry_recovery_notice: Option<String>,
     pub tokens: Arc<TokenStore>,
     pub connections: Arc<ConnectionManager>,
     pub logs: Arc<LogEngine>,
     pub terminals: Arc<TerminalManager>,
     pub github_connect: Arc<GithubConnectController>,
+    pub rig_toml_watcher: RigTomlWatcher,
+    pub local_builds: Arc<tokio::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +163,9 @@ pub struct DesktopAppInfo {
     pub os: String,
     pub arch: String,
     pub registry_path: String,
+    pub token_storage_backend: String,
+    pub token_fallback_path: Option<String>,
+    pub registry_recovery_notice: Option<String>,
     pub repository_url: String,
     pub cli: CliInfo,
 }
@@ -222,7 +239,7 @@ async fn client_for_server(
         .get(server_id)
         .cloned()
         .ok_or_else(|| "Server not found".to_string())?;
-    let client = ConnectionManager::build_client(&entry, &state.tokens)?;
+    let client = state.connections.get_client(&entry, &state.tokens).await?;
     Ok((entry, client))
 }
 
@@ -305,8 +322,21 @@ pub async fn probe_server(
     })
     .map_err(|e| e.to_string())?;
 
-    let meta = client.meta().await.ok();
-    let setup = client.setup_status().await.ok();
+    let meta_res = client.meta().await;
+    let setup_res = client.setup_status().await;
+
+    let (meta, setup) = match (meta_res, setup_res) {
+        (Ok(m), Ok(s)) => (Some(m), Some(s)),
+        (Ok(m), Err(ClientError::NotFound(_))) => (Some(m), None),
+        (Ok(_), Err(err)) => return Err(err.to_string()),
+        (Err(ClientError::NotFound(_)), Ok(s)) => (None, Some(s)),
+        (Err(ClientError::NotFound(_)), Err(err)) => {
+            return Err(format!(
+                "Could not verify a Rig server at {normalized_url}: {err}"
+            ));
+        }
+        (Err(err), _) => return Err(err.to_string()),
+    };
 
     let (api_compatible, compatibility_note) = match &meta {
         Some(m) if m.api_version < MIN_API_VERSION => (
@@ -377,12 +407,27 @@ pub async fn init_server_setup(
             password,
             code: None,
             challenge_token: None,
+            new_password: None,
             device_name: default_device_name(),
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            format!(
+                "SETUP_COMPLETE_LOGIN_FAILED: Server initialized as {}, but automatic sign-in failed ({e}). Sign in with your email and password below.",
+                email.trim()
+            )
+        })?;
 
-    finish_add_server(app, &state, normalized_url, pinned_tls_sha256, server_name, paired).await
+    finish_add_server(
+        app,
+        &state,
+        normalized_url,
+        pinned_tls_sha256,
+        server_name,
+        paired,
+        None,
+    )
+    .await
 }
 
 /// Exchanges a one-time pairing code (`rig devices pair`) for a device token and saves the server.
@@ -394,6 +439,7 @@ pub async fn pair_server(
     code: String,
     server_name: Option<String>,
     pinned_tls_sha256: Option<String>,
+    replace_server_id: Option<String>,
 ) -> Result<ServerView, String> {
     let normalized_url = normalize_server_url(&url)?;
     let client = Client::build(ClientOptions {
@@ -414,7 +460,16 @@ pub async fn pair_server(
         .await
         .map_err(|e| e.to_string())?;
 
-    finish_add_server(app, &state, normalized_url, pinned_tls_sha256, server_name, paired).await
+    finish_add_server(
+        app,
+        &state,
+        normalized_url,
+        pinned_tls_sha256,
+        server_name,
+        paired,
+        replace_server_id,
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,9 +482,16 @@ pub enum DeviceLoginResult {
         challenge_token: Option<String>,
         message: String,
     },
+    ChallengeExpired {
+        message: String,
+    },
+    PasswordChangeRequired {
+        message: String,
+    },
 }
 
-/// Password (+ optional TOTP) sign-in that mints a device token for Rig Desktop.
+/// Password (+ optional TOTP / temporary password replacement) sign-in that mints
+/// a device token for Rig Desktop.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn login_server(
@@ -440,8 +502,10 @@ pub async fn login_server(
     password: String,
     totp_code: Option<String>,
     challenge_token: Option<String>,
+    new_password: Option<String>,
     server_name: Option<String>,
     pinned_tls_sha256: Option<String>,
+    replace_server_id: Option<String>,
 ) -> Result<DeviceLoginResult, String> {
     let normalized_url = normalize_server_url(&url)?;
     let client = Client::build(ClientOptions {
@@ -460,6 +524,7 @@ pub async fn login_server(
             password,
             code: totp_code.filter(|c| !c.trim().is_empty()),
             challenge_token: challenge_token.filter(|c| !c.trim().is_empty()),
+            new_password: new_password.filter(|p| !p.is_empty()),
             device_name: default_device_name(),
         })
         .await
@@ -472,6 +537,7 @@ pub async fn login_server(
                 pinned_tls_sha256,
                 server_name,
                 paired,
+                replace_server_id,
             )
             .await?;
             Ok(DeviceLoginResult::Paired { server })
@@ -483,6 +549,12 @@ pub async fn login_server(
             challenge_token,
             message,
         }),
+        Err(ClientError::ChallengeExpired(message)) => {
+            Ok(DeviceLoginResult::ChallengeExpired { message })
+        }
+        Err(ClientError::PasswordChangeRequired(message)) => {
+            Ok(DeviceLoginResult::PasswordChangeRequired { message })
+        }
         Err(err) => Err(err.to_string()),
     }
 }
@@ -494,58 +566,81 @@ async fn finish_add_server(
     pinned_tls_sha256: Option<String>,
     server_name: Option<String>,
     paired: rig_api::PairedDevice,
+    replace_server_id: Option<String>,
 ) -> Result<ServerView, String> {
-    let id = uuid::Uuid::now_v7().to_string();
-    state
-        .tokens
-        .set(&id, &paired.secret)
-        .map_err(|e| format!("saving device token to keychain: {e}"))?;
-
-    let display_name = server_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            if !paired.org.name.is_empty() {
-                paired.org.name.clone()
-            } else {
-                url::Url::parse(&normalized_url)
-                    .ok()
-                    .and_then(|u| u.host_str().map(str::to_owned))
-                    .unwrap_or_else(|| "Rig Server".into())
-            }
-        });
-
-    let count = state.registry.read().await.list().len();
-    let accent = if !paired.org.accent_color.is_empty() {
-        paired.org.accent_color.clone()
+    let entry = if let Some(existing_id) = replace_server_id.filter(|s| !s.trim().is_empty()) {
+        state
+            .tokens
+            .set(&existing_id, &paired.secret)
+            .map_err(|e| format!("saving device token to keychain: {e}"))?;
+        let updated = state
+            .registry
+            .write()
+            .await
+            .reauth_server(
+                &existing_id,
+                pinned_tls_sha256,
+                Some(paired.user.email),
+                Some(paired.org.name),
+            )
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Server not found".to_string())?;
+        state.connections.invalidate_client(&existing_id).await;
+        updated
     } else {
-        pick_accent(count).to_owned()
+        let id = uuid::Uuid::now_v7().to_string();
+        state
+            .tokens
+            .set(&id, &paired.secret)
+            .map_err(|e| format!("saving device token to keychain: {e}"))?;
+
+        let display_name = server_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                if !paired.org.name.is_empty() {
+                    paired.org.name.clone()
+                } else {
+                    url::Url::parse(&normalized_url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_else(|| "Rig Server".into())
+                }
+            });
+
+        let count = state.registry.read().await.list().len();
+        let accent = if !paired.org.accent_color.is_empty() {
+            paired.org.accent_color.clone()
+        } else {
+            pick_accent(count).to_owned()
+        };
+
+        let entry = ServerEntry {
+            id: id.clone(),
+            name: display_name,
+            url: normalized_url,
+            accent,
+            pinned_tls_sha256,
+            user_email: Some(paired.user.email),
+            org_name: Some(paired.org.name),
+            meta: None,
+            cache: CachedServerSnapshot::default(),
+            backup_reminder: BackupReminder::default(),
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        };
+
+        state
+            .registry
+            .write()
+            .await
+            .add(entry.clone())
+            .map_err(|e| e.to_string())?;
+        entry
     };
 
-    let entry = ServerEntry {
-        id: id.clone(),
-        name: display_name,
-        url: normalized_url,
-        accent,
-        pinned_tls_sha256,
-        user_email: Some(paired.user.email),
-        org_name: Some(paired.org.name),
-        meta: None,
-        cache: CachedServerSnapshot::default(),
-        backup_reminder: BackupReminder::default(),
-        created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-    };
-
-    state
-        .registry
-        .write()
-        .await
-        .add(entry.clone())
-        .map_err(|e| e.to_string())?;
-
-    // Start the persistent lightweight /api/v1/events watcher for this server.
+    // Start (or restart) the persistent lightweight /api/v1/events watcher for this server.
     state
         .connections
         .ensure_watcher(
@@ -574,7 +669,7 @@ async fn finish_add_server(
 }
 
 /// Switches the active server: stops view-level streams for the old server,
-/// keeps its cache intact, and returns instantly (< 10ms).
+/// keeps its cache intact, and persists `active_server_id` off the write lock (< 10ms).
 #[tauri::command]
 pub async fn select_server(
     state: State<'_, DesktopState>,
@@ -582,12 +677,18 @@ pub async fn select_server(
 ) -> Result<bool, String> {
     state.logs.stop_all();
     state.terminals.close_all().await;
-    state
-        .registry
-        .write()
-        .await
-        .set_active(&server_id)
-        .map_err(|e| e.to_string())
+    let staged = {
+        let mut reg = state.registry.write().await;
+        reg.stage_set_active(&server_id)
+            .map_err(|e| e.to_string())?
+    };
+    let Some((path, json)) = staged else {
+        return Ok(false);
+    };
+    tokio::task::spawn_blocking(move || {
+        let _ = ServerRegistry::write_json_file(&path, &json);
+    });
+    Ok(true)
 }
 
 #[tauri::command]
@@ -595,6 +696,15 @@ pub async fn remove_server(
     state: State<'_, DesktopState>,
     server_id: String,
 ) -> Result<bool, String> {
+    // Best-effort revoke the paired device token on the server before deleting it locally
+    // so removing a server never leaves orphaned never-expiring credentials behind.
+    if let Ok((_, client)) = client_for_server(&state, &server_id).await {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            client.revoke_current_token(),
+        )
+        .await;
+    }
     state.connections.stop_watcher(&server_id).await;
     state.logs.stop_all();
     state.terminals.close_all().await;
@@ -656,6 +766,83 @@ pub async fn update_server(
     })
 }
 
+/// Updates (or clears) a server's pinned TLS SHA-256 certificate fingerprint in-place
+/// and immediately reconnects the watcher with the updated trust pin.
+#[tauri::command]
+pub async fn update_server_tls_pin(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    server_id: String,
+    pinned_tls_sha256: Option<String>,
+) -> Result<ServerView, String> {
+    let updated = state
+        .registry
+        .write()
+        .await
+        .update_tls_pin(&server_id, pinned_tls_sha256)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Server not found".to_string())?;
+    state.connections.invalidate_client(&server_id).await;
+    state
+        .connections
+        .ensure_watcher(
+            app,
+            updated.clone(),
+            Arc::clone(&state.tokens),
+            Arc::clone(&state.registry),
+        )
+        .await;
+    Ok(ServerView {
+        id: updated.id,
+        name: updated.name,
+        url: updated.url,
+        accent: updated.accent,
+        pinned_tls_sha256: updated.pinned_tls_sha256,
+        user_email: updated.user_email,
+        org_name: updated.org_name,
+        meta: updated.meta,
+        health: ServerHealth::Connecting,
+        health_error: None,
+        cache: updated.cache,
+        backup_reminder: updated.backup_reminder,
+        created_at: updated.created_at,
+    })
+}
+
+/// Immediately restarts the SSE event watcher and resets the cached HTTP client
+/// for a server (useful after recovering from network loss or token rotation).
+#[tauri::command]
+pub async fn reconnect_server(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<(), String> {
+    let entry = state
+        .registry
+        .read()
+        .await
+        .get(&server_id)
+        .cloned()
+        .ok_or_else(|| "Server not found".to_string())?;
+    state
+        .connections
+        .ensure_watcher(
+            app,
+            entry,
+            Arc::clone(&state.tokens),
+            Arc::clone(&state.registry),
+        )
+        .await;
+    Ok(())
+}
+
+/// Syncs the user's desktop notification toggle into the native Rust core so
+/// muting notifications suppresses OS notifications too.
+#[tauri::command]
+pub fn set_notifications_enabled(state: State<'_, DesktopState>, enabled: bool) {
+    state.connections.set_notifications_enabled(enabled);
+}
+
 // ------------------------------------------------------------ workspace data
 
 /// Fetches live overview data in parallel; falls back cleanly to the cached
@@ -669,17 +856,24 @@ pub async fn get_server_snapshot(
     let recent_events = state.connections.recent_events_for(&server_id).await;
     let (entry, client) = client_for_server(&state, &server_id).await?;
 
+    let need_meta = entry.meta.is_none();
     let (sys_res, proj_res, apps_res, dbs_res, meta_res) = tokio::join!(
         client.system(),
         client.list_projects(),
         client.list_apps(None),
         client.list_databases(),
-        client.meta(),
+        async {
+            if need_meta {
+                client.meta().await.ok()
+            } else {
+                None
+            }
+        },
     );
 
     if let (Ok(sys), Ok(projects), Ok(apps), Ok(databases)) = (sys_res, proj_res, apps_res, dbs_res)
     {
-        let meta = meta_res.ok().or(entry.meta.clone());
+        let meta = meta_res.or_else(|| entry.meta.clone());
         let cache = CachedServerSnapshot {
             system: Some(sys.clone()),
             projects: projects.clone(),
@@ -687,10 +881,16 @@ pub async fn get_server_snapshot(
             databases: databases.clone(),
             cached_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         };
-        let mut reg = state.registry.write().await;
-        let _ = reg.update_cache(&server_id, cache);
-        if let Some(m) = &meta {
-            let _ = reg.update_meta(&server_id, m.clone());
+        let staged = {
+            let mut reg = state.registry.write().await;
+            reg.stage_snapshot_update(&server_id, cache, meta.clone())
+                .ok()
+                .flatten()
+        };
+        if let Some((path, json)) = staged {
+            tokio::task::spawn_blocking(move || {
+                let _ = ServerRegistry::write_json_file(&path, &json);
+            });
         }
         return Ok(ServerSnapshot {
             server_id,
@@ -910,6 +1110,47 @@ pub async fn delete_domain(
 }
 
 #[tauri::command]
+pub async fn list_compose_services(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+) -> Result<Vec<ComposeServiceStatus>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_compose_services(&app_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn compose_service_action(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    service: String,
+    action: String,
+) -> Result<Vec<ComposeServiceStatus>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .compose_service_action(&app_id, &service, &action)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_compose_file(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+) -> Result<ComposeFileView, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get_compose_file(&app_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn list_database_engines(
     state: State<'_, DesktopState>,
     server_id: String,
@@ -1042,8 +1283,12 @@ pub async fn get_server_settings(
         client.list_audit(),
         client.github_status(),
     );
+    // `client.me()` succeeds for every valid authenticated caller (including Viewer).
+    // Surfacing its error prevents SettingsView from rendering empty placeholder lists
+    // when the device token was revoked, the server is offline, or TLS pin failed.
+    let me = me.map_err(|e| e.to_string())?;
     Ok(ServerSettingsSnapshot {
-        me: me.ok(),
+        me: Some(me),
         network: network.ok(),
         devices: devices.unwrap_or_default(),
         tokens: tokens.unwrap_or_default(),
@@ -1253,10 +1498,15 @@ pub async fn list_devices(
 pub async fn create_pairing_code(
     state: State<'_, DesktopState>,
     server_id: String,
+    role: Option<rig_api::Role>,
+    expires_in_secs: Option<u32>,
 ) -> Result<PairingCode, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
-        .create_pairing(&CreatePairingRequest::default())
+        .create_pairing(&CreatePairingRequest {
+            role,
+            expires_in_secs,
+        })
         .await
         .map_err(|e| e.to_string())
 }
@@ -1283,6 +1533,7 @@ pub async fn start_app_logs(
     app_id: String,
     stream_id: String,
     tail: Option<u32>,
+    service: Option<String>,
     on_frame: Channel<LogChannelFrame>,
 ) -> Result<(), String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
@@ -1379,6 +1630,7 @@ pub async fn start_app_logs(
             tail: Some(tail.unwrap_or(500)),
             follow: Some(true),
             timestamps: Some(true),
+            service,
             ..Default::default()
         };
         let res = client
@@ -1547,6 +1799,7 @@ fn detect_cli_info_sync() -> CliInfo {
 #[tauri::command]
 pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppInfo, String> {
     let registry_path = state.registry.read().await.path().display().to_string();
+    let (token_storage_backend, token_fallback_path) = state.tokens.storage_status();
     let cli = tokio::task::spawn_blocking(detect_cli_info_sync)
         .await
         .map_err(|e| e.to_string())?;
@@ -1556,6 +1809,9 @@ pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppIn
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         registry_path,
+        token_storage_backend: token_storage_backend.to_owned(),
+        token_fallback_path,
+        registry_recovery_notice: state.registry_recovery_notice.clone(),
         repository_url: "https://github.com/ksaurav24/rig".to_owned(),
         cli,
     })
@@ -1884,6 +2140,40 @@ pub async fn apply_env_diff(
         .map_err(|e| e.to_string())
 }
 
+async fn run_cancellable_local_job<T, Fut>(
+    state: &DesktopState,
+    job_id: Option<String>,
+    fut: Fut,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    Fut: std::future::Future<Output = anyhow::Result<T>> + Send + 'static,
+{
+    let handle = tokio::spawn(fut);
+    if let Some(ref id) = job_id {
+        let mut map = state.local_builds.lock().await;
+        map.insert(id.clone(), handle.abort_handle());
+    }
+    let joined = handle.await;
+    if let Some(ref id) = job_id {
+        let mut map = state.local_builds.lock().await;
+        map.remove(id);
+    }
+    match joined {
+        Ok(Ok(val)) => Ok(val),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(join_err) if join_err.is_cancelled() => Err("LOCAL_BUILD_CANCELLED".into()),
+        Err(join_err) => Err(join_err.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn get_default_scan_roots() -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(default_scan_roots)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn inspect_local_git(path: String) -> Result<LocalGitStatus, String> {
     tokio::task::spawn_blocking(move || inspect_repo(&path))
@@ -1893,17 +2183,132 @@ pub async fn inspect_local_git(path: String) -> Result<LocalGitStatus, String> {
 }
 
 #[tauri::command]
+pub async fn inspect_local_git_diff(path: String) -> Result<LocalGitDiff, String> {
+    tokio::task::spawn_blocking(move || inspect_repo_diff(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn cancel_local_build(
+    state: State<'_, DesktopState>,
+    job_id: String,
+) -> Result<bool, String> {
+    let mut map = state.local_builds.lock().await;
+    if let Some(abort_handle) = map.remove(&job_id) {
+        abort_handle.abort();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 pub async fn deploy_local_git(
     state: State<'_, DesktopState>,
     server_id: String,
     app_id: String,
     path: String,
     dockerfile_path: Option<String>,
+    job_id: Option<String>,
+    on_progress: Channel<LocalBuildProgress>,
 ) -> Result<Deployment, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    deploy_local_checkout(&client, &app_id, &path, dockerfile_path)
+    run_cancellable_local_job(&state, job_id, async move {
+        deploy_local_checkout(&client, &app_id, &path, dockerfile_path, move |evt| {
+            let _ = on_progress.send(evt);
+        })
         .await
-        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn check_local_build_env() -> Result<LocalBuildEnv, String> {
+    Ok(detect_local_build_env().await)
+}
+
+#[tauri::command]
+pub async fn build_and_deploy_local_git(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    path: String,
+    dockerfile_path: Option<String>,
+    job_id: Option<String>,
+    on_progress: Channel<LocalBuildProgress>,
+) -> Result<LocalBuildDeployResult, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    run_cancellable_local_job(&state, job_id, async move {
+        build_and_deploy_local(&client, &app_id, &path, dockerfile_path, move |evt| {
+            let _ = on_progress.send(evt);
+        })
+        .await
+    })
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn build_and_deploy_git_local_cmd(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    git_url: String,
+    branch: Option<String>,
+    local_path: Option<String>,
+    dockerfile_path: Option<String>,
+    job_id: Option<String>,
+    on_progress: Channel<LocalBuildProgress>,
+) -> Result<LocalBuildDeployResult, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    run_cancellable_local_job(&state, job_id, async move {
+        build_and_deploy_git_local(
+            &client,
+            &app_id,
+            &git_url,
+            branch,
+            local_path,
+            dockerfile_path,
+            move |evt| {
+                let _ = on_progress.send(evt);
+            },
+        )
+        .await
+    })
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn deploy_local_binary_cmd(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    binary_path: String,
+    port: Option<u16>,
+    args: Option<Vec<String>>,
+    base_image: Option<String>,
+    job_id: Option<String>,
+    on_progress: Channel<LocalBuildProgress>,
+) -> Result<Deployment, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    run_cancellable_local_job(&state, job_id, async move {
+        deploy_local_binary(
+            &client,
+            &app_id,
+            &binary_path,
+            port,
+            args.unwrap_or_default(),
+            base_image,
+            move |evt| {
+                let _ = on_progress.send(evt);
+            },
+        )
+        .await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1914,12 +2319,13 @@ pub async fn open_terminal(
     session_id: String,
     cols: u16,
     rows: u16,
+    service: Option<String>,
     on_frame: Channel<TerminalFrame>,
 ) -> Result<(), String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     state
         .terminals
-        .open(session_id, client, app_id, cols, rows, move |frame| {
+        .open(session_id, client, app_id, cols, rows, service, move |frame| {
             on_frame.send(frame).is_ok()
         })
         .await
@@ -2071,6 +2477,45 @@ pub async fn fetch_media_data_url(
         .await
         .map_err(|e| e.to_string())?;
     Ok(format!("data:{ct};base64,{}", BASE64.encode(bytes)))
+}
+
+/// Fetches a public external `https://` raster image through `rig-client`
+/// (HTTPS-only, SSRF-guarded, DNS-pinned, 768 KB max, magic-byte validated)
+/// and returns a `data:<ct>;base64,...` URL safe under Rig Desktop's strict CSP.
+#[tauri::command]
+pub async fn fetch_external_image_data_url(url: String) -> Result<String, String> {
+    let (ct, bytes) = Client::fetch_external_image(&url)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(format!("data:{ct};base64,{}", BASE64.encode(bytes)))
+}
+
+#[tauri::command]
+pub async fn get_me(state: State<'_, DesktopState>, server_id: String) -> Result<Me, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.me().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_sessions(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<SessionInfo>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.list_sessions().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn revoke_session(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    session_id: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .revoke_session(&session_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2286,4 +2731,395 @@ pub async fn snooze_backup_reminder(
         .snooze_backup_reminder(&server_id, hours)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Server not found".to_string())
+}
+
+// -------------------------------------- rig.toml v2, spec sync, secrets, previews & budget
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum SpecApplyOutcome {
+    Applied { result: SpecApplyResult },
+    Conflict { conflict: SpecConflict },
+}
+
+#[tauri::command]
+pub async fn detect_local_folder(path: String) -> Result<DetectReport, String> {
+    tokio::task::spawn_blocking(move || detect_folder(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn read_local_rig_toml(dir: String) -> Result<LocalRigTomlState, String> {
+    tokio::task::spawn_blocking(move || read_local_toml(&dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn write_local_rig_toml(
+    dir: String,
+    content: String,
+    base_revision: Option<i64>,
+    base_hash: Option<String>,
+    project_id: Option<String>,
+    server_url: Option<String>,
+) -> Result<LocalRigTomlState, String> {
+    tokio::task::spawn_blocking(move || {
+        write_local_toml(
+            &dir,
+            &content,
+            base_revision,
+            base_hash,
+            project_id,
+            server_url,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn patch_local_rig_toml(
+    dir: String,
+    changes: Vec<SpecChange>,
+    base_revision: Option<i64>,
+    base_hash: Option<String>,
+    project_id: Option<String>,
+    server_url: Option<String>,
+) -> Result<LocalRigTomlPatchResult, String> {
+    tokio::task::spawn_blocking(move || {
+        patch_local_toml(
+            &dir,
+            &changes,
+            base_revision,
+            base_hash,
+            project_id,
+            server_url,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn start_rig_toml_watch(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    dir: String,
+) -> Result<(), String> {
+    let p = std::path::PathBuf::from(dir.trim());
+    if !p.is_dir() {
+        return Err(format!("directory does not exist: {dir}"));
+    }
+    state.rig_toml_watcher.watch(app, p).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_project_spec(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+) -> Result<SpecHead, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get_project_spec(&project_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_spec_revisions(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+) -> Result<Vec<SpecRevisionSummary>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_spec_revisions(&project_id, None, None)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_spec_revision(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    revision: i64,
+) -> Result<SpecRevisionDetail, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get_spec_revision(&project_id, revision)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plan_project_spec(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    req: SpecPlanRequest,
+) -> Result<SpecPlan, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .plan_project_spec(&project_id, &req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn merge_project_spec(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    req: SpecMergeRequest,
+) -> Result<SpecMergeResponse, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .merge_project_spec(&project_id, &req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn apply_project_spec(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    req: SpecApplyRequest,
+) -> Result<SpecApplyOutcome, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    match client.apply_project_spec(&project_id, &req).await {
+        Ok(result) => Ok(SpecApplyOutcome::Applied { result }),
+        Err(ClientError::SpecConflict(conflict)) => Ok(SpecApplyOutcome::Conflict {
+            conflict: *conflict,
+        }),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn list_spec_plans(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+) -> Result<Vec<SpecPlan>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_spec_plans(&project_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn approve_spec_plan(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    plan_id: String,
+) -> Result<SpecPlan, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .approve_spec_plan(&project_id, &plan_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn reject_spec_plan(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    plan_id: String,
+    _reason: Option<String>,
+) -> Result<SpecPlan, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .reject_spec_plan(&project_id, &plan_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_project_drift(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+) -> Result<DriftReport, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get_project_drift(&project_id, None)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_system_budget(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<BudgetReport, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.get_system_budget().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_mcp_policy(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<McpPolicySetting, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.get_mcp_policy().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_mcp_policy(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    policy: String,
+) -> Result<McpPolicySetting, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .set_mcp_policy(&policy)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_dashboard_access(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    access: rig_api::Access,
+) -> Result<rig_api::NetworkInfo, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .set_dashboard_access(&rig_api::DashboardAccessRequest { access })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_dashboard_domain(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    host: Option<String>,
+    tls_mode: rig_api::TlsMode,
+) -> Result<rig_api::NetworkInfo, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .set_dashboard_domain(&rig_api::DashboardDomainRequest {
+            host,
+            tls_mode: Some(tls_mode),
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_project_secrets(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+) -> Result<Vec<ProjectSecretMeta>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_project_secrets(&project_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn put_project_secret(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    name: String,
+    value: String,
+) -> Result<ProjectSecretMeta, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .put_project_secret(&project_id, &name, &value)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_project_secret(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    name: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .delete_project_secret(&project_id, &name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn reveal_project_secret(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    name: String,
+) -> Result<RevealedSecret, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .reveal_project_secret(&project_id, &name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_app_previews(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+) -> Result<Vec<PreviewInfo>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_app_previews(&app_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_app_preview(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    req: CreatePreviewRequest,
+) -> Result<PreviewInfo, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .create_app_preview(&app_id, &req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_app_preview(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    name: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .delete_app_preview(&app_id, &name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn wake_app(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+) -> Result<serde_json::Value, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.wake_app(&app_id).await.map_err(|e| e.to_string())
 }

@@ -10,9 +10,10 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use rig_api::ServerEvent;
+use rig_api::{ServerEvent, ServerMeta};
 use rig_client::{Client, ClientError, ClientOptions};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -30,6 +31,8 @@ pub struct ServerStatusPayload {
     pub server_id: String,
     pub health: ServerHealth,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<ServerMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,16 +42,48 @@ pub struct ServerEventPayload {
     pub event: ServerEvent,
 }
 
-#[derive(Default)]
+#[derive(Clone)]
+struct CachedClient {
+    url: String,
+    pinned_tls_sha256: Option<String>,
+    client: Client,
+}
+
 pub struct ConnectionManager {
     watchers: RwLock<HashMap<String, watch::Sender<bool>>>,
     health: RwLock<HashMap<String, (ServerHealth, Option<String>)>>,
     recent_events: RwLock<HashMap<String, VecDeque<ServerEvent>>>,
+    /// Per-server cached HTTP/TLS clients so IPC commands reuse warm TCP/TLS pools
+    /// and avoid hitting the OS keychain on every single request.
+    clients: RwLock<HashMap<String, CachedClient>>,
+    /// Mirrors the user's "Event Notifications" desktop preference so muting
+    /// notifications silences native OS notifications as well as in-app toasts.
+    notifications_enabled: AtomicBool,
+}
+
+impl Default for ConnectionManager {
+    fn default() -> Self {
+        Self {
+            watchers: RwLock::default(),
+            health: RwLock::default(),
+            recent_events: RwLock::default(),
+            clients: RwLock::default(),
+            notifications_enabled: AtomicBool::new(true),
+        }
+    }
 }
 
 impl ConnectionManager {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    pub fn set_notifications_enabled(&self, enabled: bool) {
+        self.notifications_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn notifications_enabled(&self) -> bool {
+        self.notifications_enabled.load(Ordering::Relaxed)
     }
 
     pub async fn health_map(&self) -> HashMap<String, (ServerHealth, Option<String>)> {
@@ -62,6 +97,42 @@ impl ConnectionManager {
             .get(server_id)
             .map(|q| q.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// Returns a cached `rig_client::Client` for `entry`, building one (and reading
+    /// the OS keychain off the async runtime) only on first use or config change.
+    pub async fn get_client(
+        &self,
+        entry: &ServerEntry,
+        tokens: &Arc<TokenStore>,
+    ) -> Result<Client, String> {
+        {
+            let guard = self.clients.read().await;
+            if let Some(cached) = guard.get(&entry.id)
+                && cached.url == entry.url
+                && cached.pinned_tls_sha256 == entry.pinned_tls_sha256
+            {
+                return Ok(cached.client.clone());
+            }
+        }
+        let entry_owned = entry.clone();
+        let tokens_owned = Arc::clone(tokens);
+        let client = tokio::task::spawn_blocking(move || Self::build_client(&entry_owned, &tokens_owned))
+            .await
+            .map_err(|e| format!("building client: {e}"))??;
+        self.clients.write().await.insert(
+            entry.id.clone(),
+            CachedClient {
+                url: entry.url.clone(),
+                pinned_tls_sha256: entry.pinned_tls_sha256.clone(),
+                client: client.clone(),
+            },
+        );
+        Ok(client)
+    }
+
+    pub async fn invalidate_client(&self, server_id: &str) {
+        self.clients.write().await.remove(server_id);
     }
 
     pub fn build_client(entry: &ServerEntry, tokens: &TokenStore) -> Result<Client, String> {
@@ -91,7 +162,7 @@ impl ConnectionManager {
         self.stop_watcher(&entry.id).await;
         let (tx, mut stop_rx) = watch::channel(false);
         self.watchers.write().await.insert(entry.id.clone(), tx);
-        self.set_health(&app, &entry.id, ServerHealth::Connecting, None)
+        self.set_health(&app, &entry.id, ServerHealth::Connecting, None, None)
             .await;
 
         let mgr = Arc::clone(self);
@@ -103,24 +174,96 @@ impl ConnectionManager {
                 if *stop_rx.borrow() {
                     break;
                 }
-                let client = match Self::build_client(&entry, &tokens) {
+                let client = match mgr.get_client(&entry, &tokens).await {
                     Ok(c) => c,
                     Err(err) => {
-                        mgr.set_health(&app, &entry.id, ServerHealth::Offline, Some(err))
+                        let health = if err.contains("missing from keychain") {
+                            ServerHealth::Unauthorized
+                        } else {
+                            ServerHealth::Offline
+                        };
+                        mgr.set_health(&app, &entry.id, health, Some(err), None)
                             .await;
                         break;
                     }
                 };
 
-                // Refresh /api/v1/meta on connect so version & capabilities stay fresh.
-                match client.meta().await {
+                // Refresh /api/v1/meta on connect and verify authentication before marking Online
+                // so a revoked token never flashes green or clobbers saved mode/access metadata.
+                let fresh_meta = match client.meta().await {
                     Ok(meta) => {
-                        let mut reg = registry.write().await;
-                        let _ = reg.update_meta(&entry.id, meta);
+                        if meta.mode.is_none() {
+                            match client.me().await {
+                                Ok(_) => Some(meta),
+                                Err(ClientError::Auth(msg)) => {
+                                    mgr.set_health(
+                                        &app,
+                                        &entry.id,
+                                        ServerHealth::Unauthorized,
+                                        Some(msg),
+                                        None,
+                                    )
+                                    .await;
+                                    break;
+                                }
+                                Err(ClientError::TlsPinMismatch { expected, actual }) => {
+                                    mgr.set_health(
+                                        &app,
+                                        &entry.id,
+                                        ServerHealth::TlsMismatch,
+                                        Some(format!(
+                                            "TLS certificate fingerprint changed (pinned {expected}, server presented {actual})"
+                                        )),
+                                        None,
+                                    )
+                                    .await;
+                                    break;
+                                }
+                                Err(err) => {
+                                    mgr.set_health(
+                                        &app,
+                                        &entry.id,
+                                        ServerHealth::Offline,
+                                        Some(err.to_string()),
+                                        None,
+                                    )
+                                    .await;
+                                    let delay = Duration::from_secs(
+                                        BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)],
+                                    );
+                                    attempt = attempt.saturating_add(1);
+                                    tokio::select! {
+                                        _ = stop_rx.wait_for(|&s| s) => break,
+                                        _ = tokio::time::sleep(delay) => continue,
+                                    }
+                                }
+                            }
+                        } else {
+                            Some(meta)
+                        }
                     }
                     Err(ClientError::Auth(msg)) => {
-                        mgr.set_health(&app, &entry.id, ServerHealth::Offline, Some(msg))
-                            .await;
+                        mgr.set_health(
+                            &app,
+                            &entry.id,
+                            ServerHealth::Unauthorized,
+                            Some(msg),
+                            None,
+                        )
+                        .await;
+                        break;
+                    }
+                    Err(ClientError::TlsPinMismatch { expected, actual }) => {
+                        mgr.set_health(
+                            &app,
+                            &entry.id,
+                            ServerHealth::TlsMismatch,
+                            Some(format!(
+                                "TLS certificate fingerprint changed (pinned {expected}, server presented {actual})"
+                            )),
+                            None,
+                        )
+                        .await;
                         break;
                     }
                     Err(err) => {
@@ -129,6 +272,7 @@ impl ConnectionManager {
                             &entry.id,
                             ServerHealth::Offline,
                             Some(err.to_string()),
+                            None,
                         )
                         .await;
                         let delay = Duration::from_secs(
@@ -140,10 +284,23 @@ impl ConnectionManager {
                             _ = tokio::time::sleep(delay) => continue,
                         }
                     }
+                };
+
+                if let Some(meta) = fresh_meta.as_ref() {
+                    let staged = {
+                        let mut reg = registry.write().await;
+                        reg.stage_meta_update(&entry.id, meta.clone()).ok().flatten()
+                    };
+                    if let Some((path, json)) = staged {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            ServerRegistry::write_json_file(&path, &json)
+                        })
+                        .await;
+                    }
                 }
 
                 attempt = 0;
-                mgr.set_health(&app, &entry.id, ServerHealth::Online, None)
+                mgr.set_health(&app, &entry.id, ServerHealth::Online, None, fresh_meta)
                     .await;
 
                 let app_clone = app.clone();
@@ -175,8 +332,27 @@ impl ConnectionManager {
                         }
                     }
                     Err(ClientError::Auth(msg)) => {
-                        mgr.set_health(&app, &entry.id, ServerHealth::Offline, Some(msg))
-                            .await;
+                        mgr.set_health(
+                            &app,
+                            &entry.id,
+                            ServerHealth::Unauthorized,
+                            Some(msg),
+                            None,
+                        )
+                        .await;
+                        break;
+                    }
+                    Err(ClientError::TlsPinMismatch { expected, actual }) => {
+                        mgr.set_health(
+                            &app,
+                            &entry.id,
+                            ServerHealth::TlsMismatch,
+                            Some(format!(
+                                "TLS certificate fingerprint changed (pinned {expected}, server presented {actual})"
+                            )),
+                            None,
+                        )
+                        .await;
                         break;
                     }
                     Err(err) => {
@@ -185,6 +361,7 @@ impl ConnectionManager {
                             &entry.id,
                             ServerHealth::Offline,
                             Some(err.to_string()),
+                            None,
                         )
                         .await;
                     }
@@ -205,6 +382,7 @@ impl ConnectionManager {
         if let Some(tx) = self.watchers.write().await.remove(server_id) {
             let _ = tx.send(true);
         }
+        self.invalidate_client(server_id).await;
     }
 
     async fn set_health(
@@ -213,6 +391,7 @@ impl ConnectionManager {
         server_id: &str,
         health: ServerHealth,
         error: Option<String>,
+        meta: Option<ServerMeta>,
     ) {
         self.health
             .write()
@@ -224,6 +403,7 @@ impl ConnectionManager {
                 server_id: server_id.to_owned(),
                 health,
                 error,
+                meta,
             },
         );
     }
@@ -238,11 +418,11 @@ impl ConnectionManager {
         // Update server health dot from event semantics.
         match ev.kind.as_str() {
             "deploy.started" => {
-                self.set_health(app, server_id, ServerHealth::Deploying, None)
+                self.set_health(app, server_id, ServerHealth::Deploying, None, None)
                     .await;
             }
             "deploy.finished" => {
-                self.set_health(app, server_id, ServerHealth::Online, None)
+                self.set_health(app, server_id, ServerHealth::Online, None, None)
                     .await;
             }
             "deploy.failed" | "app.crashed" | "app.down" | "disk.low" | "backup.failed" => {
@@ -251,6 +431,7 @@ impl ConnectionManager {
                     server_id,
                     ServerHealth::Degraded,
                     ev.detail.clone().or_else(|| Some(ev.title.clone())),
+                    None,
                 )
                 .await;
             }
@@ -278,11 +459,14 @@ impl ConnectionManager {
             },
         );
 
-        // Send native OS notification for high-signal events from ANY paired server.
-        if matches!(
-            ev.kind.as_str(),
-            "deploy.finished" | "deploy.failed" | "app.crashed" | "app.down" | "disk.low"
-        ) {
+        // Send native OS notification for high-signal events from ANY paired server
+        // when the user has desktop notifications enabled.
+        if self.notifications_enabled()
+            && matches!(
+                ev.kind.as_str(),
+                "deploy.finished" | "deploy.failed" | "app.crashed" | "app.down" | "disk.low"
+            )
+        {
             let body = ev.detail.as_deref().unwrap_or(&ev.title);
             let _ = app
                 .notification()

@@ -16,6 +16,7 @@ pub mod keychain;
 pub mod local_git;
 pub mod log_engine;
 pub mod registry;
+pub mod spec_sync;
 pub mod terminal;
 
 use std::sync::Arc;
@@ -35,6 +36,7 @@ use crate::github_oauth::GithubConnectController;
 use crate::keychain::TokenStore;
 use crate::log_engine::LogEngine;
 use crate::registry::ServerRegistry;
+use crate::spec_sync::RigTomlWatcher;
 use crate::terminal::TerminalManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -47,12 +49,8 @@ pub fn run() {
         )
         .init();
 
-    let registry = ServerRegistry::load(ServerRegistry::default_path())
-        .unwrap_or_else(|e| {
-            tracing::warn!("loading server registry failed, starting fresh: {e:#}");
-            ServerRegistry::load(ServerRegistry::default_path().with_extension("recovery.json"))
-                .expect("creating empty registry")
-        });
+    let (registry, registry_recovery_notice) =
+        ServerRegistry::load_or_recover(ServerRegistry::default_path());
 
     let initial_servers = registry.list().to_vec();
     let registry = Arc::new(RwLock::new(registry));
@@ -61,6 +59,7 @@ pub fn run() {
     let logs = LogEngine::new();
     let terminals = TerminalManager::new();
     let github_connect = Arc::new(GithubConnectController::new());
+    let rig_toml_watcher = RigTomlWatcher::new();
 
     let boot_registry = Arc::clone(&registry);
     let boot_tokens = Arc::clone(&tokens);
@@ -73,11 +72,14 @@ pub fn run() {
         .manage(DesktopState {
             started_at,
             registry,
+            registry_recovery_notice,
             tokens,
             connections,
             logs,
             terminals,
             github_connect,
+            rig_toml_watcher,
+            local_builds: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         })
         .setup(move |app| {
             // System tray / menu-bar icon with Show & Quit actions (§8).
@@ -203,6 +205,9 @@ pub fn run() {
             commands::remove_server,
             commands::reorder_servers,
             commands::update_server,
+            commands::update_server_tls_pin,
+            commands::reconnect_server,
+            commands::set_notifications_enabled,
             commands::get_server_snapshot,
             commands::get_app_detail,
             commands::create_project,
@@ -216,6 +221,9 @@ pub fn run() {
             commands::cancel_deployment,
             commands::add_domain,
             commands::delete_domain,
+            commands::list_compose_services,
+            commands::compose_service_action,
+            commands::get_compose_file,
             commands::list_database_engines,
             commands::create_database,
             commands::delete_database,
@@ -259,8 +267,15 @@ pub fn run() {
             commands::preview_env_diff,
             commands::apply_env_diff,
             commands::discover_local_repos,
+            commands::get_default_scan_roots,
             commands::inspect_local_git,
+            commands::inspect_local_git_diff,
+            commands::cancel_local_build,
             commands::deploy_local_git,
+            commands::deploy_local_binary_cmd,
+            commands::check_local_build_env,
+            commands::build_and_deploy_local_git,
+            commands::build_and_deploy_git_local_cmd,
             commands::open_terminal,
             commands::write_terminal,
             commands::resize_terminal,
@@ -272,6 +287,10 @@ pub fn run() {
             commands::upload_org_logo,
             commands::delete_org_logo,
             commands::fetch_media_data_url,
+            commands::fetch_external_image_data_url,
+            commands::get_me,
+            commands::list_sessions,
+            commands::revoke_session,
             commands::update_profile,
             commands::upload_avatar,
             commands::delete_avatar,
@@ -287,6 +306,34 @@ pub fn run() {
             commands::restore_server_snapshot,
             commands::set_backup_reminder,
             commands::snooze_backup_reminder,
+            commands::detect_local_folder,
+            commands::read_local_rig_toml,
+            commands::write_local_rig_toml,
+            commands::patch_local_rig_toml,
+            commands::start_rig_toml_watch,
+            commands::get_project_spec,
+            commands::list_spec_revisions,
+            commands::get_spec_revision,
+            commands::plan_project_spec,
+            commands::merge_project_spec,
+            commands::apply_project_spec,
+            commands::list_spec_plans,
+            commands::approve_spec_plan,
+            commands::reject_spec_plan,
+            commands::get_project_drift,
+            commands::get_system_budget,
+            commands::get_mcp_policy,
+            commands::set_mcp_policy,
+            commands::set_dashboard_access,
+            commands::set_dashboard_domain,
+            commands::list_project_secrets,
+            commands::put_project_secret,
+            commands::delete_project_secret,
+            commands::reveal_project_secret,
+            commands::list_app_previews,
+            commands::create_app_preview,
+            commands::delete_app_preview,
+            commands::wake_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rig Desktop");

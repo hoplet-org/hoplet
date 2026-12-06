@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 
@@ -16,6 +17,7 @@ const SERVICE_NAME: &str = "sh.rig.desktop";
 
 pub struct TokenStore {
     fallback_path: PathBuf,
+    used_fallback: AtomicBool,
 }
 
 impl Default for TokenStore {
@@ -31,7 +33,25 @@ impl Default for TokenStore {
 
 impl TokenStore {
     pub fn new(fallback_path: PathBuf) -> Self {
-        Self { fallback_path }
+        Self {
+            fallback_path,
+            used_fallback: AtomicBool::new(false),
+        }
+    }
+
+    /// Reports whether tokens are currently stored in the OS keychain or the
+    /// local `0600` plaintext fallback file (plus the fallback path when active).
+    pub fn storage_status(&self) -> (&'static str, Option<String>) {
+        let fallback_active = self.used_fallback.load(Ordering::Relaxed)
+            || (self.fallback_path.exists() && !self.load_fallback().is_empty());
+        if fallback_active {
+            (
+                "file_fallback",
+                Some(self.fallback_path.display().to_string()),
+            )
+        } else {
+            ("os_keychain", None)
+        }
     }
 
     fn account(server_id: &str) -> String {
@@ -44,6 +64,9 @@ impl TokenStore {
             Ok(()) => {
                 // Clean up any stale fallback entry if keychain is available.
                 let _ = self.remove_fallback(server_id);
+                if self.load_fallback().is_empty() {
+                    self.used_fallback.store(false, Ordering::Relaxed);
+                }
                 Ok(())
             }
             Err(err) => {
@@ -51,6 +74,7 @@ impl TokenStore {
                     error = %err,
                     "OS keychain unavailable; storing device token in 0600 fallback file"
                 );
+                self.used_fallback.store(true, Ordering::Relaxed);
                 self.set_fallback(server_id, secret)
             }
         }
@@ -119,5 +143,27 @@ impl TokenStore {
             self.save_fallback(&map)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_status_reports_file_fallback_when_populated() {
+        let dir = tempfile::tempdir().unwrap();
+        let fallback = dir.path().join("tokens.fallback.json");
+        let store = TokenStore::new(fallback.clone());
+
+        assert_eq!(store.storage_status(), ("os_keychain", None));
+
+        store.set_fallback("srv1", "rig_secret").unwrap();
+        let (backend, path) = store.storage_status();
+        assert_eq!(backend, "file_fallback");
+        assert_eq!(path, Some(fallback.display().to_string()));
+
+        store.remove_fallback("srv1").unwrap();
+        assert_eq!(store.storage_status(), ("os_keychain", None));
     }
 }

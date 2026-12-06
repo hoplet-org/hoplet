@@ -11,7 +11,7 @@ use rig_api::{App, Database, Project, ServerMeta, SystemInfo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ServerHealth {
     #[default]
     Connecting,
@@ -19,6 +19,8 @@ pub enum ServerHealth {
     Deploying,
     Degraded,
     Offline,
+    Unauthorized,
+    TlsMismatch,
 }
 
 /// Cached read-only snapshot shown immediately on server switch or when offline.
@@ -163,28 +165,85 @@ impl ServerRegistry {
         let data = if path.exists() {
             let raw = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
-            serde_json::from_str(&raw).unwrap_or_default()
+            serde_json::from_str(&raw)
+                .with_context(|| format!("parsing server registry {}", path.display()))?
         } else {
             RegistryData::default()
         };
         Ok(Self { path, data })
     }
 
+    /// Loads `path`, or if the existing file is corrupted, backs it up alongside
+    /// the original file (`servers.json.corrupt-<ts>.bak`) and starts with an empty
+    /// registry while returning a user-facing recovery notice.
+    pub fn load_or_recover(path: PathBuf) -> (Self, Option<String>) {
+        match Self::load(path.clone()) {
+            Ok(reg) => (reg, None),
+            Err(err) => {
+                let mut notice = format!(
+                    "Saved server registry ({}) could not be read and was reset.",
+                    path.display()
+                );
+                if path.exists() {
+                    let ts = chrono::Utc::now().timestamp();
+                    let mut bak_os = path.as_os_str().to_os_string();
+                    bak_os.push(format!(".corrupt-{ts}.bak"));
+                    let bak_path = PathBuf::from(bak_os);
+                    match std::fs::rename(&path, &bak_path).or_else(|_| {
+                        std::fs::copy(&path, &bak_path).map(|_| ())
+                    }) {
+                        Ok(()) => {
+                            tracing::warn!(
+                                error = %err,
+                                backup = %bak_path.display(),
+                                "corrupted server registry backed up before resetting"
+                            );
+                            notice = format!(
+                                "Saved server registry was unreadable and backed up to {}. Re-pair your servers or restore from that backup.",
+                                bak_path.display()
+                            );
+                        }
+                        Err(bak_err) => {
+                            tracing::warn!(
+                                error = %err,
+                                backup_error = %bak_err,
+                                "corrupted server registry could not be backed up"
+                            );
+                        }
+                    }
+                } else {
+                    tracing::warn!(error = %err, "failed to load server registry; starting fresh");
+                }
+                (
+                    Self {
+                        path,
+                        data: RegistryData::default(),
+                    },
+                    Some(notice),
+                )
+            }
+        }
+    }
+
     pub fn save(&self) -> Result<()> {
-        if let Some(parent) = self.path.parent() {
+        let json = serde_json::to_string(&self.data)?;
+        Self::write_json_file(&self.path, &json)
+    }
+
+    pub fn write_json_file(path: &Path, json: &str) -> Result<()> {
+        if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating {}", parent.display()))?;
         }
-        let tmp = tmp_path(&self.path);
-        let json = serde_json::to_string_pretty(&self.data)?;
+        let tmp = tmp_path(path);
         std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
-        std::fs::rename(&tmp, &self.path)
-            .with_context(|| format!("saving {}", self.path.display()))?;
+        std::fs::rename(&tmp, path)
+            .with_context(|| format!("saving {}", path.display()))?;
         Ok(())
     }
 
@@ -243,6 +302,17 @@ impl ServerRegistry {
         Ok(true)
     }
 
+    /// Updates `active_server_id` in memory and returns `(path, json)` so callers
+    /// can persist to disk off the write lock via `spawn_blocking`.
+    pub fn stage_set_active(&mut self, id: &str) -> Result<Option<(PathBuf, String)>> {
+        if !self.data.servers.iter().any(|s| s.id == id) {
+            return Ok(None);
+        }
+        self.data.active_server_id = Some(id.to_owned());
+        let json = serde_json::to_string(&self.data)?;
+        Ok(Some((self.path.clone(), json)))
+    }
+
     /// Reorders servers to match `ordered_ids`, preserving any unknown IDs at the end.
     pub fn reorder(&mut self, ordered_ids: &[String]) -> Result<()> {
         let mut next = Vec::with_capacity(self.data.servers.len());
@@ -265,12 +335,85 @@ impl ServerRegistry {
         Ok(())
     }
 
+    /// Updates both cached snapshot and optional metadata in memory and returns
+    /// `(path, serialized_json)` so the caller can persist it off the write lock.
+    pub fn stage_snapshot_update(
+        &mut self,
+        id: &str,
+        cache: CachedServerSnapshot,
+        meta: Option<ServerMeta>,
+    ) -> Result<Option<(PathBuf, String)>> {
+        if let Some(s) = self.get_mut(id) {
+            s.cache = cache;
+            if let Some(m) = meta {
+                s.meta = Some(m);
+            }
+            let json = serde_json::to_string(&self.data)?;
+            return Ok(Some((self.path.clone(), json)));
+        }
+        Ok(None)
+    }
+
     pub fn update_meta(&mut self, id: &str, meta: ServerMeta) -> Result<()> {
         if let Some(s) = self.get_mut(id) {
             s.meta = Some(meta);
             self.save()?;
         }
         Ok(())
+    }
+
+    pub fn stage_meta_update(
+        &mut self,
+        id: &str,
+        meta: ServerMeta,
+    ) -> Result<Option<(PathBuf, String)>> {
+        if let Some(s) = self.get_mut(id) {
+            s.meta = Some(meta);
+            let json = serde_json::to_string(&self.data)?;
+            return Ok(Some((self.path.clone(), json)));
+        }
+        Ok(None)
+    }
+
+    pub fn update_tls_pin(
+        &mut self,
+        id: &str,
+        pinned_tls_sha256: Option<String>,
+    ) -> Result<Option<ServerEntry>> {
+        let Some(s) = self.get_mut(id) else {
+            return Ok(None);
+        };
+        s.pinned_tls_sha256 = pinned_tls_sha256
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty());
+        let cloned = s.clone();
+        self.save()?;
+        Ok(Some(cloned))
+    }
+
+    pub fn reauth_server(
+        &mut self,
+        id: &str,
+        pinned_tls_sha256: Option<String>,
+        user_email: Option<String>,
+        org_name: Option<String>,
+    ) -> Result<Option<ServerEntry>> {
+        let Some(s) = self.get_mut(id) else {
+            return Ok(None);
+        };
+        if pinned_tls_sha256.is_some() {
+            s.pinned_tls_sha256 = pinned_tls_sha256;
+        }
+        if let Some(email) = user_email.filter(|e| !e.is_empty()) {
+            s.user_email = Some(email);
+        }
+        if let Some(org) = org_name.filter(|o| !o.is_empty()) {
+            s.org_name = Some(org);
+        }
+        let cloned = s.clone();
+        self.data.active_server_id = Some(cloned.id.clone());
+        self.save()?;
+        Ok(Some(cloned))
     }
 
     pub fn update_server(
@@ -434,5 +577,70 @@ mod tests {
         rem.last_notified_at = Some((now - chrono::Duration::hours(2)).to_rfc3339());
         assert!(rem.is_due(now));
         assert!(!rem.should_notify(now));
+    }
+
+    #[test]
+    fn corrupt_registry_is_backed_up_and_not_silently_wiped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.json");
+        std::fs::write(&path, "{ corrupt json").unwrap();
+
+        assert!(ServerRegistry::load(path.clone()).is_err());
+
+        let (reg, notice) = ServerRegistry::load_or_recover(path.clone());
+        assert!(reg.list().is_empty());
+        assert!(notice.as_deref().unwrap_or("").contains("backed up"));
+        let backups: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(backups[0].path()).unwrap(),
+            "{ corrupt json"
+        );
+    }
+
+    #[test]
+    fn reauth_and_tls_pin_update_preserve_server_identity_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.json");
+        let mut reg = ServerRegistry::load(path.clone()).unwrap();
+        let mut s1 = sample("s1", "Prod EU");
+        s1.backup_reminder.enabled = true;
+        s1.backup_reminder.interval_days = 14;
+        reg.add(s1).unwrap();
+        reg.add(sample("s2", "Homelab")).unwrap();
+
+        let updated = reg
+            .update_tls_pin("s1", Some("AA:BB:CC".into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.pinned_tls_sha256.as_deref(), Some("AA:BB:CC"));
+
+        let reauthed = reg
+            .reauth_server(
+                "s1",
+                Some("DD:EE:FF".into()),
+                Some("new@example.com".into()),
+                Some("Acme New".into()),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(reauthed.id, "s1");
+        assert_eq!(reauthed.name, "Prod EU");
+        assert_eq!(reauthed.accent, "emerald");
+        assert_eq!(reauthed.pinned_tls_sha256.as_deref(), Some("DD:EE:FF"));
+        assert_eq!(reauthed.user_email.as_deref(), Some("new@example.com"));
+        assert!(reauthed.backup_reminder.enabled);
+        assert_eq!(reauthed.backup_reminder.interval_days, 14);
+        assert_eq!(reg.list().len(), 2);
+        assert_eq!(reg.list()[0].id, "s1");
+
+        let staged = reg.stage_set_active("s2").unwrap().unwrap();
+        ServerRegistry::write_json_file(&staged.0, &staged.1).unwrap();
+        let reloaded = ServerRegistry::load(path).unwrap();
+        assert_eq!(reloaded.active_id(), Some("s2"));
     }
 }

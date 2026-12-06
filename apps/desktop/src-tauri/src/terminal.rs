@@ -43,11 +43,12 @@ impl TerminalManager {
         app_id: String,
         cols: u16,
         rows: u16,
+        service: Option<String>,
         mut emit: impl FnMut(TerminalFrame) -> bool + Send + 'static,
     ) -> Result<(), String> {
         self.close(&session_id).await;
         let ws = client
-            .connect_terminal_ws(&app_id, cols, rows)
+            .connect_terminal_ws_with_service(&app_id, cols, rows, service.as_deref())
             .await
             .map_err(|e| e.to_string())?;
 
