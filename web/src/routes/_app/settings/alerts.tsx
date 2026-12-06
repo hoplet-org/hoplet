@@ -72,7 +72,6 @@ function AlertsPage() {
       title="Alerts"
       description="Webhook channels for Slack, Discord, or custom HTTP endpoints."
       actions={channels.data?.length ? newButton : undefined}
-      className="max-w-4xl"
     >
       {channels.isPending ? (
         <Panel>

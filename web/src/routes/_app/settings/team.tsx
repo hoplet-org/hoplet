@@ -68,7 +68,6 @@ function TeamPage() {
           Add member
         </Button>
       }
-      className="max-w-4xl"
     >
       {members.isPending ? (
         <Panel>

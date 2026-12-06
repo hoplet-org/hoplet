@@ -27,6 +27,16 @@ export const tokensQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/api/v1/tokens')),
 })
 
+export const devicesQuery = queryOptions({
+  queryKey: ['devices'],
+  queryFn: () => unwrap(api.GET('/api/v1/devices')),
+})
+
+export const sessionsQuery = queryOptions({
+  queryKey: ['account', 'sessions'],
+  queryFn: () => unwrap(api.GET('/api/v1/account/sessions')),
+})
+
 export const membersQuery = queryOptions({
   queryKey: ['members'],
   queryFn: () => unwrap(api.GET('/api/v1/members')),
@@ -48,6 +58,53 @@ export const networkQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/api/v1/system/network')),
   staleTime: 60_000,
 })
+
+export const budgetQuery = queryOptions({
+  queryKey: ['system', 'budget'],
+  queryFn: () => unwrap(api.GET('/api/v1/system/budget')),
+  refetchInterval: 30_000,
+})
+
+export const mcpPolicyQuery = queryOptions({
+  queryKey: ['system', 'mcp-policy'],
+  queryFn: () => unwrap(api.GET('/api/v1/system/mcp-policy')),
+})
+
+export const projectSpecQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['projects', id, 'spec'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/spec', { params: { path: { id } } })),
+  })
+
+export const projectRevisionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['projects', id, 'spec', 'revisions'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/spec/revisions', { params: { path: { id } } })),
+  })
+
+export const projectPlansQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['projects', id, 'spec', 'plans'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/spec/plans', { params: { path: { id } } })),
+  })
+
+export const projectDriftQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['projects', id, 'drift'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/drift', { params: { path: { id } } })),
+  })
+
+export const projectSecretsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['projects', id, 'secrets'],
+    queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/secrets', { params: { path: { id } } })),
+  })
+
+export const appPreviewsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['apps', id, 'previews'],
+    queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/previews', { params: { path: { id } } })),
+  })
 
 export const projectsQuery = queryOptions({
   queryKey: ['projects'],
@@ -89,6 +146,20 @@ export const domainsQuery = (id: string) =>
   queryOptions({
     queryKey: ['apps', id, 'domains'],
     queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/domains', { params: { path: { id } } })),
+  })
+
+export const composeServicesQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['apps', id, 'compose', 'services'],
+    queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/compose/services', { params: { path: { id } } })),
+    refetchInterval: 5_000,
+  })
+
+export const composeFileQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['apps', id, 'compose', 'file'],
+    queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/compose/file', { params: { path: { id } } })),
+    retry: false,
   })
 
 export const databasesQuery = queryOptions({

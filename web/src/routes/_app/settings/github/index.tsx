@@ -10,7 +10,7 @@ import { Page, Panel } from '@rig/ui/app/page'
 import { BrandMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
+import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { InputCopy } from '@rig/ui/input-copy'
 import {
@@ -44,7 +44,6 @@ function GithubPage() {
     <Page
       title="GitHub"
       description="Clone private repositories and deploy automatically on push."
-      className="max-w-4xl"
     >
       {status.isPending ? (
         <Panel>
@@ -91,46 +90,43 @@ function Connect({ admin }: { admin: boolean }) {
 
   return (
     <Panel title="Connect GitHub App" description="One GitHub App shared across all projects.">
-      <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,21rem)] md:gap-10">
-        <ol className="grid gap-4 text-[13px]">
+      <div className="space-y-5">
+        <ol className="grid gap-4 text-[13px] md:grid-cols-3">
           {[
             ['Create the App', 'Registers a private GitHub App with read-only code and push webhook permissions.'],
             ['Install it', 'Pick which repositories or organizations the App can access.'],
             ['Deploy on push', 'New apps list those repos and redeploy automatically on push.'],
           ].map(([title, body], i) => (
-            <li key={title} className="flex gap-3">
+            <li key={title} className="flex gap-3 rounded-lg border border-border/70 bg-surface/40 p-3.5">
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-mono text-[12px] text-muted-foreground tabular-nums">
                 {i + 1}
               </span>
-              <span>
+              <span className="min-w-0">
                 <span className="block font-medium text-foreground">{title}</span>
-                <span className="block text-muted-foreground">{body}</span>
+                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{body}</span>
               </span>
             </li>
           ))}
         </ol>
         {admin ? (
-          <form onSubmit={submit} className="md:border-l md:border-border/80 md:pl-8">
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="gh-org">Organization (optional)</FieldLabel>
-                <Input
-                  id="gh-org"
-                  value={organization}
-                  onChange={(e) => setOrganization(e.target.value)}
-                  placeholder="Personal account if empty"
-                  autoComplete="off"
-                />
-                <FieldDescription>GitHub org that will own the App.</FieldDescription>
-              </Field>
-              <Button type="submit" loading={start.isPending}>
-                <BrandMark name="github" data-icon="inline-start" />
-                Create GitHub App
-              </Button>
-            </FieldGroup>
+          <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border/80 pt-4 sm:flex-row sm:items-end">
+            <Field className="min-w-0 flex-1">
+              <FieldLabel htmlFor="gh-org">Organization (optional)</FieldLabel>
+              <Input
+                id="gh-org"
+                value={organization}
+                onChange={(e) => setOrganization(e.target.value)}
+                placeholder="Personal account if empty"
+                autoComplete="off"
+              />
+            </Field>
+            <Button type="submit" loading={start.isPending} className="shrink-0">
+              <BrandMark name="github" data-icon="inline-start" />
+              Create GitHub App
+            </Button>
           </form>
         ) : (
-          <p className="text-[13px] text-muted-foreground md:border-l md:border-border/80 md:pl-8">
+          <p className="border-t border-border/80 pt-4 text-[13px] text-muted-foreground">
             Only an admin can connect GitHub. Public repositories still work via Git URL.
           </p>
         )}

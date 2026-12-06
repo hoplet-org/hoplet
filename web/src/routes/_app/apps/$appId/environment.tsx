@@ -4,11 +4,12 @@ import { Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
-import { envQuery, meQuery } from '@/api/queries'
+import { appQuery, envQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -49,9 +50,11 @@ export const Route = createFileRoute('/_app/apps/$appId/environment')({
 
 function AppEnvironment() {
   const { appId } = Route.useParams()
+  const { data: app } = useQuery(appQuery(appId))
   const vars = useQuery(envQuery(appId))
   const { data: me } = useQuery(meQuery)
   const canEdit = me ? hasRole(me.role, 'developer') : false
+  const isCompose = app?.build_type === 'compose'
 
   const [target, setTarget] = useState<DialogTarget>(null)
   const [deleting, setDeleting] = useState<EnvVar | null>(null)
@@ -79,6 +82,18 @@ function AppEnvironment() {
 
   return (
     <div className="flex flex-col gap-4">
+      {isCompose ? (
+        <Banner status="info" size="compact">
+          <BannerTitle>Docker Compose environment (.env)</BannerTitle>
+          <BannerDescription>
+            Variables defined here are written to the stack&apos;s <code className="font-mono">.env</code> file for{' '}
+            <code className="font-mono">{'${VAR}'}</code> substitution across{' '}
+            <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code>, and injected into the
+            primary service.
+          </BannerDescription>
+        </Banner>
+      ) : null}
+
       {vars.data?.length ? (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <p className="text-[13px] text-muted-foreground">Applied on the next deploy.</p>

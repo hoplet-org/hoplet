@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
-import { ExternalLink, GitBranch, Package, Play, RotateCw, Square } from 'lucide-react'
+import { ExternalLink, FileCode2, GitBranch, Layers, Package, Play, RefreshCw, RotateCw, Square } from 'lucide-react'
 import { useState } from 'react'
 
 import { api, unwrap } from '@/api/client'
-import { appQuery, meQuery } from '@/api/queries'
+import { appQuery, deploymentsQuery, domainsQuery, meQuery } from '@/api/queries'
+import { CopyButton } from '@/components/app/copy-button'
 import { ErrorState, Status } from '@/components/app/state'
+import { Badge } from '@rig/ui/badge'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import {
   AlertDialog,
@@ -52,10 +54,17 @@ const TABS = [
   { to: '/apps/$appId/settings', suffix: '/settings', label: 'Settings' },
 ] as const
 
+function domainHref(d: { host: string; port?: number | null; path?: string | null; tls_mode?: string }) {
+  const pathSuffix = d.path && d.path !== '/' ? d.path : ''
+  return `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}${pathSuffix}`
+}
+
 function AppLayout() {
   const { appId } = Route.useParams()
   const { data: me } = useQuery(meQuery)
   const { data: app } = useQuery(appQuery(appId))
+  const { data: domains } = useQuery(domainsQuery(appId))
+  const { data: deployments } = useQuery(deploymentsQuery(appId))
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [confirmStop, setConfirmStop] = useState(false)
@@ -73,6 +82,24 @@ function AppLayout() {
     },
   })
 
+  const start = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/start', { params: { path: { id: appId } } })),
+    meta: { success: 'Starting app' },
+    onSuccess: async () => {
+      await refresh()
+      await navigate({ to: '/apps/$appId/deployments', params: { appId } })
+    },
+  })
+
+  const restart = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/restart', { params: { path: { id: appId } } })),
+    meta: { success: 'Restarting app' },
+    onSuccess: async () => {
+      await refresh()
+      await navigate({ to: '/apps/$appId/deployments', params: { appId } })
+    },
+  })
+
   const stop = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/stop', { params: { path: { id: appId } } })),
     meta: { success: 'App stopped' },
@@ -80,6 +107,12 @@ function AppLayout() {
       setConfirmStop(false)
       return refresh()
     },
+  })
+
+  const wake = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/wake', { params: { path: { id: appId } } })),
+    meta: { success: 'Waking app' },
+    onSuccess: refresh,
   })
 
   if (!app) {
@@ -94,15 +127,30 @@ function AppLayout() {
 
   const status = APP_STATUS[app.status]
   const busy = app.status === 'deploying'
-  const url = app.domains[0]
+  const firstDomain = domains?.[0]
+  const url = firstDomain ? firstDomain.host : app.domains[0]
+  const urlHref = firstDomain ? domainHref(firstDomain) : url ? `https://${url}` : null
   const SourceIcon = app.source_kind === 'git' ? GitBranch : Package
   const basePath = `/apps/${appId}`
+  const isCompose = app.build_type === 'compose'
+  const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
+  const isLocal = app.source_kind === 'local'
+  const hasPriorRelease = Boolean(
+    app.current_deployment_id ||
+      deployments?.some((d) => d.status === 'running' || d.status === 'superseded' || d.image_ref),
+  )
+  const visibleTabs = TABS.filter((t) => {
+    if (isSpa && t.suffix === '/terminal') return false
+    return true
+  }).map((t) => (isCompose && t.suffix === '' ? { ...t, label: 'Services' } : t))
   const selectedIndex = Math.max(
     0,
-    TABS.findIndex((t) =>
+    visibleTabs.findIndex((t) =>
       t.suffix === ''
         ? pathname === basePath || pathname === `${basePath}/`
-        : pathname.startsWith(`${basePath}${t.suffix}`),
+        : t.suffix === '/deployments'
+          ? pathname.startsWith(`${basePath}/deployments`) || pathname.startsWith(`${basePath}/previews`)
+          : pathname.startsWith(`${basePath}${t.suffix}`),
     ),
   )
 
@@ -112,20 +160,44 @@ function AppLayout() {
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="truncate text-xl font-semibold tracking-tight">{app.name}</h1>
-            <Status tone={status.tone} variant="solid">
-              {status.label}
+            <Status tone={app.sleeping ? 'idle' : status.tone} variant="solid">
+              {app.sleeping ? 'Sleeping' : status.label}
             </Status>
+            {isCompose ? (
+              <Badge variant="solid" color="blue" size="compact" icon={Layers}>
+                Docker Compose
+              </Badge>
+            ) : app.build_type === 'spa' ? (
+              <Badge variant="solid" color="blue" size="compact">
+                Static / SPA
+              </Badge>
+            ) : null}
+            {app.framework ? (
+              <Badge variant="solid" color="purple" size="compact">
+                {app.framework}
+              </Badge>
+            ) : null}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
             <span className="flex min-w-0 items-center gap-1.5">
               <SourceIcon className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate font-mono text-xs">
-                {app.source_kind === 'git' ? app.git_url : app.image}
+                {app.source_kind === 'git'
+                  ? app.git_url
+                  : isLocal
+                    ? 'Local upload (rig up)'
+                    : app.image}
               </span>
             </span>
-            {url ? (
+            {isCompose ? (
+              <span className="flex items-center gap-1.5 font-mono text-xs">
+                <FileCode2 className="size-3.5 shrink-0" aria-hidden />
+                {app.compose_path || 'docker-compose.yml'}
+              </span>
+            ) : null}
+            {url && urlHref ? (
               <a
-                href={`https://${url}`}
+                href={urlHref}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
@@ -137,38 +209,106 @@ function AppLayout() {
           </div>
         </div>
         {canDeploy ? (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {app.sleeping ? (
+              <Button variant="outline" onClick={() => wake.mutate()} disabled={wake.isPending}>
+                <Play data-icon="inline-start" />
+                Wake
+              </Button>
+            ) : null}
+            {app.status === 'running' && !isSpa ? (
+              <Button
+                variant="outline"
+                onClick={() => restart.mutate()}
+                disabled={busy || restart.isPending}
+              >
+                {restart.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <RefreshCw data-icon="inline-start" />
+                )}
+                Restart
+              </Button>
+            ) : null}
             {app.status === 'running' ? (
-              <Button variant="outline" onClick={() => setConfirmStop(true)}>
+              <Button variant="outline" onClick={() => setConfirmStop(true)} disabled={busy}>
                 <Square data-icon="inline-start" />
                 Stop
               </Button>
             ) : null}
-            <Button onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
-              {busy || deploy.isPending ? (
-                <Spinner data-icon="inline-start" />
-              ) : app.current_deployment_id ? (
-                <RotateCw data-icon="inline-start" />
-              ) : (
-                <Play data-icon="inline-start" />
-              )}
-              {busy ? 'Deploying' : app.current_deployment_id ? 'Redeploy' : 'Deploy'}
-            </Button>
+            {isLocal ? (
+              app.status === 'stopped' || app.status === 'failed' ? (
+                hasPriorRelease ? (
+                  <Button onClick={() => start.mutate()} disabled={busy || start.isPending}>
+                    {start.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
+                    Start
+                  </Button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-xs text-muted-foreground">
+                    <span>rig up --app {app.project_name}/{app.slug}</span>
+                    <CopyButton
+                      value={`rig up --app ${app.project_name}/${app.slug}`}
+                      label="Copy rig up command"
+                    />
+                  </span>
+                )
+              ) : app.status === 'idle' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-xs text-muted-foreground">
+                  <span>rig up --app {app.project_name}/{app.slug}</span>
+                  <CopyButton
+                    value={`rig up --app ${app.project_name}/${app.slug}`}
+                    label="Copy rig up command"
+                  />
+                </span>
+              ) : null
+            ) : (
+              <>
+                {(app.status === 'stopped' || app.status === 'failed') && hasPriorRelease ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => start.mutate()}
+                    disabled={busy || start.isPending}
+                  >
+                    {start.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
+                    Start
+                  </Button>
+                ) : null}
+                <Button onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
+                  {busy || deploy.isPending ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : app.current_deployment_id ? (
+                    <RotateCw data-icon="inline-start" />
+                  ) : (
+                    <Play data-icon="inline-start" />
+                  )}
+                  {busy ? 'Deploying' : app.current_deployment_id ? 'Redeploy' : 'Deploy'}
+                </Button>
+              </>
+            )}
           </div>
         ) : null}
       </header>
 
-      <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-        <Tabs
-          selectedIndex={selectedIndex}
-          onSelect={(i) => void navigate({ to: TABS[i].to, params: { appId } })}
-          aria-label="App sections"
-          className="w-fit border border-border/80 bg-card/70"
-        >
-          {TABS.map((tab, i) => (
-            <TabsItem key={tab.to} index={i} label={tab.label} />
-          ))}
-        </Tabs>
+      <div className="relative -mx-4 md:mx-0">
+        <div className="overflow-x-auto px-4 md:px-0">
+          <Tabs
+            selectedIndex={selectedIndex}
+            onSelect={(i) => {
+              const target = visibleTabs[i]
+              if (target) void navigate({ to: target.to, params: { appId } })
+            }}
+            aria-label="App sections"
+            className="w-fit border border-border/80 bg-card/70"
+          >
+            {visibleTabs.map((tab, i) => (
+              <TabsItem key={tab.to} index={i} label={tab.label} />
+            ))}
+          </Tabs>
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent md:hidden"
+        />
       </div>
 
       <Outlet />
@@ -178,7 +318,9 @@ function AppLayout() {
           <AlertDialogHeader>
             <AlertDialogTitle>Stop {app.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The container is removed and domains stop answering until the next deploy. Settings and history stay intact.
+              {isCompose
+                ? 'All services in this Docker Compose stack are stopped and routed domains stop answering until the next deploy. Settings and history stay intact.'
+                : 'The container is removed and domains stop answering until the next deploy. Settings and history stay intact.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -192,7 +334,7 @@ function AppLayout() {
               }}
             >
               {stop.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Stop app
+              {isCompose ? 'Stop stack' : 'Stop app'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -115,8 +115,8 @@ export function LogViewer({
       )}
     >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/80 bg-card px-3 py-1.5">
-        <div className="min-w-0 flex-1 text-[13px] text-muted-foreground">{status}</div>
-        <div className="relative w-40 sm:w-52">
+        <div className="min-w-0 flex-1 shrink-0 text-[13px] text-muted-foreground">{status}</div>
+        <div className="relative order-last w-full sm:order-none sm:w-52">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             size="compact"
@@ -137,7 +137,7 @@ export function LogViewer({
             </button>
           ) : null}
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
           {filter ? `${visible.length} / ${lines.length}` : lines.length.toLocaleString()}{' '}
           {lines.length === 1 ? 'line' : 'lines'}
         </span>

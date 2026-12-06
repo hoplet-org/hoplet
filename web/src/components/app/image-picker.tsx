@@ -1,5 +1,5 @@
 import { Link2, Sparkles, Trash2, Upload } from 'lucide-react'
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { AVATAR_PRESETS } from '@/components/app/user-avatar'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
@@ -162,6 +162,11 @@ export function ImagePicker({
   const [localError, setLocalError] = useState('')
   const [processing, setProcessing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setUrlValue(initialExternal)
+    setUrlBroken(false)
+  }, [initialExternal])
 
   const activeMode = modes[tabIndex]?.id ?? 'upload'
   const busy = pending || processing

@@ -1,4 +1,4 @@
-import { ArrowUpRight, CheckCircle2, Database, GitBranch, Lock, ShieldCheck, Terminal } from 'lucide-react'
+import { Lock, ShieldCheck, Terminal } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { ReactNode } from 'react'
 import type { Schemas } from '@/api/client'
@@ -11,16 +11,15 @@ import { cn } from '@rig/ui/lib/utils'
 export interface AuthLayoutProps {
   mode: 'login' | 'setup'
   title: string
-  description: ReactNode
+  description?: ReactNode
   eyebrow?: string
   branding?: Schemas['PublicBranding'] | null
-  version?: string
   children: ReactNode
 }
 
 /**
  * Split-screen layout for signed-out screens (Login & Initial Setup):
- * - Left: brand identity, editorial context, and an architectural system preview.
+ * - Left: brand identity and quiet operational context.
  * - Right: focused auth form with clean hierarchy and theme toggle.
  */
 export function AuthLayout({
@@ -29,7 +28,6 @@ export function AuthLayout({
   description,
   eyebrow,
   branding,
-  version,
   children,
 }: AuthLayoutProps) {
   const reduceMotion = useReducedMotion()
@@ -39,33 +37,19 @@ export function AuthLayout({
   const envColor = isEnvBadgeColor(branding?.env_color) ? branding.env_color : 'emerald'
 
   return (
-    <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
-      {/* Left showcase panel */}
+    <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]">
+      {/* Left context panel */}
       <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border/80 bg-surface p-10 xl:p-14 lg:flex">
-        {/* Subtle architectural grid & accent ambient glow */}
+        {/* Subtle hairline grid */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.42] dark:opacity-[0.28]"
+          className="pointer-events-none absolute inset-0 opacity-[0.32] dark:opacity-[0.2]"
           style={{
             backgroundImage:
               'linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
-            backgroundSize: '44px 44px',
-            maskImage: 'radial-gradient(ellipse 85% 75% at 35% 35%, #000 30%, transparent 100%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 85% 75% at 35% 35%, #000 30%, transparent 100%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-28 -left-24 size-[460px] rounded-full blur-3xl"
-          style={{
-            background: 'radial-gradient(circle, color-mix(in oklab, var(--primary) 20%, transparent), transparent 68%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -bottom-32 size-[420px] rounded-full blur-3xl"
-          style={{
-            background: 'radial-gradient(circle, color-mix(in oklab, var(--primary) 12%, transparent), transparent 70%)',
+            backgroundSize: '48px 48px',
+            maskImage: 'radial-gradient(ellipse 80% 70% at 30% 35%, #000 20%, transparent 100%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 80% 70% at 30% 35%, #000 20%, transparent 100%)',
           }}
         />
 
@@ -84,40 +68,36 @@ export function AuthLayout({
               ) : null}
             </div>
           </div>
-          {version ? (
-            <span className="rounded-full border border-border/80 bg-card/80 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground backdrop-blur-xs">
-              v{version}
-            </span>
-          ) : null}
         </div>
 
-        {/* Center editorial content & visual preview */}
+        {/* Center editorial content */}
         <motion.div
-          initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 my-auto max-w-lg py-10"
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 mx-auto my-auto w-full max-w-md py-8"
         >
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/85 px-3 py-1 text-[12px] font-medium text-muted-foreground shadow-[var(--shadow-1)] backdrop-blur-xs">
-            <span className="size-1.5 rounded-full bg-primary" />
-            {mode === 'setup' ? 'First-time server initialization' : 'Self-hosted deployment platform'}
-          </div>
+          {mode !== 'setup' ? (
+            <p className="mb-3 font-mono text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
+              Self-hosted control plane
+            </p>
+          ) : null}
 
-          <h2 className="text-[28px] leading-[1.16] font-semibold tracking-[-0.025em] text-foreground xl:text-[32px]">
+          <h2 className="text-[28px] leading-[1.16] font-semibold tracking-[-0.025em] text-foreground xl:text-[30px] text-balance">
             {mode === 'setup'
-              ? 'Your infrastructure, one calm control plane.'
+              ? 'Claim this server and initialize your workspace.'
               : branding?.org_name
-                ? `Welcome back to ${branding.org_name}.`
-                : 'Ship apps and databases without the ceremony.'}
+                ? `${branding.org_name} control plane.`
+                : 'Rig control plane.'}
           </h2>
 
-          <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground">
+          <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground text-pretty">
             {mode === 'setup'
-              ? 'Claim the initial owner account with the one-time token printed in your server console. Everything stays on your machine.'
-              : 'Deploy from Git or container images, manage encrypted databases, and inspect live logs and terminals from a single binary.'}
+              ? 'All application state, databases, and encryption keys remain on this host.'
+              : 'Self-hosted on this server. Sign in with your workspace credentials or connect via Rig Desktop and the CLI.'}
           </p>
 
-          {mode === 'setup' ? <SetupVisualCard /> : <LoginVisualCard brandName={brandName} />}
+          {mode === 'setup' ? <SetupChecklist /> : null}
         </motion.div>
 
         {/* Bottom capability strip */}
@@ -158,7 +138,7 @@ export function AuthLayout({
           <motion.div
             initial={reduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-[400px]"
           >
             {eyebrow ? (
@@ -167,102 +147,56 @@ export function AuthLayout({
               </p>
             ) : null}
             <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
-            <p className="mt-1.5 mb-6 text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>
+            {description ? (
+              <p className="mt-1.5 mb-6 text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>
+            ) : (
+              <div className="mb-6" />
+            )}
             {children}
           </motion.div>
         </main>
 
         <footer className="flex h-12 shrink-0 items-center justify-between px-5 text-[11.5px] text-muted-foreground sm:px-8">
           <span>{brandName}</span>
-          <span className="font-mono">{version ? `Rig v${version}` : 'Self-hosted'}</span>
+          <span className="font-mono">Self-hosted</span>
         </footer>
       </div>
     </div>
   )
 }
 
-function LoginVisualCard({ brandName }: { brandName: string }) {
-  const services = [
-    { name: 'api-gateway', meta: 'main · zero-downtime', status: 'Running', icon: GitBranch },
-    { name: 'web-dashboard', meta: 'auto-https · caddy', status: 'Running', icon: ArrowUpRight },
-    { name: 'primary-postgres', meta: 'pg 17 · encrypted backups', status: 'Healthy', icon: Database },
-  ]
-
-  return (
-    <div className="mt-8 overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-[var(--shadow-4)] backdrop-blur-sm">
-      <div className="flex items-center justify-between border-b border-border/80 bg-surface/60 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-ok" />
-          <span className="font-mono text-[11.5px] font-medium text-foreground">
-            {brandName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'rig'} / production
-          </span>
-        </div>
-        <span className="font-mono text-[11px] text-muted-foreground">3/3 healthy</span>
-      </div>
-
-      <div className="divide-y divide-border/70">
-        {services.map((svc) => {
-          const Icon = svc.icon
-          return (
-            <div key={svc.name} className="flex items-center justify-between gap-3 px-4 py-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-surface text-muted-foreground shadow-[0_0_0_1px_var(--border)]">
-                  <Icon className="size-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-[13px] font-medium text-foreground">{svc.name}</div>
-                  <div className="truncate font-mono text-[11px] text-muted-foreground">{svc.meta}</div>
-                </div>
-              </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-ok/10 px-2 py-0.5 text-[11px] font-medium text-ok">
-                <span className="size-1.5 rounded-full bg-ok" />
-                {svc.status}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="flex items-center justify-between border-t border-border/80 bg-surface/50 px-4 py-2 font-mono text-[11px] text-muted-foreground">
-        <span>$ rig deploy --watch</span>
-        <span className="text-primary">switched traffic in 1.2s</span>
-      </div>
-    </div>
-  )
-}
-
-function SetupVisualCard() {
+function SetupChecklist() {
   const steps = [
     {
       num: '01',
-      title: 'Claim owner account',
-      body: 'Paste the one-time setup token from your server terminal to initialize your organization.',
+      title: 'Create owner account',
+      body: 'Initialize your organization and first owner credentials.',
       active: true,
     },
     {
       num: '02',
-      title: 'Connect GitHub or container images',
-      body: 'Deploy directly from repositories with push-to-deploy or pull any OCI image.',
+      title: 'Deploy apps & databases',
+      body: 'Connect GitHub, pull container images, or launch managed databases.',
       active: false,
     },
     {
       num: '03',
-      title: 'Automatic HTTPS & live ops',
-      body: 'Caddy provisions certificates automatically while you monitor metrics, logs, and backups.',
+      title: 'Configure domains & access',
+      body: 'Caddy manages HTTPS certificates automatically with scoped access modes.',
       active: false,
     },
   ]
 
   return (
-    <div className="mt-8 space-y-2.5">
+    <div className="mt-7 space-y-2.5">
       {steps.map((step) => (
         <div
           key={step.num}
           className={cn(
-            'flex items-start gap-3.5 rounded-xl border px-4 py-3 transition-colors',
+            'flex items-start gap-3.5 rounded-xl border px-4 py-3',
             step.active
               ? 'border-primary/40 bg-card shadow-[var(--shadow-2)]'
-              : 'border-border/75 bg-card/65',
+              : 'border-border/75 bg-card/60',
           )}
         >
           <span
@@ -275,10 +209,15 @@ function SetupVisualCard() {
           >
             {step.num}
           </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-              {step.title}
-              {step.active ? <CheckCircle2 className="size-3.5 text-primary" /> : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-foreground">
+              <span>{step.title}</span>
+              {step.active ? (
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium text-primary">
+                  <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                  Current
+                </span>
+              ) : null}
             </div>
             <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{step.body}</p>
           </div>

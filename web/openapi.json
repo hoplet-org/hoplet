@@ -36,6 +36,15 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -59,6 +68,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -89,6 +107,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -379,6 +406,152 @@
             }
           },
           "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adopt/containers": {
+      "get": {
+        "tags": [
+          "adopt"
+        ],
+        "summary": "Inspect unmanaged Docker/Podman containers on this server that can be adopted into Rig.\nRequires Admin role; suspected secret environment variables are never returned unmasked.",
+        "operationId": "list_adoptable_containers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DiscoveredContainer"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adopt/execute": {
+      "post": {
+        "tags": [
+          "adopt"
+        ],
+        "summary": "Adopt an external container into Rig with preserved mounts, vault-encrypted secrets,\nhealth-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.",
+        "operationId": "execute_adopt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdoptExecuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdoptExecuteResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/adopt/preview": {
+      "post": {
+        "tags": [
+          "adopt"
+        ],
+        "summary": "Generate a dry-run preview (including `rig.toml` and Podman Quadlet `.container`/`.network` units)\nbefore modifying anything on disk, in SQLite, or in the container engine.",
+        "operationId": "preview_adopt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdoptPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdoptPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -835,6 +1008,154 @@
         }
       }
     },
+    "/api/v1/apps/{id}/compose/file": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "Read the staged Docker Compose YAML file for an app.",
+        "operationId": "get_compose_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComposeFileView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/compose/services": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "List all services in a Docker Compose app with live container state, ports, and usage.",
+        "operationId": "list_compose_services",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComposeServiceStatus"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/compose/services/{service}/{action}": {
+      "post": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "Start, stop, or restart an individual service inside a Docker Compose stack.",
+        "operationId": "compose_service_action",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComposeServiceStatus"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/apps/{id}/deploy": {
       "post": {
         "tags": [
@@ -872,6 +1193,216 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/deploy/binary": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Wrap an uploaded Linux ELF binary in a minimal `scratch` or `distroless` OCI image\nand queue a zero-downtime deployment — zero Dockerfile required.",
+        "operationId": "deploy_binary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BinaryDeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/deploy/local-image": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Deploy a locally built OCI/Docker image by reassembling cached + uploaded layers,\nloading it into the server's container engine, and triggering a zero-downtime swap.",
+        "operationId": "deploy_local_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalImageDeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/deploy/local-source": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Materialize a local project directory from uploaded blobs and queue a remote build.",
+        "operationId": "deploy_local_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSourceDeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -988,7 +1519,7 @@
         "tags": [
           "domains"
         ],
-        "summary": "Route a hostname to the app. Applied to the proxy at once if the app is running.",
+        "summary": "Route a hostname (and optional path / compose service / container port) to the app.\nApplied to the proxy at once if the app is running.",
         "operationId": "add_domain",
         "parameters": [
           {
@@ -1394,6 +1925,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "description": "For Docker Compose apps: stream logs for one service name, or `\"all\"` for multiplexed stack logs.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1484,6 +2024,140 @@
         }
       }
     },
+    "/api/v1/apps/{id}/previews": {
+      "get": {
+        "tags": [
+          "previews"
+        ],
+        "operationId": "list_app_previews",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PreviewInfo"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "previews"
+        ],
+        "operationId": "create_app_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/previews/{name}": {
+      "delete": {
+        "tags": [
+          "previews"
+        ],
+        "operationId": "delete_app_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/apps/{id}/restart": {
       "post": {
         "tags": [
@@ -1528,6 +2202,15 @@
                 }
               }
             }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -1537,7 +2220,7 @@
         "tags": [
           "apps"
         ],
-        "summary": "Start a stopped or failed app, reusing its most recent built image when available.",
+        "summary": "Start a stopped or failed app, reusing its most recent built image or static release when available.",
         "operationId": "start_app",
         "parameters": [
           {
@@ -1617,6 +2300,43 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/wake": {
+      "post": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "Wake a sleeping app immediately (used by the Desktop/web Wake button).",
+        "operationId": "wake_app_endpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2567,7 +3287,7 @@
         "tags": [
           "deployments"
         ],
-        "summary": "Deploy the image of an earlier deployment again.",
+        "summary": "Deploy the image (or static release) of an earlier deployment again.",
         "operationId": "rollback",
         "parameters": [
           {
@@ -2608,6 +3328,234 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/detect": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "summary": "Server-side manifest detection for web uploads and Git repositories.",
+        "operationId": "detect_manifests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "List paired devices for the signed-in user.",
+        "operationId": "list_devices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiToken"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/exchange": {
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Exchange a one-time pairing code for a revocable device token.",
+        "operationId": "exchange_pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedDevice"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/login": {
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Sign in with email, password (and optional TOTP) from Rig Desktop, directly\nissuing a revocable device token stored in the OS keychain.",
+        "operationId": "device_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedDevice"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/pair": {
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Create a short-lived one-time pairing code for Rig Desktop or mobile.",
+        "operationId": "create_pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCode"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "delete": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Revoke a paired device token. Active streams are cut immediately via the event bus.",
+        "operationId": "revoke_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2663,7 +3611,7 @@
         "tags": [
           "github"
         ],
-        "summary": "Start creating a GitHub App. The browser posts `manifest` to `post_url`;\nGitHub then redirects back to `/settings/github/callback`.",
+        "summary": "Start creating a GitHub App. The browser posts `manifest` to `post_url`;\nGitHub then redirects back to `/settings/github/callback` (or the validated\nloopback `redirect_url` for Rig Desktop).",
         "operationId": "manifest",
         "requestBody": {
           "content": {
@@ -2854,6 +3802,71 @@
         }
       }
     },
+    "/api/v1/github/repos/{owner}/{repo}/clone-token": {
+      "post": {
+        "tags": [
+          "github"
+        ],
+        "summary": "Issue a short-lived read-only GitHub App installation token scoped to a single repository\nso interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.",
+        "operationId": "clone_token",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubCloneToken"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hooks/apps/{id}": {
       "post": {
         "tags": [
@@ -2978,6 +3991,30 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/internal/tls/ask": {
+      "get": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Loopback-only Caddy on-demand TLS gate (`GET /api/v1/internal/tls/ask?domain=`).\nReturns 200 OK only for hostnames belonging to an existing preview app.",
+        "operationId": "tls_ask",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {},
+          "403": {},
+          "404": {}
         }
       }
     },
@@ -3229,6 +4266,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Server version and capability negotiation. Returns minimal info without auth;\nincludes `mode`, `access`, and `sealed_box_public_key` when authenticated.",
+        "operationId": "server_meta",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerMeta"
                 }
               }
             }
@@ -3564,6 +4621,674 @@
         }
       }
     },
+    "/api/v1/projects/{id}/drift": {
+      "get": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "get_project_drift",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/secrets": {
+      "get": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "List all vault secret paths and versions in a project (values are never returned here).",
+        "operationId": "list_secrets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectSecretMeta"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/secrets/reveal/{*path}": {
+      "post": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "Audited, interactive, admin-only secret reveal.",
+        "operationId": "reveal_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealedSecret"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/secrets/{*path}": {
+      "put": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "Set or rotate a vault secret. Accepts either an X25519 `sealed_box` or plaintext `value`.\nRotating an existing secret marks referencing services as needing a restart.",
+        "operationId": "put_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSecretMeta"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "secrets"
+        ],
+        "summary": "Delete a vault secret.",
+        "operationId": "delete_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec": {
+      "get": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "get_project_spec",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecHead"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/apply": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "apply_project_spec",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecApplyResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/merge": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "merge_project_spec",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecMergeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/plan": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "plan_project_spec",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecPlan"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/plans": {
+      "get": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "list_spec_plans",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpecPlan"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/plans/{pid}/approve": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "approve_spec_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecPlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/plans/{pid}/reject": {
+      "post": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "reject_spec_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecPlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/revisions": {
+      "get": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "list_spec_revisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "hash",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpecRevisionSummary"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/spec/revisions/{rev}": {
+      "get": {
+        "tags": [
+          "spec"
+        ],
+        "operationId": "get_spec_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecRevisionDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup": {
       "get": {
         "tags": [
@@ -3659,6 +5384,26 @@
         }
       }
     },
+    "/api/v1/system/budget": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown).",
+        "operationId": "system_budget",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/dashboard-access": {
       "put": {
         "tags": [
@@ -3737,6 +5482,63 @@
         }
       }
     },
+    "/api/v1/system/mcp-policy": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`).",
+        "operationId": "get_mcp_policy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPolicySetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`).",
+        "operationId": "set_mcp_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpPolicySetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPolicySetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/metrics": {
       "get": {
         "tags": [
@@ -3773,7 +5575,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Where this machine can be reached (LAN addresses, Tailscale name) and who\nmay open the dashboard.",
+        "summary": "Where this machine can be reached (public IP, LAN addresses, Tailscale name)\nand who may open the dashboard.",
         "operationId": "network_info",
         "responses": {
           "200": {
@@ -3781,6 +5583,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NetworkInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/snapshot/export": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Export a full portable snapshot of this Rig server's organization, projects,\napps, decrypted-for-portability secrets, domains, volumes, managed databases\n(with live dumps), media, and alert channels.",
+        "operationId": "export_snapshot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -3857,6 +5694,35 @@
         }
       }
     },
+    "/api/v1/tokens/current": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "summary": "Revoke the bearer token authenticating this request (API or paired device token).",
+        "operationId": "delete_current_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiToken"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tokens/{id}": {
       "delete": {
         "tags": [
@@ -3896,6 +5762,45 @@
           }
         }
       }
+    },
+    "/api/v1/uploads/blobs/check": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Check which SHA-256 content blobs are already cached on the server.",
+        "operationId": "check_blobs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckBlobsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckBlobsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3906,7 +5811,8 @@
         "enum": [
           "public",
           "lan",
-          "tailscale"
+          "tailscale",
+          "local"
         ]
       },
       "AddDomainRequest": {
@@ -3919,8 +5825,31 @@
           "access": {
             "$ref": "#/components/schemas/Access"
           },
+          "container_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Target port inside the container / compose service.",
+            "minimum": 0
+          },
           "host": {
             "type": "string"
+          },
+          "internal_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional internal path prefix prepended upstream."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL path prefix (default `\"/\"`)."
           },
           "port": {
             "type": [
@@ -3929,6 +5858,17 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "service_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target service name for Docker Compose stacks."
+          },
+          "strip_path": {
+            "type": "boolean",
+            "description": "Strip `path` prefix before forwarding upstream."
           },
           "tls_mode": {
             "$ref": "#/components/schemas/TlsMode"
@@ -3951,6 +5891,334 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "AdoptEnvPreview": {
+        "type": "object",
+        "description": "One environment variable's planned vault classification during adoption.",
+        "required": [
+          "key",
+          "is_secret"
+        ],
+        "properties": {
+          "is_secret": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "secret_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AdoptExecuteRequest": {
+        "type": "object",
+        "description": "Execute adoption of an external container into Rig with safe cutover and automatic rollback.",
+        "required": [
+          "container_id",
+          "project_id"
+        ],
+        "properties": {
+          "app_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "container_id": {
+            "type": "string"
+          },
+          "domains": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AddDomainRequest"
+            }
+          },
+          "health_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plain_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "remove_old": {
+            "type": "boolean",
+            "description": "Also remove the old container after stopping it (default false: keeps it stopped as a safety net)."
+          },
+          "secret_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "stop_old": {
+            "type": "boolean",
+            "description": "Stop the old container once the adopted container passes health checks and proxy cutover (default true)."
+          }
+        }
+      },
+      "AdoptExecuteResult": {
+        "type": "object",
+        "description": "Result of a completed container adoption.",
+        "required": [
+          "app",
+          "deployment",
+          "old_container_id",
+          "old_container_stopped",
+          "old_container_removed",
+          "domains_registered",
+          "volumes_preserved",
+          "secrets_encrypted",
+          "rig_toml",
+          "quadlet_container",
+          "quadlet_network"
+        ],
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/App"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/Deployment"
+          },
+          "domains_registered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "old_container_id": {
+            "type": "string"
+          },
+          "old_container_removed": {
+            "type": "boolean"
+          },
+          "old_container_stopped": {
+            "type": "boolean"
+          },
+          "quadlet_container": {
+            "type": "string"
+          },
+          "quadlet_network": {
+            "type": "string"
+          },
+          "rig_toml": {
+            "type": "string"
+          },
+          "secrets_encrypted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "volumes_preserved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredMount"
+            }
+          }
+        }
+      },
+      "AdoptPreview": {
+        "type": "object",
+        "description": "Dry-run preview of adopting an external container into Rig.",
+        "required": [
+          "container",
+          "app_name",
+          "image",
+          "port",
+          "mounts",
+          "domains",
+          "env_keys",
+          "rig_toml",
+          "quadlet_container",
+          "quadlet_network",
+          "cutover_strategy",
+          "warnings"
+        ],
+        "properties": {
+          "app_name": {
+            "type": "string"
+          },
+          "container": {
+            "$ref": "#/components/schemas/DiscoveredContainer"
+          },
+          "cpu_millis": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "cutover_strategy": {
+            "type": "string",
+            "description": "`\"zero-downtime\"` for stateless containers, `\"stop-start-with-rollback\"` when writable mounts exist."
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddDomainRequest"
+            }
+          },
+          "env_keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdoptEnvPreview"
+            }
+          },
+          "health_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image": {
+            "type": "string"
+          },
+          "memory_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredMount"
+            }
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quadlet_container": {
+            "type": "string",
+            "description": "Preview of the generated Podman Quadlet `.container` unit."
+          },
+          "quadlet_network": {
+            "type": "string",
+            "description": "Preview of the generated Podman Quadlet `.network` unit."
+          },
+          "rig_toml": {
+            "type": "string",
+            "description": "Preview of the generated `rig.toml`."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AdoptPreviewRequest": {
+        "type": "object",
+        "description": "Request a dry-run preview of adopting an external container.",
+        "required": [
+          "container_id"
+        ],
+        "properties": {
+          "app_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "container_id": {
+            "type": "string"
+          },
+          "domains": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AddDomainRequest"
+            },
+            "description": "Optional explicit domains to attach instead of the auto-detected ones."
+          },
+          "health_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plain_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Force these env keys to be stored as non-secret (still encrypted at rest, shown unmasked)."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Force these env keys to be encrypted as secrets in Rig's vault."
           }
         }
       },
@@ -4043,6 +6311,10 @@
           "created_at": {
             "type": "string"
           },
+          "current": {
+            "type": "boolean",
+            "description": "True when this token is the credential authenticating the current request."
+          },
           "expires_at": {
             "type": [
               "string",
@@ -4051,6 +6323,15 @@
           },
           "id": {
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "last_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_used_at": {
             "type": [
@@ -4093,6 +6374,24 @@
             "type": "boolean",
             "description": "Git apps: deploy on every push to the branch (GitHub App webhook or polling)."
           },
+          "build_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_type": {
+            "$ref": "#/components/schemas/BuildType"
+          },
+          "compose_path": {
+            "type": "string"
+          },
+          "compose_service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cpu_millis": {
             "type": [
               "integer",
@@ -4119,6 +6418,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "framework": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_service": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "git_branch": {
             "type": [
@@ -4168,6 +6479,20 @@
               }
             ]
           },
+          "last_request_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memory_high_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
           "memory_mb": {
             "type": [
               "integer",
@@ -4179,11 +6504,29 @@
           "name": {
             "type": "string"
           },
+          "parent_app_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "port": {
             "type": "integer",
             "format": "int32",
             "description": "Port the app listens on inside its container.",
             "minimum": 0
+          },
+          "preview_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "project_id": {
             "type": "string"
@@ -4191,11 +6534,50 @@
           "project_name": {
             "type": "string"
           },
+          "release_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secrets_restart_needed": {
+            "type": "boolean"
+          },
+          "service_kind": {
+            "$ref": "#/components/schemas/ServiceKind"
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "sleeping": {
+            "type": "boolean"
+          },
           "slug": {
             "type": "string"
           },
           "source_kind": {
             "$ref": "#/components/schemas/SourceKind"
+          },
+          "start_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static_site": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StaticSiteSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/AppStatus"
@@ -4261,6 +6643,30 @@
           }
         }
       },
+      "ArchiveBlobEntry": {
+        "type": "object",
+        "description": "One entry in a locally built OCI/Docker image archive, backed by the server blob cache.",
+        "required": [
+          "archive_path",
+          "sha256"
+        ],
+        "properties": {
+          "archive_path": {
+            "type": "string",
+            "description": "Tar entry path inside the saved image archive (e.g. `manifest.json`, `blobs/sha256/...`)."
+          },
+          "mode": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Unix mode bits for the tar entry.",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 of the entry bytes stored in the blob cache."
+          }
+        }
+      },
       "AuditEntry": {
         "type": "object",
         "required": [
@@ -4299,6 +6705,26 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AutoMergedField": {
+        "type": "object",
+        "required": [
+          "path",
+          "from",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "`\"local\"` or `\"remote\"`."
+          },
+          "path": {
+            "type": "string"
           }
         }
       },
@@ -4359,6 +6785,188 @@
           "failed"
         ]
       },
+      "BinaryDeployRequest": {
+        "type": "object",
+        "description": "Deploy a pre-compiled Linux binary directly without a Dockerfile.",
+        "required": [
+          "sha256",
+          "filename"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional default command-line arguments passed to the binary."
+          },
+          "base_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional base image override (e.g. `gcr.io/distroless/cc-debian12:nonroot` or `debian:bookworm-slim`).\nWhen omitted, static binaries use `scratch` and dynamically linked binaries use `gcr.io/distroless/cc-debian12:nonroot`."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Original filename of the binary (for display/audit)."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional port override for the app container.",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 of the uploaded ELF binary in the blob cache."
+          }
+        }
+      },
+      "BudgetItem": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "memory_high_bytes",
+          "memory_max_bytes"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`\"service\"` or `\"database\"`."
+          },
+          "memory_high_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sleeping": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BudgetReport": {
+        "type": "object",
+        "required": [
+          "host_total_bytes",
+          "system_reserve_bytes",
+          "databases_bytes",
+          "server_overhead_bytes",
+          "available_bytes",
+          "guaranteed_high_bytes",
+          "worst_case_max_bytes",
+          "overcommit_ratio",
+          "max_overcommit_ratio",
+          "status",
+          "memory_high_supported"
+        ],
+        "properties": {
+          "available_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "databases_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "guaranteed_high_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "host_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BudgetItem"
+            }
+          },
+          "max_overcommit_ratio": {
+            "type": "number",
+            "format": "double"
+          },
+          "memory_high_supported": {
+            "type": "boolean"
+          },
+          "overcommit_ratio": {
+            "type": "number",
+            "format": "double"
+          },
+          "server_overhead_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/BudgetSeverity"
+          },
+          "system_reserve_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "worst_case_max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "BudgetSeverity": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "warning",
+          "error"
+        ]
+      },
+      "BuildType": {
+        "type": "string",
+        "description": "How a source-based app (`git` or `local`) is built and run.",
+        "enum": [
+          "auto",
+          "dockerfile",
+          "railpack",
+          "spa",
+          "compose"
+        ]
+      },
       "BulkSetEnvRequest": {
         "type": "object",
         "description": "Atomically create or update multiple environment variables in one transaction.",
@@ -4390,6 +6998,223 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "CheckBlobsRequest": {
+        "type": "object",
+        "description": "Check which content-addressed SHA-256 blobs are already cached on the server.",
+        "required": [
+          "hashes"
+        ],
+        "properties": {
+          "hashes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CheckBlobsResponse": {
+        "type": "object",
+        "description": "Result of checking the server's content-addressed blob cache.",
+        "required": [
+          "present",
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "present": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ComposeFileView": {
+        "type": "object",
+        "description": "Read-only view of a Compose app's staged compose file.",
+        "required": [
+          "path",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ComposePublishedPort": {
+        "type": "object",
+        "description": "One published port mapping on a running Docker Compose service.",
+        "required": [
+          "container_port",
+          "host_port"
+        ],
+        "properties": {
+          "container_port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "host_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host_port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ComposeServiceStatus": {
+        "type": "object",
+        "description": "Live status and metadata for one service inside a Docker Compose stack.",
+        "required": [
+          "name",
+          "status"
+        ],
+        "properties": {
+          "container_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cpu_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "memory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Exposed / declared container ports detected from the compose file or container."
+          },
+          "published_ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComposePublishedPort"
+            },
+            "description": "Currently published host bindings."
+          },
+          "restart_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "`\"running\"`, `\"exited\"`, `\"restarting\"`, `\"stopped\"`, or `\"not_deployed\"`."
+          }
+        }
+      },
+      "ConflictOrigin": {
+        "type": "object",
+        "required": [
+          "origin",
+          "revision",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContextFileEntry": {
+        "type": "object",
+        "description": "One file in a local build context manifest.",
+        "required": [
+          "path",
+          "sha256",
+          "mode",
+          "size"
+        ],
+        "properties": {
+          "mode": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Unix file mode bits (e.g. `0o644` or `0o755`).",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "description": "Relative POSIX path inside the project directory (no leading `/` or `..`)."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 of the file's contents."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -4448,6 +7273,43 @@
           "port"
         ],
         "properties": {
+          "build_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "build_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuildType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compose_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compose_service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cpu_millis": {
             "type": [
               "integer",
@@ -4469,6 +7331,18 @@
             },
             "description": "Environment variables set before the first deploy."
           },
+          "framework": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "git_branch": {
             "type": [
               "string",
@@ -4482,6 +7356,14 @@
             ],
             "description": "Required for `git` sources. `https://` or `ssh://` URL."
           },
+          "health_grace_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
           "health_path": {
             "type": [
               "string",
@@ -4494,6 +7376,14 @@
               "null"
             ],
             "description": "Required for `image` sources, e.g. `nginx:alpine`."
+          },
+          "memory_high_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           },
           "memory_mb": {
             "type": [
@@ -4514,8 +7404,58 @@
           "project_id": {
             "type": "string"
           },
+          "release_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeOptionsSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
           "source_kind": {
             "$ref": "#/components/schemas/SourceKind"
+          },
+          "start_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static_site": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StaticSiteSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "volumes": {
             "type": "array",
@@ -4549,6 +7489,72 @@
               "null"
             ],
             "description": "One of the engine's offered versions. Defaults to the newest."
+          }
+        }
+      },
+      "CreatePairingRequest": {
+        "type": "object",
+        "properties": {
+          "expires_in_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lifetime in seconds (default 300, max 900).",
+            "minimum": 0
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role",
+                "description": "Role granted to the paired device (cannot exceed the creator's role)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CreatePreviewRequest": {
+        "type": "object",
+        "required": [
+          "preview_name"
+        ],
+        "properties": {
+          "defer_deploy": {
+            "type": "boolean",
+            "description": "When true, create/update the preview app record without enqueueing a deployment\nimmediately (used by local folder/image deploys that upload right after)."
+          },
+          "git_branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pr_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "preview_name": {
+            "type": "string"
+          },
+          "source_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -4723,6 +7729,23 @@
           }
         }
       },
+      "DatabaseBackupSpec": {
+        "type": "object",
+        "required": [
+          "schedule",
+          "keep"
+        ],
+        "properties": {
+          "keep": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "schedule": {
+            "type": "string"
+          }
+        }
+      },
       "DatabaseCredentials": {
         "type": "object",
         "description": "Credentials for a database, as returned by the audited reveal endpoint.",
@@ -4780,6 +7803,43 @@
           }
         }
       },
+      "DatabaseSpec": {
+        "type": "object",
+        "required": [
+          "engine"
+        ],
+        "properties": {
+          "backups": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseBackupSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "engine": {
+            "$ref": "#/components/schemas/DatabaseEngine"
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemorySpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DatabaseStatus": {
         "type": "string",
         "enum": [
@@ -4788,6 +7848,37 @@
           "stopped",
           "failed"
         ]
+      },
+      "DefaultsSpec": {
+        "type": "object",
+        "properties": {
+          "build_where": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"auto\"`, `\"local\"`, or `\"remote\"`."
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemorySpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Idle timeout in seconds (`Some(0)` = `\"off\"`).",
+            "minimum": 0
+          }
+        }
       },
       "Deployment": {
         "type": "object",
@@ -4865,6 +7956,488 @@
           "cancelled"
         ]
       },
+      "DetectConfidence": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "DetectFilesRequest": {
+        "type": "object",
+        "description": "Request body for server-side manifest detection (`POST /api/v1/detect`).",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "object",
+            "description": "Map of relative file path (e.g. `\"package.json\"`, `\"next.config.ts\"`) to UTF-8 text content.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DetectHint": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "severity"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "description": "`\"info\"`, `\"warning\"`, or `\"error\"`."
+          }
+        }
+      },
+      "DetectReport": {
+        "type": "object",
+        "description": "Output of `rig_config::detect` (client-side or via `POST /api/v1/detect`).",
+        "required": [
+          "framework_id",
+          "framework_label",
+          "runtime",
+          "kind",
+          "port",
+          "health",
+          "confidence"
+        ],
+        "properties": {
+          "build_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_env_prefixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Public build-time env var prefixes (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `REACT_APP_`)."
+          },
+          "compose_file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected compose file name when `has_compose` is true."
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/DetectConfidence"
+          },
+          "framework_id": {
+            "type": "string",
+            "description": "Stable framework identifier written into `rig.toml`, e.g. `\"nextjs\"`, `\"vite\"`, `\"django\"`."
+          },
+          "framework_label": {
+            "type": "string",
+            "description": "Human-readable framework label, e.g. `\"Next.js 15\"`, `\"Vite\"`, `\"FastAPI\"`."
+          },
+          "has_compose": {
+            "type": "boolean",
+            "description": "Whether a Docker Compose file (`docker-compose.yml`, `compose.yaml`, etc.) is present."
+          },
+          "has_dockerfile": {
+            "type": "boolean",
+            "description": "Whether a Dockerfile or Containerfile is already present."
+          },
+          "health": {
+            "$ref": "#/components/schemas/HealthDefaults"
+          },
+          "hints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetectHint"
+            },
+            "description": "Actionable hints (e.g., enabling `output: 'standalone'` in Next.js)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ServiceKind"
+          },
+          "package_manager": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PackageManager"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Specific reason when detection is uncertain or missing a start command."
+          },
+          "recommended_build_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuildType",
+                "description": "Suggested build type based on repository contents."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "release_cmd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Suggested release command (e.g. Django migrations or Prisma migrate deploy)."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Detected runtime and version, e.g. `\"node@22\"`, `\"python@3.12\"`."
+          },
+          "spa": {
+            "type": "boolean",
+            "description": "Whether SPA fallback (`try_files {path} /index.html`) should be enabled."
+          },
+          "start_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static_output": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Output directory for static builds (`dist`, `build`, `out`)."
+          }
+        }
+      },
+      "DeviceLoginRequest": {
+        "type": "object",
+        "description": "Password (+ optional TOTP) sign-in that directly mints a revocable device token.",
+        "required": [
+          "device_name"
+        ],
+        "properties": {
+          "challenge_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Permanent replacement password supplied when the account has a temporary\npassword (`must_change_password = true`, server returns 403 `password_change_required`)."
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveredContainer": {
+        "type": "object",
+        "description": "An unmanaged Docker/Podman container discovered on the server and eligible for adoption.",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "image",
+          "origin",
+          "ports",
+          "mounts",
+          "networks",
+          "env",
+          "domains"
+        ],
+        "properties": {
+          "command": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "cpu_millis": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detected_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Best-guess primary HTTP container port.",
+            "minimum": 0
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredDomain"
+            }
+          },
+          "entrypoint": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredEnvVar"
+            }
+          },
+          "health_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "image_digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exact immutable repo digest (`repo@sha256:...`), when available."
+          },
+          "image_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local engine content ID (`sha256:...`)."
+          },
+          "memory_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredMount"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origin": {
+            "type": "string",
+            "description": "`\"standalone\"`, `\"compose\"`, `\"coolify\"`, or `\"dokploy\"`."
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredPort"
+            }
+          },
+          "restart_policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Compose service name, when present."
+          },
+          "stack": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Compose project or Coolify/Dokploy stack name, when part of a stack."
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveredDomain": {
+        "type": "object",
+        "description": "A reverse proxy domain rule extracted from container labels or environment variables.",
+        "required": [
+          "host",
+          "tls_mode",
+          "source"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "service_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the rule came from: `\"traefik\"`, `\"caddy\"`, or `\"virtual_host\"`."
+          },
+          "tls_mode": {
+            "$ref": "#/components/schemas/TlsMode"
+          }
+        }
+      },
+      "DiscoveredEnvVar": {
+        "type": "object",
+        "description": "An environment variable discovered on an external container.\nSuspected secrets never include their plaintext value in discovery responses.",
+        "required": [
+          "key",
+          "is_secret_guess"
+        ],
+        "properties": {
+          "is_secret_guess": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "preview_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plaintext preview for non-secret values; always `None` when `is_secret_guess` is true."
+          },
+          "secret_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DiscoveredMount": {
+        "type": "object",
+        "description": "A bind mount or named volume discovered on an external container.",
+        "required": [
+          "kind",
+          "source",
+          "destination",
+          "read_only"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "Mount path inside the container."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`\"bind\"` (host path) or `\"volume\"` (engine named volume)."
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "description": "Exact host path (for `\"bind\"`) or volume name (for `\"volume\"`)."
+          }
+        }
+      },
+      "DiscoveredPort": {
+        "type": "object",
+        "description": "A port binding discovered on an external container.",
+        "required": [
+          "container_port",
+          "protocol"
+        ],
+        "properties": {
+          "container_port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "host_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "type": "string"
+          }
+        }
+      },
       "Domain": {
         "type": "object",
         "required": [
@@ -4878,6 +8451,15 @@
           "access": {
             "$ref": "#/components/schemas/Access"
           },
+          "container_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Target port inside the container / compose service (defaults to the app's port when unset).",
+            "minimum": 0
+          },
           "created_at": {
             "type": "string"
           },
@@ -4887,17 +8469,98 @@
           "id": {
             "type": "string"
           },
+          "internal_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional internal path prefix prepended when forwarding to the container."
+          },
+          "path": {
+            "type": "string",
+            "description": "URL path prefix matched by Caddy (default `\"/\"`, e.g. `\"/api\"`)."
+          },
           "port": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32",
-            "description": "A listener port of its own, for names that several apps share (a\nmachine has one Tailscale name). None serves on the standard ports.",
+            "description": "External listener port of its own, for names that several apps share (a\nmachine has one Tailscale name). None serves on the standard ports (80/443).",
             "minimum": 0
+          },
+          "service_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For Docker Compose apps: which service in the stack this domain routes to."
+          },
+          "strip_path": {
+            "type": "boolean",
+            "description": "Strip the matched `path` prefix before forwarding to the upstream container."
           },
           "tls_mode": {
             "$ref": "#/components/schemas/TlsMode"
+          }
+        }
+      },
+      "DriftReport": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "head_revision",
+          "head_hash",
+          "in_sync"
+        ],
+        "properties": {
+          "base_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "conflict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpecConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "head_hash": {
+            "type": "string"
+          },
+          "head_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_sync": {
+            "type": "boolean"
+          },
+          "local_drift": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecChange"
+            }
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "remote_drift": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecChange"
+            }
+          },
+          "runtime_drift": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeDriftItem"
+            }
           }
         }
       },
@@ -4962,6 +8625,46 @@
           }
         }
       },
+      "ExchangePairingRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "device_name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string",
+            "description": "Human-readable device label, e.g. `\"xlr8-thinkpad · Rig Desktop\"`."
+          }
+        }
+      },
+      "FieldConflict": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "base": {},
+          "local": {},
+          "path": {
+            "type": "string"
+          },
+          "remote": {},
+          "remote_origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConflictOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "GithubAppInfo": {
         "type": "object",
         "required": [
@@ -5016,6 +8719,22 @@
           }
         }
       },
+      "GithubCloneToken": {
+        "type": "object",
+        "description": "Short-lived read-only installation token scoped to a single repository for\nworkstation local builds of connected private GitHub repositories.",
+        "required": [
+          "token",
+          "clone_url"
+        ],
+        "properties": {
+          "clone_url": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "GithubManifest": {
         "type": "object",
         "description": "POST `manifest` as a form field to `post_url` from the browser.",
@@ -5059,6 +8778,13 @@
               "null"
             ],
             "description": "Create the App under this GitHub organization instead of your account."
+          },
+          "redirect_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional loopback callback URL (e.g. `http://127.0.0.1:<port>/callback`) for native desktop clients."
           }
         }
       },
@@ -5139,6 +8865,98 @@
           }
         }
       },
+      "HealthDefaults": {
+        "type": "object",
+        "properties": {
+          "grace_secs": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "HealthSpec": {
+        "type": "object",
+        "properties": {
+          "grace_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LocalImageDeployRequest": {
+        "type": "object",
+        "description": "Deploy an app using an OCI/Docker image built locally on the developer's machine.",
+        "required": [
+          "image_ref",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveBlobEntry"
+            },
+            "description": "Ordered entries that reconstruct the Docker/OCI image tarball from cached blobs."
+          },
+          "image_ref": {
+            "type": "string",
+            "description": "Image reference / tag inside the saved archive (e.g. `rig/my-app:up-1a2b3c4d`)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional label recorded on the deployment."
+          }
+        }
+      },
+      "LocalSourceDeployRequest": {
+        "type": "object",
+        "description": "Deploy an app by materializing a local directory on the server and building it remotely.",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "dockerfile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Dockerfile/Containerfile path relative to the context root."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContextFileEntry"
+            }
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short description recorded on the deployment (e.g. folder name)."
+          }
+        }
+      },
       "LogLine": {
         "type": "object",
         "required": [
@@ -5186,6 +9004,18 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "McpPolicySetting": {
+        "type": "object",
+        "required": [
+          "mcp_apply"
+        ],
+        "properties": {
+          "mcp_apply": {
+            "type": "string",
+            "description": "`\"allow\"`, `\"approval\"`, or `\"deny\"`."
           }
         }
       },
@@ -5270,6 +9100,27 @@
           "temporary_password": {
             "type": "string",
             "description": "Hand this to the person; they should change it after signing in."
+          }
+        }
+      },
+      "MemorySpec": {
+        "type": "object",
+        "properties": {
+          "high_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -5385,6 +9236,13 @@
             },
             "description": "Private addresses of this machine's interfaces."
           },
+          "public_ip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public IP address of this server, when detected."
+          },
           "tailscale": {
             "oneOf": [
               {
@@ -5444,6 +9302,86 @@
           }
         }
       },
+      "PackageManager": {
+        "type": "string",
+        "enum": [
+          "npm",
+          "pnpm",
+          "yarn",
+          "bun",
+          "pip",
+          "poetry",
+          "uv",
+          "cargo",
+          "go",
+          "composer"
+        ]
+      },
+      "PairedDevice": {
+        "type": "object",
+        "required": [
+          "token",
+          "secret",
+          "user",
+          "org",
+          "role"
+        ],
+        "properties": {
+          "org": {
+            "$ref": "#/components/schemas/Organization"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Full bearer token secret. Shown once and stored in the OS keychain."
+          },
+          "token": {
+            "$ref": "#/components/schemas/ApiToken"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "PairingCode": {
+        "type": "object",
+        "description": "Short-lived, single-use pairing code issued by the server.",
+        "required": [
+          "id",
+          "code",
+          "role",
+          "expires_at",
+          "qr_svg"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Human-readable one-time code, e.g. `ABCD-EFGH`."
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "qr_svg": {
+            "type": "string",
+            "description": "SVG QR code encoding a pairing URI."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "tls_fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 hex fingerprint of the server TLS certificate when available."
+          }
+        }
+      },
       "PasswordConfirm": {
         "type": "object",
         "required": [
@@ -5452,6 +9390,169 @@
         "properties": {
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "PlanValidationIssue": {
+        "type": "object",
+        "required": [
+          "severity",
+          "path",
+          "message"
+        ],
+        "properties": {
+          "fix_hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "description": "`\"error\"` or `\"warning\"`."
+          }
+        }
+      },
+      "PreviewInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "parent_app_id",
+          "parent_app_name",
+          "project_id",
+          "preview_name",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_request_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memory_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "parent_app_id": {
+            "type": "string"
+          },
+          "parent_app_name": {
+            "type": "string"
+          },
+          "preview_name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "sleeping": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppStatus"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PreviewsSpec": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "auto": {
+            "type": "boolean"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemorySpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "ttl_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -5485,6 +9586,136 @@
           },
           "slug": {
             "type": "string"
+          },
+          "spec_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ProjectMetaSpec": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectSecretMeta": {
+        "type": "object",
+        "required": [
+          "path",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "needs_restart": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "referenced_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProjectSpec": {
+        "type": "object",
+        "description": "Canonical `rig.toml` v2 project topology specification.",
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "databases": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DatabaseSpec"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "defaults": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultsSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewsSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectMetaSpec"
+          },
+          "services": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServiceSpec"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -5521,6 +9752,25 @@
           }
         }
       },
+      "PutSecretRequest": {
+        "type": "object",
+        "properties": {
+          "sealed_box": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base64-encoded X25519 + XChaCha20-Poly1305 sealed box encrypted to `/api/v1/meta.sealed_box_public_key`."
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plaintext secret value (when sealed transport is not used)."
+          }
+        }
+      },
       "RecoveryCodes": {
         "type": "object",
         "description": "Shown once; only hashes are kept.",
@@ -5551,6 +9801,26 @@
           }
         }
       },
+      "RevealedSecret": {
+        "type": "object",
+        "required": [
+          "path",
+          "value",
+          "version"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "description": "Organization role. Ordered: a higher role includes every lower one.",
@@ -5560,6 +9830,474 @@
           "admin",
           "owner"
         ]
+      },
+      "RuntimeDriftItem": {
+        "type": "object",
+        "required": [
+          "service",
+          "kind",
+          "expected",
+          "actual"
+        ],
+        "properties": {
+          "actual": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`\"container_missing\"`, `\"container_stopped\"`, `\"port_mismatch\"`, `\"static_missing\"`, `\"secrets_rotated\"`."
+          },
+          "service": {
+            "type": "string"
+          }
+        }
+      },
+      "RuntimeOptionsSpec": {
+        "type": "object",
+        "description": "Validated allowlist of portable container runtime options (`[services.<x>.runtime]`).",
+        "properties": {
+          "cap_add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "init": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "read_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "shm_size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "stop_signal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stop_timeout_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "tmpfs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ulimits": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServerEvent": {
+        "type": "object",
+        "description": "One event pushed on `GET /api/v1/events` (SSE).",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "title"
+        ],
+        "properties": {
+          "app_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "deployment_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "e.g. `deploy.started`, `deploy.finished`, `deploy.failed`, `app.crashed`, `app.down`, `alert.fired`."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerMeta": {
+        "type": "object",
+        "description": "Version, mode, and feature capability negotiation returned by `GET /api/v1/meta`.",
+        "required": [
+          "server_version",
+          "api_version"
+        ],
+        "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Access",
+                "description": "Populated only for authenticated callers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "api_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "arch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Feature flags supported by this server build."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServerMode",
+                "description": "Populated only for authenticated callers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sealed_box_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base64-encoded 32-byte X25519 public key for sealing vault secrets in transit."
+          },
+          "server_version": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerMode": {
+        "type": "string",
+        "enum": [
+          "full",
+          "headless"
+        ]
+      },
+      "ServiceKind": {
+        "type": "string",
+        "description": "Whether a service runs a long-lived container or is served statically by Caddy.",
+        "enum": [
+          "server",
+          "static"
+        ]
+      },
+      "ServiceSourceSpec": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "local"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "git"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "image",
+              "kind"
+            ],
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ServiceSpec": {
+        "type": "object",
+        "properties": {
+          "build": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "build_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuildType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "build_where": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"auto\"`, `\"local\"`, or `\"remote\"`."
+          },
+          "compose_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compose_service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cpu": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "CPU cores (e.g. `0.5` = 500 millicores)."
+          },
+          "dockerfile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "framework": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reuse another service's image (e.g. worker sharing `api`'s built image)."
+          },
+          "health": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HealthSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemorySpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeOptionsSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Idle timeout in seconds before scale-to-zero stops the container.\n`None` inherits default; `Some(0)` explicitly disables sleeping (`\"off\"`).",
+            "minimum": 0
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceSourceSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static_site": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StaticSiteSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "SessionInfo": {
         "type": "object",
@@ -5680,13 +10418,612 @@
           }
         }
       },
+      "SnapshotExportRequest": {
+        "type": "object",
+        "description": "Options for exporting a full portable server snapshot archive.",
+        "properties": {
+          "include_alerts": {
+            "type": "boolean",
+            "description": "Include alert webhook channels and their decrypted URLs/secrets (default true)."
+          },
+          "include_database_dumps": {
+            "type": "boolean",
+            "description": "Include live SQL/archive dumps for managed databases (default true)."
+          },
+          "include_github": {
+            "type": "boolean",
+            "description": "Include the organization's GitHub App private key & secrets (default false)."
+          },
+          "passphrase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional passphrase to encrypt the snapshot archive with Argon2id + XChaCha20-Poly1305."
+          }
+        }
+      },
       "SourceKind": {
         "type": "string",
         "description": "Where an app's image comes from.",
         "enum": [
           "image",
-          "git"
+          "git",
+          "local"
         ]
+      },
+      "SpecApplyRequest": {
+        "type": "object",
+        "required": [
+          "plan_id",
+          "expected_head"
+        ],
+        "properties": {
+          "acknowledge_warnings": {
+            "type": "boolean"
+          },
+          "expected_head": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plan_id": {
+            "type": "string"
+          }
+        }
+      },
+      "SpecApplyResult": {
+        "type": "object",
+        "required": [
+          "status",
+          "plan_id"
+        ],
+        "properties": {
+          "deployment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed_phase": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "spec_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`\"applied\"`, `\"pending_approval\"`, or `\"failed\"`."
+          }
+        }
+      },
+      "SpecChange": {
+        "type": "object",
+        "required": [
+          "path",
+          "op"
+        ],
+        "properties": {
+          "new": {},
+          "old": {},
+          "op": {
+            "type": "string",
+            "description": "`\"add\"`, `\"change\"`, or `\"remove\"`."
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "SpecConflict": {
+        "type": "object",
+        "description": "Structured conflict payload shared by CLI `--json`, Desktop, web, and MCP.",
+        "required": [
+          "kind",
+          "project",
+          "base_revision",
+          "head_revision",
+          "local_hash"
+        ],
+        "properties": {
+          "auto_merged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoMergedField"
+            }
+          },
+          "base_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldConflict"
+            }
+          },
+          "head_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "local_hash": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "SpecHead": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "revision",
+          "hash",
+          "spec"
+        ],
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "service_hashes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "source_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec"
+          }
+        }
+      },
+      "SpecMergeRequest": {
+        "type": "object",
+        "required": [
+          "base_revision"
+        ],
+        "properties": {
+          "base_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fields": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Per-field choices (`\"local\"` | `\"remote\"`) when `strategy == \"per_field\"`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "overrides": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional explicit edited field values.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"keep_local\"`, `\"take_remote\"`, or `\"per_field\"`."
+          },
+          "toml": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SpecMergeResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "head_revision"
+        ],
+        "properties": {
+          "auto_merged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoMergedField"
+            }
+          },
+          "conflict": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpecConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "head_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "merged_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`\"merged\"` or `\"conflict\"`."
+          }
+        }
+      },
+      "SpecPatchOp": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "description": "`None` removes the field."
+          }
+        }
+      },
+      "SpecPlan": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "base_revision",
+          "head_revision",
+          "target_revision",
+          "spec_hash",
+          "spec",
+          "budget",
+          "requires_approval",
+          "approval_status",
+          "rendered_diff",
+          "origin",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "approval_status": {
+            "type": "string",
+            "description": "`\"not_required\"`, `\"pending\"`, `\"approved\"`, or `\"rejected\"`."
+          },
+          "base_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/BudgetReport"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecChange"
+            }
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destructive_ops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "head_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "rebuild_services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rendered_diff": {
+            "type": "string"
+          },
+          "requires_approval": {
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec"
+          },
+          "spec_hash": {
+            "type": "string"
+          },
+          "target_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "validation_issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanValidationIssue"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SpecPlanRequest": {
+        "type": "object",
+        "properties": {
+          "base_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "changed_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of service names whose source tree changed locally (for plan summary)."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "patch": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SpecPatchOp"
+            }
+          },
+          "spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toml": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SpecRevisionDetail": {
+        "type": "object",
+        "required": [
+          "summary",
+          "spec"
+        ],
+        "properties": {
+          "source_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ProjectSpec"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SpecRevisionSummary"
+          }
+        }
+      },
+      "SpecRevisionSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "revision",
+          "hash",
+          "origin",
+          "summary",
+          "created_at"
+        ],
+        "properties": {
+          "author_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`cli`, `desktop`, `web`, `mcp`, `adopt`, `api`, or `migration`."
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "StaticRedirect": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "StaticSiteSpec": {
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "type": "string"
+          },
+          "redirects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaticRedirect"
+            }
+          },
+          "spa": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SyncSpec": {
+        "type": "object",
+        "properties": {
+          "annotate": {
+            "type": "boolean"
+          }
+        }
       },
       "SystemInfo": {
         "type": "object",
@@ -5787,6 +11124,13 @@
           "internal",
           "off",
           "tailscale"
+        ]
+      },
+      "TokenKind": {
+        "type": "string",
+        "enum": [
+          "api",
+          "device"
         ]
       },
       "TotpCode": {
@@ -5896,6 +11240,47 @@
             ],
             "description": "Git apps only: deploy on every push to the branch."
           },
+          "build_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_env": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "build_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuildType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compose_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compose_service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty string clears the pinned ingress service (back to auto-detect)."
+          },
           "cpu_millis": {
             "type": [
               "integer",
@@ -5906,6 +11291,18 @@
             "minimum": 0
           },
           "dockerfile_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "framework": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_service": {
             "type": [
               "string",
               "null"
@@ -5923,6 +11320,14 @@
               "null"
             ]
           },
+          "health_grace_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
           "health_path": {
             "type": [
               "string",
@@ -5935,6 +11340,15 @@
               "string",
               "null"
             ]
+          },
+          "memory_high_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "0 removes the high threshold.",
+            "minimum": 0
           },
           "memory_mb": {
             "type": [
@@ -5958,6 +11372,67 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "release_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeOptionsSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sleep_after_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "0 turns scale-to-zero off.",
+            "minimum": 0
+          },
+          "start_cmd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "static_site": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StaticSiteSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "volumes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional replacement list of persistent mount paths inside the container.\nExisting volumes at retained mount paths keep their data across deploys."
           }
         }
       },

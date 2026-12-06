@@ -57,6 +57,16 @@ function messageFor(status: number): string {
   return 'The request failed.'
 }
 
+function sentenceCase(message: string): string {
+  const trimmed = message.trim()
+  if (!trimmed) return trimmed
+  const first = trimmed.charAt(0)
+  if (first >= 'a' && first <= 'z') {
+    return first.toUpperCase() + trimmed.slice(1)
+  }
+  return trimmed
+}
+
 /**
  * Resolves an openapi-fetch call to its data, or throws an `ApiError`.
  * Keeps every query and mutation function to one line.
@@ -74,7 +84,7 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
   throw new ApiError(
     response.status,
     detail?.code ?? 'error',
-    detail?.message ?? messageFor(response.status),
+    detail?.message ? sentenceCase(detail.message) : messageFor(response.status),
     detail?.challenge_token ?? undefined,
   )
 }

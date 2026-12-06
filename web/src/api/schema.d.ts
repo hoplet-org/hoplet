@@ -39,6 +39,40 @@ export interface paths {
         patch: operations["update_profile"];
         trace?: never;
     };
+    "/api/v1/account/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active browser sessions for your account. */
+        get: operations["list_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke one of your browser sessions by its short id (cannot revoke the current session; use logout). */
+        delete: operations["revoke_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/totp": {
         parameters: {
             query?: never;
@@ -67,7 +101,7 @@ export interface paths {
         put?: never;
         /**
          * Turn two-factor sign-in off. Needs your password and a current code
-         *     (or a recovery code), and signs out your other sessions.
+         *     (or a recovery code), rotates the current session and signs out other sessions.
          */
         post: operations["totp_disable"];
         delete?: never;
@@ -87,7 +121,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm the new authenticator with a code. Turns two-factor sign-in on,
-         *     signs out your other sessions and returns ten recovery codes, once.
+         *     rotates the current session, signs out other sessions and returns ten recovery codes, once.
          */
         post: operations["totp_enable"];
         delete?: never;
@@ -124,9 +158,69 @@ export interface paths {
         put?: never;
         /**
          * Start turning on two-factor sign-in. Returns a secret and its QR code;
-         *     nothing changes until it is confirmed with a code.
+         *     nothing changes until it is confirmed with a code within 15 minutes.
          */
         post: operations["totp_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adopt/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect unmanaged Docker/Podman containers on this server that can be adopted into Rig.
+         *     Requires Admin role; suspected secret environment variables are never returned unmasked.
+         */
+        get: operations["list_adoptable_containers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adopt/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adopt an external container into Rig with preserved mounts, vault-encrypted secrets,
+         *     health-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.
+         */
+        post: operations["execute_adopt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adopt/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate a dry-run preview (including `rig.toml` and Podman Quadlet `.container`/`.network` units)
+         *     before modifying anything on disk, in SQLite, or in the container engine.
+         */
+        post: operations["preview_adopt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -202,6 +296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve an app by id, name, slug, or `project/app`. */
+        get: operations["resolve_app"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}": {
         parameters: {
             query?: never;
@@ -220,6 +331,57 @@ export interface paths {
         patch: operations["update_app"];
         trace?: never;
     };
+    "/api/v1/apps/{id}/compose/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the staged Docker Compose YAML file for an app. */
+        get: operations["get_compose_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/compose/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all services in a Docker Compose app with live container state, ports, and usage. */
+        get: operations["list_compose_services"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/compose/services/{service}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, stop, or restart an individual service inside a Docker Compose stack. */
+        post: operations["compose_service_action"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}/deploy": {
         parameters: {
             query?: never;
@@ -231,6 +393,63 @@ export interface paths {
         put?: never;
         /** Queue a deployment of the app's current source. */
         post: operations["deploy_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/deploy/binary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wrap an uploaded Linux ELF binary in a minimal `scratch` or `distroless` OCI image
+         *     and queue a zero-downtime deployment — zero Dockerfile required.
+         */
+        post: operations["deploy_binary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/deploy/local-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deploy a locally built OCI/Docker image by reassembling cached + uploaded layers,
+         *     loading it into the server's container engine, and triggering a zero-downtime swap.
+         */
+        post: operations["deploy_local_image"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/deploy/local-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Materialize a local project directory from uploaded blobs and queue a remote build. */
+        post: operations["deploy_local_source"];
         delete?: never;
         options?: never;
         head?: never;
@@ -262,7 +481,10 @@ export interface paths {
         };
         get: operations["list_domains"];
         put?: never;
-        /** Route a hostname to the app. Applied to the proxy at once if the app is running. */
+        /**
+         * Route a hostname (and optional path / compose service / container port) to the app.
+         *     Applied to the proxy at once if the app is running.
+         */
         post: operations["add_domain"];
         delete?: never;
         options?: never;
@@ -298,8 +520,28 @@ export interface paths {
          *     a time.
          */
         get: operations["list_env"];
-        /** Create or replace one variable. Takes effect on the next deployment. */
+        /**
+         * Create or replace one variable, or atomically update a batch (`{"vars": [...]}`).
+         *     Takes effect on the next deployment.
+         */
         put: operations["set_env"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/env/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Atomically create or replace multiple variables in one transaction. */
+        put: operations["set_env_bulk"];
         post?: never;
         delete?: never;
         options?: never;
@@ -348,8 +590,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The running container's output as server-sent events: the last 200 lines,
-         *     then live output. Each `log` event's data is a `LogLine`.
+         * The running container's output as server-sent events: the last `tail` lines,
+         *     then live output when `follow=true`. Each `log` event's data is a `LogLine`.
          */
         get: operations["app_logs"];
         put?: never;
@@ -377,6 +619,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/{id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_app_previews"];
+        put?: never;
+        post: operations["create_app_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/previews/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_app_preview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restart an app with a zero-downtime swap reusing its current image. */
+        post: operations["restart_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a stopped or failed app, reusing its most recent built image or static release when available. */
+        post: operations["start_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}/stop": {
         parameters: {
             query?: never;
@@ -388,6 +696,23 @@ export interface paths {
         put?: never;
         /** Stop an app's containers and take it off the proxy. */
         post: operations["stop_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Wake a sleeping app immediately (used by the Desktop/web Wake button). */
+        post: operations["wake_app_endpoint"];
         delete?: never;
         options?: never;
         head?: never;
@@ -505,7 +830,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change your own password. Signs out your other sessions. */
+        /** Change your own password. Rotates your current session and signs out your other sessions. */
         post: operations["change_password"];
         delete?: never;
         options?: never;
@@ -719,6 +1044,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a queued or in-progress deployment. */
+        post: operations["cancel_deployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deployments/{id}/logs": {
         parameters: {
             query?: never;
@@ -750,9 +1092,114 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deploy the image of an earlier deployment again. */
+        /** Deploy the image (or static release) of an earlier deployment again. */
         post: operations["rollback"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/detect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Server-side manifest detection for web uploads and Git repositories. */
+        post: operations["detect_manifests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List paired devices for the signed-in user. */
+        get: operations["list_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange a one-time pairing code for a revocable device token. */
+        post: operations["exchange_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with email, password (and optional TOTP) from Rig Desktop, directly
+         *     issuing a revocable device token stored in the OS keychain.
+         */
+        post: operations["device_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a short-lived one-time pairing code for Rig Desktop or mobile. */
+        post: operations["create_pairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a paired device token. Active streams are cut immediately via the event bus. */
+        delete: operations["revoke_device"];
         options?: never;
         head?: never;
         patch?: never;
@@ -787,7 +1234,8 @@ export interface paths {
         put?: never;
         /**
          * Start creating a GitHub App. The browser posts `manifest` to `post_url`;
-         *     GitHub then redirects back to `/settings/github/callback`.
+         *     GitHub then redirects back to `/settings/github/callback` (or the validated
+         *     loopback `redirect_url` for Rig Desktop).
          */
         post: operations["manifest"];
         delete?: never;
@@ -847,6 +1295,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/github/repos/{owner}/{repo}/clone-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a short-lived read-only GitHub App installation token scoped to a single repository
+         *     so interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.
+         */
+        post: operations["clone_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hooks/apps/{id}": {
         parameters: {
             query?: never;
@@ -881,6 +1349,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/internal/tls/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Loopback-only Caddy on-demand TLS gate (`GET /api/v1/internal/tls/ask?domain=`).
+         *     Returns 200 OK only for hostnames belonging to an existing preview app.
+         */
+        get: operations["tls_ask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/{id}": {
         parameters: {
             query?: never;
@@ -908,7 +1396,7 @@ export interface paths {
         /** Everyone in this organization. */
         get: operations["list_members"];
         put?: never;
-        /** Add a person. Returns a temporary password to hand to them, once. */
+        /** Add a person. Returns a temporary password (valid 7 days, must be changed on first sign-in) once. */
         post: operations["add_member"];
         delete?: never;
         options?: never;
@@ -943,8 +1431,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Give a member a new temporary password and sign them out everywhere. */
+        /** Give a member a new temporary password, sign them out everywhere, and revoke their API tokens. */
         post: operations["reset_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server version and capability negotiation. Returns minimal info without auth;
+         *     includes `mode`, `access`, and `sealed_box_public_key` when authenticated.
+         */
+        get: operations["server_meta"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1024,6 +1532,221 @@ export interface paths {
         patch: operations["update_project"];
         trace?: never;
     };
+    "/api/v1/projects/{id}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_project_drift"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all vault secret paths and versions in a project (values are never returned here). */
+        get: operations["list_secrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/secrets/reveal/{*path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Audited, interactive, admin-only secret reveal. */
+        post: operations["reveal_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/secrets/{*path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or rotate a vault secret. Accepts either an X25519 `sealed_box` or plaintext `value`.
+         *     Rotating an existing secret marks referencing services as needing a restart.
+         */
+        put: operations["put_secret"];
+        post?: never;
+        /** Delete a vault secret. */
+        delete: operations["delete_secret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_project_spec"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["apply_project_spec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["merge_project_spec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["plan_project_spec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_spec_plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/plans/{pid}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["approve_spec_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/plans/{pid}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reject_spec_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_spec_revisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/spec/revisions/{rev}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_spec_revision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -1051,6 +1774,23 @@ export interface paths {
         };
         /** Health of the server Rig runs on: engine, proxy and resource usage. */
         get: operations["system_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown). */
+        get: operations["system_budget"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1104,6 +1844,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/mcp-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`). */
+        get: operations["get_mcp_policy"];
+        /** Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`). */
+        put: operations["set_mcp_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/metrics": {
         parameters: {
             query?: never;
@@ -1129,12 +1887,33 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Where this machine can be reached (LAN addresses, Tailscale name) and who
-         *     may open the dashboard.
+         * Where this machine can be reached (public IP, LAN addresses, Tailscale name)
+         *     and who may open the dashboard.
          */
         get: operations["network_info"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/snapshot/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a full portable snapshot of this Rig server's organization, projects,
+         *     apps, decrypted-for-portability secrets, domains, volumes, managed databases
+         *     (with live dumps), media, and alert channels.
+         */
+        post: operations["export_snapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1151,9 +1930,30 @@ export interface paths {
         /** Your API tokens in this organization. */
         get: operations["list_tokens"];
         put?: never;
-        /** Create an API token for the CLI or MCP. The secret is returned once. */
+        /**
+         * Create an API token for the CLI or MCP. The secret is returned once.
+         *     Requires an interactive browser session so a leaked API token cannot
+         *     self-mint persistent backdoor tokens.
+         */
         post: operations["create_token"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokens/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke the bearer token authenticating this request (API or paired device token). */
+        delete: operations["delete_current_token"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1169,8 +1969,28 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke one of your API tokens. */
+        /**
+         * Revoke one of your API tokens. An API token may only revoke itself
+         *     (`rig logout --revoke`); revoking other tokens requires a browser session.
+         */
         delete: operations["delete_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/uploads/blobs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check which SHA-256 content blobs are already cached on the server. */
+        post: operations["check_blobs"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1185,18 +2005,109 @@ export interface components {
          *     address.
          * @enum {string}
          */
-        Access: "public" | "lan" | "tailscale";
+        Access: "public" | "lan" | "tailscale" | "local";
         AddDomainRequest: {
             access?: components["schemas"]["Access"];
+            /**
+             * Format: int32
+             * @description Target port inside the container / compose service.
+             */
+            container_port?: number | null;
             host: string;
+            /** @description Optional internal path prefix prepended upstream. */
+            internal_path?: string | null;
+            /** @description URL path prefix (default `"/"`). */
+            path?: string | null;
             /** Format: int32 */
             port?: number | null;
+            /** @description Target service name for Docker Compose stacks. */
+            service_name?: string | null;
+            /** @description Strip `path` prefix before forwarding upstream. */
+            strip_path?: boolean;
             tls_mode: components["schemas"]["TlsMode"];
         };
         AddMemberRequest: {
             email: string;
             name: string;
             role: components["schemas"]["Role"];
+        };
+        /** @description One environment variable's planned vault classification during adoption. */
+        AdoptEnvPreview: {
+            is_secret: boolean;
+            key: string;
+            secret_reason?: string | null;
+        };
+        /** @description Execute adoption of an external container into Rig with safe cutover and automatic rollback. */
+        AdoptExecuteRequest: {
+            app_name?: string | null;
+            container_id: string;
+            domains?: components["schemas"]["AddDomainRequest"][] | null;
+            health_path?: string | null;
+            plain_keys?: string[] | null;
+            /** Format: int32 */
+            port?: number | null;
+            project_id: string;
+            /** @description Also remove the old container after stopping it (default false: keeps it stopped as a safety net). */
+            remove_old?: boolean;
+            secret_keys?: string[] | null;
+            /** @description Stop the old container once the adopted container passes health checks and proxy cutover (default true). */
+            stop_old?: boolean;
+        };
+        /** @description Result of a completed container adoption. */
+        AdoptExecuteResult: {
+            app: components["schemas"]["App"];
+            deployment: components["schemas"]["Deployment"];
+            domains_registered: string[];
+            old_container_id: string;
+            old_container_removed: boolean;
+            old_container_stopped: boolean;
+            quadlet_container: string;
+            quadlet_network: string;
+            rig_toml: string;
+            secrets_encrypted: number;
+            volumes_preserved: components["schemas"]["DiscoveredMount"][];
+        };
+        /** @description Dry-run preview of adopting an external container into Rig. */
+        AdoptPreview: {
+            app_name: string;
+            container: components["schemas"]["DiscoveredContainer"];
+            /** Format: int32 */
+            cpu_millis?: number | null;
+            /** @description `"zero-downtime"` for stateless containers, `"stop-start-with-rollback"` when writable mounts exist. */
+            cutover_strategy: string;
+            domains: components["schemas"]["AddDomainRequest"][];
+            env_keys: components["schemas"]["AdoptEnvPreview"][];
+            health_path?: string | null;
+            image: string;
+            /** Format: int32 */
+            memory_mb?: number | null;
+            mounts: components["schemas"]["DiscoveredMount"][];
+            /** Format: int32 */
+            port: number;
+            project_id?: string | null;
+            project_name?: string | null;
+            /** @description Preview of the generated Podman Quadlet `.container` unit. */
+            quadlet_container: string;
+            /** @description Preview of the generated Podman Quadlet `.network` unit. */
+            quadlet_network: string;
+            /** @description Preview of the generated `rig.toml`. */
+            rig_toml: string;
+            warnings: string[];
+        };
+        /** @description Request a dry-run preview of adopting an external container. */
+        AdoptPreviewRequest: {
+            app_name?: string | null;
+            container_id: string;
+            /** @description Optional explicit domains to attach instead of the auto-detected ones. */
+            domains?: components["schemas"]["AddDomainRequest"][] | null;
+            health_path?: string | null;
+            /** @description Force these env keys to be stored as non-secret (still encrypted at rest, shown unmasked). */
+            plain_keys?: string[] | null;
+            /** Format: int32 */
+            port?: number | null;
+            project_id?: string | null;
+            /** @description Force these env keys to be encrypted as secrets in Rig's vault. */
+            secret_keys?: string[] | null;
         };
         /** @description A URL Rig posts alerts to. The URL itself is never returned, only its host. */
         AlertChannel: {
@@ -1221,8 +2132,12 @@ export interface components {
         };
         ApiToken: {
             created_at: string;
+            /** @description True when this token is the credential authenticating the current request. */
+            current?: boolean;
             expires_at?: string | null;
             id: string;
+            kind?: components["schemas"]["TokenKind"];
+            last_ip?: string | null;
             last_used_at?: string | null;
             name: string;
             /** @description First characters of the token, for recognising it in a list. */
@@ -1232,6 +2147,10 @@ export interface components {
         App: {
             /** @description Git apps: deploy on every push to the branch (GitHub App webhook or polling). */
             auto_deploy: boolean;
+            build_cmd?: string | null;
+            build_type?: components["schemas"]["BuildType"];
+            compose_path?: string;
+            compose_service?: string | null;
             /**
              * Format: int32
              * @description CPU limit in thousandths of a core.
@@ -1241,6 +2160,8 @@ export interface components {
             current_deployment_id?: string | null;
             dockerfile_path: string;
             domains: string[];
+            framework?: string | null;
+            from_service?: string | null;
             git_branch?: string | null;
             git_url?: string | null;
             /** @description HTTP path that must answer before traffic is switched. TCP check when unset. */
@@ -1253,18 +2174,32 @@ export interface components {
             id: string;
             image?: string | null;
             last_crash?: components["schemas"]["AppCrash"] | null;
+            last_request_at?: string | null;
+            /** Format: int32 */
+            memory_high_mb?: number | null;
             /** Format: int32 */
             memory_mb?: number | null;
             name: string;
+            parent_app_id?: string | null;
             /**
              * Format: int32
              * @description Port the app listens on inside its container.
              */
             port: number;
+            preview_expires_at?: string | null;
+            preview_name?: string | null;
             project_id: string;
             project_name: string;
+            release_cmd?: string | null;
+            secrets_restart_needed?: boolean;
+            service_kind?: components["schemas"]["ServiceKind"];
+            /** Format: int64 */
+            sleep_after_secs?: number | null;
+            sleeping?: boolean;
             slug: string;
             source_kind: components["schemas"]["SourceKind"];
+            start_cmd?: string | null;
+            static_site?: components["schemas"]["StaticSiteSpec"] | null;
             status: components["schemas"]["AppStatus"];
             updated_at: string;
             /**
@@ -1290,6 +2225,18 @@ export interface components {
             path: string;
             secret: string;
         };
+        /** @description One entry in a locally built OCI/Docker image archive, backed by the server blob cache. */
+        ArchiveBlobEntry: {
+            /** @description Tar entry path inside the saved image archive (e.g. `manifest.json`, `blobs/sha256/...`). */
+            archive_path: string;
+            /**
+             * Format: int32
+             * @description Unix mode bits for the tar entry.
+             */
+            mode?: number;
+            /** @description Lowercase hex SHA-256 of the entry bytes stored in the blob cache. */
+            sha256: string;
+        };
         AuditEntry: {
             action: string;
             actor: string;
@@ -1298,6 +2245,12 @@ export interface components {
             id: string;
             ip?: string | null;
             target?: string | null;
+        };
+        AutoMergedField: {
+            change: string;
+            /** @description `"local"` or `"remote"`. */
+            from: string;
+            path: string;
         };
         /** @description A dump of one managed database, kept on the server's disk. */
         Backup: {
@@ -1315,9 +2268,142 @@ export interface components {
         };
         /** @enum {string} */
         BackupStatus: "running" | "ok" | "failed";
+        /** @description Deploy a pre-compiled Linux binary directly without a Dockerfile. */
+        BinaryDeployRequest: {
+            /** @description Optional default command-line arguments passed to the binary. */
+            args?: string[];
+            /**
+             * @description Optional base image override (e.g. `gcr.io/distroless/cc-debian12:nonroot` or `debian:bookworm-slim`).
+             *     When omitted, static binaries use `scratch` and dynamically linked binaries use `gcr.io/distroless/cc-debian12:nonroot`.
+             */
+            base_image?: string | null;
+            /** @description Original filename of the binary (for display/audit). */
+            filename: string;
+            /**
+             * Format: int32
+             * @description Optional port override for the app container.
+             */
+            port?: number | null;
+            /** @description Lowercase hex SHA-256 of the uploaded ELF binary in the blob cache. */
+            sha256: string;
+        };
+        BudgetItem: {
+            /** @description `"service"` or `"database"`. */
+            kind: string;
+            /** Format: int64 */
+            memory_high_bytes: number;
+            /** Format: int64 */
+            memory_max_bytes: number;
+            name: string;
+            project_name?: string | null;
+            sleeping?: boolean;
+        };
+        BudgetReport: {
+            /** Format: int64 */
+            available_bytes: number;
+            /** Format: int64 */
+            databases_bytes: number;
+            errors?: string[];
+            /** Format: int64 */
+            guaranteed_high_bytes: number;
+            /** Format: int64 */
+            host_total_bytes: number;
+            items?: components["schemas"]["BudgetItem"][];
+            /** Format: double */
+            max_overcommit_ratio: number;
+            memory_high_supported: boolean;
+            /** Format: double */
+            overcommit_ratio: number;
+            /** Format: int64 */
+            server_overhead_bytes: number;
+            status: components["schemas"]["BudgetSeverity"];
+            /** Format: int64 */
+            system_reserve_bytes: number;
+            warnings?: string[];
+            /** Format: int64 */
+            worst_case_max_bytes: number;
+        };
+        /** @enum {string} */
+        BudgetSeverity: "ok" | "warning" | "error";
+        /**
+         * @description How a source-based app (`git` or `local`) is built and run.
+         * @enum {string}
+         */
+        BuildType: "auto" | "dockerfile" | "railpack" | "spa" | "compose";
+        /** @description Atomically create or update multiple environment variables in one transaction. */
+        BulkSetEnvRequest: {
+            /** @description When true, remove existing variables that are not in `vars`. */
+            replace?: boolean;
+            vars: components["schemas"]["SetEnvVarRequest"][];
+        };
         ChangePasswordRequest: {
             current_password: string;
             new_password: string;
+        };
+        /** @description Check which content-addressed SHA-256 blobs are already cached on the server. */
+        CheckBlobsRequest: {
+            hashes: string[];
+        };
+        /** @description Result of checking the server's content-addressed blob cache. */
+        CheckBlobsResponse: {
+            missing: string[];
+            present: string[];
+        };
+        /** @description Read-only view of a Compose app's staged compose file. */
+        ComposeFileView: {
+            content: string;
+            path: string;
+            services?: string[];
+        };
+        /** @description One published port mapping on a running Docker Compose service. */
+        ComposePublishedPort: {
+            /** Format: int32 */
+            container_port: number;
+            host_ip?: string | null;
+            /** Format: int32 */
+            host_port: number;
+        };
+        /** @description Live status and metadata for one service inside a Docker Compose stack. */
+        ComposeServiceStatus: {
+            container_id?: string | null;
+            /** Format: double */
+            cpu_percent?: number | null;
+            image?: string | null;
+            is_primary?: boolean;
+            /** Format: int64 */
+            memory_bytes?: number | null;
+            /** Format: int64 */
+            memory_limit?: number | null;
+            name: string;
+            /** @description Exposed / declared container ports detected from the compose file or container. */
+            ports?: number[];
+            /** @description Currently published host bindings. */
+            published_ports?: components["schemas"]["ComposePublishedPort"][];
+            /** Format: int64 */
+            restart_count?: number;
+            /** @description `"running"`, `"exited"`, `"restarting"`, `"stopped"`, or `"not_deployed"`. */
+            status: string;
+        };
+        ConflictOrigin: {
+            at: string;
+            author?: string | null;
+            origin: string;
+            /** Format: int64 */
+            revision: number;
+        };
+        /** @description One file in a local build context manifest. */
+        ContextFileEntry: {
+            /**
+             * Format: int32
+             * @description Unix file mode bits (e.g. `0o644` or `0o755`).
+             */
+            mode: number;
+            /** @description Relative POSIX path inside the project directory (no leading `/` or `..`). */
+            path: string;
+            /** @description Lowercase hex SHA-256 of the file's contents. */
+            sha256: string;
+            /** Format: int64 */
+            size: number;
         };
         CreateAlertChannelRequest: {
             events: components["schemas"]["AlertEvent"][];
@@ -1334,24 +2420,44 @@ export interface components {
             role: components["schemas"]["Role"];
         };
         CreateAppRequest: {
+            build_cmd?: string | null;
+            build_env?: {
+                [key: string]: string;
+            };
+            build_type?: components["schemas"]["BuildType"] | null;
+            compose_path?: string | null;
+            compose_service?: string | null;
             /** Format: int32 */
             cpu_millis?: number | null;
             dockerfile_path?: string | null;
             /** @description Environment variables set before the first deploy. */
             env?: components["schemas"]["SetEnvVarRequest"][];
+            framework?: string | null;
+            from_service?: string | null;
             git_branch?: string | null;
             /** @description Required for `git` sources. `https://` or `ssh://` URL. */
             git_url?: string | null;
+            /** Format: int32 */
+            health_grace_secs?: number | null;
             health_path?: string | null;
             /** @description Required for `image` sources, e.g. `nginx:alpine`. */
             image?: string | null;
+            /** Format: int32 */
+            memory_high_mb?: number | null;
             /** Format: int32 */
             memory_mb?: number | null;
             name: string;
             /** Format: int32 */
             port: number;
             project_id: string;
+            release_cmd?: string | null;
+            runtime?: components["schemas"]["RuntimeOptionsSpec"] | null;
+            service_kind?: components["schemas"]["ServiceKind"] | null;
+            /** Format: int64 */
+            sleep_after_secs?: number | null;
             source_kind: components["schemas"]["SourceKind"];
+            start_cmd?: string | null;
+            static_site?: components["schemas"]["StaticSiteSpec"] | null;
             /** @description Absolute paths inside the container to keep across deploys. */
             volumes?: string[];
         };
@@ -1361,6 +2467,27 @@ export interface components {
             project_id: string;
             /** @description One of the engine's offered versions. Defaults to the newest. */
             version?: string | null;
+        };
+        CreatePairingRequest: {
+            /**
+             * Format: int32
+             * @description Lifetime in seconds (default 300, max 900).
+             */
+            expires_in_secs?: number | null;
+            role?: components["schemas"]["Role"] | null;
+        };
+        CreatePreviewRequest: {
+            /**
+             * @description When true, create/update the preview app record without enqueueing a deployment
+             *     immediately (used by local folder/image deploys that upload right after).
+             */
+            defer_deploy?: boolean;
+            git_branch?: string | null;
+            image_ref?: string | null;
+            /** Format: int64 */
+            pr_number?: number | null;
+            preview_name: string;
+            source_dir?: string | null;
         };
         CreateProjectRequest: {
             description?: string;
@@ -1418,6 +2545,11 @@ export interface components {
             username: string;
             version: string;
         };
+        DatabaseBackupSpec: {
+            /** Format: int32 */
+            keep: number;
+            schedule: string;
+        };
         /** @description Credentials for a database, as returned by the audited reveal endpoint. */
         DatabaseCredentials: {
             password: string;
@@ -1435,8 +2567,24 @@ export interface components {
             /** @description Newest first. */
             versions: string[];
         };
+        DatabaseSpec: {
+            backups?: components["schemas"]["DatabaseBackupSpec"] | null;
+            engine: components["schemas"]["DatabaseEngine"];
+            memory?: components["schemas"]["MemorySpec"] | null;
+            version?: string | null;
+        };
         /** @enum {string} */
         DatabaseStatus: "creating" | "running" | "stopped" | "failed";
+        DefaultsSpec: {
+            /** @description `"auto"`, `"local"`, or `"remote"`. */
+            build_where?: string | null;
+            memory?: components["schemas"]["MemorySpec"] | null;
+            /**
+             * Format: int64
+             * @description Idle timeout in seconds (`Some(0)` = `"off"`).
+             */
+            sleep_after_secs?: number | null;
+        };
         Deployment: {
             app_id: string;
             commit_msg?: string | null;
@@ -1453,18 +2601,183 @@ export interface components {
         };
         /** @enum {string} */
         DeploymentStatus: "queued" | "building" | "deploying" | "running" | "superseded" | "failed" | "cancelled";
+        /** @enum {string} */
+        DetectConfidence: "low" | "medium" | "high";
+        /** @description Request body for server-side manifest detection (`POST /api/v1/detect`). */
+        DetectFilesRequest: {
+            /** @description Map of relative file path (e.g. `"package.json"`, `"next.config.ts"`) to UTF-8 text content. */
+            files: {
+                [key: string]: string;
+            };
+        };
+        DetectHint: {
+            code: string;
+            message: string;
+            /** @description `"info"`, `"warning"`, or `"error"`. */
+            severity: string;
+        };
+        /** @description Output of `rig_config::detect` (client-side or via `POST /api/v1/detect`). */
+        DetectReport: {
+            build_cmd?: string | null;
+            /** @description Public build-time env var prefixes (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `REACT_APP_`). */
+            build_env_prefixes?: string[];
+            /** @description Detected compose file name when `has_compose` is true. */
+            compose_file?: string | null;
+            confidence: components["schemas"]["DetectConfidence"];
+            /** @description Stable framework identifier written into `rig.toml`, e.g. `"nextjs"`, `"vite"`, `"django"`. */
+            framework_id: string;
+            /** @description Human-readable framework label, e.g. `"Next.js 15"`, `"Vite"`, `"FastAPI"`. */
+            framework_label: string;
+            /** @description Whether a Docker Compose file (`docker-compose.yml`, `compose.yaml`, etc.) is present. */
+            has_compose?: boolean;
+            /** @description Whether a Dockerfile or Containerfile is already present. */
+            has_dockerfile?: boolean;
+            health: components["schemas"]["HealthDefaults"];
+            /** @description Actionable hints (e.g., enabling `output: 'standalone'` in Next.js). */
+            hints?: components["schemas"]["DetectHint"][];
+            kind: components["schemas"]["ServiceKind"];
+            package_manager?: components["schemas"]["PackageManager"] | null;
+            /** Format: int32 */
+            port: number;
+            /** @description Specific reason when detection is uncertain or missing a start command. */
+            reason?: string | null;
+            recommended_build_type?: components["schemas"]["BuildType"] | null;
+            /** @description Suggested release command (e.g. Django migrations or Prisma migrate deploy). */
+            release_cmd?: string | null;
+            /** @description Detected runtime and version, e.g. `"node@22"`, `"python@3.12"`. */
+            runtime: string;
+            /** @description Whether SPA fallback (`try_files {path} /index.html`) should be enabled. */
+            spa?: boolean;
+            start_cmd?: string | null;
+            /** @description Output directory for static builds (`dist`, `build`, `out`). */
+            static_output?: string | null;
+        };
+        /** @description Password (+ optional TOTP) sign-in that directly mints a revocable device token. */
+        DeviceLoginRequest: {
+            challenge_token?: string | null;
+            code?: string | null;
+            device_name: string;
+            email?: string;
+            /**
+             * @description Permanent replacement password supplied when the account has a temporary
+             *     password (`must_change_password = true`, server returns 403 `password_change_required`).
+             */
+            new_password?: string | null;
+            password?: string;
+        };
+        /** @description An unmanaged Docker/Podman container discovered on the server and eligible for adoption. */
+        DiscoveredContainer: {
+            command?: string[] | null;
+            /** Format: int32 */
+            cpu_millis?: number | null;
+            created_at?: string | null;
+            /**
+             * Format: int32
+             * @description Best-guess primary HTTP container port.
+             */
+            detected_port?: number | null;
+            domains: components["schemas"]["DiscoveredDomain"][];
+            entrypoint?: string[] | null;
+            env: components["schemas"]["DiscoveredEnvVar"][];
+            health_path?: string | null;
+            id: string;
+            image: string;
+            /** @description Exact immutable repo digest (`repo@sha256:...`), when available. */
+            image_digest?: string | null;
+            /** @description Local engine content ID (`sha256:...`). */
+            image_id?: string | null;
+            /** Format: int32 */
+            memory_mb?: number | null;
+            mounts: components["schemas"]["DiscoveredMount"][];
+            name: string;
+            networks: string[];
+            /** @description `"standalone"`, `"compose"`, `"coolify"`, or `"dokploy"`. */
+            origin: string;
+            ports: components["schemas"]["DiscoveredPort"][];
+            restart_policy?: string | null;
+            /** @description Compose service name, when present. */
+            service?: string | null;
+            /** @description Compose project or Coolify/Dokploy stack name, when part of a stack. */
+            stack?: string | null;
+            state: string;
+        };
+        /** @description A reverse proxy domain rule extracted from container labels or environment variables. */
+        DiscoveredDomain: {
+            host: string;
+            /** Format: int32 */
+            service_port?: number | null;
+            /** @description Where the rule came from: `"traefik"`, `"caddy"`, or `"virtual_host"`. */
+            source: string;
+            tls_mode: components["schemas"]["TlsMode"];
+        };
+        /**
+         * @description An environment variable discovered on an external container.
+         *     Suspected secrets never include their plaintext value in discovery responses.
+         */
+        DiscoveredEnvVar: {
+            is_secret_guess: boolean;
+            key: string;
+            /** @description Plaintext preview for non-secret values; always `None` when `is_secret_guess` is true. */
+            preview_value?: string | null;
+            secret_reason?: string | null;
+        };
+        /** @description A bind mount or named volume discovered on an external container. */
+        DiscoveredMount: {
+            /** @description Mount path inside the container. */
+            destination: string;
+            /** @description `"bind"` (host path) or `"volume"` (engine named volume). */
+            kind: string;
+            read_only: boolean;
+            /** @description Exact host path (for `"bind"`) or volume name (for `"volume"`). */
+            source: string;
+        };
+        /** @description A port binding discovered on an external container. */
+        DiscoveredPort: {
+            /** Format: int32 */
+            container_port: number;
+            host_ip?: string | null;
+            /** Format: int32 */
+            host_port?: number | null;
+            protocol: string;
+        };
         Domain: {
             access: components["schemas"]["Access"];
+            /**
+             * Format: int32
+             * @description Target port inside the container / compose service (defaults to the app's port when unset).
+             */
+            container_port?: number | null;
             created_at: string;
             host: string;
             id: string;
+            /** @description Optional internal path prefix prepended when forwarding to the container. */
+            internal_path?: string | null;
+            /** @description URL path prefix matched by Caddy (default `"/"`, e.g. `"/api"`). */
+            path?: string;
             /**
              * Format: int32
-             * @description A listener port of its own, for names that several apps share (a
-             *     machine has one Tailscale name). None serves on the standard ports.
+             * @description External listener port of its own, for names that several apps share (a
+             *     machine has one Tailscale name). None serves on the standard ports (80/443).
              */
             port?: number | null;
+            /** @description For Docker Compose apps: which service in the stack this domain routes to. */
+            service_name?: string | null;
+            /** @description Strip the matched `path` prefix before forwarding to the upstream container. */
+            strip_path?: boolean;
             tls_mode: components["schemas"]["TlsMode"];
+        };
+        DriftReport: {
+            /** Format: int64 */
+            base_revision?: number | null;
+            conflict?: components["schemas"]["SpecConflict"] | null;
+            head_hash: string;
+            /** Format: int64 */
+            head_revision: number;
+            in_sync: boolean;
+            local_drift?: components["schemas"]["SpecChange"][];
+            project_id: string;
+            remote_drift?: components["schemas"]["SpecChange"][];
+            runtime_drift?: components["schemas"]["RuntimeDriftItem"][];
         };
         EnvVar: {
             is_secret: boolean;
@@ -1484,6 +2797,18 @@ export interface components {
             /** @description Human-readable message, safe to show in the UI. */
             message: string;
         };
+        ExchangePairingRequest: {
+            code: string;
+            /** @description Human-readable device label, e.g. `"xlr8-thinkpad · Rig Desktop"`. */
+            device_name: string;
+        };
+        FieldConflict: {
+            base?: unknown;
+            local?: unknown;
+            path: string;
+            remote?: unknown;
+            remote_origin?: components["schemas"]["ConflictOrigin"] | null;
+        };
         GithubAppInfo: {
             created_at: string;
             html_url: string;
@@ -1501,6 +2826,14 @@ export interface components {
             name: string;
             protected: boolean;
         };
+        /**
+         * @description Short-lived read-only installation token scoped to a single repository for
+         *     workstation local builds of connected private GitHub repositories.
+         */
+        GithubCloneToken: {
+            clone_url: string;
+            token: string;
+        };
         /** @description POST `manifest` as a form field to `post_url` from the browser. */
         GithubManifest: {
             /** @description The App manifest, as JSON text. */
@@ -1516,6 +2849,8 @@ export interface components {
         GithubManifestRequest: {
             /** @description Create the App under this GitHub organization instead of your account. */
             organization?: string | null;
+            /** @description Optional loopback callback URL (e.g. `http://127.0.0.1:<port>/callback`) for native desktop clients. */
+            redirect_url?: string | null;
         };
         /** @description Outcome of a GitHub App push delivery. */
         GithubPushResult: {
@@ -1542,6 +2877,33 @@ export interface components {
             /** @description Where GitHub sends push events for this organization. */
             webhook_url: string;
         };
+        HealthDefaults: {
+            /** Format: int32 */
+            grace_secs?: number;
+            path?: string | null;
+        };
+        HealthSpec: {
+            /** Format: int32 */
+            grace_secs?: number | null;
+            path?: string | null;
+        };
+        /** @description Deploy an app using an OCI/Docker image built locally on the developer's machine. */
+        LocalImageDeployRequest: {
+            /** @description Ordered entries that reconstruct the Docker/OCI image tarball from cached blobs. */
+            entries: components["schemas"]["ArchiveBlobEntry"][];
+            /** @description Image reference / tag inside the saved archive (e.g. `rig/my-app:up-1a2b3c4d`). */
+            image_ref: string;
+            /** @description Optional label recorded on the deployment. */
+            label?: string | null;
+        };
+        /** @description Deploy an app by materializing a local directory on the server and building it remotely. */
+        LocalSourceDeployRequest: {
+            /** @description Optional Dockerfile/Containerfile path relative to the context root. */
+            dockerfile?: string | null;
+            files: components["schemas"]["ContextFileEntry"][];
+            /** @description Optional short description recorded on the deployment (e.g. folder name). */
+            label?: string | null;
+        };
         LogLine: {
             line: string;
             /** Format: int64 */
@@ -1560,6 +2922,10 @@ export interface components {
             code?: string | null;
             email?: string;
             password?: string;
+        };
+        McpPolicySetting: {
+            /** @description `"allow"`, `"approval"`, or `"deny"`. */
+            mcp_apply: string;
         };
         /**
          * @description The signed-in principal. `csrf_token` must be echoed in `x-rig-csrf`
@@ -1587,6 +2953,12 @@ export interface components {
             member: components["schemas"]["Member"];
             /** @description Hand this to the person; they should change it after signing in. */
             temporary_password: string;
+        };
+        MemorySpec: {
+            /** Format: int64 */
+            high_bytes?: number | null;
+            /** Format: int64 */
+            max_bytes?: number | null;
         };
         MetricPoint: {
             /**
@@ -1638,6 +3010,8 @@ export interface components {
             dashboard_domain?: components["schemas"]["DashboardDomain"] | null;
             /** @description Private addresses of this machine's interfaces. */
             lan_addresses: string[];
+            /** @description Public IP address of this server, when detected. */
+            public_ip?: string | null;
             tailscale?: components["schemas"]["TailscaleInfo"] | null;
             /** @description The address this request came from, as Rig sees it. */
             your_address?: string | null;
@@ -1651,8 +3025,69 @@ export interface components {
             name: string;
             slug: string;
         };
+        /** @enum {string} */
+        PackageManager: "npm" | "pnpm" | "yarn" | "bun" | "pip" | "poetry" | "uv" | "cargo" | "go" | "composer";
+        PairedDevice: {
+            org: components["schemas"]["Organization"];
+            role: components["schemas"]["Role"];
+            /** @description Full bearer token secret. Shown once and stored in the OS keychain. */
+            secret: string;
+            token: components["schemas"]["ApiToken"];
+            user: components["schemas"]["User"];
+        };
+        /** @description Short-lived, single-use pairing code issued by the server. */
+        PairingCode: {
+            /** @description Human-readable one-time code, e.g. `ABCD-EFGH`. */
+            code: string;
+            expires_at: string;
+            id: string;
+            /** @description SVG QR code encoding a pairing URI. */
+            qr_svg: string;
+            role: components["schemas"]["Role"];
+            /** @description SHA-256 hex fingerprint of the server TLS certificate when available. */
+            tls_fingerprint?: string | null;
+        };
         PasswordConfirm: {
             password: string;
+        };
+        PlanValidationIssue: {
+            fix_hint?: string | null;
+            message: string;
+            path: string;
+            /** @description `"error"` or `"warning"`. */
+            severity: string;
+        };
+        PreviewInfo: {
+            created_at: string;
+            domains?: string[];
+            expires_at?: string | null;
+            id: string;
+            last_request_at?: string | null;
+            /** Format: int32 */
+            memory_mb?: number | null;
+            parent_app_id: string;
+            parent_app_name: string;
+            preview_name: string;
+            project_id: string;
+            /** Format: int64 */
+            sleep_after_secs?: number | null;
+            sleeping?: boolean;
+            status: components["schemas"]["AppStatus"];
+            updated_at: string;
+            url?: string | null;
+        };
+        PreviewsSpec: {
+            auto?: boolean;
+            domain: string;
+            env?: {
+                [key: string]: string;
+            };
+            memory?: components["schemas"]["MemorySpec"] | null;
+            services?: string[];
+            /** Format: int64 */
+            sleep_after_secs?: number | null;
+            /** Format: int64 */
+            ttl_secs?: number | null;
         };
         Project: {
             /** Format: int32 */
@@ -1662,6 +3097,37 @@ export interface components {
             id: string;
             name: string;
             slug: string;
+            /** Format: int64 */
+            spec_revision?: number | null;
+        };
+        ProjectMetaSpec: {
+            name: string;
+            node?: string | null;
+            server?: string | null;
+        };
+        ProjectSecretMeta: {
+            created_by?: string | null;
+            needs_restart?: boolean;
+            path: string;
+            referenced_by?: string[];
+            updated_at: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description Canonical `rig.toml` v2 project topology specification. */
+        ProjectSpec: {
+            databases?: {
+                [key: string]: components["schemas"]["DatabaseSpec"];
+            };
+            defaults?: components["schemas"]["DefaultsSpec"] | null;
+            previews?: components["schemas"]["PreviewsSpec"] | null;
+            project: components["schemas"]["ProjectMetaSpec"];
+            services?: {
+                [key: string]: components["schemas"]["ServiceSpec"];
+            };
+            sync?: components["schemas"]["SyncSpec"] | null;
+            /** Format: int32 */
+            version?: number;
         };
         PublicBranding: {
             accent_color: string;
@@ -1669,6 +3135,12 @@ export interface components {
             env_label?: string | null;
             logo_url?: string | null;
             org_name: string;
+        };
+        PutSecretRequest: {
+            /** @description Base64-encoded X25519 + XChaCha20-Poly1305 sealed box encrypted to `/api/v1/meta.sealed_box_public_key`. */
+            sealed_box?: string | null;
+            /** @description Plaintext secret value (when sealed transport is not used). */
+            value?: string | null;
         };
         /** @description Shown once; only hashes are kept. */
         RecoveryCodes: {
@@ -1678,11 +3150,140 @@ export interface components {
             key: string;
             value: string;
         };
+        RevealedSecret: {
+            path: string;
+            value: string;
+            /** Format: int64 */
+            version: number;
+        };
         /**
          * @description Organization role. Ordered: a higher role includes every lower one.
          * @enum {string}
          */
         Role: "viewer" | "developer" | "admin" | "owner";
+        RuntimeDriftItem: {
+            actual: string;
+            expected: string;
+            /** @description `"container_missing"`, `"container_stopped"`, `"port_mismatch"`, `"static_missing"`, `"secrets_rotated"`. */
+            kind: string;
+            service: string;
+        };
+        /** @description Validated allowlist of portable container runtime options (`[services.<x>.runtime]`). */
+        RuntimeOptionsSpec: {
+            cap_add?: string[];
+            init?: boolean | null;
+            read_only?: boolean | null;
+            /** Format: int64 */
+            shm_size_bytes?: number | null;
+            stop_signal?: string | null;
+            /** Format: int32 */
+            stop_timeout_secs?: number | null;
+            tmpfs?: string[];
+            ulimits?: {
+                [key: string]: string;
+            };
+            user?: string | null;
+        };
+        /** @description One event pushed on `GET /api/v1/events` (SSE). */
+        ServerEvent: {
+            app_id?: string | null;
+            at: string;
+            deployment_id?: string | null;
+            detail?: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @description e.g. `deploy.started`, `deploy.finished`, `deploy.failed`, `app.crashed`, `app.down`, `alert.fired`. */
+            kind: string;
+            status?: string | null;
+            title: string;
+        };
+        /** @description Version, mode, and feature capability negotiation returned by `GET /api/v1/meta`. */
+        ServerMeta: {
+            access?: components["schemas"]["Access"] | null;
+            /** Format: int32 */
+            api_version: number;
+            /** @description OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers. */
+            arch?: string | null;
+            /** @description Feature flags supported by this server build. */
+            capabilities?: string[];
+            mode?: components["schemas"]["ServerMode"] | null;
+            /** @description Base64-encoded 32-byte X25519 public key for sealing vault secrets in transit. */
+            sealed_box_public_key?: string | null;
+            server_version: string;
+        };
+        /** @enum {string} */
+        ServerMode: "full" | "headless";
+        /**
+         * @description Whether a service runs a long-lived container or is served statically by Caddy.
+         * @enum {string}
+         */
+        ServiceKind: "server" | "static";
+        ServiceSourceSpec: {
+            /** @enum {string} */
+            kind: "local";
+            path: string;
+        } | {
+            branch?: string | null;
+            /** @enum {string} */
+            kind: "git";
+            url: string;
+        } | {
+            image: string;
+            /** @enum {string} */
+            kind: "image";
+        };
+        ServiceSpec: {
+            build?: string | null;
+            build_env?: {
+                [key: string]: string;
+            };
+            build_type?: components["schemas"]["BuildType"] | null;
+            /** @description `"auto"`, `"local"`, or `"remote"`. */
+            build_where?: string | null;
+            compose_path?: string | null;
+            compose_service?: string | null;
+            /**
+             * Format: double
+             * @description CPU cores (e.g. `0.5` = 500 millicores).
+             */
+            cpu?: number | null;
+            dockerfile?: string | null;
+            domains?: string[];
+            env?: {
+                [key: string]: string;
+            };
+            framework?: string | null;
+            /** @description Reuse another service's image (e.g. worker sharing `api`'s built image). */
+            from?: string | null;
+            health?: components["schemas"]["HealthSpec"] | null;
+            kind?: components["schemas"]["ServiceKind"] | null;
+            memory?: components["schemas"]["MemorySpec"] | null;
+            /** Format: int32 */
+            port?: number | null;
+            release?: string | null;
+            runtime?: components["schemas"]["RuntimeOptionsSpec"] | null;
+            /**
+             * Format: int64
+             * @description Idle timeout in seconds before scale-to-zero stops the container.
+             *     `None` inherits default; `Some(0)` explicitly disables sleeping (`"off"`).
+             */
+            sleep_after_secs?: number | null;
+            source?: components["schemas"]["ServiceSourceSpec"] | null;
+            start?: string | null;
+            static_site?: components["schemas"]["StaticSiteSpec"] | null;
+            volumes?: string[];
+        };
+        /** @description An active browser session for the signed-in user. */
+        SessionInfo: {
+            created_at: string;
+            current: boolean;
+            expires_at: string;
+            /** @description Short identifier (prefix of the hashed session token) for revoking a specific session. */
+            id: string;
+            ip?: string | null;
+            last_active_at?: string | null;
+            user_agent?: string | null;
+        };
         SetEnvVarRequest: {
             is_secret: boolean;
             key: string;
@@ -1702,11 +3303,173 @@ export interface components {
             setup_complete: boolean;
             version?: string | null;
         };
+        /** @description Options for exporting a full portable server snapshot archive. */
+        SnapshotExportRequest: {
+            /** @description Include alert webhook channels and their decrypted URLs/secrets (default true). */
+            include_alerts?: boolean;
+            /** @description Include live SQL/archive dumps for managed databases (default true). */
+            include_database_dumps?: boolean;
+            /** @description Include the organization's GitHub App private key & secrets (default false). */
+            include_github?: boolean;
+            /** @description Optional passphrase to encrypt the snapshot archive with Argon2id + XChaCha20-Poly1305. */
+            passphrase?: string | null;
+        };
         /**
          * @description Where an app's image comes from.
          * @enum {string}
          */
-        SourceKind: "image" | "git";
+        SourceKind: "image" | "git" | "local";
+        SpecApplyRequest: {
+            acknowledge_warnings?: boolean;
+            /** Format: int64 */
+            expected_head: number;
+            plan_id: string;
+        };
+        SpecApplyResult: {
+            deployment_ids?: string[];
+            failed_phase?: string | null;
+            message?: string | null;
+            plan_id: string;
+            /** Format: int64 */
+            revision?: number | null;
+            spec_hash?: string | null;
+            /** @description `"applied"`, `"pending_approval"`, or `"failed"`. */
+            status: string;
+        };
+        SpecChange: {
+            new?: unknown;
+            old?: unknown;
+            /** @description `"add"`, `"change"`, or `"remove"`. */
+            op: string;
+            path: string;
+        };
+        /** @description Structured conflict payload shared by CLI `--json`, Desktop, web, and MCP. */
+        SpecConflict: {
+            auto_merged?: components["schemas"]["AutoMergedField"][];
+            /** Format: int64 */
+            base_revision: number;
+            choices?: string[];
+            conflicts?: components["schemas"]["FieldConflict"][];
+            /** Format: int64 */
+            head_revision: number;
+            kind: string;
+            local_hash: string;
+            project: string;
+        };
+        SpecHead: {
+            hash: string;
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+            service_hashes?: {
+                [key: string]: string;
+            };
+            source_text?: string | null;
+            spec: components["schemas"]["ProjectSpec"];
+        };
+        SpecMergeRequest: {
+            /** Format: int64 */
+            base_revision: number;
+            /** @description Per-field choices (`"local"` | `"remote"`) when `strategy == "per_field"`. */
+            fields?: {
+                [key: string]: string;
+            } | null;
+            /** @description Optional explicit edited field values. */
+            overrides?: {
+                [key: string]: unknown;
+            } | null;
+            spec?: components["schemas"]["ProjectSpec"] | null;
+            /** @description `"keep_local"`, `"take_remote"`, or `"per_field"`. */
+            strategy?: string | null;
+            toml?: string | null;
+        };
+        SpecMergeResponse: {
+            auto_merged?: components["schemas"]["AutoMergedField"][];
+            conflict?: components["schemas"]["SpecConflict"] | null;
+            /** Format: int64 */
+            head_revision: number;
+            merged_spec?: components["schemas"]["ProjectSpec"] | null;
+            /** @description `"merged"` or `"conflict"`. */
+            status: string;
+        };
+        SpecPatchOp: {
+            path: string;
+            /** @description `None` removes the field. */
+            value?: unknown;
+        };
+        SpecPlan: {
+            /** @description `"not_required"`, `"pending"`, `"approved"`, or `"rejected"`. */
+            approval_status: string;
+            /** Format: int64 */
+            base_revision: number;
+            budget: components["schemas"]["BudgetReport"];
+            changes?: components["schemas"]["SpecChange"][];
+            created_at: string;
+            created_by?: string | null;
+            destructive_ops?: string[];
+            errors?: string[];
+            expires_at: string;
+            /** Format: int64 */
+            head_revision: number;
+            id: string;
+            origin: string;
+            project_id: string;
+            rebuild_services?: string[];
+            rendered_diff: string;
+            requires_approval: boolean;
+            spec: components["schemas"]["ProjectSpec"];
+            spec_hash: string;
+            /** Format: int64 */
+            target_revision: number;
+            validation_issues?: components["schemas"]["PlanValidationIssue"][];
+            warnings?: string[];
+        };
+        SpecPlanRequest: {
+            /** Format: int64 */
+            base_revision?: number | null;
+            /** @description Optional list of service names whose source tree changed locally (for plan summary). */
+            changed_sources?: string[];
+            origin?: string | null;
+            patch?: components["schemas"]["SpecPatchOp"][] | null;
+            spec?: components["schemas"]["ProjectSpec"] | null;
+            toml?: string | null;
+        };
+        SpecRevisionDetail: {
+            source_text?: string | null;
+            spec: components["schemas"]["ProjectSpec"];
+            summary: components["schemas"]["SpecRevisionSummary"];
+        };
+        SpecRevisionSummary: {
+            author_id?: string | null;
+            created_at: string;
+            hash: string;
+            id: string;
+            /** @description `cli`, `desktop`, `web`, `mcp`, `adopt`, `api`, or `migration`. */
+            origin: string;
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+            summary: string;
+        };
+        StaticRedirect: {
+            from: string;
+            /** Format: int32 */
+            status?: number;
+            to: string;
+        };
+        StaticSiteSpec: {
+            headers?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            output: string;
+            redirects?: components["schemas"]["StaticRedirect"][];
+            spa?: boolean;
+        };
+        SyncSpec: {
+            annotate?: boolean;
+        };
         SystemInfo: {
             /** Format: int32 */
             apps_running: number;
@@ -1742,6 +3505,8 @@ export interface components {
          * @enum {string}
          */
         TlsMode: "auto" | "internal" | "off" | "tailscale";
+        /** @enum {string} */
+        TokenKind: "api" | "device";
         TotpCode: {
             code: string;
         };
@@ -1778,17 +3543,34 @@ export interface components {
         UpdateAppRequest: {
             /** @description Git apps only: deploy on every push to the branch. */
             auto_deploy?: boolean | null;
+            build_cmd?: string | null;
+            build_env?: {
+                [key: string]: string;
+            } | null;
+            build_type?: components["schemas"]["BuildType"] | null;
+            compose_path?: string | null;
+            /** @description Empty string clears the pinned ingress service (back to auto-detect). */
+            compose_service?: string | null;
             /**
              * Format: int32
              * @description 0 removes the limit.
              */
             cpu_millis?: number | null;
             dockerfile_path?: string | null;
+            framework?: string | null;
+            from_service?: string | null;
             git_branch?: string | null;
             git_url?: string | null;
+            /** Format: int32 */
+            health_grace_secs?: number | null;
             /** @description An empty string switches back to the TCP check. */
             health_path?: string | null;
             image?: string | null;
+            /**
+             * Format: int32
+             * @description 0 removes the high threshold.
+             */
+            memory_high_mb?: number | null;
             /**
              * Format: int32
              * @description 0 removes the limit.
@@ -1797,6 +3579,21 @@ export interface components {
             name?: string | null;
             /** Format: int32 */
             port?: number | null;
+            release_cmd?: string | null;
+            runtime?: components["schemas"]["RuntimeOptionsSpec"] | null;
+            service_kind?: components["schemas"]["ServiceKind"] | null;
+            /**
+             * Format: int64
+             * @description 0 turns scale-to-zero off.
+             */
+            sleep_after_secs?: number | null;
+            start_cmd?: string | null;
+            static_site?: components["schemas"]["StaticSiteSpec"] | null;
+            /**
+             * @description Optional replacement list of persistent mount paths inside the container.
+             *     Existing volumes at retained mount paths keep their data across deploys.
+             */
+            volumes?: string[] | null;
         };
         UpdateMemberRequest: {
             role: components["schemas"]["Role"];
@@ -1876,6 +3673,14 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1903,6 +3708,14 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     update_profile: {
@@ -1926,7 +3739,77 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2060,6 +3943,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     totp_setup: {
@@ -2084,6 +3975,135 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_adoptable_containers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredContainer"][];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    execute_adopt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptExecuteRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptExecuteResult"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_adopt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptPreview"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2309,6 +4329,44 @@ export interface operations {
             };
         };
     };
+    resolve_app: {
+        parameters: {
+            query: {
+                /** @description App id, name, slug, or `project/app`. */
+                ref: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["App"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_app: {
         parameters: {
             query?: never;
@@ -2414,6 +4472,103 @@ export interface operations {
             };
         };
     };
+    get_compose_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeFileView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_compose_services: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeServiceStatus"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compose_service_action: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                service: string;
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeServiceStatus"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     deploy_app: {
         parameters: {
             query?: never;
@@ -2449,11 +4604,171 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deploy_binary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BinaryDeployRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deploy_local_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalImageDeployRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deploy_local_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSourceDeployRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     list_deployments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Maximum number of deployments to return (1–200, default 50). */
+                limit?: number;
+                /** @description Return only deployments created before this deployment id. */
+                before?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -2656,6 +4971,47 @@ export interface operations {
             };
         };
     };
+    set_env_bulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkSetEnvRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvVar"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     delete_env: {
         parameters: {
             query?: never;
@@ -2716,7 +5072,20 @@ export interface operations {
     };
     app_logs: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Number of trailing lines to replay (1–10000, default 200). */
+                tail?: number;
+                /** @description Keep streaming live lines after the initial replay (default true). */
+                follow?: boolean;
+                /** @description Only return lines since this time (RFC 3339, Unix seconds, or relative like `10m`, `2h`, `30s`, `1d`). */
+                since?: string;
+                /** @description Request original container timestamps on each line. */
+                timestamps?: boolean;
+                /** @description Case-insensitive substring filter applied to each log line. */
+                grep?: string;
+                /** @description For Docker Compose apps: stream logs for one service name, or `"all"` for multiplexed stack logs. */
+                service?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -2742,6 +5111,14 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2783,6 +5160,186 @@ export interface operations {
             };
         };
     };
+    list_app_previews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewInfo"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_app_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePreviewRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_app_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restart_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     stop_app: {
         parameters: {
             query?: never;
@@ -2811,6 +5368,35 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    wake_app_endpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3482,11 +6068,50 @@ export interface operations {
             };
         };
     };
+    cancel_deployment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     deployment_logs: {
         parameters: {
             query?: {
                 /** @description Send only lines after this sequence number. */
                 after?: number;
+                /** @description When `after` is omitted, replay only the last `tail` lines (1–10000). */
+                tail?: number;
             };
             header?: never;
             path: {
@@ -3550,6 +6175,192 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    detect_manifests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectFilesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectReport"];
+                };
+            };
+        };
+    };
+    list_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiToken"][];
+                };
+            };
+        };
+    };
+    exchange_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangePairingRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairedDevice"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    device_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceLoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairedDevice"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_pairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePairingRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3754,6 +6565,52 @@ export interface operations {
             };
         };
     };
+    clone_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubCloneToken"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     app_hook: {
         parameters: {
             query?: never;
@@ -3846,6 +6703,37 @@ export interface operations {
             };
         };
     };
+    tls_ask: {
+        parameters: {
+            query: {
+                domain: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_media: {
         parameters: {
             query?: never;
@@ -3912,6 +6800,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberWithPassword"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             409: {
@@ -4041,6 +6937,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    server_meta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerMeta"];
                 };
             };
         };
@@ -4308,6 +7223,453 @@ export interface operations {
             };
         };
     };
+    get_project_drift: {
+        parameters: {
+            query?: {
+                base_revision?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftReport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_secrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSecretMeta"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reveal_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedSecret"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSecretRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSecretMeta"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecHead"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    apply_project_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecApplyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecApplyResult"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    merge_project_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecMergeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecMergeResponse"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_project_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecPlanRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecPlan"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecConflict"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_spec_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecPlan"][];
+                };
+            };
+        };
+    };
+    approve_spec_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reject_spec_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_spec_revisions: {
+        parameters: {
+            query?: {
+                since?: number;
+                hash?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecRevisionSummary"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_spec_revision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                rev: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecRevisionDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     setup_status: {
         parameters: {
             query?: never;
@@ -4393,6 +7755,25 @@ export interface operations {
             };
         };
     };
+    system_budget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetReport"];
+                };
+            };
+        };
+    };
     set_dashboard_access: {
         parameters: {
             query?: never;
@@ -4455,6 +7836,56 @@ export interface operations {
             };
         };
     };
+    get_mcp_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpPolicySetting"];
+                };
+            };
+        };
+    };
+    set_mcp_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpPolicySetting"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpPolicySetting"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     host_metrics: {
         parameters: {
             query?: {
@@ -4492,6 +7923,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetworkInfo"];
+                };
+            };
+        };
+    };
+    export_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotExportRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -4536,6 +7998,41 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedApiToken"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_current_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiToken"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4563,7 +8060,46 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_blobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckBlobsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckBlobsResponse"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

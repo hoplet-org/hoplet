@@ -30,6 +30,7 @@ import { Route as AppAppsAppIdDeploymentsRouteImport } from './routes/_app/apps/
 import { Route as AppAppsAppIdDomainsRouteImport } from './routes/_app/apps/$appId/domains'
 import { Route as AppAppsAppIdEnvironmentRouteImport } from './routes/_app/apps/$appId/environment'
 import { Route as AppAppsAppIdLogsRouteImport } from './routes/_app/apps/$appId/logs'
+import { Route as AppAppsAppIdPreviewsRouteImport } from './routes/_app/apps/$appId/previews'
 import { Route as AppAppsAppIdSettingsRouteImport } from './routes/_app/apps/$appId/settings'
 import { Route as AppAppsAppIdTerminalRouteImport } from './routes/_app/apps/$appId/terminal'
 import { Route as AppSettingsGithubIndexRouteImport } from './routes/_app/settings/github/index'
@@ -139,6 +140,11 @@ const AppAppsAppIdLogsRoute = AppAppsAppIdLogsRouteImport.update({
   path: '/logs',
   getParentRoute: () => AppAppsAppIdRoute,
 } as any)
+const AppAppsAppIdPreviewsRoute = AppAppsAppIdPreviewsRouteImport.update({
+  id: '/previews',
+  path: '/previews',
+  getParentRoute: () => AppAppsAppIdRoute,
+} as any)
 const AppAppsAppIdSettingsRoute = AppAppsAppIdSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -181,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/apps/$appId/domains': typeof AppAppsAppIdDomainsRoute
   '/apps/$appId/environment': typeof AppAppsAppIdEnvironmentRoute
   '/apps/$appId/logs': typeof AppAppsAppIdLogsRoute
+  '/apps/$appId/previews': typeof AppAppsAppIdPreviewsRoute
   '/apps/$appId/settings': typeof AppAppsAppIdSettingsRoute
   '/apps/$appId/terminal': typeof AppAppsAppIdTerminalRoute
   '/settings/github/callback': typeof AppSettingsGithubCallbackRoute
@@ -206,6 +213,7 @@ export interface FileRoutesByTo {
   '/apps/$appId/domains': typeof AppAppsAppIdDomainsRoute
   '/apps/$appId/environment': typeof AppAppsAppIdEnvironmentRoute
   '/apps/$appId/logs': typeof AppAppsAppIdLogsRoute
+  '/apps/$appId/previews': typeof AppAppsAppIdPreviewsRoute
   '/apps/$appId/settings': typeof AppAppsAppIdSettingsRoute
   '/apps/$appId/terminal': typeof AppAppsAppIdTerminalRoute
   '/settings/github/callback': typeof AppSettingsGithubCallbackRoute
@@ -234,6 +242,7 @@ export interface FileRoutesById {
   '/_app/apps/$appId/domains': typeof AppAppsAppIdDomainsRoute
   '/_app/apps/$appId/environment': typeof AppAppsAppIdEnvironmentRoute
   '/_app/apps/$appId/logs': typeof AppAppsAppIdLogsRoute
+  '/_app/apps/$appId/previews': typeof AppAppsAppIdPreviewsRoute
   '/_app/apps/$appId/settings': typeof AppAppsAppIdSettingsRoute
   '/_app/apps/$appId/terminal': typeof AppAppsAppIdTerminalRoute
   '/_app/settings/github/callback': typeof AppSettingsGithubCallbackRoute
@@ -262,6 +271,7 @@ export interface FileRouteTypes {
     | '/apps/$appId/domains'
     | '/apps/$appId/environment'
     | '/apps/$appId/logs'
+    | '/apps/$appId/previews'
     | '/apps/$appId/settings'
     | '/apps/$appId/terminal'
     | '/settings/github/callback'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/apps/$appId/domains'
     | '/apps/$appId/environment'
     | '/apps/$appId/logs'
+    | '/apps/$appId/previews'
     | '/apps/$appId/settings'
     | '/apps/$appId/terminal'
     | '/settings/github/callback'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/_app/apps/$appId/domains'
     | '/_app/apps/$appId/environment'
     | '/_app/apps/$appId/logs'
+    | '/_app/apps/$appId/previews'
     | '/_app/apps/$appId/settings'
     | '/_app/apps/$appId/terminal'
     | '/_app/settings/github/callback'
@@ -476,6 +488,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAppsAppIdLogsRouteImport
       parentRoute: typeof AppAppsAppIdRoute
     }
+    '/_app/apps/$appId/previews': {
+      id: '/_app/apps/$appId/previews'
+      path: '/previews'
+      fullPath: '/apps/$appId/previews'
+      preLoaderRoute: typeof AppAppsAppIdPreviewsRouteImport
+      parentRoute: typeof AppAppsAppIdRoute
+    }
     '/_app/apps/$appId/settings': {
       id: '/_app/apps/$appId/settings'
       path: '/settings'
@@ -512,6 +531,7 @@ interface AppAppsAppIdRouteChildren {
   AppAppsAppIdDomainsRoute: typeof AppAppsAppIdDomainsRoute
   AppAppsAppIdEnvironmentRoute: typeof AppAppsAppIdEnvironmentRoute
   AppAppsAppIdLogsRoute: typeof AppAppsAppIdLogsRoute
+  AppAppsAppIdPreviewsRoute: typeof AppAppsAppIdPreviewsRoute
   AppAppsAppIdSettingsRoute: typeof AppAppsAppIdSettingsRoute
   AppAppsAppIdTerminalRoute: typeof AppAppsAppIdTerminalRoute
   AppAppsAppIdIndexRoute: typeof AppAppsAppIdIndexRoute
@@ -522,6 +542,7 @@ const AppAppsAppIdRouteChildren: AppAppsAppIdRouteChildren = {
   AppAppsAppIdDomainsRoute: AppAppsAppIdDomainsRoute,
   AppAppsAppIdEnvironmentRoute: AppAppsAppIdEnvironmentRoute,
   AppAppsAppIdLogsRoute: AppAppsAppIdLogsRoute,
+  AppAppsAppIdPreviewsRoute: AppAppsAppIdPreviewsRoute,
   AppAppsAppIdSettingsRoute: AppAppsAppIdSettingsRoute,
   AppAppsAppIdTerminalRoute: AppAppsAppIdTerminalRoute,
   AppAppsAppIdIndexRoute: AppAppsAppIdIndexRoute,

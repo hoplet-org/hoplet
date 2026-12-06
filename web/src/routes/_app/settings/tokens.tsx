@@ -75,7 +75,6 @@ function TokensPage() {
       title="Access tokens"
       description="Personal tokens for the CLI, MCP clients, and automation."
       actions={tokens.data?.length ? newButton : undefined}
-      className="max-w-4xl"
     >
       {tokens.isPending ? (
         <Panel>
@@ -118,8 +117,10 @@ function TokensPage() {
                         {t.role}
                       </Badge>
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground sm:table-cell">{timeAgo(t.last_used_at)}</TableCell>
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+                      {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}
+                    </TableCell>
+                    <TableCell className="hidden tabular-nums md:table-cell">
                       {expired ? (
                         <Badge variant="solid" color="amber" size="compact">
                           Expired
@@ -238,7 +239,9 @@ function CreateTokenDialog({
 }
 
 function SecretDialog({ created, onClose }: { created: Schemas['CreatedApiToken'] | null; onClose: () => void }) {
-  const cliCmd = `rig login --url ${window.location.origin} --token <token>`
+  const secret = created?.secret ?? ''
+  const cliCmd = `rig login ${window.location.origin}`
+  const envCmd = `export RIG_URL=${window.location.origin} RIG_TOKEN=${secret || '<token>'}`
   return (
     <Dialog open={created !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="lg">
@@ -248,9 +251,13 @@ function SecretDialog({ created, onClose }: { created: Schemas['CreatedApiToken'
             Shown once for “{created?.token.name}”. Rig stores only its hash.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
-          <InputCopy label="Token secret" value={created?.secret ?? ''} />
-          <InputCopy label="CLI sign-in command" value={cliCmd} size="compact" />
+        <div className="min-w-0 space-y-4">
+          <InputCopy label="Token secret" value={secret} variant="button" />
+          <InputCopy label="CLI sign-in (prompts without echoing secret)" value={cliCmd} variant="button" />
+          <InputCopy label="Environment variables (CI / scripts)" value={envCmd} variant="button" />
+          <p className="text-[12px] text-muted-foreground">
+            Avoid passing <code className="font-mono">--token</code> on the command line so the secret stays out of shell history.
+          </p>
         </div>
         <DialogFooter>
           <Button onClick={onClose}>I have copied it</Button>

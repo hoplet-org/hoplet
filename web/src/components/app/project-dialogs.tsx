@@ -67,7 +67,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Field>
             <Field>
               <FieldLabel htmlFor="project-description">Description (optional)</FieldLabel>
-              <Input id="project-description" name="description" maxLength={200} autoComplete="off" />
+              <Input id="project-description" name="description" maxLength={500} autoComplete="off" />
             </Field>
           </FieldGroup>
           <DialogFooter>
@@ -138,7 +138,7 @@ export function EditProjectDialog({ project, onClose }: { project: Project | nul
               <Input
                 id="edit-project-description"
                 name="description"
-                maxLength={200}
+                maxLength={500}
                 defaultValue={project?.description}
                 autoComplete="off"
               />
@@ -232,8 +232,9 @@ function DeleteProjectBody({
   const apps = project.app_count
   const dbs = databases.length
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-  const destroysData = dbs > 0 && fate === 'delete'
-  const ready = !remove.isPending && (destroysData ? typed.trim() === project.name : fate === 'delete' || dbs === 0 || target !== '')
+  const requiresNameConfirm = apps > 0 || (dbs > 0 && fate === 'delete')
+  const moveReady = dbs === 0 || fate === 'delete' || target !== ''
+  const ready = !remove.isPending && moveReady && (!requiresNameConfirm || typed.trim() === project.name)
   const targetName = others.find((p) => p.id === target)?.name
 
   return (
@@ -287,23 +288,23 @@ function DeleteProjectBody({
             title="Delete them too"
             hint="All data and backups are destroyed."
             danger
-          >
-            {fate === 'delete' ? (
-              <Field className="mt-2">
-                <FieldLabel htmlFor="confirm-project-name" className="text-[12.5px] font-normal text-muted-foreground">
-                  Type <span className="font-medium text-foreground">{project.name}</span> to confirm
-                </FieldLabel>
-                <Input
-                  id="confirm-project-name"
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </Field>
-            ) : null}
-          </FateOption>
+          />
         </fieldset>
+      ) : null}
+
+      {requiresNameConfirm ? (
+        <Field>
+          <FieldLabel htmlFor="confirm-project-name" className="text-[12.5px] font-normal text-muted-foreground">
+            Type <span className="font-medium text-foreground">{project.name}</span> to confirm
+          </FieldLabel>
+          <Input
+            id="confirm-project-name"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
       ) : null}
 
       <AlertDialogFooter>

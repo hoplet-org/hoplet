@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { Eye, EyeOff } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, setCsrfToken, unwrap } from '@/api/client'
 import { setupStatusQuery } from '@/api/queries'
 import { AuthLayout } from '@/components/app/auth-layout'
+import { CopyButton } from '@/components/app/copy-button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Button } from '@/components/ui/button'
@@ -19,11 +20,13 @@ export const Route = createFileRoute('/setup')({
   component: SetupPage,
 })
 
+const SETUP_TOKEN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig setup-token'
+
 function SetupPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { data: status } = useQuery(setupStatusQuery)
   const [error, setError] = useState('')
+  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
 
   useSyncBranding(null)
@@ -74,8 +77,7 @@ function SetupPage() {
       mode="setup"
       eyebrow="Initial setup"
       title="Create owner account"
-      description="Enter the one-time setup token from your server console and name your organization."
-      version={status?.version ?? undefined}
+      description="Paste the one-time setup token from the installer output and name your organization."
     >
       <form onSubmit={submit}>
         <FieldGroup>
@@ -91,7 +93,13 @@ function SetupPage() {
               placeholder="Paste token from server console"
               className="font-mono"
             />
-            <FieldDescription>Valid for 30 minutes. Run `rig-server setup-token` for a fresh one.</FieldDescription>
+            <FieldDescription className="flex flex-wrap items-center gap-1">
+              <span>Valid 30m. New token on host:</span>
+              <span className="inline-flex max-w-full items-center gap-0.5 rounded border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-1.5 font-mono text-[11px] text-foreground">
+                <span className="truncate">{SETUP_TOKEN_CMD}</span>
+                <CopyButton value={SETUP_TOKEN_CMD} label="Copy setup-token command" />
+              </span>
+            </FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="org_name">Organization name</FieldLabel>
@@ -100,22 +108,33 @@ function SetupPage() {
               name="org_name"
               required
               maxLength={80}
-              placeholder="Acme Cloud"
+              placeholder="Northstar Labs"
               autoComplete="organization"
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="name">Your name</FieldLabel>
-              <Input id="name" name="name" required maxLength={80} placeholder="Ada Lovelace" autoComplete="name" />
+              <Input id="name" name="name" required maxLength={80} placeholder="Jordan Patel" autoComplete="name" />
             </Field>
             <Field>
               <FieldLabel htmlFor="email">Email</FieldLabel>
-              <Input id="email" name="email" type="email" required placeholder="ada@acme.dev" autoComplete="username" />
+              <Input id="email" name="email" type="email" required placeholder="jordan@example.com" autoComplete="username" />
             </Field>
           </div>
           <Field>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <span
+                className={
+                  password.length >= 10
+                    ? 'font-mono text-[11px] text-ok tabular-nums'
+                    : 'font-mono text-[11px] text-muted-foreground tabular-nums'
+                }
+              >
+                {password.length}/10+ chars
+              </span>
+            </div>
             <div className="relative">
               <Input
                 id="password"
@@ -123,6 +142,8 @@ function SetupPage() {
                 type={showPassword ? 'text' : 'password'}
                 required
                 minLength={10}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 10 characters"
                 autoComplete="new-password"
                 className="pr-10"
@@ -136,7 +157,6 @@ function SetupPage() {
                 {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </div>
-            <FieldDescription>At least 10 characters.</FieldDescription>
           </Field>
           {error ? (
             <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[13px] text-fail">

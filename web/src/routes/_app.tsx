@@ -16,7 +16,7 @@ import {
   BreadcrumbPage,
 } from '@rig/ui/breadcrumb'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { PasswordInput } from '@rig/ui/password-input'
 import {
   SIDEBAR_COOKIE_NAME,
   SidebarInset,
@@ -176,10 +176,9 @@ function ForcePasswordChange({ me }: { me: Schemas['Me'] }) {
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="fpw-current">Temporary password</FieldLabel>
-            <Input
+            <PasswordInput
               id="fpw-current"
               name="current"
-              type="password"
               required
               autoFocus
               autoComplete="current-password"
@@ -187,10 +186,9 @@ function ForcePasswordChange({ me }: { me: Schemas['Me'] }) {
           </Field>
           <Field>
             <FieldLabel htmlFor="fpw-new">New password</FieldLabel>
-            <Input
+            <PasswordInput
               id="fpw-new"
               name="new"
-              type="password"
               required
               minLength={10}
               autoComplete="new-password"
@@ -199,10 +197,9 @@ function ForcePasswordChange({ me }: { me: Schemas['Me'] }) {
           </Field>
           <Field data-invalid={mismatch || undefined}>
             <FieldLabel htmlFor="fpw-confirm">Repeat new password</FieldLabel>
-            <Input
+            <PasswordInput
               id="fpw-confirm"
               name="confirm"
-              type="password"
               required
               autoComplete="new-password"
               aria-invalid={mismatch || undefined}

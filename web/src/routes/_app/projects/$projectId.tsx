@@ -19,15 +19,32 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Schemas } from '@/api/client'
-import { appsQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
+import {
+  appsQuery,
+  databasesQuery,
+  meQuery,
+  projectPlansQuery,
+  projectSpecQuery,
+  projectsQuery,
+} from '@/api/queries'
 import { BackupsSheet } from '@/components/app/backups-sheet'
 import { CopyButton } from '@/components/app/copy-button'
 import { NewAppDialog } from '@/components/app/new-app-dialog'
 import { NewDatabaseDialog } from '@/components/app/new-database-dialog'
+import {
+  PROJECT_TAB_ICONS,
+  ProjectApprovalsTab,
+  ProjectDriftTab,
+  ProjectRevisionsTab,
+  ProjectSecretsTab,
+  ProjectTomlTab,
+} from '@/components/app/project-config-panels'
 import { Page, Panel } from '@rig/ui/app/page'
 import { DeleteProjectDialog, EditProjectDialog } from '@/components/app/project-dialogs'
 import { EngineMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
+import { Badge } from '@rig/ui/badge'
+import { Tabs, TabsItem } from '@rig/ui/tabs'
 import {
   DropdownContent,
   DropdownMenu,
@@ -97,9 +114,18 @@ function ProjectPage() {
   const [editing, setEditing] = useState(false)
   const [connectingDb, setConnectingDb] = useState<Db | null>(null)
   const [backingUpDb, setBackingUpDb] = useState<Db | null>(null)
+  const [sectionTab, setSectionTab] = useState<
+    'services' | 'toml' | 'revisions' | 'secrets' | 'approvals' | 'drift'
+  >('services')
+  const specHead = useQuery(projectSpecQuery(projectId))
+  const specPlans = useQuery(projectPlansQuery(projectId))
+  const pendingPlansCount = (specPlans.data ?? []).filter((p) => p.approval_status === 'pending').length
 
   const project = projects.data?.find((p) => p.id === projectId) ?? null
-  const projectApps = useMemo(() => (apps.data ?? []).filter((a) => a.project_id === projectId), [apps.data, projectId])
+  const projectApps = useMemo(
+    () => (apps.data ?? []).filter((a) => a.project_id === projectId && !a.parent_app_id),
+    [apps.data, projectId],
+  )
   const projectDbs = useMemo(
     () => (databases.data ?? []).filter((d) => d.project_id === projectId),
     [databases.data, projectId],
@@ -149,10 +175,36 @@ function ProjectPage() {
   const error = apps.error ?? databases.error
   const empty = !pending && !error && projectApps.length === 0 && projectDbs.length === 0
 
+  const projectTabs = [
+    { id: 'services' as const, label: 'Services', icon: LayoutGrid },
+    { id: 'toml' as const, label: 'rig.toml', icon: PROJECT_TAB_ICONS.toml },
+    { id: 'revisions' as const, label: 'Revisions', icon: PROJECT_TAB_ICONS.revisions },
+    { id: 'secrets' as const, label: 'Secrets', icon: PROJECT_TAB_ICONS.secrets },
+    {
+      id: 'approvals' as const,
+      label: `Approvals${pendingPlansCount > 0 ? ` (${pendingPlansCount})` : ''}`,
+      icon: PROJECT_TAB_ICONS.approvals,
+    },
+    { id: 'drift' as const, label: 'Drift', icon: PROJECT_TAB_ICONS.drift },
+  ]
+  const tabIdx = Math.max(
+    0,
+    projectTabs.findIndex((t) => t.id === sectionTab),
+  )
+
   return (
     <Page
       title={project.name}
-      description={project.description || undefined}
+      description={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {project.description ? <span>{project.description}</span> : null}
+          {specHead.data ? (
+            <Badge variant="dot" color="emerald" size="compact">
+              rig.toml · rev {specHead.data.revision}
+            </Badge>
+          ) : null}
+        </span>
+      }
       actions={
         <div className="flex items-center gap-1.5">
           <Tooltip content={isProjectPinned(project.id) ? 'Unpin from sidebar' : 'Pin to sidebar'}>
@@ -193,7 +245,33 @@ function ProjectPage() {
         </div>
       }
     >
-      {pending ? (
+      <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+        <Tabs
+          selectedIndex={tabIdx}
+          onSelect={(i) => {
+            const next = projectTabs[i]
+            if (next) setSectionTab(next.id)
+          }}
+          aria-label="Project sections"
+          className="w-fit border border-border/80 bg-card/70"
+        >
+          {projectTabs.map((t, i) => (
+            <TabsItem key={t.id} index={i} label={t.label} icon={t.icon} />
+          ))}
+        </Tabs>
+      </div>
+
+      {sectionTab === 'toml' ? (
+        <ProjectTomlTab projectId={project.id} projectSlug={project.slug} />
+      ) : sectionTab === 'revisions' ? (
+        <ProjectRevisionsTab projectId={project.id} canEdit={canEdit} />
+      ) : sectionTab === 'secrets' ? (
+        <ProjectSecretsTab projectId={project.id} canEdit={canEdit} canReveal={canDelete} />
+      ) : sectionTab === 'approvals' ? (
+        <ProjectApprovalsTab projectId={project.id} canApprove={canEdit} />
+      ) : sectionTab === 'drift' ? (
+        <ProjectDriftTab projectId={project.id} />
+      ) : pending ? (
         <Panel flush>
           {Array.from({ length: 3 }, (_, i) => (
             <div key={i} className="flex items-center gap-3 border-b border-border/80 px-4 py-3 last:border-0">
@@ -356,7 +434,9 @@ function AppRow({ app }: { app: App }) {
   const source =
     app.source_kind === 'git'
       ? `${app.git_url?.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, '').replace(/\.git$/, '')}${app.git_branch ? ` · ${app.git_branch}` : ''}`
-      : app.image
+      : app.source_kind === 'local'
+        ? 'Local upload (rig up)'
+        : app.image
   return (
     <li>
       <Link

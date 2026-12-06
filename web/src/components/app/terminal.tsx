@@ -56,7 +56,15 @@ function currentTheme(): ITheme {
  * An interactive shell in an app's container, over the terminal WebSocket.
  * Binary frames carry terminal bytes both ways; a JSON text frame resizes.
  */
-export default function Terminal({ appId, className }: { appId: string; className?: string }) {
+export default function Terminal({
+  appId,
+  service,
+  className,
+}: {
+  appId: string
+  service?: string
+  className?: string
+}) {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<Xterm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -87,8 +95,9 @@ export default function Terminal({ appId, className }: { appId: string; classNam
     fit.fit()
 
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+    const serviceQuery = service ? `&service=${encodeURIComponent(service)}` : ''
     const socket = new WebSocket(
-      `${scheme}://${location.host}/api/v1/apps/${encodeURIComponent(appId)}/terminal?cols=${term.cols}&rows=${term.rows}`,
+      `${scheme}://${location.host}/api/v1/apps/${encodeURIComponent(appId)}/terminal?cols=${term.cols}&rows=${term.rows}${serviceQuery}`,
     )
     socket.binaryType = 'arraybuffer'
     const encoder = new TextEncoder()
@@ -143,7 +152,7 @@ export default function Terminal({ appId, className }: { appId: string; classNam
       termRef.current = null
       fitRef.current = null
     }
-  }, [appId, attempt])
+  }, [appId, attempt, service])
 
   useEffect(() => {
     const term = termRef.current
@@ -157,9 +166,9 @@ export default function Terminal({ appId, className }: { appId: string; classNam
       <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border/80 bg-card pr-2 pl-3">
         <div className="min-w-0 flex-1 truncate text-[0.8125rem] text-muted-foreground" aria-live="polite">
           {phase === 'open' ? (
-            <Status tone="ok">Connected</Status>
+            <Status tone="ok">{service ? `Connected · ${service}` : 'Connected'}</Status>
           ) : phase === 'connecting' ? (
-            <Status tone="busy">Connecting</Status>
+            <Status tone="busy">{service ? `Connecting · ${service}` : 'Connecting'}</Status>
           ) : (
             <Status tone="idle">{reason}</Status>
           )}

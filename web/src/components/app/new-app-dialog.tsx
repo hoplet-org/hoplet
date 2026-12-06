@@ -20,7 +20,6 @@ import {
 } from '@rig/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
-import { Switch } from '@rig/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { keepComboboxEnter } from '@/lib/forms'
@@ -28,10 +27,19 @@ import { hasRole } from '@/lib/nav'
 import { cn } from '@rig/ui/lib/utils'
 
 type Provider = 'github' | 'git' | 'image'
-type Build = 'auto' | 'dockerfile'
+type BuildType = Schemas['BuildType']
 type Repo = Schemas['GithubRepo']
 
 const DEFAULT_DOCKERFILE = 'Dockerfile'
+const DEFAULT_COMPOSE_FILE = 'docker-compose.yml'
+
+const BUILD_OPTIONS: { id: BuildType; title: string; hint: string }[] = [
+  { id: 'auto', title: 'Auto-detect', hint: 'Dockerfile if present, else Railpack.' },
+  { id: 'dockerfile', title: 'Dockerfile', hint: 'Build from a Dockerfile path.' },
+  { id: 'compose', title: 'Docker Compose', hint: 'Multi-service compose stack.' },
+  { id: 'railpack', title: 'Railpack', hint: 'Zero-config buildpacks.' },
+  { id: 'spa', title: 'Static / SPA', hint: 'Build & serve via Caddy (0 MB RAM).' },
+]
 
 const PROVIDERS: { id: Provider; mark: 'github' | 'git' | 'docker'; title: string; hint: string }[] = [
   { id: 'github', mark: 'github', title: 'GitHub', hint: 'Pick a repo; deploy on push' },
@@ -65,11 +73,19 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
   const [provider, setProvider] = useState<Provider | null>(null)
   const [repo, setRepo] = useState<Repo | null>(null)
   const [branch, setBranch] = useState('')
-  const [build, setBuild] = useState<Build>('auto')
+  const [buildType, setBuildType] = useState<BuildType>('auto')
+  const [dockerfilePath, setDockerfilePath] = useState(DEFAULT_DOCKERFILE)
+  const [composePath, setComposePath] = useState(DEFAULT_COMPOSE_FILE)
+  const [composeService, setComposeService] = useState('')
+  const [staticOutput, setStaticOutput] = useState('dist')
+  const [spaFallback, setSpaFallback] = useState(true)
   const [name, setName] = useState('')
   const [nameTouched, setNameTouched] = useState(false)
   const [deployNow, setDeployNow] = useState(true)
   const [autoDeploy, setAutoDeploy] = useState(true)
+  const [buildCmd, setBuildCmd] = useState('')
+  const [startCmd, setStartCmd] = useState('')
+  const [releaseCmd, setReleaseCmd] = useState('')
   const github = useQuery({ ...githubQuery, enabled: provider === 'github' })
   const githubMissing = provider === 'github' && github.isSuccess && !github.data.app
 
@@ -108,25 +124,42 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
     if (!provider) return
     const form = new FormData(e.currentTarget)
     const text = (key: string) => String(form.get(key) ?? '').trim()
-    const dockerfile = build === 'dockerfile' ? text('dockerfile_path') || DEFAULT_DOCKERFILE : DEFAULT_DOCKERFILE
+    const isSpa = provider !== 'image' && buildType === 'spa'
+    const isCompose = provider !== 'image' && buildType === 'compose'
     const common = {
       project_id: project.id,
       name: name.trim(),
-      port: Number(text('port')),
-      volumes: text('volumes').split(/[\s,]+/).filter(Boolean),
-      health_path: text('health_path') || null,
+      port: isSpa ? 80 : Number(text('port')) || 3000,
+      volumes: isSpa || isCompose ? [] : text('volumes').split(/[\s,]+/).filter(Boolean),
+      health_path: isSpa ? null : text('health_path') || null,
     }
     if (provider === 'image') {
-      create.mutate({ ...common, source_kind: 'image', image: text('image') })
+      create.mutate({
+        ...common,
+        source_kind: 'image',
+        image: text('image'),
+        start_cmd: startCmd.trim() || null,
+        release_cmd: releaseCmd.trim() || null,
+      })
     } else {
       const url = provider === 'github' ? repo?.clone_url : text('git_url')
       if (!url) return
       create.mutate({
         ...common,
         source_kind: 'git',
+        build_type: buildType,
         git_url: url,
         git_branch: branch.trim() || null,
-        dockerfile_path: dockerfile,
+        dockerfile_path: buildType === 'dockerfile' ? dockerfilePath.trim() || DEFAULT_DOCKERFILE : DEFAULT_DOCKERFILE,
+        compose_path: isCompose ? composePath.trim() || DEFAULT_COMPOSE_FILE : null,
+        compose_service: isCompose ? composeService.trim() || null : null,
+        service_kind: isSpa ? 'static' : 'server',
+        static_site: isSpa
+          ? { output: staticOutput.trim() || 'dist', spa: spaFallback }
+          : null,
+        build_cmd: buildCmd.trim() || null,
+        start_cmd: isSpa || isCompose ? null : startCmd.trim() || null,
+        release_cmd: isSpa || isCompose ? null : releaseCmd.trim() || null,
       })
     }
   }
@@ -216,7 +249,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 name="git_url"
                 required
                 autoFocus
-                placeholder="https://github.com/acme/api.git"
+                placeholder="https://github.com/myorg/api.git"
                 autoComplete="off"
                 spellCheck={false}
                 className="font-mono text-[13px]"
@@ -233,7 +266,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 required
                 autoFocus
                 maxLength={255}
-                placeholder="ghcr.io/acme/api:latest"
+                placeholder="ghcr.io/myorg/api:latest"
                 autoComplete="off"
                 spellCheck={false}
                 className="font-mono text-[13px]"
@@ -245,53 +278,202 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
             <BranchField id="app-git-branch" repo={provider === 'github' ? repo : null} github={provider === 'github'} value={branch} onChange={setBranch} />
           ) : null}
           {provider === 'github' && !githubMissing ? (
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px]">
-              <div className="min-w-0">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
+              <Checkbox
+                className="mt-0.5"
+                checked={autoDeploy}
+                onCheckedChange={(v) => setAutoDeploy(v === true)}
+                aria-label="Deploy on push"
+              />
+              <span className="min-w-0">
                 <span className="block font-medium">Deploy on push</span>
                 <span className="block text-[12px] text-muted-foreground">
                   Redeploy automatically when {branch.trim() ? <code className="font-mono">{branch.trim()}</code> : 'the branch'} updates.
                 </span>
-              </div>
-              <Switch
-                checked={autoDeploy}
-                onToggle={() => setAutoDeploy((v) => !v)}
-                aria-label="Deploy on push"
-              />
-            </div>
+              </span>
+            </label>
           ) : null}
         </Section>
 
         {githubMissing ? null : (
           <>
             {isGit ? (
-              <Section title="Build">
+              <Section title="Build type">
                 <div role="radiogroup" aria-label="Build type" className="grid gap-2 sm:grid-cols-2">
-                  <Choice selected={build === 'auto'} onSelect={() => setBuild('auto')} title="Auto-detect">
-                    Root Dockerfile if present, otherwise Railpack.
-                  </Choice>
-                  <Choice selected={build === 'dockerfile'} onSelect={() => setBuild('dockerfile')} title="Dockerfile">
-                    Custom Dockerfile path inside the repo.
-                  </Choice>
+                  {BUILD_OPTIONS.map((opt, idx) => (
+                    <Choice
+                      key={opt.id}
+                      selected={buildType === opt.id}
+                      onSelect={() => setBuildType(opt.id)}
+                      title={opt.title}
+                      className={idx === 0 ? 'sm:col-span-2' : undefined}
+                    >
+                      {opt.hint}
+                    </Choice>
+                  ))}
                 </div>
-                {build === 'dockerfile' ? (
+
+                {buildType === 'dockerfile' ? (
                   <Field>
                     <FieldLabel htmlFor="app-dockerfile">Dockerfile path</FieldLabel>
                     <Input
                       id="app-dockerfile"
                       name="dockerfile_path"
                       required
-                      placeholder="docker/api.Dockerfile"
+                      value={dockerfilePath}
+                      onChange={(e) => setDockerfilePath(e.target.value)}
+                      placeholder="Dockerfile or docker/api.Dockerfile"
                       autoComplete="off"
                       spellCheck={false}
                       className="font-mono text-[13px]"
                     />
+                    <FieldDescription>Relative path inside the repository.</FieldDescription>
                   </Field>
+                ) : null}
+
+                {buildType === 'compose' ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="app-compose-path">Compose file path</FieldLabel>
+                      <Input
+                        id="app-compose-path"
+                        name="compose_path"
+                        required
+                        value={composePath}
+                        onChange={(e) => setComposePath(e.target.value)}
+                        placeholder="docker-compose.yml"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="font-mono text-[13px]"
+                      />
+                      <FieldDescription>
+                        E.g. <code className="font-mono">docker-compose.yml</code> or{' '}
+                        <code className="font-mono">compose.yaml</code>.
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="app-compose-service">Ingress service (optional)</FieldLabel>
+                      <Input
+                        id="app-compose-service"
+                        name="compose_service"
+                        value={composeService}
+                        onChange={(e) => setComposeService(e.target.value)}
+                        placeholder="Auto-detect (e.g. web, api)"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="font-mono text-[13px]"
+                      />
+                      <FieldDescription>Service in the compose file that receives HTTP traffic.</FieldDescription>
+                    </Field>
+                  </div>
+                ) : null}
+
+                {buildType === 'spa' ? (
+                  <div className="grid gap-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="app-spa-build-cmd">Build command</FieldLabel>
+                        <Input
+                          id="app-spa-build-cmd"
+                          value={buildCmd}
+                          onChange={(e) => setBuildCmd(e.target.value)}
+                          placeholder="npm run build"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="font-mono text-[12.5px]"
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="app-spa-output">Output directory</FieldLabel>
+                        <Input
+                          id="app-spa-output"
+                          required
+                          value={staticOutput}
+                          onChange={(e) => setStaticOutput(e.target.value)}
+                          placeholder="dist"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="font-mono text-[12.5px]"
+                        />
+                      </Field>
+                    </div>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
+                      <Checkbox
+                        className="mt-0.5"
+                        checked={spaFallback}
+                        onCheckedChange={(v) => setSpaFallback(v === true)}
+                        aria-label="SPA fallback routing"
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium">SPA fallback routing</span>
+                        <span className="block text-[12px] text-muted-foreground">
+                          Rewrite unknown paths to <code className="font-mono">/index.html</code> for client-side routers (React, Vue, Vite).
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+
+                {buildType === 'auto' || buildType === 'railpack' || buildType === 'dockerfile' ? (
+                  <Accordion type="single" collapsible size="compact" className="rounded-lg border border-border/80">
+                    <AccordionItem value="commands">
+                      <AccordionTrigger className="px-3 text-[13px] font-medium">
+                        {buildType === 'dockerfile'
+                          ? 'Start & release command overrides (optional)'
+                          : 'Build & start command overrides (optional)'}
+                      </AccordionTrigger>
+                      <AccordionContent className="px-3 pb-3">
+                        <div className="grid gap-3 pt-1">
+                          {buildType !== 'dockerfile' ? (
+                            <Field>
+                              <FieldLabel htmlFor="app-build-cmd">Build command</FieldLabel>
+                              <Input
+                                id="app-build-cmd"
+                                value={buildCmd}
+                                onChange={(e) => setBuildCmd(e.target.value)}
+                                placeholder="Auto-detected from repository"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="font-mono text-[12.5px]"
+                              />
+                            </Field>
+                          ) : null}
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="app-start-cmd">Start command</FieldLabel>
+                              <Input
+                                id="app-start-cmd"
+                                value={startCmd}
+                                onChange={(e) => setStartCmd(e.target.value)}
+                                placeholder={buildType === 'dockerfile' ? 'Dockerfile CMD' : 'Auto-detected'}
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="font-mono text-[12.5px]"
+                              />
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="app-release-cmd">Release command</FieldLabel>
+                              <Input
+                                id="app-release-cmd"
+                                value={releaseCmd}
+                                onChange={(e) => setReleaseCmd(e.target.value)}
+                                placeholder="Optional pre-start step"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="font-mono text-[12.5px]"
+                              />
+                            </Field>
+                          </div>
+                        </div>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
                 ) : null}
               </Section>
             ) : null}
 
             <Section title="Runtime">
-              <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
+              <div className={cn('grid gap-4', isGit && buildType === 'spa' ? 'grid-cols-1' : 'sm:grid-cols-[1fr_9rem]')}>
                 <Field>
                   <FieldLabel htmlFor="app-name">Name</FieldLabel>
                   <Input
@@ -308,45 +490,92 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                     spellCheck={false}
                   />
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="app-port">Port</FieldLabel>
-                  <Input
-                    id="app-port"
-                    name="port"
-                    type="number"
-                    inputMode="numeric"
-                    required
-                    min={1}
-                    max={65535}
-                    defaultValue={provider === 'image' ? 80 : 3000}
-                  />
-                </Field>
+                {!(isGit && buildType === 'spa') ? (
+                  <Field>
+                    <FieldLabel htmlFor="app-port">
+                      {isGit && buildType === 'compose' ? 'Service port' : 'Port'}
+                    </FieldLabel>
+                    <Input
+                      id="app-port"
+                      name="port"
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      min={1}
+                      max={65535}
+                      key={provider}
+                      defaultValue={provider === 'image' ? 80 : 3000}
+                    />
+                  </Field>
+                ) : null}
               </div>
-              <FieldDescription className="-mt-1.5">
-                Listening port inside the container (also injected as <code className="font-mono">PORT</code>).
-              </FieldDescription>
+              {!(isGit && buildType === 'spa') ? (
+                <FieldDescription className="-mt-1.5">
+                  {isGit && buildType === 'compose'
+                    ? 'Internal port of the ingress service to route HTTP/HTTPS domains to.'
+                    : <>Listening port inside the container (also injected as <code className="font-mono">PORT</code>).</>}
+                </FieldDescription>
+              ) : (
+                <FieldDescription className="-mt-1.5">
+                  Served directly by Caddy with precompressed Brotli, Zstd, and Gzip assets (0 MB idle RAM).
+                </FieldDescription>
+              )}
 
-              <Accordion type="single" collapsible size="compact" className="rounded-lg border border-border/80">
-                <AccordionItem value="advanced">
-                  <AccordionTrigger className="px-3 text-[13px] font-medium">
-                    Advanced — health check &amp; persistent paths
-                  </AccordionTrigger>
-                  <AccordionContent className="px-3 pb-3">
-                    <div className="grid gap-4 pt-1">
-                      <Field>
-                        <FieldLabel htmlFor="app-health">Health check path</FieldLabel>
-                        <Input id="app-health" name="health_path" placeholder="/healthz" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
-                        <FieldDescription>Optional. Waits for 2xx before routing traffic.</FieldDescription>
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="app-volumes">Persistent paths</FieldLabel>
-                        <Input id="app-volumes" name="volumes" placeholder="/data" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
-                        <FieldDescription>Comma-separated mount paths kept across deploys.</FieldDescription>
-                      </Field>
-                    </div>
-                  </AccordionContent>
-                </AccordionItem>
-              </Accordion>
+              {!(isGit && buildType === 'spa') ? (
+                <Accordion type="single" collapsible size="compact" className="rounded-lg border border-border/80">
+                  <AccordionItem value="advanced">
+                    <AccordionTrigger className="px-3 text-[13px] font-medium">
+                      {isGit && buildType === 'compose'
+                        ? 'Advanced — health check'
+                        : 'Advanced — health check & persistent paths'}
+                    </AccordionTrigger>
+                    <AccordionContent className="px-3 pb-3">
+                      <div className="grid gap-4 pt-1">
+                        <Field>
+                          <FieldLabel htmlFor="app-health">Health check path</FieldLabel>
+                          <Input id="app-health" name="health_path" placeholder="/healthz" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
+                          <FieldDescription>Optional. Waits for 2xx before routing traffic.</FieldDescription>
+                        </Field>
+                        {!(isGit && buildType === 'compose') ? (
+                          <Field>
+                            <FieldLabel htmlFor="app-volumes">Persistent paths</FieldLabel>
+                            <Input id="app-volumes" name="volumes" placeholder="/data" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
+                            <FieldDescription>Comma-separated mount paths kept across deploys.</FieldDescription>
+                          </Field>
+                        ) : null}
+                        {provider === 'image' ? (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="app-img-start">Start command</FieldLabel>
+                              <Input
+                                id="app-img-start"
+                                value={startCmd}
+                                onChange={(e) => setStartCmd(e.target.value)}
+                                placeholder="Image default"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="font-mono text-[12.5px]"
+                              />
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="app-img-release">Release command</FieldLabel>
+                              <Input
+                                id="app-img-release"
+                                value={releaseCmd}
+                                onChange={(e) => setReleaseCmd(e.target.value)}
+                                placeholder="Optional pre-start step"
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="font-mono text-[12.5px]"
+                              />
+                            </Field>
+                          </div>
+                        ) : null}
+                      </div>
+                    </AccordionContent>
+                  </AccordionItem>
+                </Accordion>
+              ) : null}
             </Section>
           </>
         )}
@@ -388,11 +617,13 @@ function Choice({
   onSelect,
   title,
   children,
+  className,
 }: {
   selected: boolean
   onSelect: () => void
   title: string
   children: ReactNode
+  className?: string
 }) {
   return (
     <button
@@ -404,6 +635,7 @@ function Choice({
         'flex items-start gap-2.5 rounded-lg p-3 text-left outline-none transition-[box-shadow,background-color] duration-150',
         'shadow-[0_0_0_1px_var(--border)] hover:bg-hover focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
         selected && 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]',
+        className,
       )}
     >
       <span

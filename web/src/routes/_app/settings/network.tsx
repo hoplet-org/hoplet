@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ChevronDown, Globe, House, Network } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { ChevronDown, ExternalLink, Globe, House, Lock, Network } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, networkQuery } from '@/api/queries'
@@ -9,7 +9,7 @@ import { CopyButton } from '@/components/app/copy-button'
 import { Page, Panel } from '@rig/ui/app/page'
 import { ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,9 @@ type Access = Schemas['Access']
 type TlsMode = Schemas['TlsMode']
 type DashboardDomain = Schemas['DashboardDomain']
 
+const RECOVERY_ACCESS_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public'
+const RECOVERY_DOMAIN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear'
+
 const TLS_ITEMS: { value: TlsMode; label: string }[] = [
   { value: 'auto', label: "Automatic (Let's Encrypt)" },
   { value: 'internal', label: 'Private CA' },
@@ -33,6 +36,7 @@ const MODES: { value: Access; title: string; hint: string; icon: typeof Globe }[
   { value: 'public', title: 'Anywhere', hint: 'Any network that can reach this server.', icon: Globe },
   { value: 'lan', title: 'Local network', hint: 'Private LAN ranges (192.168.x.x, 10.x.x.x).', icon: House },
   { value: 'tailscale', title: 'Tailnet', hint: 'Devices authenticated on your Tailscale network.', icon: Network },
+  { value: 'local', title: 'Local only', hint: 'Loopback 127.0.0.1 / ::1 only; Caddy drops the dashboard route.', icon: Lock },
 ]
 
 /** Docker / container bridge subnets (172.16.0.0/12) often crowd the LAN list. */
@@ -41,6 +45,15 @@ function isContainerBridge(ip: string): boolean {
   if (!m) return false
   const second = Number(m[1])
   return second >= 16 && second <= 31
+}
+
+function isIpLiteral(value: string): boolean {
+  const s = value.trim().replace(/^\[|\]$/g, '')
+  if (!s) return false
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) {
+    return s.split('.').every((part) => Number(part) <= 255)
+  }
+  return s.includes(':')
 }
 
 export const Route = createFileRoute('/_app/settings/network')({
@@ -60,7 +73,7 @@ function NetworkPage() {
   const visibleLan = primaryLan.length > 0 ? (showBridges ? lan : primaryLan) : lan
 
   return (
-    <Page title="Network" className="max-w-3xl">
+    <Page title="Network">
       {network.isPending ? (
         <Panel>
           <div className="space-y-2">
@@ -74,6 +87,14 @@ function NetworkPage() {
         <>
           <Panel title="Addresses">
             <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-[11rem_1fr]">
+              <dt className="pt-1 text-muted-foreground">Public IP</dt>
+              <dd className="flex flex-wrap items-center gap-1.5">
+                {network.data.public_ip ? (
+                  <Address value={network.data.public_ip} />
+                ) : (
+                  <span className="pt-1 text-muted-foreground">Not detected</span>
+                )}
+              </dd>
               <dt className="pt-1 text-muted-foreground">Local network</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 {visibleLan.length ? (
@@ -127,9 +148,18 @@ function NetworkPage() {
 
 function Address({ value }: { value: string }) {
   return (
-    <span className="inline-flex items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-xs text-foreground">
-      {value}
+    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-xs text-foreground">
+      <span className="truncate">{value}</span>
       <CopyButton value={value} label={`Copy ${value}`} />
+    </span>
+  )
+}
+
+function CommandPill({ command, label }: { command: string; label: string }) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-[11.5px] text-foreground">
+      <span className="truncate">{command}</span>
+      <CopyButton value={command} label={label} />
     </span>
   )
 }
@@ -145,15 +175,28 @@ function DashboardAccessPanel({
 }) {
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<Access>(current)
+  const [dirty, setDirty] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!dirty) setChoice(current)
+  }, [current, dirty])
+
   const save = useMutation({
     mutationFn: (access: Access) => unwrap(api.PUT('/api/v1/system/dashboard-access', { body: { access } })),
-    meta: { success: 'Dashboard access saved' },
-    onSuccess: (data) => queryClient.setQueryData(networkQuery.queryKey, data),
+    meta: { quietError: true, success: 'Dashboard access saved' },
+    onSuccess: (data) => {
+      setError('')
+      setDirty(false)
+      setChoice(data.dashboard_access)
+      queryClient.setQueryData(networkQuery.queryKey, data)
+    },
+    onError: (e) => setError(e.message),
   })
 
   return (
-    <Panel title="Dashboard access" description="Control which networks can reach this dashboard (webhooks remain open).">
-      <div role="radiogroup" aria-label="Who may open the dashboard" className="grid gap-2.5 sm:grid-cols-3">
+    <Panel title="Dashboard access" description="Webhooks remain reachable regardless of access mode.">
+      <div role="radiogroup" aria-label="Who may open the dashboard" className="grid gap-2.5 sm:grid-cols-2">
         {MODES.map((m) => {
           const selected = choice === m.value
           const unavailable = m.value === 'tailscale' && !hasTailscale
@@ -164,7 +207,11 @@ function DashboardAccessPanel({
               role="radio"
               aria-checked={selected}
               disabled={!canEdit || unavailable}
-              onClick={() => setChoice(m.value)}
+              onClick={() => {
+                setChoice(m.value)
+                setDirty(m.value !== current)
+                setError('')
+              }}
               className={cn(
                 'flex flex-col items-start gap-1.5 rounded-lg p-3.5 text-left transition-[box-shadow,background-color] duration-150 outline-none',
                 'shadow-[0_0_0_1px_var(--border)] focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-55',
@@ -187,17 +234,27 @@ function DashboardAccessPanel({
           )
         })}
       </div>
+      {error ? (
+        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[12.5px] text-fail">
+          {error}
+        </div>
+      ) : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-        <p className="text-[12px] text-muted-foreground">
-          Locked out? Run <code className="font-mono">rig-server dashboard-access public</code> on the host.
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span>Locked out? Run on host:</span>
+          <CommandPill command={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" />
+        </div>
         {canEdit ? (
-          <Button disabled={choice === current || save.isPending} onClick={() => save.mutate(choice)}>
+          <Button
+            className="ml-auto"
+            disabled={choice === current || save.isPending}
+            onClick={() => save.mutate(choice)}
+          >
             {save.isPending ? <Spinner data-icon="inline-start" /> : null}
             Save
           </Button>
         ) : (
-          <span className="text-[12px] text-muted-foreground">Owner only</span>
+          <span className="ml-auto text-[12px] text-muted-foreground">Owner only</span>
         )}
       </div>
     </Panel>
@@ -216,23 +273,51 @@ function DashboardDomainPanel({
   const queryClient = useQueryClient()
   const [host, setHost] = useState(current?.host ?? '')
   const [tls, setTls] = useState<TlsMode>(current?.tls_mode ?? 'auto')
+  const [dirty, setDirty] = useState(false)
+  const [fieldError, setFieldError] = useState('')
+  const [savedUrl, setSavedUrl] = useState<string | null>(null)
+
+  const currentHost = current?.host ?? ''
+  const currentTls: TlsMode = current?.tls_mode ?? 'auto'
+
+  useEffect(() => {
+    if (!dirty) {
+      setHost(currentHost)
+      setTls(currentTls)
+    }
+  }, [currentHost, currentTls, dirty])
+
   const save = useMutation({
     mutationFn: (body: { host: string | null; tls_mode: TlsMode }) =>
       unwrap(api.PUT('/api/v1/system/dashboard-domain', { body })),
-    meta: { success: 'Dashboard address saved' },
+    meta: { quietError: true, success: 'Dashboard address saved' },
     onSuccess: (data) => {
+      setFieldError('')
+      setDirty(false)
       queryClient.setQueryData(networkQuery.queryKey, data)
       const next = data.dashboard_domain
+      setHost(next?.host ?? '')
+      setTls(next?.tls_mode ?? 'auto')
       if (next && next.host !== window.location.hostname) {
-        window.location.assign(`${next.tls_mode === 'off' ? 'http' : 'https'}://${next.host}/`)
+        setSavedUrl(`${next.tls_mode === 'off' ? 'http' : 'https'}://${next.host}/`)
+      } else {
+        setSavedUrl(null)
       }
     },
+    onError: (e) => setFieldError(e.message),
   })
+
   const trimmed = host.trim().toLowerCase()
-  const unchanged = trimmed === (current?.host ?? '') && tls === (current?.tls_mode ?? 'auto')
+  const unchanged = trimmed === currentHost && tls === currentTls
+  const ipWithAuto = trimmed.length > 0 && tls === 'auto' && isIpLiteral(trimmed)
 
   function submit(e: FormEvent) {
     e.preventDefault()
+    setFieldError('')
+    if (ipWithAuto) {
+      setFieldError("Automatic (Let's Encrypt) requires a domain name, not an IP address. Switch HTTPS to Private CA.")
+      return
+    }
     save.mutate({ host: trimmed || null, tls_mode: tls })
   }
 
@@ -249,31 +334,60 @@ function DashboardDomainPanel({
             >
               {current.host}
             </a>
-            . Clear to revert to plain HTTP.
+            .
           </>
-        ) : (
-          'Assign a domain for automatic HTTPS and secure cookies.'
-        )
+        ) : undefined
       }
     >
       <form onSubmit={submit}>
-        <FieldGroup>
-          <div className="grid gap-4 sm:grid-cols-[1fr_14rem]">
-            <Field>
+        <FieldGroup className="max-w-2xl">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+            <Field data-invalid={fieldError || ipWithAuto ? true : undefined}>
               <FieldLabel htmlFor="dashboard-host">Domain</FieldLabel>
               <Input
                 id="dashboard-host"
                 value={host}
-                onChange={(e) => setHost(e.target.value)}
+                onChange={(e) => {
+                  setHost(e.target.value)
+                  setDirty(true)
+                  setFieldError('')
+                }}
                 placeholder="rig.example.com"
                 autoComplete="off"
                 spellCheck={false}
+                aria-invalid={fieldError || ipWithAuto ? true : undefined}
                 disabled={!canEdit}
               />
+              {fieldError ? (
+                <FieldError>{fieldError}</FieldError>
+              ) : ipWithAuto ? (
+                <FieldError className="flex flex-wrap items-center gap-2">
+                  <span>Automatic HTTPS requires a domain name, not an IP address.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTls('internal')
+                      setDirty(true)
+                      setFieldError('')
+                    }}
+                    className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                  >
+                    Use Private CA
+                  </button>
+                </FieldError>
+              ) : null}
             </Field>
             <Field>
               <FieldLabel htmlFor="dashboard-tls">HTTPS</FieldLabel>
-              <Select value={tls} onValueChange={(v) => setTls(v as TlsMode)} disabled={!canEdit}>
+              <Select
+                value={tls}
+                onValueChange={(v) => {
+                  setTls(v as TlsMode)
+                  setDirty(true)
+                  setFieldError('')
+                }}
+                disabled={!canEdit}
+              >
                 <SelectTrigger id="dashboard-tls" className="w-full" />
                 <SelectContent>
                   {TLS_ITEMS.map((item, i) => (
@@ -285,17 +399,51 @@ function DashboardDomainPanel({
               </Select>
             </Field>
           </div>
-          <FieldDescription>
-            Point the DNS A record at this server first. To clear from SSH:{' '}
-            <code className="font-mono text-xs">rig-server dashboard-domain --clear</code>.
+          <FieldDescription className="flex flex-wrap items-center gap-1.5">
+            <span>Point DNS A record at this server first. Clear from SSH:</span>
+            <CommandPill command={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
           </FieldDescription>
         </FieldGroup>
-        <div className="mt-4 flex justify-end border-t border-border/70 pt-3.5">
+
+        {savedUrl ? (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-tint px-3.5 py-2.5 text-[12.5px] text-foreground"
+          >
+            <span>
+              Address saved. If using Let&apos;s Encrypt, certificate issuance can take 5–15 seconds before the new URL is ready.
+            </span>
+            <a
+              href={savedUrl}
+              className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-primary underline underline-offset-2"
+            >
+              Open {savedUrl}
+              <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3.5">
           {canEdit ? (
-            <Button type="submit" disabled={unchanged || save.isPending}>
-              {save.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Save address
-            </Button>
+            <>
+              {current ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    setFieldError('')
+                    save.mutate({ host: null, tls_mode: 'off' })
+                  }}
+                >
+                  Clear domain
+                </Button>
+              ) : null}
+              <Button type="submit" disabled={unchanged || ipWithAuto || save.isPending}>
+                {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+                Save address
+              </Button>
+            </>
           ) : (
             <span className="text-[12px] text-muted-foreground">Owner only</span>
           )}

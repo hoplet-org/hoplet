@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { Boxes, Pin, PinOff, Plus } from 'lucide-react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { Boxes, ChevronRight, Pin, PinOff, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Schemas } from '@/api/client'
 import { appsQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
-import { Page } from '@rig/ui/app/page'
+import { Page, Panel } from '@rig/ui/app/page'
 import { NewProjectDialog } from '@/components/app/project-dialogs'
 import { EmptyState, ErrorState, Status, type Tone } from '@/components/app/state'
-import { Card, CardGroup } from '@rig/ui/card'
 import { Tooltip } from '@rig/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -68,6 +67,7 @@ function ProjectsPage() {
       if (at && (!s.lastChange || at > s.lastChange)) s.lastChange = at
     }
     for (const app of apps.data ?? []) {
+      if (app.parent_app_id) continue
       const s = get(app.project_id)
       s.apps += 1
       note(s, APP_STATUS[app.status].tone, app.updated_at)
@@ -93,11 +93,16 @@ function ProjectsPage() {
   return (
     <Page title="Projects" actions={projects.data?.length ? newProject : undefined}>
       {pending ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <Skeleton key={i} className="h-[118px] rounded-xl" />
-          ))}
-        </div>
+        <Panel flush>
+          <div className="divide-y divide-border/80">
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="ml-auto h-4 w-28" />
+              </div>
+            ))}
+          </div>
+        </Panel>
       ) : error ? (
         <ErrorState error={error} onRetry={() => void projects.refetch()} />
       ) : projects.data!.length === 0 ? (
@@ -107,22 +112,18 @@ function ProjectsPage() {
             : 'Ask an admin or developer to create a project.'}
         </EmptyState>
       ) : (
-        <CardGroup
-          columns={3}
-          border="outlined"
-          separated
-          className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {projects.data!.map((project, index) => (
-            <ProjectCard
-              key={project.id}
-              index={index}
-              project={project}
-              summary={summaries.get(project.id)}
-              loading={apps.isPending || databases.isPending}
-            />
-          ))}
-        </CardGroup>
+        <Panel flush>
+          <ul className="divide-y divide-border/80">
+            {projects.data!.map((project) => (
+              <ProjectRow
+                key={project.id}
+                project={project}
+                summary={summaries.get(project.id)}
+                loading={apps.isPending || databases.isPending}
+              />
+            ))}
+          </ul>
+        </Panel>
       )}
 
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
@@ -139,13 +140,11 @@ function statusLabel(summary: Summary | undefined, empty: boolean): { tone: Tone
   return { tone: 'idle', label: 'Idle' }
 }
 
-function ProjectCard({
-  index,
+function ProjectRow({
   project,
   summary,
   loading,
 }: {
-  index: number
   project: Project
   summary?: Summary
   loading: boolean
@@ -163,58 +162,66 @@ function ProjectCard({
   const state = statusLabel(summary, empty)
 
   return (
-    <Card
-      index={index}
-      href={`/projects/${project.id}`}
-      label={project.name}
-      className="group/project flex h-full min-h-[116px] flex-col justify-between gap-4 bg-card p-4"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate text-[14.5px] font-medium text-foreground">{project.name}</div>
+    <li className="group/project flex items-center gap-2 pr-3 transition-colors hover:bg-hover">
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId: project.id }}
+        className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pr-1 pl-4 outline-none focus-visible:bg-hover"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-[14.5px] font-medium text-foreground">{project.name}</span>
+            {showSlug ? (
+              <span className="truncate font-mono text-[12px] text-muted-foreground">{project.slug}</span>
+            ) : null}
+          </div>
           {project.description ? (
-            <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
-              {project.description}
-            </div>
-          ) : showSlug ? (
-            <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">{project.slug}</div>
+            <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">{project.description}</div>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {state ? (
-            <Status tone={state.tone} variant="ghost" className="shrink-0 text-[12px] text-muted-foreground">
-              {state.label}
-            </Status>
-          ) : null}
-          <Tooltip content={pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}>
-            <button
-              type="button"
-              aria-label={pinned ? `Unpin ${project.name}` : `Pin ${project.name}`}
-              aria-pressed={pinned}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                togglePinnedProject(project.id)
-              }}
-              className={cn(
-                'relative z-10 grid size-6 place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-hover hover:text-foreground',
-                pinned ? 'text-primary opacity-100' : 'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
-              )}
-            >
-              {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-            </button>
-          </Tooltip>
-        </div>
-      </div>
 
-      <div className="flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground">
-        {empty ? (
-          <span>Add your first service</span>
-        ) : (
-          <span className="tabular-nums">{counts.join(' · ')}</span>
-        )}
-        <span className="shrink-0 text-[12px]">{timeAgo(summary?.lastChange ?? project.created_at)}</span>
-      </div>
-    </Card>
+        <span className="hidden shrink-0 text-[12.5px] text-muted-foreground tabular-nums sm:inline">
+          {empty ? 'No services' : counts.join(' · ')}
+        </span>
+
+        {state ? (
+          <Status tone={state.tone} variant="ghost" className="w-24 shrink-0 justify-end text-[12.5px] text-muted-foreground">
+            {state.label}
+          </Status>
+        ) : null}
+
+        <time
+          dateTime={summary?.lastChange ?? project.created_at}
+          className="hidden w-24 shrink-0 text-right text-[12px] text-muted-foreground tabular-nums md:block"
+        >
+          {timeAgo(summary?.lastChange ?? project.created_at)}
+        </time>
+      </Link>
+
+      <Tooltip content={pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}>
+        <button
+          type="button"
+          aria-label={pinned ? `Unpin ${project.name}` : `Pin ${project.name}`}
+          aria-pressed={pinned}
+          onClick={() => togglePinnedProject(project.id)}
+          className={cn(
+            'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-surface hover:text-foreground',
+            pinned ? 'text-primary opacity-100' : 'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
+          )}
+        >
+          {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+        </button>
+      </Tooltip>
+
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId: project.id }}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="shrink-0 p-1 text-muted-foreground/60 transition-transform group-hover/project:translate-x-0.5"
+      >
+        <ChevronRight className="size-4" />
+      </Link>
+    </li>
   )
 }

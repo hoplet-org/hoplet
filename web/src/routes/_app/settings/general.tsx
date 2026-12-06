@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Check, Palette, Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { meQuery, setupStatusQuery } from '@/api/queries'
+import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
 import { ImagePicker } from '@/components/app/image-picker'
 import { OrgMark } from '@rig/ui/app/logo'
 import { Page, Panel } from '@rig/ui/app/page'
@@ -30,6 +30,15 @@ export const Route = createFileRoute('/_app/settings/general')({
 function GeneralSettingsPage() {
   const queryClient = useQueryClient()
   const { data: me } = useQuery(meQuery)
+  const mcpPolicy = useQuery(mcpPolicyQuery)
+  const updateMcpPolicy = useMutation({
+    mutationFn: (mcp_apply: 'allow' | 'approval' | 'deny') =>
+      unwrap(api.PUT('/api/v1/system/mcp-policy', { body: { mcp_apply } })),
+    meta: { success: 'MCP apply policy saved' },
+    onSuccess: (data) => {
+      queryClient.setQueryData(mcpPolicyQuery.queryKey, data)
+    },
+  })
   const { resolved } = useTheme()
   const org = me?.org
 
@@ -105,8 +114,7 @@ function GeneralSettingsPage() {
   return (
     <Page
       title="General"
-      description="Customize your organization name, logo, environment badge, and workspace accent color."
-      className="max-w-3xl"
+      description="Organization identity, branding, and workspace policies."
     >
       <Panel
         title="Organization identity"
@@ -126,7 +134,7 @@ function GeneralSettingsPage() {
                   </Badge>
                 ) : null}
               </div>
-              <p className="text-[12px] text-muted-foreground">Live sidebar & login preview</p>
+              <p className="text-[12px] text-muted-foreground">Sidebar &amp; sign-in preview</p>
             </div>
           </div>
           <span className="font-mono text-[11.5px] text-muted-foreground">/{org?.slug}</span>
@@ -142,7 +150,7 @@ function GeneralSettingsPage() {
                 onChange={(e) => setName(e.target.value)}
                 required
                 maxLength={80}
-                placeholder="Acme Cloud"
+                placeholder="Northstar Labs"
               />
               <FieldDescription>Displayed in the sidebar header and sign-in page.</FieldDescription>
             </Field>
@@ -164,30 +172,32 @@ function GeneralSettingsPage() {
                   placeholder="e.g. Production, Staging, Homelab"
                   className="sm:max-w-xs"
                 />
-                <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Environment badge color">
-                  {ENV_COLORS.map((c) => {
-                    const active = envColor === c.value
-                    return (
-                      <button
-                        key={c.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        title={c.label}
-                        onClick={() => setEnvColor(c.value)}
-                        className={cn(
-                          'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
-                          active
-                            ? 'border-foreground/40 bg-accent font-medium text-foreground'
-                            : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        <span className={cn('size-2 rounded-full', c.dot)} />
-                        {c.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                {envLabel.trim() ? (
+                  <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Environment badge color">
+                    {ENV_COLORS.map((c) => {
+                      const active = envColor === c.value
+                      return (
+                        <button
+                          key={c.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={c.label}
+                          onClick={() => setEnvColor(c.value)}
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
+                            active
+                              ? 'border-foreground/40 bg-accent font-medium text-foreground'
+                              : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          <span className={cn('size-2 rounded-full', c.dot)} />
+                          {c.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
               </div>
               <FieldDescription>
                 Leave blank to keep the sidebar minimal. Useful when managing multiple Rig servers.
@@ -238,7 +248,7 @@ function GeneralSettingsPage() {
         title="Brand accent color"
         description="Sets the default workspace accent color for everyone in this organization and on the sign-in screen. Members can still pick a personal override in Account settings."
       >
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="flex flex-wrap gap-2">
           {ACCENT_PRESETS.map((preset) => {
             const active = (org?.accent_color ?? 'emerald') === preset.value
             const swatch = resolved === 'dark' ? preset.swatchDark : preset.swatchLight
@@ -250,27 +260,64 @@ function GeneralSettingsPage() {
                 aria-pressed={active}
                 onClick={() => updateOrg.mutate({ accent_color: preset.value as AccentPreset })}
                 className={cn(
-                  'flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                  'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-left transition-colors',
                   active
-                    ? 'border-primary bg-primary/[0.06] text-foreground shadow-[0_0_0_1px_var(--primary)]'
+                    ? 'border-primary bg-primary/[0.08] text-foreground shadow-[0_0_0_1px_var(--primary)]'
                     : 'border-border/80 bg-card text-foreground hover:bg-hover',
                 )}
               >
                 <span
-                  className="grid size-5 shrink-0 place-items-center rounded-full shadow-xs"
+                  className="grid size-4 shrink-0 place-items-center rounded-full shadow-xs"
                   style={{ backgroundColor: swatch }}
                 >
-                  {active ? <Check className="size-3 text-white mix-blend-difference" /> : null}
+                  {active ? <Check className="size-2.5 text-white mix-blend-difference" /> : null}
                 </span>
-                <span className="truncate text-[13px] font-medium">{preset.label}</span>
+                <span className="text-[13px] font-medium">{preset.label}</span>
               </button>
             )
           })}
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-[12px] text-muted-foreground">
           <Palette className="size-3.5" />
-          Curated OKLCH palettes keep text and controls readable in both light and dark modes.
+          Balanced palettes tuned for readability in both light and dark modes.
         </p>
+      </Panel>
+
+      <Panel
+        title="MCP agent config policy"
+        description={
+          <>
+            Controls whether AI coding agents using <code className="font-mono">rig_apply_config</code> can apply{' '}
+            <code className="font-mono">rig.toml</code> changes directly or require approval.
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] text-muted-foreground">
+            Destructive operations always require approval regardless of this setting.
+          </p>
+          <div className="flex items-center gap-2">
+            {(['allow', 'approval', 'deny'] as const).map((mode) => {
+              const active = (mcpPolicy.data?.mcp_apply ?? 'approval') === mode
+              return (
+                <Button
+                  key={mode}
+                  type="button"
+                  size="sm"
+                  variant={active ? 'default' : 'outline'}
+                  disabled={updateMcpPolicy.isPending}
+                  onClick={() => updateMcpPolicy.mutate(mode)}
+                >
+                  {mode === 'allow'
+                    ? 'Allow safe'
+                    : mode === 'approval'
+                      ? 'Require approval'
+                      : 'Deny all'}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
       </Panel>
     </Page>
   )

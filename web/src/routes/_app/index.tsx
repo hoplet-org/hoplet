@@ -3,11 +3,11 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { Boxes, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { appsQuery, databasesQuery, metricsQuery, systemQuery } from '@/api/queries'
+import { appsQuery, budgetQuery, databasesQuery, metricsQuery, systemQuery } from '@/api/queries'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState, Status, type Tone } from '@/components/app/state'
 import { UsagePanel } from '@/components/app/usage'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bytes, percent, timeAgo } from '@/lib/format'
@@ -29,6 +29,7 @@ const ORDER: Record<string, number> = { failed: 0, deploying: 1, running: 2, sto
 
 function Overview() {
   const system = useQuery(systemQuery)
+  const budget = useQuery(budgetQuery)
   const apps = useQuery(appsQuery)
   const databases = useQuery(databasesQuery)
 
@@ -100,6 +101,27 @@ function Overview() {
       ) : null}
 
       <UsagePanel target={{ kind: 'host' }} />
+
+      {budget.data && budget.data.status !== 'ok' ? (
+        <Banner
+          role="alert"
+          status={budget.data.status === 'error' ? 'error' : 'warning'}
+          contrast="high"
+        >
+          <BannerTitle>
+            {budget.data.status === 'error' ? 'Memory allocation exceeded' : 'High memory allocation'}
+            <span className="ml-2 font-mono text-[12px] font-normal">
+              ({budget.data.overcommit_ratio.toFixed(2)}x · {bytes(budget.data.guaranteed_high_bytes)} /{' '}
+              {bytes(budget.data.available_bytes)})
+            </span>
+          </BannerTitle>
+          <BannerDescription>
+            {budget.data.errors?.[0] ??
+              budget.data.warnings?.[0] ??
+              'Configured container memory limits exceed available host RAM.'}
+          </BannerDescription>
+        </Banner>
+      ) : null}
 
       <Panel
         title="Apps"

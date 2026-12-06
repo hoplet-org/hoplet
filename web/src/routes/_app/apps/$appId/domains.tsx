@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ExternalLink, Globe, Plus, Trash2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { ChevronDown, ChevronRight, ExternalLink, Globe, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
-import { domainsQuery, meQuery, networkQuery } from '@/api/queries'
+import { appQuery, composeServicesQuery, domainsQuery, meQuery, networkQuery } from '@/api/queries'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -19,6 +19,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { Switch } from '@rig/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import {
   AlertDialog,
@@ -35,10 +36,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
+import { cn } from '@rig/ui/lib/utils'
 
 type Domain = Schemas['Domain']
 type TlsMode = Schemas['TlsMode']
 type Access = Schemas['Access']
+type ComposeServiceStatus = Schemas['ComposeServiceStatus']
 
 const TLS_LABEL: Record<TlsMode, string> = {
   auto: 'Automatic',
@@ -58,28 +61,47 @@ const ACCESS_LABEL: Record<Access, string> = {
   public: 'Anyone',
   lan: 'Local network',
   tailscale: 'Tailnet',
+  local: 'Loopback only',
 }
 
 const TLS_KEYS = Object.keys(TLS_LABEL) as TlsMode[]
 const ACCESS_KEYS = Object.keys(ACCESS_LABEL) as Access[]
 
-function domainUrl(d: Pick<Domain, 'host' | 'tls_mode' | 'port'>) {
-  return `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}`
+function domainUrl(d: Pick<Domain, 'host' | 'tls_mode' | 'port' | 'path'>) {
+  const pathSuffix = d.path && d.path !== '/' ? d.path : ''
+  return `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}${pathSuffix}`
 }
 
 export const Route = createFileRoute('/_app/apps/$appId/domains')({
   staticData: { crumb: 'Domains' },
+  validateSearch: (search: Record<string, unknown>): { service?: string; port?: number } => ({
+    service: typeof search.service === 'string' && search.service ? search.service : undefined,
+    port: typeof search.port === 'number' ? search.port : Number(search.port) || undefined,
+  }),
   component: AppDomains,
 })
 
 function AppDomains() {
   const { appId } = Route.useParams()
+  const search = Route.useSearch()
+  const { data: app } = useQuery(appQuery(appId))
   const domains = useQuery(domainsQuery(appId))
+  const isCompose = app?.build_type === 'compose'
+  const composeServices = useQuery({
+    ...composeServicesQuery(appId),
+    enabled: Boolean(isCompose),
+  })
   const { data: me } = useQuery(meQuery)
   const canEdit = me ? hasRole(me.role, 'developer') : false
 
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(Boolean(search.service))
   const [removing, setRemoving] = useState<Domain | null>(null)
+
+  useEffect(() => {
+    if (search.service && canEdit) {
+      setAdding(true)
+    }
+  }, [canEdit, search.service])
 
   const addButton = canEdit ? (
     <Button onClick={() => setAdding(true)}>
@@ -91,7 +113,14 @@ function AppDomains() {
   return (
     <div className="flex flex-col gap-4">
       {domains.data?.length ? (
-        <div className="flex items-center justify-end">{addButton}</div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] text-muted-foreground">
+            {isCompose
+              ? 'Route hostnames and path prefixes to individual services and ports in your compose stack.'
+              : 'Route hostnames and path prefixes to your app container.'}
+          </p>
+          {addButton}
+        </div>
       ) : null}
 
       {domains.isPending ? (
@@ -106,14 +135,17 @@ function AppDomains() {
         <ErrorState error={domains.error} onRetry={() => void domains.refetch()} />
       ) : domains.data.length === 0 ? (
         <EmptyState icon={Globe} title="No domains yet" action={addButton}>
-          Add a domain to route HTTPS traffic to this app with automatic certificates.
+          {isCompose
+            ? 'Add a domain and pick which compose service and container port should serve it.'
+            : 'Add a domain to route HTTPS traffic to this app with automatic certificates.'}
         </EmptyState>
       ) : (
         <Panel flush>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-4">Domain</TableHead>
+                <TableHead className="pl-4">Domain & Path</TableHead>
+                <TableHead>Target</TableHead>
                 <TableHead>TLS</TableHead>
                 <TableHead className="hidden md:table-cell">Reachable by</TableHead>
                 <TableHead className="hidden sm:table-cell">Added</TableHead>
@@ -121,49 +153,83 @@ function AppDomains() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {domains.data.map((d, index) => (
-                <TableRow key={d.id} index={index}>
-                  <TableCell className="pl-4">
-                    <a
-                      href={domainUrl(d)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex max-w-72 items-center gap-1.5 font-mono text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
-                    >
-                      <span className="truncate">
-                        {d.host}
-                        {d.port ? <span className="text-muted-foreground">:{d.port}</span> : null}
-                      </span>
-                      <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-                    </a>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="solid" color={d.tls_mode === 'off' ? 'gray' : 'emerald'} size="compact">
-                      {TLS_LABEL[d.tls_mode]}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">{ACCESS_LABEL[d.access]}</TableCell>
-                  <TableCell className="hidden text-muted-foreground sm:table-cell">{timeAgo(d.created_at)}</TableCell>
-                  <TableCell className="pr-4 text-right">
-                    {canEdit ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Remove ${d.host}`}
-                        onClick={() => setRemoving(d)}
-                      >
-                        <Trash2 />
-                      </Button>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {domains.data.map((d, index) => {
+                const pathSuffix = d.path && d.path !== '/' ? d.path : ''
+                const targetPort = d.container_port ?? app?.port
+                const targetSvc = d.service_name || (isCompose ? app?.compose_service : null)
+                return (
+                  <TableRow key={d.id} index={index}>
+                    <TableCell className="pl-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={domainUrl(d)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex max-w-80 items-center gap-1.5 font-mono text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
+                        >
+                          <span className="truncate">
+                            {d.host}
+                            {d.port ? <span className="text-muted-foreground">:{d.port}</span> : null}
+                            {pathSuffix ? <span className="text-primary">{pathSuffix}</span> : null}
+                          </span>
+                          <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                        </a>
+                        {d.strip_path ? (
+                          <Badge variant="solid" color="purple" size="compact">
+                            Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
+                          </Badge>
+                        ) : d.internal_path ? (
+                          <Badge variant="solid" color="gray" size="compact">
+                            → {d.internal_path}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="solid" color="blue" size="compact">
+                        {targetSvc ? `${targetSvc}:${targetPort ?? ''}` : `:${targetPort ?? ''}`}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="solid" color={d.tls_mode === 'off' ? 'gray' : 'emerald'} size="compact">
+                        {TLS_LABEL[d.tls_mode]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      {ACCESS_LABEL[d.access]}
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground sm:table-cell">
+                      {timeAgo(d.created_at)}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      {canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Remove ${d.host}${pathSuffix}`}
+                          onClick={() => setRemoving(d)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </Panel>
       )}
 
-      <AddDomainDialog appId={appId} open={adding} onOpenChange={setAdding} />
+      <AddDomainDialog
+        appId={appId}
+        app={app}
+        services={composeServices.data ?? []}
+        initialService={search.service}
+        initialPort={search.port}
+        open={adding}
+        onOpenChange={setAdding}
+      />
       <RemoveDomainDialog appId={appId} domain={removing} onClose={() => setRemoving(null)} />
     </div>
   )
@@ -171,35 +237,86 @@ function AppDomains() {
 
 function AddDomainDialog({
   appId,
+  app,
+  services,
+  initialService,
+  initialPort,
   open,
   onOpenChange,
 }: {
   appId: string
+  app: Schemas['App'] | undefined
+  services: ComposeServiceStatus[]
+  initialService?: string
+  initialPort?: number
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="lg">
-        {open ? <AddDomainForm appId={appId} onClose={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <AddDomainForm
+            appId={appId}
+            app={app}
+            services={services}
+            initialService={initialService}
+            initialPort={initialPort}
+            onClose={() => onOpenChange(false)}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   )
 }
 
-function AddDomainForm({ appId, onClose }: { appId: string; onClose: () => void }) {
+function AddDomainForm({
+  appId,
+  app,
+  services,
+  initialService,
+  initialPort,
+  onClose,
+}: {
+  appId: string
+  app: Schemas['App'] | undefined
+  services: ComposeServiceStatus[]
+  initialService?: string
+  initialPort?: number
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
+  const isCompose = app?.build_type === 'compose'
+  const defaultSvc =
+    initialService ||
+    services.find((s) => s.is_primary)?.name ||
+    services[0]?.name ||
+    app?.compose_service ||
+    ''
+  const defaultSvcObj = services.find((s) => s.name === defaultSvc)
+  const defaultPort = String(initialPort ?? defaultSvcObj?.ports?.[0] ?? app?.port ?? 3000)
+
   const [tls, setTls] = useState<TlsMode>('auto')
   const [access, setAccess] = useState<Access>('public')
   const [host, setHost] = useState('')
+  const [path, setPath] = useState('/')
+  const [stripPath, setStripPath] = useState(false)
+  const [internalPath, setInternalPath] = useState('')
+  const [serviceName, setServiceName] = useState(defaultSvc)
+  const [containerPort, setContainerPort] = useState(defaultPort)
+  const [listenerPort, setListenerPort] = useState('')
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const network = useQuery(networkQuery)
   const tailnetName = network.data?.tailscale?.dns_name ?? null
+
+  const selectedService = services.find((s) => s.name === serviceName)
 
   function fillTailnetName() {
     if (!tailnetName) return
     setHost(tailnetName)
     setTls('tailscale')
     setAccess('tailscale')
+    setShowAdvanced(true)
   }
 
   const add = useMutation({
@@ -214,51 +331,211 @@ function AddDomainForm({ appId, onClose }: { appId: string; onClose: () => void 
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const portText = String(new FormData(e.currentTarget).get('port') ?? '').trim()
+    const cleanPath = path.trim() || '/'
+    const cPort = containerPort.trim() ? Number(containerPort.trim()) : null
+    const lPort = listenerPort.trim() ? Number(listenerPort.trim()) : null
     add.mutate({
       host: host.trim().toLowerCase(),
       tls_mode: tls,
       access,
-      port: portText ? Number(portText) : null,
+      port: lPort && Number.isFinite(lPort) ? lPort : null,
+      path: cleanPath,
+      strip_path: stripPath,
+      internal_path: internalPath.trim() || null,
+      container_port: cPort && Number.isFinite(cPort) ? cPort : null,
+      service_name: isCompose ? serviceName.trim() || null : null,
     })
   }
+
+  const cleanPreviewPath = path.trim() || '/'
 
   return (
     <form onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle>Add domain</DialogTitle>
-        <DialogDescription>Point DNS at this server before enabling automatic TLS.</DialogDescription>
+        <DialogTitle>{isCompose ? 'Add Compose service domain' : 'Add domain'}</DialogTitle>
+        <DialogDescription>
+          {isCompose
+            ? 'Choose the target compose service and container port. You can bind multiple paths on the same host.'
+            : 'Point DNS at this server before enabling automatic TLS.'}
+        </DialogDescription>
       </DialogHeader>
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="domain-host">Host</FieldLabel>
-          <Input
-            id="domain-host"
-            name="host"
-            required
-            maxLength={253}
-            placeholder="app.example.com"
-            value={host}
-            onChange={(e) => setHost(e.target.value)}
-            autoFocus
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {tailnetName && host !== tailnetName ? (
-            <FieldDescription>
-              <button
-                type="button"
-                className="font-medium text-foreground underline underline-offset-4"
-                onClick={fillTailnetName}
+        {isCompose ? (
+          <Field>
+            <FieldLabel htmlFor="domain-service">Compose service</FieldLabel>
+            {services.length > 0 ? (
+              <Select
+                value={serviceName}
+                onValueChange={(nextSvc) => {
+                  setServiceName(nextSvc)
+                  const found = services.find((s) => s.name === nextSvc)
+                  const ports = found?.ports ?? []
+                  if (ports.length > 0) {
+                    setContainerPort(String(ports[0]))
+                  }
+                }}
               >
-                Use {tailnetName}
-              </button>{' '}
-              for Tailscale access.
+                <SelectTrigger id="domain-service" aria-label="Compose service" className="w-full" />
+                <SelectContent>
+                  {services.map((svc, i) => {
+                    const ports = svc.ports ?? []
+                    return (
+                      <SelectItem key={svc.name} index={i} value={svc.name}>
+                        {svc.name}
+                        {ports.length > 0 ? ` (:${ports.join(', :')})` : ''}
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id="domain-service"
+                required
+                value={serviceName}
+                onChange={(e) => setServiceName(e.target.value)}
+                placeholder="e.g. web, api"
+                className="font-mono"
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            )}
+            <FieldDescription>
+              The service name defined in <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code>.
             </FieldDescription>
-          ) : null}
-        </Field>
+          </Field>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Field>
+            <FieldLabel htmlFor="domain-host">Host</FieldLabel>
+            <Input
+              id="domain-host"
+              name="host"
+              required
+              maxLength={253}
+              placeholder="app.example.com"
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+              autoFocus
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {tailnetName && host !== tailnetName ? (
+              <FieldDescription>
+                <button
+                  type="button"
+                  className="font-medium text-foreground underline underline-offset-4"
+                  onClick={fillTailnetName}
+                >
+                  Use {tailnetName}
+                </button>{' '}
+                for Tailscale access.
+              </FieldDescription>
+            ) : null}
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="domain-cport">Container port</FieldLabel>
+            <Input
+              id="domain-cport"
+              name="container_port"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={65535}
+              required={Boolean(isCompose)}
+              placeholder={String(app?.port ?? 3000)}
+              value={containerPort}
+              onChange={(e) => setContainerPort(e.target.value)}
+              className="font-mono"
+            />
+          </Field>
+        </div>
+
+        {isCompose && selectedService && (selectedService.ports?.length ?? 0) > 0 ? (
+          <div className="-mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span>Detected ports on {selectedService.name}:</span>
+            {(selectedService.ports ?? []).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setContainerPort(String(p))}
+                className={cn(
+                  'rounded border px-2 py-0.5 font-mono text-[11.5px] transition-colors',
+                  containerPort === String(p)
+                    ? 'border-primary/70 bg-primary/12 text-foreground'
+                    : 'border-border/80 bg-surface text-muted-foreground hover:text-foreground',
+                )}
+              >
+                :{p}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="domain-path">Path</FieldLabel>
+            <Input
+              id="domain-path"
+              name="path"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder="/"
+              className="font-mono"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <FieldDescription>Match a prefix like <code className="font-mono">/api</code>, or <code className="font-mono">/</code> for all paths.</FieldDescription>
+          </Field>
+
+          <div className="flex flex-col justify-center">
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5">
+              <div>
+                <div className="text-[13px] font-medium">Strip path</div>
+                <div className="text-[12px] text-muted-foreground">
+                  {stripPath && cleanPreviewPath !== '/'
+                    ? `${cleanPreviewPath}/users → ${internalPath.trim() ? `${internalPath.trim()}/users` : '/users'}`
+                    : 'Remove matched prefix before forwarding'}
+                </div>
+              </div>
+              <Switch
+                id="domain-strip-path"
+                aria-label="Strip path"
+                checked={stripPath}
+                onToggle={() => setStripPath((v) => !v)}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="domain-tls">TLS</FieldLabel>
+            <Select
+              value={tls}
+              onValueChange={(v) => {
+                const next = v as TlsMode
+                setTls(next)
+                if (next === 'tailscale') setShowAdvanced(true)
+              }}
+            >
+              <SelectTrigger id="domain-tls" aria-label="TLS" className="w-full" />
+              <SelectContent>
+                {TLS_KEYS.map((key, i) => (
+                  <SelectItem key={key} index={i} value={key}>
+                    {TLS_LABEL[key]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>{TLS_HINT[tls]}</FieldDescription>
+          </Field>
+
           <Field>
             <FieldLabel htmlFor="domain-access">Reachable by</FieldLabel>
             <Select value={access} onValueChange={(v) => setAccess(v as Access)}>
@@ -272,39 +549,58 @@ function AddDomainForm({ appId, onClose }: { appId: string; onClose: () => void 
               </SelectContent>
             </Select>
           </Field>
-          <Field>
-            <FieldLabel htmlFor="domain-port">Port</FieldLabel>
-            <Input
-              id="domain-port"
-              name="port"
-              type="number"
-              inputMode="numeric"
-              min={1024}
-              max={65535}
-              placeholder={tls === 'off' ? '80' : '443'}
-              required={tls === 'tailscale'}
-            />
-          </Field>
         </div>
-        {tls === 'tailscale' ? (
-          <FieldDescription className="-mt-1.5">
-            Each app on your tailnet hostname needs its own port.
-          </FieldDescription>
-        ) : null}
-        <Field>
-          <FieldLabel htmlFor="domain-tls">TLS</FieldLabel>
-          <Select value={tls} onValueChange={(v) => setTls(v as TlsMode)}>
-            <SelectTrigger id="domain-tls" aria-label="TLS" className="w-full" />
-            <SelectContent>
-              {TLS_KEYS.map((key, i) => (
-                <SelectItem key={key} index={i} value={key}>
-                  {TLS_LABEL[key]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>{TLS_HINT[tls]}</FieldDescription>
-        </Field>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            {showAdvanced ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            Advanced routing (internal path & external listener port)
+          </button>
+
+          {showAdvanced ? (
+            <div className="mt-3 grid gap-4 rounded-lg border border-border/80 bg-surface/40 p-3.5 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="domain-internal-path">Internal path</FieldLabel>
+                <Input
+                  id="domain-internal-path"
+                  value={internalPath}
+                  onChange={(e) => setInternalPath(e.target.value)}
+                  placeholder="/v1 (optional)"
+                  className="font-mono"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <FieldDescription>Optional prefix prepended after stripping the matched path.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="domain-port">External listener port</FieldLabel>
+                <Input
+                  id="domain-port"
+                  name="port"
+                  type="number"
+                  inputMode="numeric"
+                  min={1024}
+                  max={65535}
+                  placeholder={tls === 'off' ? '80' : '443'}
+                  required={tls === 'tailscale'}
+                  value={listenerPort}
+                  onChange={(e) => setListenerPort(e.target.value)}
+                  className="font-mono"
+                />
+                <FieldDescription>
+                  {tls === 'tailscale'
+                    ? 'Required: each app on your tailnet hostname needs its own port.'
+                    : 'Leave empty for standard ports 80/443.'}
+                </FieldDescription>
+              </Field>
+            </div>
+          ) : null}
+        </div>
       </FieldGroup>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
@@ -341,13 +637,19 @@ function RemoveDomainDialog({
     },
   })
 
+  const pathSuffix = domain?.path && domain.path !== '/' ? domain.path : ''
+
   return (
     <AlertDialog open={domain !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove {domain?.host}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            Remove {domain?.host}
+            {pathSuffix}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            This address stops routing to the app and its certificate is discarded. You can add it back later.
+            This route stops forwarding traffic and its certificate is discarded if no other path uses the host. You can
+            add it back later.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
