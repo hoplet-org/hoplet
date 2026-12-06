@@ -2,6 +2,9 @@
 //!
 //! Timestamps are RFC 3339 UTC strings. Ids are UUIDv7 strings.
 
+pub mod spec;
+pub use spec::*;
+
 use serde::{Deserialize, Serialize};
 
 /// Organization role. Ordered: a higher role includes every lower one.
@@ -212,6 +215,22 @@ pub struct UpdateOrganizationRequest {
     pub env_color: Option<String>,
 }
 
+/// Canonical built-in avatar preset IDs shared by the server and all UI clients.
+pub const AVATAR_PRESETS: &[&str] = &[
+    "preset:emerald-orbit",
+    "preset:warm-horizon",
+    "preset:indigo-prism",
+    "preset:bauhaus-split",
+    "preset:sky-signal",
+    "preset:rose-bloom",
+    "preset:violet-ring",
+    "preset:graphite-grid",
+    "preset:teal-waves",
+    "preset:terminal-spark",
+    "preset:terracotta-arch",
+    "preset:cobalt-comet",
+];
+
 /// Update the signed-in user's display name or avatar. Omitted fields are kept.
 /// Send an empty string for `avatar_url` to reset to initials.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -287,6 +306,9 @@ pub struct ApiToken {
     pub last_used_at: Option<String>,
     pub expires_at: Option<String>,
     pub created_at: String,
+    /// True when this token is the credential authenticating the current request.
+    #[serde(default)]
+    pub current: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -355,6 +377,10 @@ pub struct DeviceLoginRequest {
     pub code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub challenge_token: Option<String>,
+    /// Permanent replacement password supplied when the account has a temporary
+    /// password (`must_change_password = true`, server returns 403 `password_change_required`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<String>,
     pub device_name: String,
 }
 
@@ -412,6 +438,12 @@ pub struct ServerMeta {
     /// Feature flags supported by this server build.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Base64-encoded 32-byte X25519 public key for sealing vault secrets in transit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_box_public_key: Option<String>,
+    /// OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
 }
 
 /// One event pushed on `GET /api/v1/events` (SSE).
@@ -457,6 +489,8 @@ pub struct Project {
     pub slug: String,
     pub description: String,
     pub app_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_revision: Option<i64>,
     pub created_at: String,
 }
 
@@ -524,6 +558,51 @@ impl SourceKind {
     }
 }
 
+/// How a source-based app (`git` or `local`) is built and run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum BuildType {
+    /// Auto-detect: uses Dockerfile/Containerfile if present, otherwise Railpack.
+    #[default]
+    Auto,
+    /// Build from an explicit Dockerfile at `dockerfile_path`.
+    Dockerfile,
+    /// Build with Railpack (zero-config buildpacks, ignoring any Dockerfile).
+    Railpack,
+    /// Build a static / SPA bundle and serve directly via Caddy (0 MB idle RAM).
+    Spa,
+    /// Deploy a multi-service Docker Compose stack from `compose_path`.
+    Compose,
+}
+
+impl BuildType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BuildType::Auto => "auto",
+            BuildType::Dockerfile => "dockerfile",
+            BuildType::Railpack => "railpack",
+            BuildType::Spa => "spa",
+            BuildType::Compose => "compose",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "auto" => BuildType::Auto,
+            "dockerfile" => BuildType::Dockerfile,
+            "railpack" => BuildType::Railpack,
+            "spa" | "static" => BuildType::Spa,
+            "compose" | "docker-compose" | "docker_compose" => BuildType::Compose,
+            _ => return None,
+        })
+    }
+}
+
+fn default_compose_path() -> String {
+    "docker-compose.yml".into()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(rename_all = "lowercase")]
@@ -558,10 +637,16 @@ pub struct App {
     pub name: String,
     pub slug: String,
     pub source_kind: SourceKind,
+    #[serde(default)]
+    pub build_type: BuildType,
     pub image: Option<String>,
     pub git_url: Option<String>,
     pub git_branch: Option<String>,
     pub dockerfile_path: String,
+    #[serde(default = "default_compose_path")]
+    pub compose_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compose_service: Option<String>,
     /// Port the app listens on inside its container.
     pub port: u16,
     pub memory_mb: Option<u32>,
@@ -581,6 +666,36 @@ pub struct App {
     pub last_crash: Option<AppCrash>,
     /// Git apps: deploy on every push to the branch (GitHub App webhook or polling).
     pub auto_deploy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub framework: Option<String>,
+    #[serde(default)]
+    pub service_kind: ServiceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_site: Option<StaticSiteSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_service: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_high_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_after_secs: Option<u64>,
+    #[serde(default)]
+    pub sleeping: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_request_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_expires_at: Option<String>,
+    #[serde(default)]
+    pub secrets_restart_needed: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -600,12 +715,18 @@ pub struct CreateAppRequest {
     pub project_id: String,
     pub name: String,
     pub source_kind: SourceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_type: Option<BuildType>,
     /// Required for `image` sources, e.g. `nginx:alpine`.
     pub image: Option<String>,
     /// Required for `git` sources. `https://` or `ssh://` URL.
     pub git_url: Option<String>,
     pub git_branch: Option<String>,
     pub dockerfile_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compose_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compose_service: Option<String>,
     pub port: u16,
     pub memory_mb: Option<u32>,
     pub cpu_millis: Option<u32>,
@@ -616,6 +737,30 @@ pub struct CreateAppRequest {
     /// Environment variables set before the first deploy.
     #[serde(default)]
     pub env: Vec<SetEnvVarRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub framework: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_kind: Option<ServiceKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_service: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_high_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_after_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_site: Option<StaticSiteSpec>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub build_env: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeOptionsSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_grace_secs: Option<u32>,
 }
 
 /// Every field is optional; only the ones present are changed. Changes take
@@ -624,10 +769,17 @@ pub struct CreateAppRequest {
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct UpdateAppRequest {
     pub name: Option<String>,
+    #[serde(default)]
+    pub build_type: Option<BuildType>,
     pub image: Option<String>,
     pub git_url: Option<String>,
     pub git_branch: Option<String>,
     pub dockerfile_path: Option<String>,
+    #[serde(default)]
+    pub compose_path: Option<String>,
+    /// Empty string clears the pinned ingress service (back to auto-detect).
+    #[serde(default)]
+    pub compose_service: Option<String>,
     pub port: Option<u16>,
     /// 0 removes the limit.
     pub memory_mb: Option<u32>,
@@ -641,6 +793,32 @@ pub struct UpdateAppRequest {
     /// Existing volumes at retained mount paths keep their data across deploys.
     #[serde(default)]
     pub volumes: Option<Vec<String>>,
+    #[serde(default)]
+    pub framework: Option<String>,
+    #[serde(default)]
+    pub service_kind: Option<ServiceKind>,
+    #[serde(default)]
+    pub build_cmd: Option<String>,
+    #[serde(default)]
+    pub start_cmd: Option<String>,
+    #[serde(default)]
+    pub release_cmd: Option<String>,
+    #[serde(default)]
+    pub from_service: Option<String>,
+    /// 0 removes the high threshold.
+    #[serde(default)]
+    pub memory_high_mb: Option<u32>,
+    /// 0 turns scale-to-zero off.
+    #[serde(default)]
+    pub sleep_after_secs: Option<u64>,
+    #[serde(default)]
+    pub static_site: Option<StaticSiteSpec>,
+    #[serde(default)]
+    pub build_env: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default)]
+    pub runtime: Option<RuntimeOptionsSpec>,
+    #[serde(default)]
+    pub health_grace_secs: Option<u32>,
 }
 
 // ------------------------------------------------------------- deployments
@@ -755,11 +933,12 @@ pub struct RevealedEnvVar {
 // ----------------------------------------------------------------- domains
 
 /// How a domain is served.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum TlsMode {
     /// Public HTTPS with an automatically issued certificate.
+    #[default]
     Auto,
     /// HTTPS with a certificate from Rig's own local authority (LAN, tailnet).
     Internal,
@@ -791,6 +970,10 @@ impl TlsMode {
     }
 }
 
+fn default_domain_path() -> String {
+    "/".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct Domain {
@@ -798,13 +981,28 @@ pub struct Domain {
     pub host: String,
     pub tls_mode: TlsMode,
     pub access: Access,
-    /// A listener port of its own, for names that several apps share (a
-    /// machine has one Tailscale name). None serves on the standard ports.
+    /// External listener port of its own, for names that several apps share (a
+    /// machine has one Tailscale name). None serves on the standard ports (80/443).
     pub port: Option<u16>,
+    /// URL path prefix matched by Caddy (default `"/"`, e.g. `"/api"`).
+    #[serde(default = "default_domain_path")]
+    pub path: String,
+    /// Strip the matched `path` prefix before forwarding to the upstream container.
+    #[serde(default)]
+    pub strip_path: bool,
+    /// Optional internal path prefix prepended when forwarding to the container.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal_path: Option<String>,
+    /// Target port inside the container / compose service (defaults to the app's port when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_port: Option<u16>,
+    /// For Docker Compose apps: which service in the stack this domain routes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_name: Option<String>,
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct AddDomainRequest {
     pub host: String,
@@ -813,6 +1011,70 @@ pub struct AddDomainRequest {
     pub access: Access,
     #[serde(default)]
     pub port: Option<u16>,
+    /// URL path prefix (default `"/"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Strip `path` prefix before forwarding upstream.
+    #[serde(default)]
+    pub strip_path: bool,
+    /// Optional internal path prefix prepended upstream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal_path: Option<String>,
+    /// Target port inside the container / compose service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_port: Option<u16>,
+    /// Target service name for Docker Compose stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_name: Option<String>,
+}
+
+/// One published port mapping on a running Docker Compose service.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ComposePublishedPort {
+    pub container_port: u16,
+    pub host_port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_ip: Option<String>,
+}
+
+/// Live status and metadata for one service inside a Docker Compose stack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ComposeServiceStatus {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_id: Option<String>,
+    /// `"running"`, `"exited"`, `"restarting"`, `"stopped"`, or `"not_deployed"`.
+    pub status: String,
+    /// Exposed / declared container ports detected from the compose file or container.
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    /// Currently published host bindings.
+    #[serde(default)]
+    pub published_ports: Vec<ComposePublishedPort>,
+    #[serde(default)]
+    pub restart_count: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_percent: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit: Option<u64>,
+    #[serde(default)]
+    pub is_primary: bool,
+}
+
+/// Read-only view of a Compose app's staged compose file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ComposeFileView {
+    pub path: String,
+    pub content: String,
+    #[serde(default)]
+    pub services: Vec<String>,
 }
 
 /// Who may reach a domain or the dashboard, judged by the connecting
@@ -1234,6 +1496,15 @@ pub struct GithubBranch {
     /// Whether this is the repository's default branch.
     pub default: bool,
     pub protected: bool,
+}
+
+/// Short-lived read-only installation token scoped to a single repository for
+/// workstation local builds of connected private GitHub repositories.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct GithubCloneToken {
+    pub token: String,
+    pub clone_url: String,
 }
 
 /// Outcome of a GitHub App push delivery.

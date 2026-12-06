@@ -1,0 +1,5 @@
+{
+  "name": "acme-static-next",
+  "dependencies": { "next": "^15.0.0", "react": "^19.0.0" },
+  "scripts": { "build": "next build" }
+}

@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/rig-api",
+    "crates/rig-config",
     "crates/rig-client",
     "crates/rig-server",
     "crates/rig-cli",
@@ -9,6 +10,7 @@ members = [
 ]
 default-members = [
     "crates/rig-api",
+    "crates/rig-config",
     "crates/rig-client",
     "crates/rig-server",
     "crates/rig-cli",

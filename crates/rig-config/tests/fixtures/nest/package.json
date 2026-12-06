@@ -1,0 +1,5 @@
+{
+  "name": "acme-nest",
+  "dependencies": { "@nestjs/core": "^11.0.0" },
+  "scripts": { "build": "nest build", "start": "node dist/main" }
+}
