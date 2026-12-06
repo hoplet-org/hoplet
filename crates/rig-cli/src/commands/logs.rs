@@ -27,6 +27,9 @@ pub struct LogsArgs {
     /// Only show lines containing this text (case-insensitive).
     #[arg(long)]
     pub grep: Option<String>,
+    /// For Docker Compose apps, stream logs from a specific service (or `all`).
+    #[arg(long, short = 's')]
+    pub service: Option<String>,
 }
 
 pub async fn run(api: &Client, args: LogsArgs, out: OutputOpts) -> CliResult<()> {
@@ -44,6 +47,7 @@ pub async fn run(api: &Client, args: LogsArgs, out: OutputOpts) -> CliResult<()>
         since: args.since,
         timestamps: args.timestamps.then_some(true),
         grep: args.grep,
+        service: args.service,
     };
     let json_out = out.is_json();
     let show_ts = args.timestamps;

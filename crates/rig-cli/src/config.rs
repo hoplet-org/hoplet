@@ -15,6 +15,9 @@ use crate::error::{CliError, CliResult};
 pub struct Context {
     pub url: String,
     pub token: String,
+    /// Optional SHA-256 leaf certificate fingerprint for self-signed / `--tls internal` servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_tls_sha256: Option<String>,
     /// Optional metadata captured at `rig login`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
@@ -29,6 +32,7 @@ impl Context {
         Self {
             url,
             token,
+            pinned_tls_sha256: None,
             user: None,
             org: None,
             role: None,
@@ -107,51 +111,64 @@ impl Config {
     }
 
     /// The context to use: `--server`/`RIG_URL` (with `RIG_TOKEN` or a matching saved context),
-    /// else `--context`/`RIG_CONTEXT`, else the current context.
+    /// else `--context`/`RIG_CONTEXT`, else `.rig/link.json`, else the current context.
+    /// When `RIG_TOKEN` is set, it overrides the saved token on the resolved context.
     pub fn resolve_with(&self, opts: &ResolveOptions<'_>) -> CliResult<Context> {
+        let token_override = opts
+            .token
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
+
         if let Some(raw_server) = opts.server.map(str::trim).filter(|s| !s.is_empty()) {
             let url = normalize_url(raw_server, opts.insecure)?;
             let normalized = url.to_string();
-            let token = opts
-                .token
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
+            let matched = self
+                .contexts
+                .values()
+                .find(|c| c.url.trim_end_matches('/') == normalized.trim_end_matches('/'));
+            let token = token_override
                 .map(str::to_owned)
-                .or_else(|| {
-                    self.contexts
-                        .values()
-                        .find(|c| c.url.trim_end_matches('/') == normalized.trim_end_matches('/'))
-                        .map(|c| c.token.clone())
-                });
+                .or_else(|| matched.map(|c| c.token.clone()));
             let Some(token) = token else {
                 return Err(CliError::auth(format!(
                     "no token for {normalized}. Set RIG_TOKEN or run: rig login {normalized}"
                 )));
             };
-            return Ok(Context::basic(normalized, token));
+            let mut ctx = Context::basic(normalized, token);
+            ctx.pinned_tls_sha256 = matched.and_then(|c| c.pinned_tls_sha256.clone());
+            return Ok(ctx);
         }
 
-        if opts.context.is_none()
+        let mut ctx = if opts.context.is_none()
             && let Ok(Some((_, link))) = crate::link::discover()
         {
             if let Some(ctx_name) = link.context.as_deref().map(str::trim).filter(|s| !s.is_empty())
                 && self.contexts.contains_key(ctx_name)
             {
-                return self.resolve(Some(ctx_name));
-            }
-            if let Some(srv) = link.server.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                self.resolve(Some(ctx_name))?
+            } else if let Some(srv) = link.server.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            {
                 let norm = normalize_url(srv, opts.insecure)?.to_string();
                 if let Some(found) = self
                     .contexts
                     .values()
                     .find(|c| c.url.trim_end_matches('/') == norm.trim_end_matches('/'))
                 {
-                    return Ok(found.clone());
+                    found.clone()
+                } else {
+                    self.resolve(opts.context)?
                 }
+            } else {
+                self.resolve(opts.context)?
             }
-        }
+        } else {
+            self.resolve(opts.context)?
+        };
 
-        self.resolve(opts.context)
+        if let Some(tok) = token_override {
+            ctx.token = tok.to_owned();
+        }
+        Ok(ctx)
     }
 
     /// The saved context to use: the named one, else the current one.
@@ -334,6 +351,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(ctx.token, "saved_tok");
+
+        // Token override applies to saved contexts even without --server / RIG_URL.
+        config.select("local").unwrap();
+        let ctx = config
+            .resolve_with(&ResolveOptions {
+                context: Some("local"),
+                token: Some("rig_override"),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(ctx.url, "http://127.0.0.1:7460/");
+        assert_eq!(ctx.token, "rig_override");
 
         // Unknown server without token fails with exit code 3 (Auth).
         let err = config

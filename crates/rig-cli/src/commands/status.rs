@@ -15,6 +15,8 @@ pub async fn run(api: &Client, out: OutputOpts) -> CliResult<()> {
                 "server": api.base(),
                 "me": snap.me,
                 "system": snap.system,
+                "meta": snap.meta,
+                "network": snap.network,
             }),
             out.format,
         );
@@ -33,6 +35,33 @@ pub async fn run(api: &Client, out: OutputOpts) -> CliResult<()> {
         label(&me.role)
     );
     println!("Server   {} · Rig {}", api.base(), sys.version);
+    let mode_str = snap.meta.as_ref().and_then(|m| m.mode).map(|m| m.as_str());
+    let access_str = snap
+        .meta
+        .as_ref()
+        .and_then(|m| m.access)
+        .or_else(|| snap.network.as_ref().map(|n| n.dashboard_access))
+        .map(|a| a.as_str());
+    match (mode_str, access_str) {
+        (Some(m), Some(a)) => println!("Mode     {m} · access: {a}"),
+        (Some(m), None) => println!("Mode     {m}"),
+        (None, Some(a)) => println!("Access   {a}"),
+        (None, None) => {}
+    }
+    if let Some(d) = snap.network.as_ref().and_then(|n| n.dashboard_domain.as_ref()) {
+        let scheme = if d.tls_mode == rig_api::TlsMode::Off {
+            "http"
+        } else {
+            "https"
+        };
+        let tls = match d.tls_mode {
+            rig_api::TlsMode::Auto => "auto",
+            rig_api::TlsMode::Internal => "internal",
+            rig_api::TlsMode::Tailscale => "tailscale",
+            rig_api::TlsMode::Off => "off",
+        };
+        println!("Domain   {scheme}://{} (TLS: {tls})", d.host);
+    }
     match (&sys.engine, &sys.engine_version) {
         (Some(engine), Some(version)) => println!("Engine   {engine} {version}"),
         _ => println!("Engine   {}", style_status("not reachable")),

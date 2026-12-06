@@ -80,6 +80,12 @@ pub async fn run(cli: Cli) -> CliResult<()> {
             commands::completions::run(args);
             Ok(())
         }
+        Command::Config(args) => commands::spec::run_config(args, out),
+        Command::Export(args) => commands::spec::run_export(args, out),
+        Command::Cache(args) => commands::spec::run_cache(args, out),
+        Command::Init(args) if args.from.is_none() => {
+            commands::spec::run_init(None, args, out).await
+        }
         Command::Mcp => {
             let token = std::env::var("RIG_TOKEN").ok();
             mcp::serve(ClientSource {
@@ -126,6 +132,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
             let api = Client::with_options(ctx, verbose, !out.is_structured())?;
             match command {
                 Command::Status => commands::status::run(&api, out).await,
+                Command::Network(args) => commands::network::run(&api, args, out).await,
                 Command::Projects(args) => commands::projects::run(&api, args, out).await,
                 Command::Apps(args) => commands::apps::run(&api, args, out).await,
                 Command::Deploy(args) => commands::deploy::run_deploy(&api, args, out).await,
@@ -156,12 +163,22 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                     let active_context = cli.context.or(config.current);
                     commands::link::run(&api, args, active_context, out).await
                 }
+                Command::Init(args) => commands::spec::run_init(Some(&api), args, out).await,
+                Command::Plan(args) => commands::spec::run_plan(&api, args, out).await,
+                Command::Apply(args) => commands::spec::run_apply(&api, args, out).await,
+                Command::Pull(args) => commands::spec::run_pull(&api, args, out).await,
+                Command::Drift(args) => commands::spec::run_drift(&api, args, out).await,
+                Command::Secrets(args) => commands::spec::run_secrets(&api, args, out).await,
+                Command::Previews(args) => commands::spec::run_previews(&api, args, out).await,
                 Command::Open(args) => commands::open::run(&api, args, out).await,
                 Command::Setup(_)
                 | Command::Login(_)
                 | Command::Logout(_)
                 | Command::Context(_)
                 | Command::Completions(_)
+                | Command::Config(_)
+                | Command::Export(_)
+                | Command::Cache(_)
                 | Command::Mcp => unreachable!(),
             }
         }

@@ -10,10 +10,12 @@ use rig_api::{
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
     Backup, BinaryDeployRequest, BulkSetEnvRequest, CheckBlobsResponse, CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
-    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, Database, DatabaseCredentials,
+    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
+    DashboardDomainRequest, Database, DatabaseCredentials,
     DatabaseEngineInfo, Deployment, DiscoveredContainer, Domain, EnvVar, GithubBranch, GithubRepo,
     GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, Me, Member,
-    MemberWithPassword, MetricRange, MetricSeries, PairingCode, Project, RevealedEnvVar,
+    MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, PairingCode, Project,
+    RevealedEnvVar, ServerMeta,
     SetEnvVarRequest, SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions,
     SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo, UpdateAlertChannelRequest,
     UpdateAppRequest, UpdateMemberRequest, UpdateProjectRequest,
@@ -40,7 +42,7 @@ impl Client {
         let opts = ClientOptions {
             base_url: ctx.url,
             token: Some(ctx.token),
-            pinned_tls_sha256: None,
+            pinned_tls_sha256: ctx.pinned_tls_sha256,
             user_agent: concat!("rig-cli/", env!("CARGO_PKG_VERSION")).into(),
             verbose,
             warn_skew,
@@ -112,11 +114,61 @@ impl Client {
         Ok(self.inner.upload_blob_zstd(sha256, zstd_bytes).await?)
     }
 
+    pub async fn upload_blob_raw(
+        &self,
+        sha256: &str,
+        raw_bytes: Vec<u8>,
+    ) -> CliResult<StoredBlob> {
+        Ok(self.inner.upload_blob_raw(sha256, raw_bytes).await?)
+    }
+
+    pub async fn upload_blob_file(
+        &self,
+        sha256: &str,
+        file_path: &Path,
+        content_type: &str,
+    ) -> CliResult<StoredBlob> {
+        Ok(self
+            .inner
+            .upload_blob_file(sha256, file_path, content_type)
+            .await?)
+    }
+
+    pub async fn upload_blob_file_with_progress<F>(
+        &self,
+        sha256: &str,
+        file_path: &Path,
+        content_type: &str,
+        on_progress: F,
+    ) -> CliResult<StoredBlob>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        Ok(self
+            .inner
+            .upload_blob_file_with_progress(sha256, file_path, content_type, on_progress)
+            .await?)
+    }
+
     pub async fn upload_blob_batch_zstd(
         &self,
         zstd_tar_bytes: Vec<u8>,
     ) -> CliResult<StoredBlobBatch> {
         Ok(self.inner.upload_blob_batch_zstd(zstd_tar_bytes).await?)
+    }
+
+    pub async fn upload_blob_batch_file_with_progress<F>(
+        &self,
+        file_path: &Path,
+        on_progress: F,
+    ) -> CliResult<StoredBlobBatch>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        Ok(self
+            .inner
+            .upload_blob_batch_file_with_progress(file_path, on_progress)
+            .await?)
     }
 
     pub async fn deploy_local_image(
@@ -182,8 +234,30 @@ impl Client {
         Ok(self.inner.me().await?)
     }
 
+    pub async fn meta(&self) -> CliResult<ServerMeta> {
+        Ok(self.inner.meta().await?)
+    }
+
     pub async fn system(&self) -> CliResult<SystemInfo> {
         Ok(self.inner.system().await?)
+    }
+
+    pub async fn network(&self) -> CliResult<NetworkInfo> {
+        Ok(self.inner.network().await?)
+    }
+
+    pub async fn set_dashboard_access(
+        &self,
+        req: &DashboardAccessRequest,
+    ) -> CliResult<NetworkInfo> {
+        Ok(self.inner.set_dashboard_access(req).await?)
+    }
+
+    pub async fn set_dashboard_domain(
+        &self,
+        req: &DashboardDomainRequest,
+    ) -> CliResult<NetworkInfo> {
+        Ok(self.inner.set_dashboard_domain(req).await?)
     }
 
     pub async fn list_tokens(&self) -> CliResult<Vec<ApiToken>> {
@@ -196,6 +270,10 @@ impl Client {
 
     pub async fn delete_token(&self, token_id: &str) -> CliResult<()> {
         Ok(self.inner.delete_token(token_id).await?)
+    }
+
+    pub async fn revoke_current_token(&self) -> CliResult<ApiToken> {
+        Ok(self.inner.revoke_current_token().await?)
     }
 
     pub async fn list_devices(&self) -> CliResult<Vec<ApiToken>> {
@@ -583,5 +661,108 @@ impl Client {
 
     pub fn terminal_ws_url(&self, app_id: &str, cols: u16, rows: u16) -> CliResult<String> {
         Ok(self.inner.terminal_ws_url(app_id, cols, rows)?)
+    }
+
+    // ----------------------------------------- Spec, Sync, Vault, Previews
+
+    pub async fn get_project_spec(&self, project_id: &str) -> CliResult<rig_api::SpecHead> {
+        Ok(self.inner.get_project_spec(project_id).await?)
+    }
+
+    pub async fn list_spec_revisions(
+        &self,
+        project_id: &str,
+        since: Option<i64>,
+        hash: Option<&str>,
+    ) -> CliResult<Vec<rig_api::SpecRevisionSummary>> {
+        Ok(self
+            .inner
+            .list_spec_revisions(project_id, since, hash)
+            .await?)
+    }
+
+    pub async fn plan_project_spec_raw(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecPlanRequest,
+    ) -> rig_client::ClientResult<rig_api::SpecPlan> {
+        self.inner.plan_project_spec(project_id, req).await
+    }
+
+    pub async fn plan_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecPlanRequest,
+    ) -> CliResult<rig_api::SpecPlan> {
+        Ok(self.inner.plan_project_spec(project_id, req).await?)
+    }
+
+    pub async fn merge_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecMergeRequest,
+    ) -> CliResult<rig_api::SpecMergeResponse> {
+        Ok(self.inner.merge_project_spec(project_id, req).await?)
+    }
+
+    pub async fn apply_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecApplyRequest,
+    ) -> CliResult<rig_api::SpecApplyResult> {
+        Ok(self.inner.apply_project_spec(project_id, req).await?)
+    }
+
+    pub async fn get_project_drift(
+        &self,
+        project_id: &str,
+        base_revision: Option<i64>,
+    ) -> CliResult<rig_api::DriftReport> {
+        Ok(self
+            .inner
+            .get_project_drift(project_id, base_revision)
+            .await?)
+    }
+
+    pub async fn list_project_secrets(
+        &self,
+        project_id: &str,
+    ) -> CliResult<Vec<rig_api::ProjectSecretMeta>> {
+        Ok(self.inner.list_project_secrets(project_id).await?)
+    }
+
+    pub async fn put_project_secret(
+        &self,
+        project_id: &str,
+        path: &str,
+        plaintext: &str,
+    ) -> CliResult<rig_api::ProjectSecretMeta> {
+        Ok(self
+            .inner
+            .put_project_secret(project_id, path, plaintext)
+            .await?)
+    }
+
+    pub async fn delete_project_secret(&self, project_id: &str, path: &str) -> CliResult<()> {
+        Ok(self.inner.delete_project_secret(project_id, path).await?)
+    }
+
+    pub async fn list_app_previews(
+        &self,
+        app_id: &str,
+    ) -> CliResult<Vec<rig_api::PreviewInfo>> {
+        Ok(self.inner.list_app_previews(app_id).await?)
+    }
+
+    pub async fn create_app_preview(
+        &self,
+        app_id: &str,
+        req: &rig_api::CreatePreviewRequest,
+    ) -> CliResult<rig_api::PreviewInfo> {
+        Ok(self.inner.create_app_preview(app_id, req).await?)
+    }
+
+    pub async fn delete_app_preview(&self, app_id: &str, name: &str) -> CliResult<()> {
+        Ok(self.inner.delete_app_preview(app_id, name).await?)
     }
 }

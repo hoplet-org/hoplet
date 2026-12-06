@@ -20,10 +20,12 @@ pub mod link;
 pub mod logs;
 pub mod members;
 pub mod metrics;
+pub mod network;
 pub mod open;
 pub mod projects;
 pub mod setup;
 pub mod snapshot;
+pub mod spec;
 pub mod status;
 pub mod tokens;
 pub mod up;
@@ -43,10 +45,32 @@ pub enum Command {
     Context(context::ContextArgs),
     /// Link the current directory to a Rig app via `rig.toml`.
     Link(link::LinkArgs),
+    /// Detect framework/runtime and write a `rig.toml` v2 topology file (or pull an existing project with `--from`).
+    Init(spec::InitArgs),
+    /// Show the planned diff, RAM budget, and validation checks for `rig.toml`.
+    Plan(spec::PlanArgs),
+    /// Apply `rig.toml` changes to the server transactionally.
+    Apply(spec::ApplyArgs),
+    /// Pull server topology changes back into `rig.toml` preserving comments and formatting.
+    Pull(spec::PullArgs),
+    /// Show local, remote, and live runtime drift for this project.
+    Drift(spec::DriftArgs),
+    /// Manage project-scoped `vault:` secrets (`set`, `ls`, `rm`).
+    Secrets(spec::SecretsArgs),
+    /// Manage ephemeral preview deployments (`ls`, `open`, `rm`).
+    Previews(spec::PreviewsArgs),
+    /// Validate, migrate (v1 → v2), or print the JSON Schema for `rig.toml`.
+    Config(spec::ConfigArgs),
+    /// Export portable artifacts from `rig.toml` (`quadlet`).
+    Export(spec::ExportArgs),
+    /// Manage local deploy caches (`prune`).
+    Cache(spec::CacheArgs),
     /// Open an app's URL (or the Rig dashboard) in your browser.
     Open(open::OpenArgs),
     /// Show who you are and how the server is doing.
     Status,
+    /// Show or update server addresses, dashboard domain, and access mode.
+    Network(network::NetworkArgs),
     /// Manage projects (`ls`, `create`, `rename`, `rm`).
     Projects(projects::ProjectsArgs),
     /// Manage apps (`ls`, `show`, `create`, `set`, `rm`).

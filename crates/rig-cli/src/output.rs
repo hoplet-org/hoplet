@@ -40,6 +40,10 @@ impl OutputOpts {
     pub fn is_name(self) -> bool {
         self.format == OutputFormat::Name
     }
+
+    pub fn print_value<T: Serialize>(self, value: &T) -> CliResult<()> {
+        print_structured(value, self.format)
+    }
 }
 
 /// True when stdout is an interactive terminal and `NO_COLOR` is unset.

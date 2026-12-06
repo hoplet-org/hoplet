@@ -50,10 +50,13 @@ fn sample_app() -> App {
         name: "demo".into(),
         slug: "demo".into(),
         source_kind: SourceKind::Local,
+        build_type: rig_api::BuildType::Auto,
         image: None,
         git_url: None,
         git_branch: None,
         dockerfile_path: "Dockerfile".into(),
+        compose_path: "docker-compose.yml".into(),
+        compose_service: None,
         port: 8080,
         memory_mb: Some(512),
         cpu_millis: None,
@@ -67,6 +70,21 @@ fn sample_app() -> App {
         auto_deploy: false,
         created_at: "2026-11-24T00:00:00Z".into(),
         updated_at: "2026-11-24T00:00:00Z".into(),
+        framework: None,
+        service_kind: rig_api::ServiceKind::default(),
+        static_site: None,
+        build_cmd: None,
+        start_cmd: None,
+        release_cmd: None,
+        from_service: None,
+        memory_high_mb: None,
+        sleep_after_secs: None,
+        sleeping: false,
+        last_request_at: None,
+        secrets_restart_needed: false,
+        parent_app_id: None,
+        preview_name: None,
+        preview_expires_at: None,
     }
 }
 
@@ -145,6 +163,7 @@ async fn start_mock_server() -> (String, Arc<MockServer>) {
                     slug: "prod".into(),
                     description: "".into(),
                     app_count: 1,
+                    spec_revision: None,
                     created_at: "2026-11-20T00:00:00Z".into(),
                 }])
             }),
@@ -281,6 +300,7 @@ async fn start_mock_server() -> (String, Arc<MockServer>) {
                         tls_mode: TlsMode::Auto,
                         access: Access::Public,
                         port: None,
+                        ..Default::default()
                     }],
                     env_keys: vec![AdoptEnvPreview {
                         key: "API_SECRET".into(),

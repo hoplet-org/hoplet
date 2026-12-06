@@ -123,25 +123,38 @@ pub async fn run(api: &Client, args: ProjectsArgs, out: OutputOpts) -> CliResult
             move_to,
         }) => {
             let existing = ops::projects::resolve_project(api, &project).await?;
-            confirm(
-                &format!("Delete project {} and all of its apps?", existing.name),
-                out.yes,
-            )?;
             let db_action = databases.map(|d| match d {
                 DatabasesOnDelete::Move => "move",
                 DatabasesOnDelete::Delete => "delete",
             });
-            let target_id = match (databases, move_to.as_deref()) {
+            let (target_id, target_name) = match (databases, move_to.as_deref()) {
                 (Some(DatabasesOnDelete::Move), Some(t)) => {
-                    Some(ops::projects::resolve_project(api, t).await?.id)
+                    let target = ops::projects::resolve_project(api, t).await?;
+                    (Some(target.id), Some(target.name))
                 }
                 (Some(DatabasesOnDelete::Move), None) => {
                     return Err(CliError::message(
                         "--databases move requires --move-to <target-project>",
                     ));
                 }
-                _ => None,
+                _ => (None, None),
             };
+            let prompt = match databases {
+                Some(DatabasesOnDelete::Delete) => format!(
+                    "Delete project {} and all of its apps, and PERMANENTLY DELETE all of its databases and backups?",
+                    existing.name
+                ),
+                Some(DatabasesOnDelete::Move) => format!(
+                    "Delete project {} and all of its apps, moving its databases to {} (running databases restart briefly on the new network)?",
+                    existing.name,
+                    target_name.as_deref().unwrap_or("target project")
+                ),
+                None => format!(
+                    "Delete project {} and all of its apps?",
+                    existing.name
+                ),
+            };
+            confirm(&prompt, out.yes)?;
             api.delete_project(&existing.id, db_action, target_id.as_deref())
                 .await?;
             if out.is_structured() {

@@ -13,6 +13,9 @@ use crate::output::{OutputOpts, print_structured};
 pub struct LinkArgs {
     /// App name, `project/app`, or id to link this directory to. Omit to show the current link.
     pub app: Option<String>,
+    /// Overwrite an existing declarative v2 `rig.toml` file (warning: replaces multi-service topology).
+    #[arg(long)]
+    pub force: bool,
 }
 
 pub async fn run(
@@ -32,9 +35,25 @@ pub async fn run(
                 &json!({
                     "path": path.display().to_string(),
                     "link": existing,
+                    "services": existing.v2_services,
                 }),
                 out.format,
             );
+        }
+        if existing.v2_services.len() > 1 {
+            if out.is_name() {
+                for svc in &existing.v2_services {
+                    println!("{svc}");
+                }
+                return Ok(());
+            }
+            println!(
+                "Linked to declarative v2 project ({}) with services: {} ({})",
+                existing.project.as_deref().unwrap_or("unnamed"),
+                existing.v2_services.join(", "),
+                path.display()
+            );
+            return Ok(());
         }
         if out.is_name() {
             println!("{}", existing.app_ref());
@@ -44,6 +63,17 @@ pub async fn run(
         return Ok(());
     };
 
+    let cwd = std::env::current_dir()?;
+    let target_file = cwd.join(link::FILE_NAME);
+    if !args.force && link::is_v2_toml_file(&target_file) {
+        return Err(CliError::message(format!(
+            "{} is a declarative v2 rig.toml (with [project]/[services]). \
+             Refusing to overwrite it with a single-app v1 link. \
+             Edit rig.toml directly, sync with `rig pull`, or pass --force to replace it.",
+            target_file.display()
+        )));
+    }
+
     let app = ops::apps::resolve_app(api, &wanted).await?;
     let link = RigLink {
         app: app.slug.clone(),
@@ -52,7 +82,6 @@ pub async fn run(
         server: Some(api.base().to_string()),
         ..Default::default()
     };
-    let cwd = std::env::current_dir()?;
     let path = link::save(&cwd, &link)?;
 
     if out.is_structured() {

@@ -102,10 +102,13 @@ fn sample_app() -> App {
         name: "web".into(),
         slug: "web".into(),
         source_kind: SourceKind::Image,
+        build_type: rig_api::BuildType::Auto,
         image: Some("nginx:alpine".into()),
         git_url: None,
         git_branch: None,
         dockerfile_path: "Dockerfile".into(),
+        compose_path: "docker-compose.yml".into(),
+        compose_service: None,
         port: 80,
         memory_mb: Some(256),
         cpu_millis: Some(500),
@@ -119,6 +122,21 @@ fn sample_app() -> App {
         auto_deploy: false,
         created_at: "2026-11-20T00:00:00Z".into(),
         updated_at: "2026-11-22T00:00:00Z".into(),
+        framework: None,
+        service_kind: rig_api::ServiceKind::default(),
+        static_site: None,
+        build_cmd: None,
+        start_cmd: None,
+        release_cmd: None,
+        from_service: None,
+        memory_high_mb: None,
+        sleep_after_secs: None,
+        sleeping: false,
+        last_request_at: None,
+        secrets_restart_needed: false,
+        parent_app_id: None,
+        preview_name: None,
+        preview_expires_at: None,
     }
 }
 
@@ -248,6 +266,11 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
             tls_mode: TlsMode::Auto,
             access: Access::Public,
             port: None,
+            path: "/".into(),
+            strip_path: false,
+            internal_path: None,
+            container_port: None,
+            service_name: None,
             created_at: "2026-11-20T00:00:00Z".into(),
         }]),
         tokens: Mutex::new(vec![ApiToken {
@@ -260,6 +283,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
             last_used_at: Some("2026-11-22T12:00:00Z".into()),
             expires_at: None,
             created_at: "2026-11-20T00:00:00Z".into(),
+            current: true,
         }]),
         members: Mutex::new(vec![
             Member {
@@ -373,6 +397,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         slug: "alpha".into(),
                         description: "".into(),
                         app_count: 1,
+                        spec_revision: None,
                         created_at: "2026-11-20T00:00:00Z".into(),
                     },
                     Project {
@@ -381,6 +406,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         slug: "beta".into(),
                         description: "".into(),
                         app_count: 0,
+                        spec_revision: None,
                         created_at: "2026-11-20T00:00:00Z".into(),
                     },
                 ])
@@ -398,6 +424,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         slug: req.name.to_lowercase(),
                         description: req.description,
                         app_count: 0,
+                        spec_revision: None,
                         created_at: "2026-11-22T00:00:00Z".into(),
                     }),
                 )
@@ -417,6 +444,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         slug: "alpha".into(),
                         description: req.description.unwrap_or_default(),
                         app_count: 1,
+                        spec_revision: None,
                         created_at: "2026-11-20T00:00:00Z".into(),
                     })
                     .into_response()
@@ -773,6 +801,11 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         tls_mode: req.tls_mode,
                         access: req.access,
                         port: req.port,
+                        path: req.path.unwrap_or_else(|| "/".into()),
+                        strip_path: req.strip_path,
+                        internal_path: req.internal_path,
+                        container_port: req.container_port,
+                        service_name: req.service_name,
                         created_at: "2026-11-22T12:00:00Z".into(),
                     };
                     st.domains.lock().unwrap().push(d.clone());
@@ -994,6 +1027,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         last_used_at: None,
                         expires_at: None,
                         created_at: "2026-11-22T12:00:00Z".into(),
+                        current: false,
                     };
                     st.tokens.lock().unwrap().push(tok.clone());
                     Json(CreatedApiToken {

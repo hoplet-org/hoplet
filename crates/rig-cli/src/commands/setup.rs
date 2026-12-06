@@ -34,6 +34,80 @@ pub struct SetupArgs {
     /// Optional context name to save locally after setup completes.
     #[arg(long)]
     pub context_name: Option<String>,
+    /// Pin a self-signed / Private CA TLS certificate SHA-256 fingerprint (for `--tls internal` servers).
+    #[arg(long)]
+    pub tls_pin: Option<String>,
+}
+
+/// Resolves an optional SHA-256 TLS certificate pin for HTTPS servers using
+/// self-signed / Private CA certificates (`--tls internal`), prompting for
+/// Trust-On-First-Use (TOFU) confirmation when interactive.
+pub(crate) async fn resolve_tls_pin(
+    url: &str,
+    explicit_pin: Option<&str>,
+    auto_accept: bool,
+) -> CliResult<Option<String>> {
+    if let Some(pin) = explicit_pin.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(Some(pin.to_string()));
+    }
+    if !url.starts_with("https://") {
+        return Ok(None);
+    }
+    let probe = rig_client::probe_tls(url).await?;
+    if !probe.is_https || probe.trusted_by_roots {
+        return Ok(None);
+    }
+    let fp = probe.fingerprint_sha256.ok_or_else(|| {
+        CliError::network("server presented an untrusted TLS certificate without a readable fingerprint")
+    })?;
+    if auto_accept {
+        eprintln!("Trusting and pinning self-signed TLS certificate (--yes): {fp}");
+        return Ok(Some(fp));
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(CliError::message(format!(
+            "server uses a self-signed / Private CA certificate (SHA-256: {fp}). Re-run interactively to confirm, or pass --tls-pin {fp}"
+        )));
+    }
+    eprintln!("\nSelf-signed / Private CA certificate detected for {url}");
+    eprintln!("  Leaf certificate SHA-256: {fp}");
+    eprint!("Trust and pin this certificate? [y/N]: ");
+    std::io::stderr().flush().ok();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    let ans = answer.trim().to_ascii_lowercase();
+    if ans == "y" || ans == "yes" {
+        Ok(Some(fp))
+    } else {
+        Err(CliError::message("aborted: TLS certificate was not trusted"))
+    }
+}
+
+fn validate_setup_email(email: &str) -> CliResult<()> {
+    let e = email.trim();
+    let ok = e.len() <= 254
+        && e.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+        })
+        && !e.chars().any(char::is_whitespace);
+    if ok {
+        Ok(())
+    } else {
+        Err(CliError::message("enter a valid owner email address"))
+    }
+}
+
+fn validate_setup_password(password: &str) -> CliResult<()> {
+    if password.chars().count() < 10 {
+        return Err(CliError::message("password must be at least 10 characters"));
+    }
+    if password.len() > 256 {
+        return Err(CliError::message("password must be at most 256 bytes"));
+    }
+    Ok(())
 }
 
 fn prompt_line(label_text: &str) -> CliResult<String> {
@@ -70,7 +144,9 @@ pub async fn run(
     out: OutputOpts,
 ) -> CliResult<()> {
     let url = normalize_url(&args.url, insecure)?;
+    let pinned_tls = resolve_tls_pin(url.as_str(), args.tls_pin.as_deref(), out.yes).await?;
     let mut opts = ClientOptions::new(url.as_str());
+    opts.pinned_tls_sha256 = pinned_tls.clone();
     opts.verbose = verbose;
     opts.user_agent = concat!("rig-cli/", env!("CARGO_PKG_VERSION")).into();
     let client = Client::build(opts)?;
@@ -84,23 +160,44 @@ pub async fn run(
 
     let token = match args.token {
         Some(t) => t,
-        None => prompt_secret("One-time setup token (from `rig-server setup-token`)")?,
+        None => prompt_secret("One-time setup token (from `sudo -u rig rig-server --data-dir /var/lib/rig setup-token`)")?,
     };
+    if token.trim().is_empty() {
+        return Err(CliError::message("setup token cannot be empty"));
+    }
     let org_name = match args.org {
         Some(o) => o,
         None => prompt_line("Organization name")?,
     };
+    if org_name.trim().is_empty() {
+        return Err(CliError::message("organization name cannot be empty"));
+    }
     let name = match args.name {
         Some(n) => n,
         None => prompt_line("Owner name")?,
     };
+    if name.trim().is_empty() {
+        return Err(CliError::message("owner name cannot be empty"));
+    }
     let email = match args.email {
         Some(e) => e,
         None => prompt_line("Owner email")?,
     };
+    validate_setup_email(&email)?;
     let password = match args.password {
-        Some(p) => p,
-        None => prompt_secret("Owner password (min 10 chars)")?,
+        Some(p) => {
+            validate_setup_password(&p)?;
+            p
+        }
+        None => {
+            let pw = prompt_secret("Owner password (min 10 chars)")?;
+            validate_setup_password(&pw)?;
+            let confirm = prompt_secret("Confirm owner password")?;
+            if pw != confirm {
+                return Err(CliError::message("passwords do not match"));
+            }
+            pw
+        }
     };
 
     let me = client
@@ -123,11 +220,20 @@ pub async fn run(
             password,
             code: None,
             challenge_token: None,
+            new_password: None,
             device_name: format!("{hostname} · rig CLI"),
         })
-        .await?;
+        .await
+        .map_err(|err| {
+            let base = url.as_str().trim_end_matches('/');
+            CliError::message(format!(
+                "Server initialized as {}, but automatic CLI login failed ({err}). Run: rig login {base}",
+                me.user.email
+            ))
+        })?;
 
     let mut ctx = Context::basic(url.to_string(), paired.secret);
+    ctx.pinned_tls_sha256 = pinned_tls;
     ctx.user = Some(me.user.email.clone());
     ctx.org = Some(me.org.name.clone());
     ctx.role = Some(label(&me.role));

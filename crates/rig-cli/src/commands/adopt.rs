@@ -99,6 +99,7 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
                 tls_mode: TlsMode::Auto,
                 access: Access::Public,
                 port: None,
+                ..Default::default()
             })
             .collect::<Vec<_>>()
     });

@@ -25,6 +25,9 @@ pub struct DeploymentsArgs {
     /// Show deployments created before this deployment id.
     #[arg(long)]
     pub before: Option<String>,
+    /// Print full deployment UUIDs instead of 8-character short IDs.
+    #[arg(long)]
+    pub full_id: bool,
 }
 
 #[derive(Subcommand)]
@@ -39,6 +42,9 @@ pub enum DeploymentsCommand {
         /// Cursor: return deployments created before this deployment id.
         #[arg(long)]
         before: Option<String>,
+        /// Print full deployment UUIDs instead of 8-character short IDs.
+        #[arg(long)]
+        full_id: bool,
     },
     /// Show details of one deployment by id.
     Show {
@@ -62,8 +68,20 @@ pub enum DeploymentsCommand {
 
 pub async fn run(api: &Client, args: DeploymentsArgs, out: OutputOpts) -> CliResult<()> {
     match args.command {
-        Some(DeploymentsCommand::Ls { app, limit, before }) => {
-            list(api, app.as_deref(), DeploymentListQuery { limit, before }, out).await
+        Some(DeploymentsCommand::Ls {
+            app,
+            limit,
+            before,
+            full_id,
+        }) => {
+            list(
+                api,
+                app.as_deref(),
+                DeploymentListQuery { limit, before },
+                full_id,
+                out,
+            )
+            .await
         }
         Some(DeploymentsCommand::Show { id }) => show(api, &id, out).await,
         Some(DeploymentsCommand::Logs { id, no_follow }) => logs(api, &id, no_follow, out).await,
@@ -76,6 +94,7 @@ pub async fn run(api: &Client, args: DeploymentsArgs, out: OutputOpts) -> CliRes
                     limit: args.limit,
                     before: args.before,
                 },
+                args.full_id,
                 out,
             )
             .await
@@ -87,6 +106,7 @@ async fn list(
     api: &Client,
     wanted_app: Option<&str>,
     q: DeploymentListQuery,
+    full_id: bool,
     out: OutputOpts,
 ) -> CliResult<()> {
     let app = ops::apps::resolve_app_or_linked(api, wanted_app).await?;
@@ -109,7 +129,7 @@ async fn list(
                 .or_else(|| d.image_ref.clone())
                 .unwrap_or_default();
             vec![
-                short(&d.id),
+                if full_id { d.id.clone() } else { short(&d.id) },
                 style_status(&label(&d.status)),
                 d.trigger.clone(),
                 what,

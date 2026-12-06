@@ -103,6 +103,9 @@ fn sample_apps() -> Vec<App> {
             git_url: None,
             git_branch: None,
             dockerfile_path: "Dockerfile".into(),
+            build_type: rig_api::BuildType::Auto,
+            compose_path: "docker-compose.yml".into(),
+            compose_service: None,
             port: 80,
             memory_mb: Some(256),
             cpu_millis: Some(500),
@@ -116,6 +119,21 @@ fn sample_apps() -> Vec<App> {
             auto_deploy: false,
             created_at: "2026-11-20T00:00:00Z".into(),
             updated_at: "2026-11-22T00:00:00Z".into(),
+            framework: None,
+            service_kind: rig_api::ServiceKind::default(),
+            static_site: None,
+            build_cmd: None,
+            start_cmd: None,
+            release_cmd: None,
+            from_service: None,
+            memory_high_mb: None,
+            sleep_after_secs: None,
+            sleeping: false,
+            last_request_at: None,
+            secrets_restart_needed: false,
+            parent_app_id: None,
+            preview_name: None,
+            preview_expires_at: None,
         },
         App {
             id: APP_BETA_WEB.into(),
@@ -128,6 +146,9 @@ fn sample_apps() -> Vec<App> {
             git_url: Some("https://github.com/acme/web".into()),
             git_branch: Some("main".into()),
             dockerfile_path: "Dockerfile".into(),
+            build_type: rig_api::BuildType::Auto,
+            compose_path: "docker-compose.yml".into(),
+            compose_service: None,
             port: 3000,
             memory_mb: None,
             cpu_millis: None,
@@ -141,6 +162,21 @@ fn sample_apps() -> Vec<App> {
             auto_deploy: true,
             created_at: "2026-11-20T00:00:00Z".into(),
             updated_at: "2026-11-22T00:00:00Z".into(),
+            framework: None,
+            service_kind: rig_api::ServiceKind::default(),
+            static_site: None,
+            build_cmd: None,
+            start_cmd: None,
+            release_cmd: None,
+            from_service: None,
+            memory_high_mb: None,
+            sleep_after_secs: None,
+            sleeping: false,
+            last_request_at: None,
+            secrets_restart_needed: false,
+            parent_app_id: None,
+            preview_name: None,
+            preview_expires_at: None,
         },
         App {
             id: APP_API.into(),
@@ -153,6 +189,9 @@ fn sample_apps() -> Vec<App> {
             git_url: None,
             git_branch: None,
             dockerfile_path: "Dockerfile".into(),
+            build_type: rig_api::BuildType::Auto,
+            compose_path: "docker-compose.yml".into(),
+            compose_service: None,
             port: 8080,
             memory_mb: None,
             cpu_millis: None,
@@ -166,6 +205,21 @@ fn sample_apps() -> Vec<App> {
             auto_deploy: false,
             created_at: "2026-11-20T00:00:00Z".into(),
             updated_at: "2026-11-22T00:00:00Z".into(),
+            framework: None,
+            service_kind: rig_api::ServiceKind::default(),
+            static_site: None,
+            build_cmd: None,
+            start_cmd: None,
+            release_cmd: None,
+            from_service: None,
+            memory_high_mb: None,
+            sleep_after_secs: None,
+            sleeping: false,
+            last_request_at: None,
+            secrets_restart_needed: false,
+            parent_app_id: None,
+            preview_name: None,
+            preview_expires_at: None,
         },
     ]
 }
@@ -324,6 +378,7 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
                         slug: "alpha".into(),
                         description: "Primary".into(),
                         app_count: 2,
+                        spec_revision: None,
                         created_at: "2026-11-20T00:00:00Z".into(),
                     },
                     Project {
@@ -332,6 +387,7 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
                         slug: "beta".into(),
                         description: "".into(),
                         app_count: 1,
+                        spec_revision: None,
                         created_at: "2026-11-20T00:00:00Z".into(),
                     },
                 ])
@@ -350,6 +406,7 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
                             slug: req.name.to_lowercase(),
                             description: req.description,
                             app_count: 0,
+                            spec_revision: None,
                             created_at: "2026-11-22T12:00:00Z".into(),
                         }),
                     )
@@ -1109,7 +1166,7 @@ async fn mcp_starts_unauthenticated_and_runs_concurrent_with_cancel_and_progress
         .collect();
     assert_eq!(replies.len(), 3);
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "rig");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 35);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 39);
     assert_eq!(replies[2]["result"]["isError"], true);
     assert!(
         replies[2]["result"]["content"][0]["text"]

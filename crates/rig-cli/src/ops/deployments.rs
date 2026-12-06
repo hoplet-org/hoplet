@@ -45,10 +45,22 @@ pub fn resolve_rollback_target<'a>(
     deployments: &'a [Deployment],
     wanted: Option<&str>,
 ) -> CliResult<&'a Deployment> {
+    resolve_rollback_target_with(app_name, deployments, wanted, false)
+}
+
+pub fn resolve_rollback_target_with<'a>(
+    app_name: &str,
+    deployments: &'a [Deployment],
+    wanted: Option<&str>,
+    allow_static_without_image: bool,
+) -> CliResult<&'a Deployment> {
     let Some(wanted) = wanted.map(str::trim).filter(|s| !s.is_empty()) else {
         return deployments
             .iter()
-            .find(|d| d.status == DeploymentStatus::Superseded && d.image_ref.is_some())
+            .find(|d| {
+                d.status == DeploymentStatus::Superseded
+                    && (d.image_ref.is_some() || allow_static_without_image)
+            })
             .ok_or_else(|| {
                 CliError::not_found(format!("{app_name} has no earlier deployment to roll back to"))
             });
@@ -94,8 +106,15 @@ pub async fn enqueue_rollback(
     app: &App,
     wanted_deployment: Option<&str>,
 ) -> CliResult<Deployment> {
+    if app.build_type == rig_api::BuildType::Compose {
+        return Err(CliError::message(
+            "rollback is not supported for Docker Compose stacks; redeploy a specific branch or commit instead",
+        ));
+    }
     let deps = api.list_deployments(&app.id).await?;
-    let target = resolve_rollback_target(&app.name, &deps, wanted_deployment)?;
+    let is_static = app.build_type == rig_api::BuildType::Spa
+        || app.service_kind == rig_api::ServiceKind::Static;
+    let target = resolve_rollback_target_with(&app.name, &deps, wanted_deployment, is_static)?;
     api.rollback_deployment(&target.id).await
 }
 
@@ -169,6 +188,7 @@ pub async fn collect_app_logs(
         since,
         timestamps: Some(true),
         grep,
+        service: None,
     };
 
     let stream = api.app_logs_stream(app_id, &q, |ev| {
@@ -260,5 +280,18 @@ mod tests {
 
         let err = resolve_rollback_target("web", &deps, Some("deadbeef")).unwrap_err();
         assert_eq!(err.exit_code(), 4);
+
+        // Static / SPA deployments have no image_ref; allow_static_without_image resolves latest superseded.
+        let static_deps = vec![
+            dep("01940000-0000-7000-8000-0000spa22222", DeploymentStatus::Running, None),
+            dep("01940000-0000-7000-8000-0000spa11111", DeploymentStatus::Superseded, None),
+        ];
+        assert!(resolve_rollback_target("spa", &static_deps, None).is_err());
+        assert_eq!(
+            resolve_rollback_target_with("spa", &static_deps, None, true)
+                .unwrap()
+                .id,
+            "01940000-0000-7000-8000-0000spa11111"
+        );
     }
 }

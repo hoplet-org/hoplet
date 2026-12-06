@@ -54,7 +54,11 @@ pub async fn run(api: &Client, args: DevicesArgs, out: OutputOpts) -> CliResult<
                 .map(|d| {
                     vec![
                         short(&d.id),
-                        d.name.clone(),
+                        if d.current {
+                            format!("{} (this device)", d.name)
+                        } else {
+                            d.name.clone()
+                        },
                         d.prefix.clone(),
                         label(&d.role),
                         d.last_ip.clone().unwrap_or_else(|| "-".into()),

@@ -53,6 +53,30 @@ pub enum AppsCommand {
         /// Dockerfile path relative to repo root.
         #[arg(long)]
         dockerfile: Option<String>,
+        /// Build strategy: `auto`, `dockerfile`, `railpack`, `spa`, or `compose`.
+        #[arg(long)]
+        build_type: Option<String>,
+        /// Docker Compose file path relative to repo root (for `--build-type compose`).
+        #[arg(long = "compose-file")]
+        compose_path: Option<String>,
+        /// Ingress service name inside the compose file (optional; auto-detected if omitted).
+        #[arg(long)]
+        compose_service: Option<String>,
+        /// Build command override (for Railpack or Static / SPA builds).
+        #[arg(long)]
+        build_cmd: Option<String>,
+        /// Start command override (for Railpack builds).
+        #[arg(long)]
+        start_cmd: Option<String>,
+        /// One-off release command run before switching traffic (e.g. database migrations).
+        #[arg(long)]
+        release_cmd: Option<String>,
+        /// Static / SPA output directory (e.g. `dist`, `build`, `out`).
+        #[arg(long)]
+        output_dir: Option<String>,
+        /// Disable SPA fallback (`/index.html`) for multi-page static sites.
+        #[arg(long)]
+        no_spa: bool,
         /// Container port the app listens on.
         #[arg(long, default_value_t = 80)]
         port: u16,
@@ -91,6 +115,30 @@ pub enum AppsCommand {
         /// Change Dockerfile path.
         #[arg(long)]
         dockerfile: Option<String>,
+        /// Change build strategy: `auto`, `dockerfile`, `railpack`, `spa`, or `compose`.
+        #[arg(long)]
+        build_type: Option<String>,
+        /// Change Docker Compose file path.
+        #[arg(long = "compose-file")]
+        compose_path: Option<String>,
+        /// Change compose ingress service name (empty string resets to auto-detect).
+        #[arg(long)]
+        compose_service: Option<String>,
+        /// Change build command override (empty string resets to auto).
+        #[arg(long)]
+        build_cmd: Option<String>,
+        /// Change start command override (empty string resets to auto).
+        #[arg(long)]
+        start_cmd: Option<String>,
+        /// Change release command run before traffic switch (empty string clears).
+        #[arg(long)]
+        release_cmd: Option<String>,
+        /// Change Static / SPA output directory (e.g. `dist`, `build`, `out`).
+        #[arg(long)]
+        output_dir: Option<String>,
+        /// Disable SPA fallback (`/index.html`) for multi-page static sites.
+        #[arg(long)]
+        no_spa: bool,
         /// Change container port.
         #[arg(long)]
         port: Option<u16>,
@@ -106,6 +154,9 @@ pub enum AppsCommand {
         /// Enable or disable deploy-on-push for Git apps.
         #[arg(long)]
         auto_deploy: Option<bool>,
+        /// Replace persistent volume mount paths inside the container (repeatable).
+        #[arg(long = "volume")]
+        volumes: Option<Vec<String>>,
     },
     /// Delete an app, its containers, volumes, variables, and domains.
     Rm {
@@ -128,6 +179,14 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             git,
             branch,
             dockerfile,
+            build_type,
+            compose_path,
+            compose_service,
+            build_cmd,
+            start_cmd,
+            release_cmd,
+            output_dir,
+            no_spa,
             port,
             memory,
             cpu,
@@ -144,16 +203,36 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                     ));
                 }
             };
+            let parsed_build_type = match build_type.as_deref() {
+                Some(raw) => Some(rig_api::BuildType::parse(&raw.to_ascii_lowercase()).ok_or_else(
+                    || {
+                        CliError::message(format!(
+                            "invalid --build-type `{raw}` (expected auto, dockerfile, railpack, spa, or compose)"
+                        ))
+                    },
+                )?),
+                None => None,
+            };
+            let is_spa = parsed_build_type == Some(rig_api::BuildType::Spa) || output_dir.is_some();
+            let static_site = is_spa.then(|| rig_api::StaticSiteSpec {
+                output: output_dir.unwrap_or_else(|| "dist".into()),
+                spa: !no_spa,
+                headers: std::collections::BTreeMap::new(),
+                redirects: Vec::new(),
+            });
             let env_pairs = ops::env::parse_pairs(&env)?;
             let proj = ops::projects::resolve_project(api, &project).await?;
             let req = CreateAppRequest {
                 project_id: proj.id,
                 name,
                 source_kind,
+                build_type: parsed_build_type,
                 image,
                 git_url: git,
                 git_branch: branch,
                 dockerfile_path: dockerfile,
+                compose_path,
+                compose_service,
                 port,
                 memory_mb: memory,
                 cpu_millis: cpu,
@@ -167,6 +246,18 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                         is_secret: true,
                     })
                     .collect(),
+                framework: None,
+                service_kind: is_spa.then_some(rig_api::ServiceKind::Static),
+                build_cmd,
+                start_cmd,
+                release_cmd,
+                from_service: None,
+                memory_high_mb: None,
+                sleep_after_secs: None,
+                static_site,
+                build_env: std::collections::BTreeMap::new(),
+                runtime: None,
+                health_grace_secs: None,
             };
             let created = api.create_app(&req).await?;
             if out.is_structured() {
@@ -190,25 +281,93 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             git,
             branch,
             dockerfile,
+            build_type,
+            compose_path,
+            compose_service,
+            build_cmd,
+            start_cmd,
+            release_cmd,
+            output_dir,
+            no_spa,
             port,
             memory,
             cpu,
             health,
             auto_deploy,
+            volumes,
         }) => {
+            let any_flag = name.is_some()
+                || image.is_some()
+                || git.is_some()
+                || branch.is_some()
+                || dockerfile.is_some()
+                || build_type.is_some()
+                || compose_path.is_some()
+                || compose_service.is_some()
+                || build_cmd.is_some()
+                || start_cmd.is_some()
+                || release_cmd.is_some()
+                || output_dir.is_some()
+                || no_spa
+                || port.is_some()
+                || memory.is_some()
+                || cpu.is_some()
+                || health.is_some()
+                || auto_deploy.is_some()
+                || volumes.is_some();
+            if !any_flag {
+                return Err(CliError::message(
+                    "pass at least one flag to update (run `rig apps set --help` to see options)",
+                ));
+            }
             let existing = ops::apps::resolve_app_or_linked(api, app.as_deref()).await?;
+            let parsed_build_type = match build_type.as_deref() {
+                Some(raw) => Some(rig_api::BuildType::parse(&raw.to_ascii_lowercase()).ok_or_else(
+                    || {
+                        CliError::message(format!(
+                            "invalid --build-type `{raw}` (expected auto, dockerfile, railpack, spa, or compose)"
+                        ))
+                    },
+                )?),
+                None => None,
+            };
+            let static_site = if output_dir.is_some() || no_spa {
+                let mut spec = existing.static_site.clone().unwrap_or(rig_api::StaticSiteSpec {
+                    output: "dist".into(),
+                    spa: true,
+                    headers: std::collections::BTreeMap::new(),
+                    redirects: Vec::new(),
+                });
+                if let Some(dir) = output_dir {
+                    spec.output = dir;
+                }
+                if no_spa {
+                    spec.spa = false;
+                }
+                Some(spec)
+            } else {
+                None
+            };
             let req = UpdateAppRequest {
                 name,
+                build_type: parsed_build_type,
                 image,
                 git_url: git,
                 git_branch: branch,
                 dockerfile_path: dockerfile,
+                compose_path,
+                compose_service,
+                build_cmd,
+                start_cmd,
+                release_cmd,
+                static_site,
                 port,
                 memory_mb: memory,
                 cpu_millis: cpu,
                 health_path: health,
                 auto_deploy,
-                volumes: None,
+                volumes,
+                ..Default::default()
             };
             let updated = api.update_app(&existing.id, &req).await?;
             if out.is_structured() {
@@ -267,11 +426,14 @@ async fn list(api: &Client, project: Option<&str>, out: OutputOpts) -> CliResult
     let rows = apps
         .iter()
         .map(|a| {
-            let source = a
-                .image
-                .clone()
-                .or_else(|| a.git_url.clone())
-                .unwrap_or_default();
+            let source = match a.source_kind {
+                SourceKind::Local => "Local upload (rig up)".to_string(),
+                _ => a
+                    .image
+                    .clone()
+                    .or_else(|| a.git_url.clone())
+                    .unwrap_or_default(),
+            };
             let url = a
                 .domains
                 .first()
@@ -306,18 +468,54 @@ async fn show(api: &Client, wanted: Option<&str>, out: OutputOpts) -> CliResult<
     }
     println!("{}/{} ({})", app.project_name, app.name, app.id);
     println!("Status      {}", style_status(&label(&app.status)));
-    println!("Source      {}", label(&app.source_kind));
+    let source_display = match app.source_kind {
+        SourceKind::Local => "Local upload (rig up)".to_string(),
+        _ => label(&app.source_kind),
+    };
+    println!("Source      {source_display}");
     if let Some(image) = &app.image {
         println!("Image       {image}");
+    }
+    if app.source_kind != SourceKind::Image {
+        println!("Build type  {}", app.build_type.as_str());
     }
     if let Some(git_url) = &app.git_url {
         let branch = app.git_branch.as_deref().unwrap_or("(default)");
         println!("Git         {git_url} ({branch})");
-        println!("Dockerfile  {}", app.dockerfile_path);
+        match app.build_type {
+            rig_api::BuildType::Compose => {
+                println!("Compose     {}", app.compose_path);
+                if let Some(svc) = &app.compose_service {
+                    println!("Service     {svc}");
+                }
+            }
+            rig_api::BuildType::Spa => {
+                if let Some(st) = &app.static_site {
+                    println!(
+                        "Static out  {} (SPA fallback: {})",
+                        st.output,
+                        if st.spa { "on" } else { "off" }
+                    );
+                }
+            }
+            rig_api::BuildType::Railpack => {}
+            rig_api::BuildType::Dockerfile | rig_api::BuildType::Auto => {
+                println!("Dockerfile  {}", app.dockerfile_path);
+            }
+        }
         println!(
             "Auto-deploy {}",
             if app.auto_deploy { "on" } else { "off" }
         );
+    }
+    if let Some(build_cmd) = &app.build_cmd {
+        println!("Build cmd   {build_cmd}");
+    }
+    if let Some(start_cmd) = &app.start_cmd {
+        println!("Start cmd   {start_cmd}");
+    }
+    if let Some(release_cmd) = &app.release_cmd {
+        println!("Release cmd {release_cmd}");
     }
     println!("Port        {}", app.port);
     if let Some(hp) = app.host_port {

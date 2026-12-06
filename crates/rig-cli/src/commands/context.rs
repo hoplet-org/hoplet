@@ -53,7 +53,7 @@ pub fn run(config: &mut Config, args: ContextArgs, out: OutputOpts) -> CliResult
             let has_meta = config
                 .contexts
                 .values()
-                .any(|c| c.user.is_some() || c.org.is_some());
+                .any(|c| c.user.is_some() || c.org.is_some() || c.role.is_some());
             if has_meta {
                 let rows = config
                     .contexts
@@ -70,11 +70,12 @@ pub fn run(config: &mut Config, args: ContextArgs, out: OutputOpts) -> CliResult
                             ctx.url.clone(),
                             ctx.user.clone().unwrap_or_default(),
                             ctx.org.clone().unwrap_or_default(),
+                            ctx.role.clone().unwrap_or_default(),
                         ]
                     })
                     .collect();
                 table(
-                    &["", "NAME", "SERVER", "USER", "ORG"],
+                    &["", "NAME", "SERVER", "USER", "ORG", "ROLE"],
                     rows,
                     Some("No contexts. Add one with: rig login <url>"),
                     out.wide,

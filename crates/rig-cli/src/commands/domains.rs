@@ -75,6 +75,21 @@ pub enum DomainsCommand {
         /// Optional custom listener port (1024–65535).
         #[arg(long)]
         port: Option<u16>,
+        /// URL path prefix to match (default `/`, e.g. `/api`).
+        #[arg(long, default_value = "/")]
+        path: String,
+        /// Strip the matched path prefix before forwarding upstream.
+        #[arg(long)]
+        strip_path: bool,
+        /// Optional internal path prefix to prepend after stripping.
+        #[arg(long)]
+        internal_path: Option<String>,
+        /// Container port to forward traffic to (defaults to app port).
+        #[arg(long)]
+        container_port: Option<u16>,
+        /// Docker Compose service name to route this domain to.
+        #[arg(long)]
+        service: Option<String>,
     },
     /// Remove a domain from an app (by hostname or domain id).
     Rm {
@@ -101,12 +116,24 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
             let rows = domains
                 .iter()
                 .map(|d| {
-                    let host_display = match d.port {
+                    let base = match d.port {
                         Some(p) => format!("{}:{p}", domain_url(&d.host, d.tls_mode == TlsMode::Off)),
                         None => domain_url(&d.host, d.tls_mode == TlsMode::Off),
                     };
+                    let host_display = if d.path != "/" && !d.path.is_empty() {
+                        format!("{base}{}", d.path)
+                    } else {
+                        base
+                    };
+                    let target_port = d.container_port.unwrap_or(app.port);
+                    let target = match d.service_name.as_deref() {
+                        Some(svc) => format!("{svc}:{target_port}"),
+                        None => format!(":{target_port}"),
+                    };
                     vec![
                         host_display,
+                        target,
+                        if d.strip_path { "strip".into() } else { "—".into() },
                         label(&d.tls_mode),
                         label(&d.access),
                         relative_time(&d.created_at),
@@ -115,7 +142,7 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
                 })
                 .collect();
             table(
-                &["URL", "TLS", "ACCESS", "CREATED", "ID"],
+                &["URL", "TARGET", "PATH", "TLS", "ACCESS", "CREATED", "ID"],
                 rows,
                 Some(&format!(
                     "No domains on {}. Add one with: rig domains add {} <host>",
@@ -130,6 +157,11 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
             tls,
             access,
             port,
+            path,
+            strip_path,
+            internal_path,
+            container_port,
+            service,
         } => {
             let app = ops::apps::resolve_app(api, &app).await?;
             let created = api
@@ -140,6 +172,11 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
                         tls_mode: tls.into(),
                         access: access.into(),
                         port,
+                        path: Some(path),
+                        strip_path,
+                        internal_path,
+                        container_port,
+                        service_name: service,
                     },
                 )
                 .await?;

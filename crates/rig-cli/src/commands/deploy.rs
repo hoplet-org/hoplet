@@ -10,7 +10,10 @@ use serde_json::json;
 
 use crate::api::Client;
 use crate::error::{CliError, CliResult};
+use crate::link;
 use crate::ops;
+use crate::ops::apps::ResolveSource;
+use crate::ops::up::{UpOptions, execute_up};
 use crate::output::{
     OutputOpts, confirm, domain_url, format_duration, parse_duration_secs, print_log,
     print_structured, short,
@@ -18,8 +21,20 @@ use crate::output::{
 
 #[derive(Args)]
 pub struct DeployArgs {
-    /// App name or id (`project/app` if ambiguous). Defaults to `rig.toml`.
+    /// App name or id (`project/app` if ambiguous). Defaults to `rig.toml` or Git `origin`.
     pub app: Option<String>,
+    /// Build the local working directory locally (Docker/Podman/Railpack) and upload only changed layers.
+    #[arg(long, alias = "local", conflicts_with = "remote_build")]
+    pub local_build: bool,
+    /// Upload local working directory changes as a zstd delta and build on the server.
+    #[arg(long, conflicts_with = "local_build")]
+    pub remote_build: bool,
+    /// Deploy as an ephemeral preview (defaults to current Git branch name when omitted).
+    #[arg(long, num_args = 0..=1, default_missing_value = "")]
+    pub preview: Option<String>,
+    /// Skip `.rig/cache.json` no-op check when using `--local-build` or `--remote-build`.
+    #[arg(long)]
+    pub force: bool,
     /// Return as soon as the deployment is queued.
     #[arg(long)]
     pub no_follow: bool,
@@ -96,7 +111,188 @@ pub(crate) struct FollowOptions {
 
 pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliResult<()> {
     let timeout = args.timeout.as_deref().map(parse_duration_secs).transpose()?;
-    let app = ops::apps::resolve_app_or_linked(api, args.app.as_deref()).await?;
+    let structured = out.is_structured() || out.is_name();
+    let resolved = ops::apps::resolve_app_or_linked_detailed(api, args.app.as_deref()).await?;
+    let app = resolved.app;
+
+    if !structured
+        && let ResolveSource::GitOrigin { .. } = &resolved.via
+    {
+        eprintln!(
+            "→ Matched app {}/{} via git origin",
+            app.project_name, app.name
+        );
+    }
+
+    let deploy_from_local_tree = args.local_build
+        || args.remote_build
+        || app.source_kind == rig_api::SourceKind::Local;
+
+    // Preview deployment path (works for both remote Git and local build/upload).
+    if let Some(preview_arg) = args.preview {
+        let cwd = std::env::current_dir().ok();
+        let current_branch = cwd.as_deref().and_then(link::read_current_branch);
+        let preview_name = if preview_arg.trim().is_empty() {
+            current_branch.clone().unwrap_or_else(|| "preview".into())
+        } else {
+            preview_arg.trim().to_owned()
+        };
+
+        let prev = api
+            .create_app_preview(
+                &app.id,
+                &rig_api::CreatePreviewRequest {
+                    preview_name: preview_name.clone(),
+                    git_branch: current_branch,
+                    image_ref: None,
+                    source_dir: None,
+                    pr_number: None,
+                    defer_deploy: deploy_from_local_tree,
+                },
+            )
+            .await?;
+
+        if !deploy_from_local_tree {
+            if out.is_structured() {
+                return out.print_value(&prev);
+            }
+            println!(
+                "✔ Preview   {}  {}",
+                prev.preview_name,
+                prev.url
+                    .as_deref()
+                    .unwrap_or("(no preview domain configured in [previews])")
+            );
+            return Ok(());
+        }
+
+        if !structured {
+            eprintln!(
+                "→ Preview   {}  {}",
+                prev.preview_name,
+                prev.url
+                    .as_deref()
+                    .unwrap_or("(building & uploading local checkout)")
+            );
+        }
+        let preview_app = api.get_app(&prev.id).await?;
+        let summary = execute_up(
+            api,
+            &UpOptions {
+                target_app: Some(preview_app),
+                local_build: args.local_build,
+                remote_build: args.remote_build,
+                force: args.force,
+                ..Default::default()
+            },
+            |msg| {
+                if !structured {
+                    eprintln!("  {msg}");
+                }
+            },
+        )
+        .await?;
+        if summary.mode == "noop" {
+            if out.is_structured() {
+                return out.print_value(&summary);
+            }
+            println!(
+                "✔ Nothing to deploy (working tree unchanged since last deploy; pass --force to override)"
+            );
+            return Ok(());
+        }
+        return after_enqueue(
+            api,
+            &summary.app,
+            summary.deployment,
+            FollowOptions {
+                no_follow: args.no_follow,
+                wait_healthy: args.wait_healthy,
+                timeout,
+                verb: "Deploying preview",
+            },
+            out,
+        )
+        .await;
+    }
+
+    // Direct local working-tree build/upload onto the resolved existing app (never creates a new app).
+    if deploy_from_local_tree {
+        let summary = execute_up(
+            api,
+            &UpOptions {
+                target_app: Some(app),
+                local_build: args.local_build,
+                remote_build: args.remote_build,
+                force: args.force,
+                ..Default::default()
+            },
+            |msg| {
+                if !structured {
+                    eprintln!("  {msg}");
+                }
+            },
+        )
+        .await?;
+        if summary.mode == "noop" {
+            if out.is_structured() {
+                return out.print_value(&summary);
+            }
+            println!(
+                "✔ Nothing to deploy (working tree unchanged since last deploy; pass --force to override)"
+            );
+            return Ok(());
+        }
+        return after_enqueue(
+            api,
+            &summary.app,
+            summary.deployment,
+            FollowOptions {
+                no_follow: args.no_follow,
+                wait_healthy: args.wait_healthy,
+                timeout,
+                verb: "Deploying",
+            },
+            out,
+        )
+        .await;
+    }
+
+    // Remote Git deploy: warn if the local checkout has uncommitted edits or unpushed commits.
+    if !structured
+        && app.source_kind == rig_api::SourceKind::Git
+        && let Ok(cwd) = std::env::current_dir()
+        && let Some(origin) = link::read_origin_url(&cwd)
+        && link::normalize_git_url(&origin)
+            == app
+                .git_url
+                .as_deref()
+                .and_then(link::normalize_git_url)
+        && let Some((dirty, ahead)) = link::inspect_git_dirty(&cwd)
+        && (dirty > 0 || ahead > 0)
+    {
+        let mut parts = Vec::new();
+        if dirty > 0 {
+            parts.push(format!(
+                "{dirty} uncommitted file{}",
+                if dirty == 1 { "" } else { "s" }
+            ));
+        }
+        if ahead > 0 {
+            parts.push(format!(
+                "{ahead} unpushed commit{}",
+                if ahead == 1 { "" } else { "s" }
+            ));
+        }
+        eprintln!(
+            "! Warning: {} in this checkout will NOT be included in a remote Git deploy.",
+            parts.join(" and ")
+        );
+        eprintln!(
+            "  Tip: push first, or run `rig deploy --local-build` (or `--remote-build`) to deploy your local working copy."
+        );
+    }
+
     let dep = match api.deploy_app(&app.id).await {
         Ok(dep) => dep,
         Err(CliError::Conflict(msg)) => {

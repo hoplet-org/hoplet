@@ -25,6 +25,12 @@ pub enum CliError {
     #[error("{0}")]
     Conflict(String),
     #[error("{0}")]
+    PlanHasChanges(String),
+    #[error("{0}")]
+    SpecConflict(String),
+    #[error("{0}")]
+    BudgetError(String),
+    #[error("{0}")]
     DeployFailed(String),
     #[error("{0}")]
     Detached(String),
@@ -63,8 +69,9 @@ impl CliError {
 
     pub fn exit_code(&self) -> i32 {
         match self {
-            Self::Auth(_) => 3,
-            Self::NotFound(_) => 4,
+            Self::PlanHasChanges(_) => 2,
+            Self::Auth(_) | Self::SpecConflict(_) => 3,
+            Self::NotFound(_) | Self::BudgetError(_) => 4,
             Self::Network(_) => 5,
             Self::DeployFailed(_) => 10,
             Self::Detached(_) => 130,
@@ -74,7 +81,10 @@ impl CliError {
 
     /// True when the error message is already formatted for the user without a `rig: ` prefix.
     pub fn is_detached(&self) -> bool {
-        matches!(self, Self::Detached(_))
+        matches!(
+            self,
+            Self::Detached(_) | Self::PlanHasChanges(_) | Self::SpecConflict(_)
+        )
     }
 }
 
@@ -117,9 +127,18 @@ impl From<rig_client::ClientError> for CliError {
         match e {
             rig_client::ClientError::Auth(m) => Self::Auth(m),
             rig_client::ClientError::SecondFactorRequired { message, .. } => Self::Auth(message),
+            rig_client::ClientError::ChallengeExpired(m) => Self::Auth(m),
+            rig_client::ClientError::PasswordChangeRequired(m) => Self::Auth(m),
             rig_client::ClientError::NotFound(m) => Self::NotFound(m),
             rig_client::ClientError::Conflict(m) => Self::Conflict(m),
+            rig_client::ClientError::SpecConflict(c) => {
+                let json = serde_json::to_string_pretty(&c).unwrap_or_else(|_| c.project.clone());
+                Self::SpecConflict(json)
+            }
             rig_client::ClientError::Network(m) => Self::Network(m),
+            rig_client::ClientError::TlsPinMismatch { expected, actual } => Self::Network(format!(
+                "TLS certificate fingerprint mismatch (pinned {expected}, server presented {actual}). Verify the server certificate before re-pinning with `rig login --tls-pin {actual}`"
+            )),
             other => Self::Other(anyhow::anyhow!(other.to_string())),
         }
     }

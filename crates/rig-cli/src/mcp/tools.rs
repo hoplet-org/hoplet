@@ -26,6 +26,7 @@ pub enum Kind {
     Str,
     Bool,
     Int { min: i64, max: i64 },
+    StrList,
 }
 
 #[derive(Debug, PartialEq)]
@@ -91,7 +92,7 @@ const fn write(
     }
 }
 
-pub static TOOLS: [Tool; 35] = [
+pub static TOOLS: [Tool; 39] = [
     read(
         "system_status",
         "Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts.",
@@ -445,6 +446,24 @@ pub static TOOLS: [Tool; 35] = [
                 about: "Stream a minimal zstd delta tarball and build remotely on the server instead of building locally (default false).",
             },
             Param {
+                name: "local_build",
+                kind: Kind::Bool,
+                required: false,
+                about: "Force building the container image locally (supports Dockerfile & local Railpack builds).",
+            },
+            Param {
+                name: "force",
+                kind: Kind::Bool,
+                required: false,
+                about: "Skip `.rig/cache.json` no-op detection and force a new deployment.",
+            },
+            Param {
+                name: "preview",
+                kind: Kind::Str,
+                required: false,
+                about: "Deploy as an ephemeral preview with this name (pass empty string to use the current git branch).",
+            },
+            Param {
                 name: "port",
                 kind: Kind::Int { min: 1, max: 65535 },
                 required: false,
@@ -467,6 +486,12 @@ pub static TOOLS: [Tool; 35] = [
                 kind: Kind::Str,
                 required: false,
                 about: "Optional base image override for direct binary deploys.",
+            },
+            Param {
+                name: "binary_args",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional command-line arguments passed to the binary in direct binary mode.",
             },
             WAIT_PARAM,
         ],
@@ -707,6 +732,94 @@ pub static TOOLS: [Tool; 35] = [
         ],
         true,
     ),
+    read(
+        "rig_read_config",
+        "Read the local `rig.toml` file text, canonical ProjectSpec, server head revision, and drift summary.",
+        &[Param {
+            name: "project",
+            kind: Kind::Str,
+            required: false,
+            about: "Optional project name or id (defaults to cwd `rig.toml`).",
+        }],
+    ),
+    write(
+        "rig_plan_config",
+        "Create a server-side topology plan (TTL 15m) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, RAM budget check, validation errors, and any three-way merge conflicts.",
+        &[
+            Param {
+                name: "project",
+                kind: Kind::Str,
+                required: false,
+                about: "Project name or id (defaults to cwd `rig.toml`).",
+            },
+            Param {
+                name: "toml",
+                kind: Kind::Str,
+                required: false,
+                about: "Full proposed `rig.toml` v2 document.",
+            },
+            Param {
+                name: "patch",
+                kind: Kind::Str,
+                required: false,
+                about: "JSON array of `{\"path\": \"...\", \"value\": ...}` field patches.",
+            },
+            Param {
+                name: "base_revision",
+                kind: Kind::Int { min: 0, max: 1_000_000 },
+                required: false,
+                about: "Base spec revision number for three-way merge.",
+            },
+        ],
+        false,
+    ),
+    read(
+        "rig_check_drift",
+        "Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts.",
+        &[Param {
+            name: "project",
+            kind: Kind::Str,
+            required: false,
+            about: "Project name or id (defaults to cwd `rig.toml`).",
+        }],
+    ),
+    write(
+        "rig_apply_config",
+        "Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `rig.toml`.",
+        &[
+            Param {
+                name: "project",
+                kind: Kind::Str,
+                required: false,
+                about: "Project name or id (defaults to cwd `rig.toml`).",
+            },
+            Param {
+                name: "plan_id",
+                kind: Kind::Str,
+                required: true,
+                about: "Plan id returned by `rig_plan_config`.",
+            },
+            Param {
+                name: "expected_head",
+                kind: Kind::Int { min: 1, max: 1_000_000 },
+                required: true,
+                about: "Expected server head revision from `rig_plan_config`.",
+            },
+            Param {
+                name: "acknowledge_warnings",
+                kind: Kind::Bool,
+                required: false,
+                about: "Acknowledge RAM overcommit warnings (default false).",
+            },
+            Param {
+                name: "write_file",
+                kind: Kind::Bool,
+                required: false,
+                about: "Patch local `rig.toml` on disk after apply succeeds (default true).",
+            },
+        ],
+        true,
+    ),
 ];
 
 impl Tool {
@@ -719,6 +832,7 @@ impl Tool {
                 Kind::Int { min, max } => {
                     json!({ "type": "integer", "minimum": min, "maximum": max })
                 }
+                Kind::StrList => json!({ "type": "array", "items": { "type": "string" } }),
             };
             schema["description"] = Value::String(p.about.to_string());
             properties.insert(p.name.to_string(), schema);
@@ -766,12 +880,16 @@ impl Tool {
                     .is_some_and(|s| !s.trim().is_empty() || !p.required),
                 Kind::Bool => value.is_boolean(),
                 Kind::Int { min, max } => value.as_i64().is_some_and(|n| (min..=max).contains(&n)),
+                Kind::StrList => value
+                    .as_array()
+                    .is_some_and(|arr| arr.iter().all(|v| v.is_string())),
             };
             if !fits {
                 let want = match p.kind {
                     Kind::Str => "a non-empty string".to_string(),
                     Kind::Bool => "true or false".to_string(),
                     Kind::Int { min, max } => format!("a whole number from {min} to {max}"),
+                    Kind::StrList => "an array of strings".to_string(),
                 };
                 return Err(format!("{}: `{}` must be {want}", self.name, p.name));
             }
@@ -1029,6 +1147,7 @@ pub async fn run(
                         tls_mode,
                         access,
                         port,
+                        ..Default::default()
                     },
                 )
                 .await?;
@@ -1140,12 +1259,67 @@ pub async fn run(
             json!({ "deleted": id })
         }
         "deploy_local" => {
+            let path_opt = text(args, "path").map(std::path::PathBuf::from);
+            let mut target_app: Option<rig_api::App> = None;
+            let mut preview_url: Option<String> = None;
+            let mut preview_name_out: Option<String> = None;
+
+            if let Some(preview_val) = args.get("preview").and_then(Value::as_str) {
+                let start_dir = path_opt
+                    .clone()
+                    .or_else(|| std::env::current_dir().ok());
+                let current_branch = start_dir
+                    .as_deref()
+                    .and_then(crate::link::read_current_branch);
+                let preview_name = if preview_val.trim().is_empty() {
+                    current_branch.clone().unwrap_or_else(|| "preview".into())
+                } else {
+                    preview_val.trim().to_owned()
+                };
+                let resolved =
+                    ops::apps::resolve_app_or_linked_detailed(api, text(args, "app")).await?;
+                let prev = api
+                    .create_app_preview(
+                        &resolved.app.id,
+                        &rig_api::CreatePreviewRequest {
+                            preview_name: preview_name.clone(),
+                            git_branch: current_branch,
+                            image_ref: None,
+                            source_dir: None,
+                            pr_number: None,
+                            defer_deploy: true,
+                        },
+                    )
+                    .await?;
+                preview_url = prev.url.clone();
+                preview_name_out = Some(prev.preview_name.clone());
+                target_app = Some(api.get_app(&prev.id).await?);
+            }
+
+            let binary_args: Vec<String> = args
+                .get("binary_args")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+
             let up_opts = ops::up::UpOptions {
-                path: text(args, "path").map(std::path::PathBuf::from),
+                path: path_opt,
                 binary: text(args, "binary").map(std::path::PathBuf::from),
-                app: text(args, "app").map(str::to_owned),
+                app: if target_app.is_some() {
+                    None
+                } else {
+                    text(args, "app").map(str::to_owned)
+                },
+                target_app,
                 project: text(args, "project").map(str::to_owned),
                 remote_build: flag(args, "remote_build", false),
+                local_build: flag(args, "local_build", false),
+                force: flag(args, "force", false),
                 port: args
                     .get("port")
                     .and_then(Value::as_u64)
@@ -1153,7 +1327,7 @@ pub async fn run(
                 dockerfile: text(args, "dockerfile").map(str::to_owned),
                 health_path: text(args, "health_path").map(str::to_owned),
                 base_image: text(args, "base_image").map(str::to_owned),
-                binary_args: Vec::new(),
+                binary_args,
             };
             let mut step = 0usize;
             let summary = ops::up::execute_up(api, &up_opts, |msg| {
@@ -1163,8 +1337,31 @@ pub async fn run(
                 }
             })
             .await?;
+
+            if summary.mode == "noop" {
+                let mut res = json!({
+                    "mode": "noop",
+                    "deployment_id": summary.deployment.id,
+                    "status": "noop",
+                    "app": summary.app.name,
+                    "uploaded_assets": 0,
+                    "cached_assets": summary.cached_assets,
+                    "uploaded_bytes_compressed": 0,
+                    "message": "Working tree and rig.toml unchanged since last successful deploy; pass force=true to override.",
+                });
+                if let Some(obj) = res.as_object_mut() {
+                    if let Some(pn) = preview_name_out {
+                        obj.insert("preview_name".into(), Value::String(pn));
+                    }
+                    if let Some(pu) = preview_url {
+                        obj.insert("preview_url".into(), Value::String(pu));
+                    }
+                }
+                return Ok(res.into());
+            }
+
             if !flag(args, "wait", true) {
-                return Ok(json!({
+                let mut res = json!({
                     "mode": summary.mode,
                     "deployment_id": summary.deployment.id,
                     "status": "queued",
@@ -1172,8 +1369,16 @@ pub async fn run(
                     "uploaded_assets": summary.uploaded_assets,
                     "cached_assets": summary.cached_assets,
                     "uploaded_bytes_compressed": summary.uploaded_bytes_compressed,
-                })
-                .into());
+                });
+                if let Some(obj) = res.as_object_mut() {
+                    if let Some(pn) = preview_name_out {
+                        obj.insert("preview_name".into(), Value::String(pn));
+                    }
+                    if let Some(pu) = preview_url {
+                        obj.insert("preview_url".into(), Value::String(pu));
+                    }
+                }
+                return Ok(res.into());
             }
             let mut outcome =
                 follow(api, &summary.app, &summary.deployment.id, progress.as_mut()).await?;
@@ -1185,6 +1390,12 @@ pub async fn run(
                     "uploaded_bytes_compressed".into(),
                     json!(summary.uploaded_bytes_compressed),
                 );
+                if let Some(pn) = preview_name_out {
+                    obj.insert("preview_name".into(), Value::String(pn));
+                }
+                if let Some(pu) = preview_url {
+                    obj.insert("preview_url".into(), Value::String(pu));
+                }
             }
             return Ok(outcome);
         }
@@ -1295,6 +1506,178 @@ pub async fn run(
                 )
                 .await?;
             serde_json::to_value(report)?
+        }
+        "rig_read_config" => {
+            let cwd = std::env::current_dir()?;
+            let toml_path = crate::link::find_from(&cwd);
+            let file_text = toml_path
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            let parsed = file_text
+                .as_deref()
+                .and_then(|t| rig_config::parse_toml(t).ok());
+            let proj_name = text(args, "project")
+                .map(str::to_owned)
+                .or_else(|| parsed.as_ref().map(|p| p.spec.project.name.clone()))
+                .ok_or_else(|| {
+                    CliError::message("pass `project` or run inside a directory with rig.toml")
+                })?;
+            let project = ops::projects::resolve_project(api, &proj_name).await?;
+            let head = api.get_project_spec(&project.id).await?;
+            let mut drift = api.get_project_drift(&project.id, None).await?;
+            if let Some(p) = &parsed {
+                drift.local_drift = rig_config::diff(&head.spec, &p.spec);
+                drift.in_sync = drift.local_drift.is_empty()
+                    && drift.remote_drift.is_empty()
+                    && drift.runtime_drift.is_empty();
+            }
+            json!({
+                "project_id": project.id,
+                "file_path": toml_path,
+                "file_text": file_text,
+                "canonical_spec": parsed.as_ref().map(|p| rig_config::normalize(&p.spec)).unwrap_or_else(|| head.spec.clone()),
+                "head_revision": head.revision,
+                "head_hash": head.hash,
+                "drift": drift,
+            })
+        }
+        "rig_plan_config" => {
+            let cwd = std::env::current_dir()?;
+            let toml_arg = text(args, "toml").map(str::to_owned);
+            let patch_arg = text(args, "patch").map(str::to_owned);
+            let local_text = crate::link::find_from(&cwd)
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            let parsed_local = local_text
+                .as_deref()
+                .and_then(|t| rig_config::parse_toml(t).ok());
+            let parsed_arg = toml_arg
+                .as_deref()
+                .and_then(|t| rig_config::parse_toml(t).ok());
+            let proj_name = text(args, "project")
+                .map(str::to_owned)
+                .or_else(|| parsed_arg.as_ref().map(|p| p.spec.project.name.clone()))
+                .or_else(|| parsed_local.as_ref().map(|p| p.spec.project.name.clone()))
+                .ok_or_else(|| {
+                    CliError::message("pass `project` or include `[project].name` in `toml`")
+                })?;
+            let project = ops::projects::resolve_project(api, &proj_name).await?;
+            let patch_ops: Option<Vec<rig_api::SpecPatchOp>> = match patch_arg {
+                Some(raw) => Some(serde_json::from_str(&raw).map_err(|e| {
+                    CliError::message(format!("invalid `patch` JSON array: {e}"))
+                })?),
+                None => None,
+            };
+            let base_revision = args.get("base_revision").and_then(Value::as_i64);
+            let req = rig_api::SpecPlanRequest {
+                spec: None,
+                toml: toml_arg,
+                patch: patch_ops,
+                base_revision,
+                origin: Some("mcp".into()),
+                changed_sources: Vec::new(),
+            };
+            match api.plan_project_spec_raw(&project.id, &req).await {
+                Ok(plan) => serde_json::to_value(plan)?,
+                Err(rig_client::ClientError::SpecConflict(conflict)) => {
+                    serde_json::to_value(conflict)?
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        "rig_check_drift" => {
+            let cwd = std::env::current_dir()?;
+            let toml_path = crate::link::find_from(&cwd);
+            let local_text = toml_path
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            let parsed = local_text
+                .as_deref()
+                .and_then(|t| rig_config::parse_toml(t).ok());
+            let proj_name = text(args, "project")
+                .map(str::to_owned)
+                .or_else(|| parsed.as_ref().map(|p| p.spec.project.name.clone()))
+                .ok_or_else(|| {
+                    CliError::message("pass `project` or run inside a directory with rig.toml")
+                })?;
+            let project = ops::projects::resolve_project(api, &proj_name).await?;
+            let dir = toml_path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .unwrap_or(&cwd);
+            let base_rev = crate::link::load_state(dir).map(|s| s.base_revision);
+            let mut drift = api.get_project_drift(&project.id, base_rev).await?;
+            let head = api.get_project_spec(&project.id).await?;
+            if let Some(p) = &parsed {
+                drift.local_drift = rig_config::diff(&head.spec, &p.spec);
+                drift.in_sync = drift.local_drift.is_empty()
+                    && drift.remote_drift.is_empty()
+                    && drift.runtime_drift.is_empty();
+            }
+            serde_json::to_value(drift)?
+        }
+        "rig_apply_config" => {
+            let cwd = std::env::current_dir()?;
+            let toml_path = crate::link::find_from(&cwd);
+            let local_text = toml_path
+                .as_ref()
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            let parsed = local_text
+                .as_deref()
+                .and_then(|t| rig_config::parse_toml(t).ok());
+            let proj_name = text(args, "project")
+                .map(str::to_owned)
+                .or_else(|| parsed.as_ref().map(|p| p.spec.project.name.clone()))
+                .ok_or_else(|| {
+                    CliError::message("pass `project` or run inside a directory with rig.toml")
+                })?;
+            let project = ops::projects::resolve_project(api, &proj_name).await?;
+            let plan_id = text(args, "plan_id")
+                .ok_or_else(|| CliError::message("missing argument `plan_id`"))?
+                .to_owned();
+            let expected_head = args
+                .get("expected_head")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| CliError::message("missing argument `expected_head`"))?;
+            let acknowledge_warnings = flag(args, "acknowledge_warnings", false);
+            let write_file = flag(args, "write_file", true);
+
+            let res = api
+                .apply_project_spec(
+                    &project.id,
+                    &rig_api::SpecApplyRequest {
+                        plan_id,
+                        expected_head,
+                        acknowledge_warnings,
+                    },
+                )
+                .await?;
+            if res.status == "applied"
+                && write_file
+                && let Some(path) = &toml_path
+                && let Ok(head) = api.get_project_spec(&project.id).await
+            {
+                let next_text = if let (Some(src), Some(prev)) = (&local_text, &parsed) {
+                    let changes = rig_config::diff(&prev.spec, &head.spec);
+                    rig_config::patch_toml(src, &changes, Some("mcp"))
+                        .unwrap_or_else(|_| rig_config::render_v2(&head.spec))
+                } else {
+                    rig_config::render_v2(&head.spec)
+                };
+                let _ = crate::link::atomic_write_toml(path, &next_text, None);
+                if let Some(dir) = path.parent() {
+                    let _ = crate::link::save_state(
+                        dir,
+                        &crate::link::LocalSyncState {
+                            server: api.base().to_string(),
+                            project_id: project.id.clone(),
+                            base_revision: head.revision,
+                            base_hash: head.hash,
+                            services: std::collections::BTreeMap::new(),
+                        },
+                    );
+                }
+            }
+            serde_json::to_value(res)?
         }
         other => return Err(CliError::message(format!("unknown tool: {other}"))),
     };
