@@ -5,6 +5,7 @@
 //! pinning, and version negotiation in a single crate.
 
 pub mod error;
+pub mod seal;
 pub mod sse;
 pub mod tls;
 
@@ -22,15 +23,17 @@ use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
     Backup, BinaryDeployRequest, BulkSetEnvRequest, ChangePasswordRequest, CheckBlobsRequest,
-    CheckBlobsResponse, CreateAlertChannelRequest, CreateApiTokenRequest, CreateAppRequest,
+    CheckBlobsResponse, ComposeFileView, ComposeServiceStatus, CreateAlertChannelRequest,
+    CreateApiTokenRequest, CreateAppRequest,
     CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel,
-    CreatedApiToken, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
+    CreatedApiToken, DashboardAccessRequest, DashboardDomainRequest, Database,
+    DatabaseCredentials, DatabaseEngineInfo, Deployment,
     DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar, ErrorBody, ExchangePairingRequest,
-    GithubBranch, GithubManifest, GithubManifestComplete, GithubManifestRequest, GithubRepo,
-    GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, Me, Member,
+    GithubBranch, GithubCloneToken, GithubManifest, GithubManifestComplete, GithubManifestRequest,
+    GithubRepo, GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, Me, Member,
     MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, Organization, PairedDevice,
     PairingCode, PasswordConfirm, Project, RecoveryCodes, RevealedEnvVar, ServerEvent, ServerMeta,
-    SetEnvVarRequest, SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
+    SetEnvVarRequest, SessionInfo, SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
     SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo,
     TotpCode, TotpDisable, TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest,
     UpdateMemberRequest, UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest,
@@ -42,6 +45,7 @@ use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream, tungstenite}
 use tokio_util::io::ReaderStream;
 
 pub use error::{ClientError, ClientResult};
+pub use seal::seal_secret_box;
 pub use sse::{SseEvent, SseParser};
 pub use tls::{TlsProbe, probe_tls};
 
@@ -56,6 +60,8 @@ pub struct AppLogQuery {
     pub since: Option<String>,
     pub timestamps: Option<bool>,
     pub grep: Option<String>,
+    /// Optional Docker Compose service name (`"all"` for multiplexed stack logs).
+    pub service: Option<String>,
 }
 
 /// Query options for `GET /api/v1/apps/{id}/deployments`.
@@ -96,6 +102,7 @@ pub struct Client {
     base: String,
     token: Option<String>,
     pinned_tls_sha256: Option<String>,
+    tls_mismatch: Option<tls::TlsMismatchTracker>,
     user_agent: String,
     verbose: bool,
     warn_skew: bool,
@@ -107,17 +114,21 @@ impl Client {
         let mut builder = reqwest::Client::builder()
             .user_agent(&opts.user_agent)
             .connect_timeout(Duration::from_secs(10))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
             // Tokens must not follow a redirect to another host.
             .redirect(reqwest::redirect::Policy::none());
 
+        let mut tls_mismatch = None;
         if let Some(fp) = opts
             .pinned_tls_sha256
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            let tls_cfg = tls::pinned_tls_config(fp)?;
+            let (tls_cfg, tracker) = tls::pinned_tls_config_with_tracker(fp)?;
             builder = builder.use_preconfigured_tls(tls_cfg);
+            tls_mismatch = Some(tracker);
         }
 
         let http = builder.build()?;
@@ -126,11 +137,19 @@ impl Client {
             base: opts.base_url.trim_end_matches('/').to_string(),
             token: opts.token.filter(|t| !t.is_empty()),
             pinned_tls_sha256: opts.pinned_tls_sha256,
+            tls_mismatch,
             user_agent: opts.user_agent,
             verbose: opts.verbose,
             warn_skew: opts.warn_skew,
             skew_warned: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    fn take_tls_mismatch(&self) -> Option<ClientError> {
+        self.tls_mismatch
+            .as_ref()
+            .and_then(|t| t.take())
+            .map(|(expected, actual)| ClientError::TlsPinMismatch { expected, actual })
     }
 
     pub fn base(&self) -> &str {
@@ -188,6 +207,9 @@ impl Client {
             req = req.json(body);
         }
         let res = req.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if self.verbose {
@@ -226,7 +248,7 @@ impl Client {
         if res.status().is_success() {
             return Ok(res);
         }
-        Err(map_error_response(res, &self.base).await)
+        Err(map_error_response(res, &self.base, self.token.is_some()).await)
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
@@ -299,6 +321,9 @@ impl Client {
             req = req.bearer_auth(tok);
         }
         let res = req.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if is_net {
@@ -329,7 +354,7 @@ impl Client {
         if res.status().is_success() {
             return decode(res).await;
         }
-        Err(map_error_response(res, &self.base).await)
+        Err(map_error_response(res, &self.base, self.token.is_some()).await)
     }
 
     // --------------------------------------------------- meta, setup & pairing
@@ -397,6 +422,49 @@ impl Client {
         .await
     }
 
+    pub async fn upload_blob_raw(
+        &self,
+        sha256: &str,
+        raw_bytes: Vec<u8>,
+    ) -> ClientResult<StoredBlob> {
+        self.send_bytes(
+            Method::PUT,
+            &format!("/api/v1/uploads/blobs/{}", segment(sha256)),
+            "application/octet-stream",
+            raw_bytes,
+            Duration::from_secs(600),
+        )
+        .await
+    }
+
+    /// Streams a blob directly from `file_path` without buffering the whole payload in RAM.
+    pub async fn upload_blob_file(
+        &self,
+        sha256: &str,
+        file_path: &Path,
+        content_type: &str,
+    ) -> ClientResult<StoredBlob> {
+        self.upload_blob_file_with_progress(sha256, file_path, content_type, |_, _| {})
+            .await
+    }
+
+    /// Streams a blob directly from `file_path` without buffering the whole payload in RAM,
+    /// calling `on_progress(sent_bytes, total_bytes)` as chunks are transmitted.
+    pub async fn upload_blob_file_with_progress<F>(
+        &self,
+        sha256: &str,
+        file_path: &Path,
+        content_type: &str,
+        on_progress: F,
+    ) -> ClientResult<StoredBlob>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        let path = format!("/api/v1/uploads/blobs/{}", segment(sha256));
+        self.stream_file_upload(Method::PUT, &path, file_path, content_type, on_progress)
+            .await
+    }
+
     pub async fn upload_blob_batch_zstd(
         &self,
         zstd_tar_bytes: Vec<u8>,
@@ -409,6 +477,123 @@ impl Client {
             Duration::from_secs(600),
         )
         .await
+    }
+
+    /// Streams a zstd-compressed delta batch tarball directly from `file_path` without
+    /// buffering the payload in RAM, reporting `(sent_bytes, total_bytes)` progress.
+    pub async fn upload_blob_batch_file_with_progress<F>(
+        &self,
+        file_path: &Path,
+        on_progress: F,
+    ) -> ClientResult<StoredBlobBatch>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        self.stream_file_upload(
+            Method::POST,
+            "/api/v1/uploads/blobs/batch",
+            file_path,
+            "application/zstd",
+            on_progress,
+        )
+        .await
+    }
+
+    async fn stream_file_upload<T, F>(
+        &self,
+        method: Method,
+        path: &str,
+        file_path: &Path,
+        content_type: &str,
+        on_progress: F,
+    ) -> ClientResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        let started = Instant::now();
+        let url = format!("{}{path}", self.base);
+        let file = tokio::fs::File::open(file_path)
+            .await
+            .with_context(|| format!("opening upload file {}", file_path.display()))?;
+        let total = file.metadata().await.ok().map(|m| m.len()).unwrap_or(0);
+        struct ProgressReader<R> {
+            inner: R,
+            sent: u64,
+            total: u64,
+            on_progress: Box<dyn Fn(u64, u64) + Send + Sync>,
+        }
+        impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for ProgressReader<R> {
+            fn poll_read(
+                mut self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+                buf: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<std::io::Result<()>> {
+                let before = buf.filled().len();
+                let res = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+                let delta = (buf.filled().len() - before) as u64;
+                if delta > 0 {
+                    self.sent = self.sent.saturating_add(delta);
+                    let (sent, total) = (self.sent, self.total);
+                    (self.on_progress)(sent, total);
+                }
+                res
+            }
+        }
+        let progress_reader = ProgressReader {
+            inner: file,
+            sent: 0,
+            total,
+            on_progress: Box::new(on_progress),
+        };
+        let stream = ReaderStream::with_capacity(progress_reader, 256 * 1024);
+        let mut req = self
+            .http
+            .request(method.clone(), &url)
+            .header(header::CONTENT_TYPE, content_type)
+            .timeout(Duration::from_secs(600))
+            .body(reqwest::Body::wrap_stream(stream));
+        if total > 0 {
+            req = req.header(header::CONTENT_LENGTH, total);
+        }
+        if let Some(tok) = &self.token {
+            req = req.bearer_auth(tok);
+        }
+        let res = req.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
+            let is_net = e.is_connect() || e.is_timeout();
+            let clean = e.without_url();
+            if is_net {
+                ClientError::network(format!(
+                    "could not reach {} while uploading: {clean}",
+                    self.base
+                ))
+            } else {
+                ClientError::from(clean)
+            }
+        })?;
+        if self.verbose {
+            eprintln!(
+                "rig: debug: {} {} -> {} ({}ms)",
+                method,
+                path,
+                res.status().as_u16(),
+                started.elapsed().as_millis()
+            );
+        }
+        if let Some(ver) = res
+            .headers()
+            .get("x-rig-version")
+            .and_then(|v| v.to_str().ok())
+        {
+            self.check_version_skew(ver);
+        }
+        if res.status().is_success() {
+            return decode(res).await;
+        }
+        Err(map_error_response(res, &self.base, self.token.is_some()).await)
     }
 
     pub async fn deploy_local_image(
@@ -531,7 +716,7 @@ impl Client {
         })? {
             let mut ended = false;
             parser.push(&chunk, |ev| {
-                ended |= ev.event == "end";
+                ended |= ev.event == "end" || ev.event == "revoked";
                 on_event(ev);
             });
             if ended {
@@ -566,7 +751,7 @@ impl Client {
             };
             let mut ended = false;
             parser.push(&chunk, |ev| {
-                ended |= ev.event == "end";
+                ended |= ev.event == "end" || ev.event == "revoked";
                 on_event(ev);
             });
             if ended {
@@ -666,13 +851,23 @@ impl Client {
             _ => "/api/v1/events".to_string(),
         };
         let last_hdr = last_id.filter(|&id| id > 0).map(|id| id.to_string());
+        let mut revoked = false;
         self.events_cancellable(&path, last_hdr.as_deref(), stop_rx, |ev| {
+            if ev.event == "revoked" {
+                revoked = true;
+                return;
+            }
             if let Ok(parsed) = serde_json::from_str::<ServerEvent>(&ev.data) {
                 last_id = Some(parsed.id);
                 on_event(parsed);
             }
         })
         .await?;
+        if revoked {
+            return Err(ClientError::auth(
+                "This device token was revoked. Re-authenticate to reconnect.",
+            ));
+        }
         Ok(last_id)
     }
 
@@ -723,6 +918,27 @@ impl Client {
             .await
     }
 
+    pub async fn list_sessions(&self) -> ClientResult<Vec<SessionInfo>> {
+        self.get("/api/v1/account/sessions").await
+    }
+
+    pub async fn revoke_session(&self, session_id: &str) -> ClientResult<()> {
+        self.delete(&format!("/api/v1/account/sessions/{}", segment(session_id)))
+            .await
+    }
+
+    pub async fn revoke_current_token(&self) -> ClientResult<ApiToken> {
+        let res = self
+            .send(Method::DELETE, "/api/v1/tokens/current", None::<&()>, false, None)
+            .await?;
+        if res.status() == StatusCode::NO_CONTENT {
+            return Err(ClientError::not_found(
+                "server does not support /api/v1/tokens/current",
+            ));
+        }
+        decode(res).await
+    }
+
     pub async fn update_organization(
         &self,
         req: &UpdateOrganizationRequest,
@@ -770,6 +986,82 @@ impl Client {
         Ok((content_type, bytes.to_vec()))
     }
 
+    /// Fetches a public external `https://` raster image (PNG, JPEG, WebP, GIF)
+    /// with strict SSRF protection (global IPs only, DNS-pinned per hop, max 3
+    /// validated redirects, 768 KB size cap, and raster magic-byte verification).
+    /// Used by Rig Desktop so external avatars/logos render under strict webview CSP.
+    pub async fn fetch_external_image(raw_url: &str) -> ClientResult<(String, Vec<u8>)> {
+        const MAX_IMAGE_BYTES: usize = 768 * 1024;
+        const MAX_REDIRECTS: usize = 3;
+
+        let mut current = parse_safe_https_url(raw_url)?;
+        for hop in 0..=MAX_REDIRECTS {
+            let host = current
+                .host_str()
+                .ok_or_else(|| ClientError::message("image URL must include a host"))?
+                .to_string();
+            let port = current.port_or_known_default().unwrap_or(443);
+            let addrs = resolve_global_addrs(&host, port).await?;
+
+            let http = reqwest::Client::builder()
+                .user_agent(concat!("rig-client/", env!("CARGO_PKG_VERSION")))
+                .connect_timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve_to_addrs(&host, &addrs)
+                .build()?;
+
+            let mut res = http.get(current.as_str()).send().await.map_err(|e| {
+                ClientError::network(format!("fetching image: {}", e.without_url()))
+            })?;
+
+            if res.status().is_redirection() {
+                if hop == MAX_REDIRECTS {
+                    return Err(ClientError::message("too many redirects fetching image"));
+                }
+                let loc = res
+                    .headers()
+                    .get(header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| ClientError::message("redirect missing Location header"))?;
+                let next = current
+                    .join(loc)
+                    .map_err(|_| ClientError::message("invalid redirect URL"))?;
+                current = parse_safe_https_url(next.as_str())?;
+                continue;
+            }
+
+            if !res.status().is_success() {
+                return Err(ClientError::message(format!(
+                    "image server returned HTTP {}",
+                    res.status().as_u16()
+                )));
+            }
+
+            if let Some(len) = res.content_length()
+                && len as usize > MAX_IMAGE_BYTES
+            {
+                return Err(ClientError::message("image is larger than 768 KB"));
+            }
+
+            let mut buf = Vec::new();
+            while let Some(chunk) = res.chunk().await.map_err(|e| {
+                ClientError::network(format!("reading image: {}", e.without_url()))
+            })? {
+                if buf.len() + chunk.len() > MAX_IMAGE_BYTES {
+                    return Err(ClientError::message("image is larger than 768 KB"));
+                }
+                buf.extend_from_slice(&chunk);
+            }
+
+            let content_type = detect_raster_image_type(&buf)
+                .ok_or_else(|| ClientError::message("URL did not return a PNG, JPEG, WebP, or GIF image"))?;
+            return Ok((content_type.to_string(), buf));
+        }
+
+        Err(ClientError::message("could not fetch image"))
+    }
+
     // --------------------------------------------------- portable snapshots
 
     /// Exports a full portable snapshot of the server and streams it directly to `dest`.
@@ -792,6 +1084,9 @@ impl Client {
             builder = builder.bearer_auth(tok);
         }
         let mut res = builder.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if is_net {
@@ -815,7 +1110,7 @@ impl Client {
             self.check_version_skew(ver);
         }
         if !res.status().is_success() {
-            return Err(map_error_response(res, &self.base).await);
+            return Err(map_error_response(res, &self.base, self.token.is_some()).await);
         }
 
         let encrypted = res
@@ -888,6 +1183,9 @@ impl Client {
             req = req.header("X-Rig-Snapshot-Passphrase", BASE64.encode(pw.as_bytes()));
         }
         let res = req.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if is_net {
@@ -902,7 +1200,7 @@ impl Client {
         if res.status().is_success() {
             return decode(res).await;
         }
-        Err(map_error_response(res, &self.base).await)
+        Err(map_error_response(res, &self.base, self.token.is_some()).await)
     }
 
     /// Streams a snapshot archive to the target server and restores it according to `opts`.
@@ -936,6 +1234,9 @@ impl Client {
             req = req.header("X-Rig-Snapshot-Passphrase", BASE64.encode(pw.as_bytes()));
         }
         let res = req.send().await.map_err(|e| {
+            if let Some(tls_err) = self.take_tls_mismatch() {
+                return tls_err;
+            }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if is_net {
@@ -950,7 +1251,7 @@ impl Client {
         if res.status().is_success() {
             return decode(res).await;
         }
-        Err(map_error_response(res, &self.base).await)
+        Err(map_error_response(res, &self.base, self.token.is_some()).await)
     }
 
     pub async fn system(&self) -> ClientResult<SystemInfo> {
@@ -961,6 +1262,20 @@ impl Client {
 
     pub async fn network(&self) -> ClientResult<NetworkInfo> {
         self.get("/api/v1/system/network").await
+    }
+
+    pub async fn set_dashboard_access(
+        &self,
+        req: &DashboardAccessRequest,
+    ) -> ClientResult<NetworkInfo> {
+        self.put("/api/v1/system/dashboard-access", req).await
+    }
+
+    pub async fn set_dashboard_domain(
+        &self,
+        req: &DashboardDomainRequest,
+    ) -> ClientResult<NetworkInfo> {
+        self.put("/api/v1/system/dashboard-domain", req).await
     }
 
     pub async fn list_tokens(&self) -> ClientResult<Vec<ApiToken>> {
@@ -1212,6 +1527,39 @@ impl Client {
         .await
     }
 
+    // --------------------------------------------------- compose stack ops
+
+    pub async fn list_compose_services(
+        &self,
+        app_id: &str,
+    ) -> ClientResult<Vec<ComposeServiceStatus>> {
+        self.get(&format!("/api/v1/apps/{}/compose/services", segment(app_id)))
+            .await
+    }
+
+    pub async fn compose_service_action(
+        &self,
+        app_id: &str,
+        service: &str,
+        action: &str,
+    ) -> ClientResult<Vec<ComposeServiceStatus>> {
+        self.post::<(), Vec<ComposeServiceStatus>>(
+            &format!(
+                "/api/v1/apps/{}/compose/services/{}/{}",
+                segment(app_id),
+                segment(service),
+                segment(action)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn get_compose_file(&self, app_id: &str) -> ClientResult<ComposeFileView> {
+        self.get(&format!("/api/v1/apps/{}/compose/file", segment(app_id)))
+            .await
+    }
+
     // ---------------------------------------------------- databases & backups
 
     pub async fn list_databases(&self) -> ClientResult<Vec<Database>> {
@@ -1448,6 +1796,22 @@ impl Client {
         .await
     }
 
+    pub async fn github_clone_token(
+        &self,
+        owner: &str,
+        repo: &str,
+    ) -> ClientResult<GithubCloneToken> {
+        self.post::<(), GithubCloneToken>(
+            &format!(
+                "/api/v1/github/repos/{}/{}/clone-token",
+                segment(owner),
+                segment(repo)
+            ),
+            None,
+        )
+        .await
+    }
+
     // --------------------------------------------------------------- streams
 
     pub fn app_logs_path(app_id: &str, q: &AppLogQuery) -> String {
@@ -1467,6 +1831,9 @@ impl Client {
         }
         if let Some(grep) = q.grep.as_deref().filter(|s| !s.is_empty()) {
             params.push(format!("grep={}", segment(grep)));
+        }
+        if let Some(service) = q.service.as_deref().filter(|s| !s.is_empty()) {
+            params.push(format!("service={}", segment(service)));
         }
         if !params.is_empty() {
             path.push('?');
@@ -1525,6 +1892,16 @@ impl Client {
 
     /// Builds the `ws://` or `wss://` URL for an app's terminal WebSocket.
     pub fn terminal_ws_url(&self, app_id: &str, cols: u16, rows: u16) -> ClientResult<String> {
+        self.terminal_ws_url_with_service(app_id, cols, rows, None)
+    }
+
+    pub fn terminal_ws_url_with_service(
+        &self,
+        app_id: &str,
+        cols: u16,
+        rows: u16,
+        service: Option<&str>,
+    ) -> ClientResult<String> {
         let ws_base = if let Some(rest) = self.base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = self.base.strip_prefix("http://") {
@@ -1535,10 +1912,14 @@ impl Client {
                 self.base
             )));
         };
-        Ok(format!(
+        let mut url = format!(
             "{ws_base}/api/v1/apps/{}/terminal?cols={cols}&rows={rows}",
             segment(app_id)
-        ))
+        );
+        if let Some(svc) = service.map(str::trim).filter(|s| !s.is_empty()) {
+            url.push_str(&format!("&service={}", segment(svc)));
+        }
+        Ok(url)
     }
 
     /// Connects an authenticated container terminal WebSocket, honoring any
@@ -1549,7 +1930,18 @@ impl Client {
         cols: u16,
         rows: u16,
     ) -> ClientResult<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>> {
-        let url = self.terminal_ws_url(app_id, cols, rows)?;
+        self.connect_terminal_ws_with_service(app_id, cols, rows, None)
+            .await
+    }
+
+    pub async fn connect_terminal_ws_with_service(
+        &self,
+        app_id: &str,
+        cols: u16,
+        rows: u16,
+        service: Option<&str>,
+    ) -> ClientResult<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>> {
+        let url = self.terminal_ws_url_with_service(app_id, cols, rows, service)?;
         let mut req = tungstenite::client::IntoClientRequest::into_client_request(&url)
             .map_err(|e| ClientError::message(format!("building terminal WS request: {e}")))?;
         if let Some(tok) = &self.token {
@@ -1563,31 +1955,326 @@ impl Client {
             req.headers_mut().insert(header::USER_AGENT, ua);
         }
 
-        let connector = if let Some(fp) = self
+        let (connector, ws_mismatch) = if let Some(fp) = self
             .pinned_tls_sha256
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            Some(Connector::Rustls(Arc::new(tls::pinned_tls_config(fp)?)))
+            let (cfg, tracker) = tls::pinned_tls_config_with_tracker(fp)?;
+            (Some(Connector::Rustls(Arc::new(cfg))), Some(tracker))
         } else {
-            None
+            (None, None)
         };
 
         let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector)
             .await
-            .map_err(|e| ClientError::network(format!("connecting terminal websocket: {e}")))?;
+            .map_err(|e| {
+                if let Some((expected, actual)) = ws_mismatch.as_ref().and_then(|t| t.take()) {
+                    return ClientError::TlsPinMismatch { expected, actual };
+                }
+                ClientError::network(format!("connecting terminal websocket: {e}"))
+            })?;
         Ok(ws)
+    }
+
+    // ---------------------------------------- Spec, Sync, Vault, Budget, Previews
+
+    pub async fn get_project_spec(&self, project_id: &str) -> ClientResult<rig_api::SpecHead> {
+        self.get(&format!("/api/v1/projects/{}/spec", segment(project_id)))
+            .await
+    }
+
+    pub async fn list_spec_revisions(
+        &self,
+        project_id: &str,
+        since: Option<i64>,
+        hash: Option<&str>,
+    ) -> ClientResult<Vec<rig_api::SpecRevisionSummary>> {
+        let mut qs = Vec::new();
+        if let Some(s) = since {
+            qs.push(format!("since={s}"));
+        }
+        if let Some(h) = hash {
+            qs.push(format!("hash={}", segment(h)));
+        }
+        let suffix = if qs.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", qs.join("&"))
+        };
+        self.get(&format!(
+            "/api/v1/projects/{}/spec/revisions{suffix}",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    pub async fn get_spec_revision(
+        &self,
+        project_id: &str,
+        revision: i64,
+    ) -> ClientResult<rig_api::SpecRevisionDetail> {
+        self.get(&format!(
+            "/api/v1/projects/{}/spec/revisions/{revision}",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    pub async fn plan_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecPlanRequest,
+    ) -> ClientResult<rig_api::SpecPlan> {
+        self.post(
+            &format!("/api/v1/projects/{}/spec/plan", segment(project_id)),
+            Some(req),
+        )
+        .await
+    }
+
+    pub async fn merge_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecMergeRequest,
+    ) -> ClientResult<rig_api::SpecMergeResponse> {
+        self.post(
+            &format!("/api/v1/projects/{}/spec/merge", segment(project_id)),
+            Some(req),
+        )
+        .await
+    }
+
+    pub async fn apply_project_spec(
+        &self,
+        project_id: &str,
+        req: &rig_api::SpecApplyRequest,
+    ) -> ClientResult<rig_api::SpecApplyResult> {
+        self.post(
+            &format!("/api/v1/projects/{}/spec/apply", segment(project_id)),
+            Some(req),
+        )
+        .await
+    }
+
+    pub async fn list_spec_plans(&self, project_id: &str) -> ClientResult<Vec<rig_api::SpecPlan>> {
+        self.get(&format!(
+            "/api/v1/projects/{}/spec/plans",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    pub async fn approve_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+    ) -> ClientResult<rig_api::SpecPlan> {
+        self.post(
+            &format!(
+                "/api/v1/projects/{}/spec/plans/{}/approve",
+                segment(project_id),
+                segment(plan_id)
+            ),
+            None::<&()>,
+        )
+        .await
+    }
+
+    pub async fn reject_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+    ) -> ClientResult<rig_api::SpecPlan> {
+        self.post(
+            &format!(
+                "/api/v1/projects/{}/spec/plans/{}/reject",
+                segment(project_id),
+                segment(plan_id)
+            ),
+            None::<&()>,
+        )
+        .await
+    }
+
+    pub async fn get_project_drift(
+        &self,
+        project_id: &str,
+        base_revision: Option<i64>,
+    ) -> ClientResult<rig_api::DriftReport> {
+        let q = base_revision
+            .map(|r| format!("?base_revision={r}"))
+            .unwrap_or_default();
+        self.get(&format!(
+            "/api/v1/projects/{}/drift{q}",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    pub async fn get_system_budget(&self) -> ClientResult<rig_api::BudgetReport> {
+        self.get("/api/v1/system/budget").await
+    }
+
+    pub async fn get_mcp_policy(&self) -> ClientResult<rig_api::McpPolicySetting> {
+        self.get("/api/v1/system/mcp-policy").await
+    }
+
+    pub async fn set_mcp_policy(&self, policy: &str) -> ClientResult<rig_api::McpPolicySetting> {
+        self.put(
+            "/api/v1/system/mcp-policy",
+            &rig_api::McpPolicySetting {
+                mcp_apply: policy.to_string(),
+            },
+        )
+        .await
+    }
+
+    pub async fn detect_files(
+        &self,
+        req: &rig_api::DetectFilesRequest,
+    ) -> ClientResult<rig_api::DetectReport> {
+        self.post("/api/v1/detect", Some(req)).await
+    }
+
+    pub async fn list_project_secrets(
+        &self,
+        project_id: &str,
+    ) -> ClientResult<Vec<rig_api::ProjectSecretMeta>> {
+        self.get(&format!(
+            "/api/v1/projects/{}/secrets",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    /// Set or rotate a vault secret. Automatically seals in transit using X25519
+    /// when the server advertises `sealed_box_public_key` on `/api/v1/meta`.
+    pub async fn put_project_secret(
+        &self,
+        project_id: &str,
+        path: &str,
+        plaintext: &str,
+    ) -> ClientResult<rig_api::ProjectSecretMeta> {
+        let clean_path = path.trim().trim_start_matches('/');
+        let encoded_path = clean_path
+            .split('/')
+            .map(segment)
+            .collect::<Vec<_>>()
+            .join("/");
+        let req = match self.meta().await.ok().and_then(|m| m.sealed_box_public_key) {
+            Some(pubkey) => {
+                let sealed = seal_secret_box(&pubkey, plaintext)
+                    .map_err(|e| ClientError::message(format!("sealing secret: {e}")))?;
+                rig_api::PutSecretRequest {
+                    value: None,
+                    sealed_box: Some(sealed),
+                }
+            }
+            None => rig_api::PutSecretRequest {
+                value: Some(plaintext.to_string()),
+                sealed_box: None,
+            },
+        };
+        self.put(
+            &format!(
+                "/api/v1/projects/{}/secrets/{encoded_path}",
+                segment(project_id)
+            ),
+            &req,
+        )
+        .await
+    }
+
+    pub async fn delete_project_secret(&self, project_id: &str, path: &str) -> ClientResult<()> {
+        let clean_path = path.trim().trim_start_matches('/');
+        let encoded_path = clean_path
+            .split('/')
+            .map(segment)
+            .collect::<Vec<_>>()
+            .join("/");
+        self.delete(&format!(
+            "/api/v1/projects/{}/secrets/{encoded_path}",
+            segment(project_id)
+        ))
+        .await
+    }
+
+    pub async fn reveal_project_secret(
+        &self,
+        project_id: &str,
+        path: &str,
+    ) -> ClientResult<rig_api::RevealedSecret> {
+        let clean_path = path.trim().trim_start_matches('/');
+        let encoded_path = clean_path
+            .split('/')
+            .map(segment)
+            .collect::<Vec<_>>()
+            .join("/");
+        self.post(
+            &format!(
+                "/api/v1/projects/{}/secrets/reveal/{encoded_path}",
+                segment(project_id)
+            ),
+            None::<&()>,
+        )
+        .await
+    }
+
+    pub async fn list_app_previews(&self, app_id: &str) -> ClientResult<Vec<rig_api::PreviewInfo>> {
+        self.get(&format!("/api/v1/apps/{}/previews", segment(app_id)))
+            .await
+    }
+
+    pub async fn create_app_preview(
+        &self,
+        app_id: &str,
+        req: &rig_api::CreatePreviewRequest,
+    ) -> ClientResult<rig_api::PreviewInfo> {
+        self.post(&format!("/api/v1/apps/{}/previews", segment(app_id)), Some(req))
+            .await
+    }
+
+    pub async fn delete_app_preview(&self, app_id: &str, name: &str) -> ClientResult<()> {
+        self.delete(&format!(
+            "/api/v1/apps/{}/previews/{}",
+            segment(app_id),
+            segment(name)
+        ))
+        .await
+    }
+
+    pub async fn wake_app(&self, app_id: &str) -> ClientResult<serde_json::Value> {
+        self.post(&format!("/api/v1/apps/{}/wake", segment(app_id)), None::<&()>)
+            .await
     }
 }
 
-async fn map_error_response(res: Response, base: &str) -> ClientError {
+async fn map_error_response(res: Response, base: &str, has_token: bool) -> ClientError {
     let status = res.status();
     let text = res.text().await.unwrap_or_default();
+    if status == StatusCode::CONFLICT
+        && let Ok(conflict) = serde_json::from_str::<rig_api::SpecConflict>(&text)
+        && conflict.kind == "spec_conflict"
+    {
+        return ClientError::SpecConflict(Box::new(conflict));
+    }
     let parsed = serde_json::from_str::<ErrorBody>(&text).ok();
     let (code, message, challenge_token) = match parsed {
         Some(body) => (body.error.code, body.error.message, body.error.challenge_token),
-        None => ("error".to_string(), format!("the server answered {status}"), None),
+        None => {
+            let trimmed = text.trim();
+            let plain = if !trimmed.is_empty()
+                && !trimmed.starts_with('<')
+                && trimmed.len() <= 240
+            {
+                trimmed.to_string()
+            } else {
+                format!("the server answered {status}")
+            };
+            ("error".to_string(), plain, None)
+        }
     };
     if status == StatusCode::UNAUTHORIZED && code == "second_factor_required" {
         return ClientError::SecondFactorRequired {
@@ -1595,10 +2282,22 @@ async fn map_error_response(res: Response, base: &str) -> ClientError {
             challenge_token,
         };
     }
+    if status == StatusCode::UNAUTHORIZED && code == "challenge_expired" {
+        return ClientError::ChallengeExpired(message);
+    }
+    if status == StatusCode::FORBIDDEN && code == "password_change_required" {
+        return ClientError::PasswordChangeRequired(message);
+    }
     match status {
-        StatusCode::UNAUTHORIZED => ClientError::auth(format!(
-            "{message}. The token may be expired or revoked ({base})."
-        )),
+        StatusCode::UNAUTHORIZED => {
+            if has_token {
+                ClientError::auth(format!(
+                    "{message}. The token may be expired or revoked ({base})."
+                ))
+            } else {
+                ClientError::auth(message)
+            }
+        }
         StatusCode::FORBIDDEN => ClientError::auth(message),
         StatusCode::NOT_FOUND => ClientError::not_found(message),
         StatusCode::CONFLICT => ClientError::conflict(message),
@@ -1643,6 +2342,124 @@ async fn decode<T: DeserializeOwned>(res: Response) -> ClientResult<T> {
         .map_err(ClientError::from)
 }
 
+fn parse_safe_https_url(raw: &str) -> ClientResult<url::Url> {
+    let trimmed = raw.trim();
+    if trimmed.len() > 2048 || trimmed.chars().any(char::is_control) {
+        return Err(ClientError::message("image URL is too long or invalid"));
+    }
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_| ClientError::message("enter a valid https:// image URL"))?;
+    if parsed.scheme() != "https" {
+        return Err(ClientError::message("image URL must start with https://"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ClientError::message(
+            "image URL cannot include embedded credentials",
+        ));
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| ClientError::message("image URL must include a host"))?;
+    if is_blocked_external_host(host) {
+        return Err(ClientError::message(
+            "image URL cannot point to a local or private host",
+        ));
+    }
+    Ok(parsed)
+}
+
+fn is_global_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => is_global_v4(v4),
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_global_v4(v4);
+            }
+            let segs = v6.segments();
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (segs[0] & 0xfe00) == 0xfc00
+                || (segs[0] & 0xffc0) == 0xfe80
+                || (segs[0] & 0xffc0) == 0xfec0
+                || (segs[0] == 0x2001 && segs[1] == 0x0db8)
+                || (segs[0] == 0x0100 && segs[1] == 0 && segs[2] == 0 && segs[3] == 0))
+        }
+    }
+}
+
+fn is_global_v4(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || a == 0
+        || (a == 100 && (b & 0xc0) == 64)
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 198 && (b == 18 || b == 19))
+        || a >= 240)
+}
+
+fn is_blocked_external_host(host: &str) -> bool {
+    let h = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if h.is_empty() {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return !is_global_ip(ip);
+    }
+    h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+        || h == "metadata.google.internal"
+}
+
+async fn resolve_global_addrs(host: &str, port: u16) -> ClientResult<Vec<std::net::SocketAddr>> {
+    let clean = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if is_blocked_external_host(clean) {
+        return Err(ClientError::message(
+            "image URL cannot point to a local or private host",
+        ));
+    }
+    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((clean, port))
+        .await
+        .map_err(|e| ClientError::network(format!("resolving image host: {e}")))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(ClientError::network("image host did not resolve"));
+    }
+    if addrs.iter().any(|a| !is_global_ip(a.ip())) {
+        return Err(ClientError::message(
+            "image URL resolved to a local or private address",
+        ));
+    }
+    Ok(addrs)
+}
+
+fn detect_raster_image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
 /// Percent-encodes one path segment or query value.
 pub fn segment(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -1659,6 +2476,33 @@ pub fn segment(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_image_validation_blocks_ssrf_and_checks_magic() {
+        assert!(parse_safe_https_url("https://example.com/avatar.png").is_ok());
+        assert!(parse_safe_https_url("http://example.com/avatar.png").is_err());
+        assert!(parse_safe_https_url("https://127.0.0.1/avatar.png").is_err());
+        assert!(parse_safe_https_url("https://localhost/avatar.png").is_err());
+        assert!(parse_safe_https_url("https://169.254.169.254/latest").is_err());
+        assert!(parse_safe_https_url("https://192.168.1.5/avatar.png").is_err());
+        assert!(parse_safe_https_url("https://user:pass@example.com/a.png").is_err());
+
+        assert_eq!(
+            detect_raster_image_type(b"\x89PNG\r\n\x1a\nxxxx"),
+            Some("image/png")
+        );
+        assert_eq!(
+            detect_raster_image_type(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            detect_raster_image_type(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some("image/webp")
+        );
+        assert_eq!(detect_raster_image_type(b"GIF89a..."), Some("image/gif"));
+        assert_eq!(detect_raster_image_type(b"<svg></svg>"), None);
+        assert_eq!(detect_raster_image_type(b"<html></html>"), None);
+    }
 
     #[test]
     fn segments_and_filenames() {

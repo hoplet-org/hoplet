@@ -14,9 +14,15 @@ pub enum ClientError {
         challenge_token: Option<String>,
     },
     #[error("{0}")]
+    ChallengeExpired(String),
+    #[error("{0}")]
+    PasswordChangeRequired(String),
+    #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("spec conflict on {} ({} conflict(s))", .0.project, .0.conflicts.len())]
+    SpecConflict(Box<rig_api::SpecConflict>),
     #[error("{0}")]
     RateLimited(String),
     #[error("{0}")]

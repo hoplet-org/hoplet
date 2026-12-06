@@ -48,6 +48,43 @@ pub fn format_fingerprint(der: &[u8]) -> String {
         .join(":")
 }
 
+/// Formats a normalized 64-char hex SHA-256 string as `AA:BB:CC:...`.
+pub fn format_hex_fingerprint(hex_64: &str) -> String {
+    let norm = normalize_fingerprint(hex_64);
+    norm.as_bytes()
+        .chunks(2)
+        .filter_map(|pair| std::str::from_utf8(pair).ok())
+        .map(|s| s.to_ascii_uppercase())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Captures the most recent `(expected, actual)` SHA-256 mismatch observed by
+/// [`PinnedCertVerifier`] so callers can surface [`ClientError::TlsPinMismatch`]
+/// even when `reqwest` wraps TLS handshake failures as opaque connect errors.
+#[derive(Debug, Clone, Default)]
+pub struct TlsMismatchTracker {
+    last: Arc<Mutex<Option<(String, String)>>>,
+}
+
+impl TlsMismatchTracker {
+    pub fn record(&self, expected: String, actual: String) {
+        if let Ok(mut guard) = self.last.lock() {
+            *guard = Some((expected, actual));
+        }
+    }
+
+    pub fn take(&self) -> Option<(String, String)> {
+        self.last.lock().ok().and_then(|mut guard| guard.take())
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut guard) = self.last.lock() {
+            *guard = None;
+        }
+    }
+}
+
 fn provider() -> Arc<CryptoProvider> {
     CryptoProvider::get_default()
         .cloned()
@@ -57,6 +94,7 @@ fn provider() -> Arc<CryptoProvider> {
 #[derive(Debug)]
 struct PinnedCertVerifier {
     expected_hex: String,
+    mismatch: TlsMismatchTracker,
     provider: Arc<CryptoProvider>,
 }
 
@@ -71,11 +109,14 @@ impl ServerCertVerifier for PinnedCertVerifier {
     ) -> Result<ServerCertVerified, TlsError> {
         let actual = hex::encode(Sha256::digest(end_entity.as_ref()));
         if actual == self.expected_hex {
+            self.mismatch.clear();
             Ok(ServerCertVerified::assertion())
         } else {
+            let expected_fmt = format_hex_fingerprint(&self.expected_hex);
+            let actual_fmt = format_hex_fingerprint(&actual);
+            self.mismatch.record(expected_fmt.clone(), actual_fmt.clone());
             Err(TlsError::General(format!(
-                "pinned TLS fingerprint mismatch: expected {}, got {}",
-                self.expected_hex, actual
+                "pinned TLS fingerprint mismatch: expected {expected_fmt}, got {actual_fmt}"
             )))
         }
     }
@@ -172,8 +213,11 @@ impl ServerCertVerifier for ProbeCertVerifier {
     }
 }
 
-/// Builds a `rustls::ClientConfig` that pins a specific SHA-256 leaf cert fingerprint.
-pub fn pinned_tls_config(fingerprint_sha256: &str) -> ClientResult<ClientConfig> {
+/// Builds a `rustls::ClientConfig` that pins a specific SHA-256 leaf cert fingerprint
+/// and returns a [`TlsMismatchTracker`] for surfacing structured mismatch errors.
+pub fn pinned_tls_config_with_tracker(
+    fingerprint_sha256: &str,
+) -> ClientResult<(ClientConfig, TlsMismatchTracker)> {
     let expected_hex = normalize_fingerprint(fingerprint_sha256);
     if expected_hex.len() != 64 {
         return Err(ClientError::message(
@@ -181,8 +225,10 @@ pub fn pinned_tls_config(fingerprint_sha256: &str) -> ClientResult<ClientConfig>
         ));
     }
     let prov = provider();
+    let mismatch = TlsMismatchTracker::default();
     let verifier = Arc::new(PinnedCertVerifier {
         expected_hex,
+        mismatch: mismatch.clone(),
         provider: prov.clone(),
     });
     let cfg = ClientConfig::builder_with_provider(prov)
@@ -191,7 +237,12 @@ pub fn pinned_tls_config(fingerprint_sha256: &str) -> ClientResult<ClientConfig>
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    Ok(cfg)
+    Ok((cfg, mismatch))
+}
+
+/// Builds a `rustls::ClientConfig` that pins a specific SHA-256 leaf cert fingerprint.
+pub fn pinned_tls_config(fingerprint_sha256: &str) -> ClientResult<ClientConfig> {
+    pinned_tls_config_with_tracker(fingerprint_sha256).map(|(cfg, _)| cfg)
 }
 
 /// Builds a standard webpki-roots `rustls::ClientConfig`.
@@ -302,5 +353,33 @@ mod tests {
         let norm = normalize_fingerprint(&fp);
         assert_eq!(norm.len(), 64);
         assert!(norm.chars().all(|c| c.is_ascii_hexdigit() && !c.is_uppercase()));
+        assert_eq!(format_hex_fingerprint(&norm), fp);
+    }
+
+    #[test]
+    fn pinned_cert_verifier_tracks_mismatch_and_clears_on_match() {
+        let cert_a = CertificateDer::from(b"cert-a".to_vec());
+        let cert_b = CertificateDer::from(b"cert-b".to_vec());
+        let expected_fp = format_fingerprint(cert_a.as_ref());
+        let actual_fp = format_fingerprint(cert_b.as_ref());
+        let tracker = TlsMismatchTracker::default();
+        let verifier = PinnedCertVerifier {
+            expected_hex: normalize_fingerprint(&expected_fp),
+            mismatch: tracker.clone(),
+            provider: provider(),
+        };
+        let server_name = ServerName::try_from("rig.local").unwrap();
+
+        let err = verifier
+            .verify_server_cert(&cert_b, &[], &server_name, &[], UnixTime::now())
+            .unwrap_err();
+        assert!(err.to_string().contains("mismatch"));
+        assert_eq!(tracker.take(), Some((expected_fp.clone(), actual_fp)));
+        assert_eq!(tracker.take(), None);
+
+        verifier
+            .verify_server_cert(&cert_a, &[], &server_name, &[], UnixTime::now())
+            .unwrap();
+        assert_eq!(tracker.take(), None);
     }
 }
