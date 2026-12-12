@@ -283,7 +283,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                   position === "top" ? "top-[12dvh]" : "top-1/2",
                   "bg-card text-foreground border border-border/90 shadow-[var(--shadow-6)]",
                   "dark:bg-background dark:border-white/12 dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85),inset_0_1px_0_0_rgba(255,255,255,0.06)]",
-                  "p-6 focus:outline-none",
+                  "p-6 max-h-[90dvh] overflow-y-auto focus:outline-none",
                   size === "sm" && (compact ? "max-w-[360px]" : "max-w-[400px]"),
                   size === "lg" && (compact ? "max-w-[480px]" : "max-w-[540px]"),
                   size === "xl" && (compact ? "max-w-[800px]" : "max-w-[880px]"),

@@ -171,6 +171,10 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(
       ]
     );
 
+    const hasResponsiveGrid =
+      typeof className === "string" && /\bgrid-cols-/.test(className);
+    const { style, ...restProps } = props;
+
     return (
       <CardGroupContext.Provider value={contextValue}>
         <div
@@ -181,7 +185,7 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(
             else if (ref)
               (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
           }}
-          {...props}
+          {...restProps}
           data-slot="card-group"
           data-orientation={orientation}
           className={cn(
@@ -192,9 +196,14 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(
             separated ? "gap-2" : "gap-0",
             className
           )}
-          style={{
-            gridTemplateColumns: `repeat(${Math.max(1, columns)}, minmax(0, 1fr))`,
-          }}
+          style={
+            hasResponsiveGrid
+              ? style
+              : {
+                  gridTemplateColumns: `repeat(${Math.max(1, columns)}, minmax(0, 1fr))`,
+                  ...style,
+                }
+          }
           onMouseEnter={fluidHover ? handlers.onMouseEnter : undefined}
           onMouseMove={fluidHover ? handlers.onMouseMove : undefined}
           onMouseLeave={fluidHover ? handlers.onMouseLeave : undefined}

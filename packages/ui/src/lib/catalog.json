@@ -1,0 +1,321 @@
+[
+  {
+    "id": "uptime-kuma",
+    "name": "Uptime Kuma",
+    "description": "Self-hosted uptime monitor with status pages and notifications.",
+    "category": "Monitoring",
+    "image": "louislam/uptime-kuma:2",
+    "port": 3001,
+    "volumes": [
+      "/app/data"
+    ],
+    "variables": [],
+    "website": "https://uptime.kuma.pet",
+    "health_path": "/",
+    "memory_mb": 512
+  },
+  {
+    "id": "gotify",
+    "name": "Gotify",
+    "description": "Simple server for sending and receiving push notifications over HTTP and WebSocket.",
+    "category": "Monitoring",
+    "image": "gotify/server:3",
+    "port": 80,
+    "volumes": [
+      "/app/data"
+    ],
+    "variables": [
+      {
+        "key": "GOTIFY_DEFAULTUSER_PASS",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the initial admin user (name: admin)."
+      }
+    ],
+    "website": "https://gotify.net",
+    "health_path": "/health",
+    "memory_mb": 128
+  },
+  {
+    "id": "vaultwarden",
+    "name": "Vaultwarden",
+    "description": "Lightweight server compatible with the Bitwarden client apps.",
+    "category": "Productivity",
+    "image": "vaultwarden/server:1.37.5",
+    "port": 80,
+    "volumes": [
+      "/data"
+    ],
+    "variables": [
+      {
+        "key": "ADMIN_TOKEN",
+        "generate": "password",
+        "secret": true,
+        "description": "Token that unlocks the /admin page."
+      }
+    ],
+    "website": "https://github.com/dani-garcia/vaultwarden",
+    "health_path": "/alive",
+    "memory_mb": 256
+  },
+  {
+    "id": "n8n",
+    "name": "n8n",
+    "description": "Workflow automation tool with a visual editor and many integrations.",
+    "category": "Developer tools",
+    "image": "n8nio/n8n:1",
+    "port": 5678,
+    "volumes": [
+      "/home/node/.n8n"
+    ],
+    "variables": [
+      {
+        "key": "N8N_ENCRYPTION_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "Encrypts stored credentials. Keep it; changing it breaks saved credentials."
+      }
+    ],
+    "website": "https://n8n.io",
+    "health_path": "/healthz",
+    "memory_mb": 1024
+  },
+  {
+    "id": "gitea",
+    "name": "Gitea",
+    "description": "Self-hosted Git service with issues, pull requests and a package registry.",
+    "category": "Developer tools",
+    "image": "gitea/gitea:28",
+    "port": 3000,
+    "volumes": [
+      "/data"
+    ],
+    "variables": [
+      {
+        "key": "GITEA__database__DB_TYPE",
+        "value": "sqlite3"
+      }
+    ],
+    "website": "https://about.gitea.com",
+    "health_path": "/api/healthz",
+    "memory_mb": 512
+  },
+  {
+    "id": "code-server",
+    "name": "code-server",
+    "description": "VS Code running on a server and accessed from the browser.",
+    "category": "Developer tools",
+    "image": "codercom/code-server:4.145.2",
+    "port": 8080,
+    "volumes": [
+      "/home/coder"
+    ],
+    "variables": [
+      {
+        "key": "PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the login page."
+      }
+    ],
+    "website": "https://coder.com/docs/code-server",
+    "health_path": "/healthz",
+    "memory_mb": 1024
+  },
+  {
+    "id": "memos",
+    "name": "Memos",
+    "description": "Note-taking service for short text notes, stored in SQLite.",
+    "category": "Productivity",
+    "image": "neosmemo/memos:stable",
+    "port": 5230,
+    "volumes": [
+      "/var/opt/memos"
+    ],
+    "variables": [],
+    "website": "https://usememos.com",
+    "health_path": "/healthz",
+    "memory_mb": 256
+  },
+  {
+    "id": "linkding",
+    "name": "linkding",
+    "description": "Bookmark manager with tagging and full-text search, stored in SQLite.",
+    "category": "Productivity",
+    "image": "sissbruecker/linkding:1.47.0",
+    "port": 9090,
+    "volumes": [
+      "/etc/linkding/data"
+    ],
+    "variables": [
+      {
+        "key": "LD_SUPERUSER_NAME",
+        "value": "admin",
+        "description": "Username of the initial admin user."
+      },
+      {
+        "key": "LD_SUPERUSER_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password of the initial admin user."
+      }
+    ],
+    "website": "https://linkding.link",
+    "health_path": "/health",
+    "memory_mb": 256
+  },
+  {
+    "id": "actual-budget",
+    "name": "Actual Budget",
+    "description": "Local-first personal finance app with an optional sync server.",
+    "category": "Productivity",
+    "image": "actualbudget/actual-server:26.11.0",
+    "port": 5006,
+    "volumes": [
+      "/data"
+    ],
+    "variables": [],
+    "website": "https://actualbudget.org",
+    "health_path": "/health",
+    "memory_mb": 512
+  },
+  {
+    "id": "freshrss",
+    "name": "FreshRSS",
+    "description": "Self-hosted RSS feed aggregator and reader.",
+    "category": "Productivity",
+    "image": "freshrss/freshrss:1",
+    "port": 80,
+    "volumes": [
+      "/var/www/FreshRSS/data",
+      "/var/www/FreshRSS/extensions"
+    ],
+    "variables": [],
+    "website": "https://freshrss.org",
+    "health_path": "/",
+    "memory_mb": 256
+  },
+  {
+    "id": "mealie",
+    "name": "Mealie",
+    "description": "Recipe manager and meal planner, stored in SQLite.",
+    "category": "Productivity",
+    "image": "ghcr.io/mealie-recipes/mealie:v3.31.0",
+    "port": 9000,
+    "volumes": [
+      "/app/data"
+    ],
+    "variables": [],
+    "website": "https://mealie.io",
+    "health_path": "/api/app/about",
+    "memory_mb": 1024
+  },
+  {
+    "id": "filebrowser",
+    "name": "File Browser",
+    "description": "Web file manager for browsing, uploading and sharing files.",
+    "category": "Productivity",
+    "image": "filebrowser/filebrowser:v2",
+    "port": 80,
+    "volumes": [
+      "/srv",
+      "/database",
+      "/config"
+    ],
+    "variables": [],
+    "website": "https://filebrowser.org",
+    "health_path": "/health",
+    "memory_mb": 128
+  },
+  {
+    "id": "stirling-pdf",
+    "name": "Stirling-PDF",
+    "description": "Web tool for merging, splitting, converting and editing PDF files.",
+    "category": "Productivity",
+    "image": "stirlingtools/stirling-pdf:3.4.0",
+    "port": 8080,
+    "volumes": [
+      "/configs"
+    ],
+    "variables": [],
+    "website": "https://www.stirlingpdf.com",
+    "health_path": "/api/v1/info/status",
+    "memory_mb": 1024
+  },
+  {
+    "id": "jellyfin",
+    "name": "Jellyfin",
+    "description": "Media server for streaming movies, shows, music and photos.",
+    "category": "Media",
+    "image": "jellyfin/jellyfin:12",
+    "port": 8096,
+    "volumes": [
+      "/config",
+      "/cache"
+    ],
+    "variables": [],
+    "website": "https://jellyfin.org",
+    "health_path": "/health",
+    "memory_mb": 1024
+  },
+  {
+    "id": "navidrome",
+    "name": "Navidrome",
+    "description": "Music streaming server compatible with Subsonic clients.",
+    "category": "Media",
+    "image": "deluan/navidrome:0.64.2",
+    "port": 4533,
+    "volumes": [
+      "/data",
+      "/music"
+    ],
+    "variables": [],
+    "website": "https://www.navidrome.org",
+    "health_path": "/ping",
+    "memory_mb": 256
+  },
+  {
+    "id": "audiobookshelf",
+    "name": "Audiobookshelf",
+    "description": "Self-hosted audiobook and podcast server with progress sync.",
+    "category": "Media",
+    "image": "ghcr.io/advplyr/audiobookshelf:latest",
+    "port": 80,
+    "volumes": [
+      "/config",
+      "/metadata",
+      "/audiobooks",
+      "/podcasts"
+    ],
+    "variables": [],
+    "website": "https://www.audiobookshelf.org",
+    "health_path": "/healthcheck",
+    "memory_mb": 512
+  },
+  {
+    "id": "excalidraw",
+    "name": "Excalidraw",
+    "description": "Virtual whiteboard for sketching hand-drawn style diagrams.",
+    "category": "Productivity",
+    "image": "excalidraw/excalidraw:latest",
+    "port": 80,
+    "volumes": [],
+    "variables": [],
+    "website": "https://excalidraw.com",
+    "health_path": "/",
+    "memory_mb": 128
+  },
+  {
+    "id": "it-tools",
+    "name": "IT-Tools",
+    "description": "Collection of browser-based utilities for developers and sysadmins.",
+    "category": "Developer tools",
+    "image": "corentinth/it-tools:latest",
+    "port": 80,
+    "volumes": [],
+    "variables": [],
+    "website": "https://it-tools.tech",
+    "health_path": "/",
+    "memory_mb": 128
+  }
+]

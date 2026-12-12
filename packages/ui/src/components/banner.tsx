@@ -463,7 +463,7 @@ const Banner = forwardRef<HTMLDivElement, BannerProps>(
         data-titled={titled ? "" : undefined}
         data-described={described ? "" : undefined}
         className={cn(
-          "group/banner @container/banner relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start text-left text-foreground",
+          "group/banner @container/banner relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start text-left text-foreground [&>*:not([data-slot=banner-icon]):not([data-slot=banner-dismiss]):not([data-slot=banner-actions])]:col-start-2",
           // Single-line title-only banners vertically center icon & trailing actions.
           !described && "items-center",
           // Even inset on all 4 sides: 16px, 12px compact.
@@ -489,6 +489,7 @@ const Banner = forwardRef<HTMLDivElement, BannerProps>(
             lines up dead-center with the title (or description when untitled). */}
         <span
           aria-hidden="true"
+          data-slot="banner-icon"
           className={cn(
             "col-start-1 row-start-1 flex items-center justify-center text-[color:var(--banner-tone)]",
             compact
@@ -512,6 +513,7 @@ const Banner = forwardRef<HTMLDivElement, BannerProps>(
         {dismissible && (
           <button
             type="button"
+            data-slot="banner-dismiss"
             onClick={handleDismiss}
             aria-label={dismissLabel}
             className={cn(
@@ -577,12 +579,12 @@ BannerTitle.displayName = "BannerTitle";
 // row 2 directly underneath the title when a BannerTitle is present.
 
 const BannerDescription = forwardRef<
-  HTMLParagraphElement,
-  HTMLAttributes<HTMLParagraphElement>
+  HTMLDivElement,
+  HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => {
   const compact = useSize().variant === "compact";
   return (
-    <p
+    <div
       ref={ref}
       data-slot="banner-description"
       className={cn(
