@@ -11,17 +11,18 @@ export default function Layout({ children }: { children: ReactNode }) {
       tree={source.getPageTree()}
       nav={{
         title: (
-          <span className="flex items-center gap-2.5">
-            <RigLogo className="size-6 shrink-0" />
-            <span className="text-[15px] font-semibold tracking-tight text-foreground">
-              Rig
+          <span className="flex items-center gap-2">
+            <RigLogo className="size-[18px] shrink-0 text-foreground" />
+            <span className="font-display text-[19px] leading-none font-semibold tracking-[-0.01em] text-foreground">
+              rig
             </span>
-            <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+            <span className="text-[13px] font-medium text-muted-foreground">Docs</span>
+            <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
               v{site.version}
             </span>
           </span>
         ),
-        url: '/docs/',
+        url: '/',
       }}
       githubUrl={site.repository}
       sidebar={{ defaultOpenLevel: 1 }}

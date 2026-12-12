@@ -40,5 +40,7 @@ export async function generateMetadata({
   return {
     title: page.data.title,
     description: page.data.description,
+    alternates: { canonical: page.url.endsWith('/') ? page.url : `${page.url}/` },
+    openGraph: { title: page.data.title, description: page.data.description, url: page.url, type: 'article' },
   };
 }

@@ -2,8 +2,12 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import { site } from '@/lib/site';
-import '@fontsource-variable/schibsted-grotesk';
-import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/inter';
+import '@fontsource/barlow/500.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
+import '@fontsource/commit-mono/400.css';
+import '@fontsource/commit-mono/500.css';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -11,27 +15,47 @@ export const metadata: Metadata = {
   applicationName: site.name,
   title: {
     default: site.title,
-    template: `%s | ${site.name} Docs`,
+    template: `%s · ${site.name}`,
   },
   description: site.description,
   keywords: [
     'Rig',
+    'self-hosted deploy platform',
     'self-hosted PaaS',
-    'Rust',
+    'Dokploy alternative',
+    'Coolify alternative',
     'Podman',
     'Docker',
     'Caddy',
     'MCP server',
-    'CLI',
-    'Railpack',
+    'VPS',
+    'homelab',
   ],
+  authors: [{ name: 'Saurav K.' }],
+  creator: 'Saurav K.',
+  openGraph: {
+    type: 'website',
+    siteName: site.name,
+    title: site.title,
+    description: site.description,
+    url: site.url,
+    locale: 'en_US',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: site.title,
+    description: site.description,
+  },
+  alternates: { canonical: '/' },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#1a1917' },
-    { media: '(prefers-color-scheme: light)', color: '#f9f8f6' },
+    { media: '(prefers-color-scheme: dark)', color: '#12151c' },
+    { media: '(prefers-color-scheme: light)', color: '#f5f7fa' },
   ],
+  colorScheme: 'dark light',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

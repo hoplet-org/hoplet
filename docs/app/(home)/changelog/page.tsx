@@ -1,0 +1,106 @@
+import type { Metadata } from 'next';
+import { Fragment } from 'react';
+import { loadChangelog, type Inline } from '@/lib/changelog';
+import { site } from '@/lib/site';
+
+export const metadata: Metadata = {
+  title: 'Changelog',
+  description: 'What changed in each Rig release.',
+  alternates: { canonical: '/changelog/' },
+};
+
+function Runs({ parts }: { parts: Inline[] }) {
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (p.kind === 'code')
+          return (
+            <code key={i} className="rounded border border-basalt-700 bg-basalt-850 px-1 py-px font-mono text-[0.86em] text-porcelain">
+              {p.text}
+            </code>
+          );
+        if (p.kind === 'strong')
+          return (
+            <strong key={i} className="font-semibold text-porcelain">
+              {p.text}
+            </strong>
+          );
+        if (p.kind === 'link')
+          return (
+            <a key={i} href={p.href} className="text-porcelain underline underline-offset-4 hover:text-mulberry-soft">
+              {p.text}
+            </a>
+          );
+        return <Fragment key={i}>{p.text}</Fragment>;
+      })}
+    </>
+  );
+}
+
+export default function ChangelogPage() {
+  const releases = loadChangelog();
+  return (
+    <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-8 sm:py-28">
+      <header className="flex max-w-[720px] flex-col gap-5">
+        <h1 className="font-display text-[clamp(2.5rem,6vw,4rem)] leading-[1] font-semibold tracking-[-0.025em] text-porcelain">
+          Changelog
+        </h1>
+        <p className="text-[17px] leading-relaxed text-mist-300">
+          Every release, what it added and what it can&rsquo;t do yet. The same notes live in{' '}
+          <a href={`${site.repository}/blob/main/CHANGELOG.md`} className="text-porcelain underline underline-offset-4 hover:text-mulberry-soft">
+            CHANGELOG.md
+          </a>
+          .
+        </p>
+      </header>
+
+      <div className="mt-16 flex flex-col">
+        {releases.map((r) => (
+          <article key={r.id} id={r.id} aria-labelledby={`${r.id}-title`} className="grid gap-6 border-t border-basalt-700 py-12 md:grid-cols-[200px_minmax(0,1fr)] md:gap-12">
+            <div className="flex flex-col gap-2 md:sticky md:top-24 md:self-start">
+              <h2 id={`${r.id}-title`} className="font-display text-[26px] leading-none font-semibold text-porcelain tabular-nums">
+                {r.version === 'Unreleased' ? `${site.version}` : r.version}
+              </h2>
+              {r.version === 'Unreleased' && (
+                <span className="w-fit rounded border border-amber/40 px-1.5 py-0.5 font-mono text-[11px] text-amber">Not yet tagged</span>
+              )}
+            </div>
+            <div className="flex max-w-[58ch] flex-col">
+              {r.note && <p className="mb-6 text-[16px] text-mist-300">{r.note}</p>}
+              {r.blocks.map((b, i) => {
+                if (b.kind === 'h3')
+                  return (
+                    <h3 key={i} className="mt-6 mb-2 font-mono text-[12px] tracking-[0.08em] text-mist-400 uppercase first:mt-0">
+                      {b.text}
+                    </h3>
+                  );
+                if (b.kind === 'h4')
+                  return (
+                    <h4 key={i} className="mt-7 mb-3 font-display text-[19px] font-semibold text-porcelain">
+                      <Runs parts={[...b.text.matchAll(/`([^`]+)`|([^`]+)/g)].map((m) => (m[1] ? { kind: 'code' as const, text: m[1] } : { kind: 'text' as const, text: m[2] }))} />
+                    </h4>
+                  );
+                if (b.kind === 'p')
+                  return (
+                    <p key={i} className="my-3 text-[15px] leading-relaxed text-mist-300">
+                      <Runs parts={b.parts} />
+                    </p>
+                  );
+                return (
+                  <ul key={i} className="flex flex-col gap-2.5">
+                    {b.items.map((it, j) => (
+                      <li key={j} className="relative pl-5 text-[15px] leading-relaxed text-mist-300">
+                        <span aria-hidden className="absolute top-[0.7em] left-0 size-1.5 bg-basalt-600" />
+                        <Runs parts={it} />
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

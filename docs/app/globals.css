@@ -5,8 +5,29 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Barlow', 'Inter Variable', ui-sans-serif, sans-serif;
+  --font-mono: 'Commit Mono', ui-monospace, monospace;
+
+  /* Rig brand: basalt, porcelain, mulberry, indigo */
+  --color-basalt-950: #0d1015;
+  --color-basalt-900: #12151c;
+  --color-basalt-850: #171b23;
+  --color-basalt-800: #1c212a;
+  --color-basalt-700: #262c37;
+  --color-basalt-600: #343b48;
+  --color-porcelain: #edf1f6;
+  --color-mist-300: #b4bccb;
+  --color-mist-400: #8c95a6;
+  --color-mulberry: #c45d86;
+  --color-mulberry-soft: #e38fb1;
+  --color-indigo: #4c72b0;
+  --color-indigo-soft: #93b1e3;
+  --color-sage: #8cc2a6;
+  --color-amber: #d9a95b;
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @theme inline {
@@ -31,52 +52,53 @@
   --color-hover: var(--hover);
 }
 
-/* Rig "crisp warm graphite" palette with emerald accent */
+/* Light: porcelain paper, basalt ink, deep mulberry for actions */
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: oklch(0.978 0.0025 75);
-  --foreground: oklch(0.19 0.008 70);
-  --card: oklch(0.996 0.0015 75);
-  --card-foreground: oklch(0.19 0.008 70);
-  --popover: oklch(0.999 0.001 75);
-  --popover-foreground: oklch(0.19 0.008 70);
-  --primary: oklch(0.5 0.115 158);
-  --primary-foreground: oklch(0.985 0.008 158);
-  --secondary: oklch(0.948 0.004 75);
-  --secondary-foreground: oklch(0.22 0.008 70);
-  --muted: oklch(0.948 0.004 75);
-  --muted-foreground: oklch(0.45 0.009 70);
-  --accent: oklch(0.935 0.005 75);
-  --accent-foreground: oklch(0.19 0.008 70);
-  --destructive: oklch(0.53 0.195 27);
-  --border: oklch(0.892 0.005 75);
-  --input: oklch(0.845 0.006 75);
-  --ring: oklch(0.5 0.115 158);
-  --hover: oklch(0.22 0.01 70 / 0.05);
+  --background: #f5f7fa;
+  --foreground: #12151c;
+  --card: #ffffff;
+  --card-foreground: #12151c;
+  --popover: #ffffff;
+  --popover-foreground: #12151c;
+  --primary: #a3416b;
+  --primary-foreground: #fbf3f7;
+  --secondary: #e9edf3;
+  --secondary-foreground: #1c212a;
+  --muted: #e9edf3;
+  --muted-foreground: #4f5868;
+  --accent: #e3e8ef;
+  --accent-foreground: #12151c;
+  --destructive: #b8323a;
+  --border: #d9dfe8;
+  --input: #c7cfdb;
+  --ring: #a3416b;
+  --hover: rgb(18 21 28 / 0.05);
 }
 
+/* Dark: basalt desk, porcelain ink, mulberry for actions */
 :root.dark {
   color-scheme: dark;
-  --background: oklch(0.148 0.004 70);
-  --foreground: oklch(0.945 0.004 75);
-  --card: oklch(0.182 0.0045 70);
-  --card-foreground: oklch(0.945 0.004 75);
-  --popover: oklch(0.21 0.005 70);
-  --popover-foreground: oklch(0.945 0.004 75);
-  --primary: oklch(0.74 0.135 158);
-  --primary-foreground: oklch(0.18 0.03 158);
-  --secondary: oklch(0.235 0.005 70);
-  --secondary-foreground: oklch(0.945 0.004 75);
-  --muted: oklch(0.215 0.005 70);
-  --muted-foreground: oklch(0.7 0.007 75);
-  --accent: oklch(0.245 0.005 70);
-  --accent-foreground: oklch(0.96 0.004 75);
-  --destructive: oklch(0.68 0.175 25);
-  --border: oklch(0.275 0.006 70);
-  --input: oklch(0.32 0.007 70);
-  --ring: oklch(0.74 0.135 158);
-  --hover: oklch(1 0 0 / 0.06);
+  --background: #12151c;
+  --foreground: #edf1f6;
+  --card: #171b23;
+  --card-foreground: #edf1f6;
+  --popover: #1c212a;
+  --popover-foreground: #edf1f6;
+  --primary: #e38fb1;
+  --primary-foreground: #12151c;
+  --secondary: #1c212a;
+  --secondary-foreground: #edf1f6;
+  --muted: #1c212a;
+  --muted-foreground: #a3acbb;
+  --accent: #232934;
+  --accent-foreground: #edf1f6;
+  --destructive: #ec7b7f;
+  --border: #262c37;
+  --input: #343b48;
+  --ring: #e38fb1;
+  --hover: rgb(237 241 246 / 0.06);
 }
 
 /* Map Fumadocs CSS variables to Rig palette */
@@ -297,4 +319,54 @@ html[data-theme-transition='active']::view-transition-new(root) {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------- Marketing site ---------- */
+.site {
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+.site ::selection {
+  background: rgb(196 93 134 / 0.35);
+  color: #edf1f6;
+}
+
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hero-in {
+  animation: hero-in 560ms var(--ease-out-quart) both;
+}
+
+/* Sections rise once as they enter the viewport (no JS needed) */
+@supports (animation-timeline: view()) {
+  .rise {
+    animation: hero-in linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-in,
+  .rise {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Even line breaks across marketing pages */
+.site :is(h1, h2, h3) {
+  text-wrap: balance;
+}
+.site :is(p, dd, li) {
+  text-wrap: pretty;
 }
