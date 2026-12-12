@@ -587,6 +587,7 @@ call POST /api/v1/github/manifest/complete "{\"code\":\"abc123\",\"state\":\"$GH
 check "state is single use" "$(status)" 422
 check "secrets are not stored in the clear" "$(sqlite3 "$WORK/data/rig.db" "SELECT count(*) FROM github_apps WHERE webhook_secret LIKE '%mock-webhook%' OR private_key LIKE '%PRIVATE KEY%'")" 0
 check "installed repositories listed" "$(call GET /api/v1/github/repos | jq -r '.[0].full_name')" acme/site
+check "default repository branch listed" "$(call GET /api/v1/github/repos/acme/site/branches | jq -r '.[0] | [.name, .default, .protected] | @tsv')" $'main\ttrue\ttrue'
 GH_APP=$(call POST /api/v1/apps "{\"project_id\":\"$PROJECT\",\"name\":\"Site\",\"source_kind\":\"git\",\"git_url\":\"https://127.0.0.1:$GH_GIT/acme/site.git\",\"port\":80}" | jq -r .id)
 check "private repo app created" "$(status)" 201
 GH_DEP=$(call POST "/api/v1/apps/$GH_APP/deploy" | jq -r .id)
@@ -613,7 +614,6 @@ check "push deployment is running" "$(call GET "/api/v1/deployments/$GH_DEP2" | 
 gh_commit three
 wait_for 90 "poller noticed the new commit" sh -c "curl -s -b '$JAR' '$API/api/v1/apps/$GH_APP/deployments' | jq -e '.[0].trigger == \"poll\"' >/dev/null"
 wait_for 240 "poll deployment finished" sh -c "curl -s -b '$JAR' '$API/api/v1/apps/$GH_APP/deployments' | jq -e '.[0].status | test(\"running|failed\")' >/dev/null"
-# The commit is recorded once the clone is done, not when the deployment is queued.
 check "poller deployed the new head" "$(call GET "/api/v1/apps/$GH_APP/deployments" | jq -r '.[0].commit_sha')" "$(gh_head)"
 check "poll deployment is running" "$(call GET "/api/v1/apps/$GH_APP/deployments" | jq -r '.[0].status')" running
 call DELETE /api/v1/github >/dev/null; check "App disconnected" "$(status)" 204

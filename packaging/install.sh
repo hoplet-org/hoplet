@@ -682,7 +682,7 @@ if [ "$recreate_caddy" = 1 ]; then
   # Host networking so Caddy sees each visitor's real address. Its config is
   # pushed by Rig; --resume restores the last one across restarts.
   engine run -d --name "$CADDY_NAME" --restart "$restart" --network host \
-    --label rig.system=proxy \
+    --label rig.managed=true --label rig.system=proxy \
     -v rig-caddy-data:/data -v rig-caddy-config:/config "${ts_mount[@]}" \
     "$CADDY_IMAGE" caddy run --resume >/dev/null
 elif [ "$(engine inspect -f '{{.State.Running}}' "$CADDY_NAME" 2>/dev/null)" != true ]; then

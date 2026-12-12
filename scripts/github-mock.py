@@ -3,8 +3,8 @@
 
   github-mock.py <api-port> <git-port> <repos-dir> <cert> <key> <app-key-pem>
 
-* HTTP on <api-port> answers the few REST calls Rig makes: the manifest
-  conversion, installation lookup, installation tokens and repository list.
+* HTTP on <api-port> handles manifest conversion, installation lookup and tokens,
+  repository metadata, and branch listings.
   Calls authenticated as the App must carry a JWT (three dot-separated parts).
 * HTTPS on <git-port> serves bare repositories under <repos-dir> over Git's
   smart HTTP protocol (git http-backend), but only to requests that send the installation token
@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 API_PORT, GIT_PORT = int(sys.argv[1]), int(sys.argv[2])
 REPOS, CERT, KEY, APP_KEY = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
@@ -57,7 +58,10 @@ class Api(BaseHTTPRequestHandler):
         n = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(n) if n else b""
         log(f"api {self.command} {self.path} jwt={is_jwt(auth)} body={body.decode(errors='replace')}")
-        p = self.path.split("?")[0]
+        url = urlsplit(self.path)
+        p = url.path
+        params = parse_qs(url.query)
+        page = params.get("page", ["1"])[0]
         if self.command == "POST" and p.startswith("/app-manifests/") and p.endswith("/conversions"):
             with open(APP_KEY) as f:
                 pem = f.read()
@@ -67,6 +71,7 @@ class Api(BaseHTTPRequestHandler):
                 "owner": {"login": "acme"}, "client_id": "Iv1.e2e",
                 "client_secret": "mock-client-secret", "webhook_secret": "mock-webhook-secret",
                 "pem": pem,
+                "events": ["push", "pull_request"],
             })
         if not is_jwt(auth) and not auth == f"Bearer {TOKEN}":
             return self.reply(401, {"message": "Bad credentials"})
@@ -74,14 +79,35 @@ class Api(BaseHTTPRequestHandler):
             repo = p[len("/repos/"):-len("/installation")].lower()
             return self.reply(200, {"id": 7}) if repo in INSTALLED else self.reply(404, {"message": "Not Found"})
         if self.command == "GET" and p == "/app/installations":
-            return self.reply(200, [{"id": 7}])
+            return self.reply(200, [{"id": 7}] if page == "1" else [])
         if self.command == "POST" and p == "/app/installations/7/access_tokens":
             return self.reply(201, {"token": TOKEN})
         if self.command == "GET" and p == "/installation/repositories":
-            return self.reply(200, {"repositories": [{
+            repos = [{
                 "full_name": "acme/site", "clone_url": f"https://127.0.0.1:{GIT_PORT}/acme/site.git",
                 "default_branch": "main", "private": True,
-            }]})
+            }]
+            return self.reply(200, {"repositories": repos if page == "1" else []})
+        parts = p.strip("/").split("/")
+        if self.command == "GET" and parts[0] == "repos" and len(parts) in (3, 4):
+            repo = "/".join(parts[1:3])
+            if repo.lower() in INSTALLED:
+                if len(parts) == 3:
+                    return self.reply(200, {"default_branch": "main", "full_name": repo})
+                if parts[3] == "branches":
+                    refs = subprocess.run(
+                        ["git", "--git-dir", os.path.join(REPOS, f"{repo.lower()}.git"),
+                         "for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                        capture_output=True, text=True,
+                    )
+                    names = (refs.stdout.splitlines() if refs.returncode == 0 else []) or ["main"]
+                    number = int(page) if page.isascii() and page.isdecimal() else 1
+                    per_page = int(params.get("per_page", ["100"])[0])
+                    start = max(number - 1, 0) * per_page
+                    return self.reply(200, [
+                        {"name": name, "protected": name == "main"}
+                        for name in names[start:start + per_page]
+                    ])
         self.reply(404, {"message": "Not Found"})
 
     do_GET = do_POST = handle_any
