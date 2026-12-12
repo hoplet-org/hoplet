@@ -48,9 +48,13 @@ pub fn merge3(
     head_revision: i64,
     remote_origin: Option<ConflictOrigin>,
 ) -> Merge3Result {
-    let f_base = flatten_fields(base);
-    let f_local = flatten_fields(local);
-    let f_remote = flatten_fields(remote);
+    let norm_base = normalize(base);
+    let norm_local = normalize(local);
+    let norm_remote = normalize(remote);
+
+    let f_base = flatten_fields(&norm_base);
+    let f_local = flatten_fields(&norm_local);
+    let f_remote = flatten_fields(&norm_remote);
 
     let all_keys: BTreeSet<String> = f_base
         .keys()
@@ -59,11 +63,72 @@ pub fn merge3(
         .cloned()
         .collect();
 
-    let mut merged = normalize(base);
+    let mut merged = norm_base.clone();
     let mut auto_merged = Vec::new();
     let mut conflicts = Vec::new();
+    let mut skip_prefixes: Vec<String> = Vec::new();
+
+    // Detect whole-service and whole-database delete-vs-modify conflicts before per-field
+    // flattening so surviving sides keep all their unchanged fields intact.
+    for (name, b_svc) in &norm_base.services {
+        match (norm_local.services.get(name), norm_remote.services.get(name)) {
+            (None, Some(r_svc)) if r_svc != b_svc => {
+                merged.services.insert(name.clone(), r_svc.clone());
+                conflicts.push(FieldConflict {
+                    path: format!("services.{name}"),
+                    base: serde_json::to_value(b_svc).ok(),
+                    local: None,
+                    remote: serde_json::to_value(r_svc).ok(),
+                    remote_origin: remote_origin.clone(),
+                });
+                skip_prefixes.push(format!("services.{name}."));
+            }
+            (Some(l_svc), None) if l_svc != b_svc => {
+                merged.services.remove(name);
+                conflicts.push(FieldConflict {
+                    path: format!("services.{name}"),
+                    base: serde_json::to_value(b_svc).ok(),
+                    local: serde_json::to_value(l_svc).ok(),
+                    remote: None,
+                    remote_origin: remote_origin.clone(),
+                });
+                skip_prefixes.push(format!("services.{name}."));
+            }
+            _ => {}
+        }
+    }
+    for (name, b_db) in &norm_base.databases {
+        match (norm_local.databases.get(name), norm_remote.databases.get(name)) {
+            (None, Some(r_db)) if r_db != b_db => {
+                merged.databases.insert(name.clone(), r_db.clone());
+                conflicts.push(FieldConflict {
+                    path: format!("databases.{name}"),
+                    base: serde_json::to_value(b_db).ok(),
+                    local: None,
+                    remote: serde_json::to_value(r_db).ok(),
+                    remote_origin: remote_origin.clone(),
+                });
+                skip_prefixes.push(format!("databases.{name}."));
+            }
+            (Some(l_db), None) if l_db != b_db => {
+                merged.databases.remove(name);
+                conflicts.push(FieldConflict {
+                    path: format!("databases.{name}"),
+                    base: serde_json::to_value(b_db).ok(),
+                    local: serde_json::to_value(l_db).ok(),
+                    remote: None,
+                    remote_origin: remote_origin.clone(),
+                });
+                skip_prefixes.push(format!("databases.{name}."));
+            }
+            _ => {}
+        }
+    }
 
     for path in all_keys {
+        if skip_prefixes.iter().any(|prefix| path.starts_with(prefix)) {
+            continue;
+        }
         let b = f_base.get(&path);
         let l = f_local.get(&path);
         let r = f_remote.get(&path);
@@ -227,8 +292,15 @@ fn prune_removed_containers(
         }
     }
 
+    let conflicted_databases: BTreeSet<&str> = conflicts
+        .iter()
+        .filter_map(|c| c.path.strip_prefix("databases.")?.split('.').next())
+        .collect();
     let db_names: Vec<String> = merged.databases.keys().cloned().collect();
     for name in db_names {
+        if conflicted_databases.contains(name.as_str()) {
+            continue;
+        }
         let in_b = base.databases.contains_key(&name);
         let in_l = local.databases.contains_key(&name);
         let in_r = remote.databases.contains_key(&name);

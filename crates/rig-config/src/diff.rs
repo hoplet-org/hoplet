@@ -59,6 +59,11 @@ pub fn flatten_fields(spec: &ProjectSpec) -> BTreeMap<String, Value> {
         if let Some(v) = svc.kind {
             map.insert(format!("{p}.kind"), json!(v.as_str()));
         }
+        if let Some(v) = svc.build_type
+            && v != rig_api::BuildType::Auto
+        {
+            map.insert(format!("{p}.build_type"), json!(v.as_str()));
+        }
         if let Some(v) = &svc.build {
             map.insert(format!("{p}.build"), json!(v));
         }
@@ -70,6 +75,12 @@ pub fn flatten_fields(spec: &ProjectSpec) -> BTreeMap<String, Value> {
         }
         if let Some(v) = &svc.dockerfile {
             map.insert(format!("{p}.dockerfile"), json!(v));
+        }
+        if let Some(v) = &svc.compose_path {
+            map.insert(format!("{p}.compose_path"), json!(v));
+        }
+        if let Some(v) = &svc.compose_service {
+            map.insert(format!("{p}.compose_service"), json!(v));
         }
         if let Some(v) = &svc.build_where {
             map.insert(format!("{p}.build_where"), json!(v));
@@ -174,6 +185,12 @@ pub fn flatten_fields(spec: &ProjectSpec) -> BTreeMap<String, Value> {
 
     if let Some(prev) = &norm.previews {
         map.insert("previews.domain".into(), json!(prev.domain));
+        if let Some(tls_mode) = prev.tls_mode {
+            map.insert("previews.tls_mode".into(), json!(tls_mode));
+        }
+        if let Some(access) = prev.access {
+            map.insert("previews.access".into(), json!(access));
+        }
         if !prev.services.is_empty() {
             map.insert("previews.services".into(), json!(prev.services));
         }
@@ -360,6 +377,12 @@ pub fn apply_single_patch(spec: &mut ProjectSpec, path: &str, value: Option<&Val
             let prev = spec.previews.get_or_insert_with(PreviewsSpec::default);
             match rest {
                 ["domain"] => prev.domain = as_string(value).unwrap_or_default(),
+                ["tls_mode"] => {
+                    prev.tls_mode = serde_json::from_value(value.cloned().unwrap_or(Value::Null))?;
+                }
+                ["access"] => {
+                    prev.access = serde_json::from_value(value.cloned().unwrap_or(Value::Null))?;
+                }
                 ["services"] => prev.services = as_string_vec(value),
                 ["auto"] => prev.auto = value.and_then(|v| v.as_bool()).unwrap_or(false),
                 ["sleep_after"] => prev.sleep_after_secs = parse_duration_val(value)?,
@@ -402,10 +425,21 @@ fn apply_service_patch(svc: &mut ServiceSpec, rest: &[&str], value: Option<&Valu
         ["kind"] => {
             svc.kind = as_string(value).and_then(|s| ServiceKind::parse(&s));
         }
+        ["build_type"] => {
+            svc.build_type = match as_string(value) {
+                Some(s) => Some(
+                    rig_api::BuildType::parse(&s.to_ascii_lowercase())
+                        .ok_or_else(|| anyhow::anyhow!("invalid build_type `{s}`"))?,
+                ),
+                None => None,
+            };
+        }
         ["build"] => svc.build = as_string(value),
         ["start"] => svc.start = as_string(value),
         ["release"] => svc.release = as_string(value),
         ["dockerfile"] => svc.dockerfile = as_string(value),
+        ["compose_path"] => svc.compose_path = as_string(value),
+        ["compose_service"] => svc.compose_service = as_string(value),
         ["build_where"] => svc.build_where = as_string(value),
         ["port"] => {
             svc.port = value.and_then(|v| v.as_u64()).and_then(|n| u16::try_from(n).ok());

@@ -173,6 +173,8 @@ pub fn json_schema_v2() -> Value {
                 "additionalProperties": false,
                 "properties": {
                     "domain": { "type": "string" },
+                    "tls_mode": { "enum": ["auto", "internal", "off", "tailscale"] },
+                    "access": { "enum": ["public", "lan", "tailscale"] },
                     "services": { "type": "array", "items": { "type": "string" } },
                     "auto": { "type": "boolean" },
                     "sleep_after": { "type": ["string", "integer"] },

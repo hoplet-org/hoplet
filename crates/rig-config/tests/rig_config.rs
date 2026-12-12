@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rig_api::{PackageManager, ServiceKind, SpecChange};
+use rig_api::{Access, PackageManager, ServiceKind, SpecChange, SpecPatchOp, TlsMode};
 use rig_config::{
     Merge3Result, apply_patch_ops, detect_dir, diff, export_quadlet, json_schema_v2, merge3,
     migrate_v1_to_v2, normalize, parse_toml, patch_toml, render_v2, resolve_conflicts, spec_hash,
@@ -12,6 +12,81 @@ fn fixture(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(name)
+}
+
+const PREVIEW_CONFIG: &str =
+    "version = 2\n[project]\nname = \"demo\"\n[previews]\ndomain = \"example.test\"\n";
+
+#[test]
+fn preview_domain_options_round_trip_merge_and_remove() {
+    let base = parse_toml(PREVIEW_CONFIG).unwrap().spec;
+    assert_eq!(
+        spec_hash(&base),
+        "sha256:6972c110b3df9273d90aa5f8ba93a0ac116fa345a26a7ee580a5e3c1dfe0fbe3"
+    );
+    let local = parse_toml(&format!("{PREVIEW_CONFIG}tls_mode = \"internal\"\n"))
+        .unwrap()
+        .spec;
+    let remote = parse_toml(&format!("{PREVIEW_CONFIG}access = \"tailscale\"\n"))
+        .unwrap()
+        .spec;
+    let Merge3Result::Merged { spec, .. } = merge3(&base, &local, &remote, 1, 2, None) else {
+        panic!("independent preview domain options should merge");
+    };
+    assert_eq!(
+        spec.previews.as_ref().unwrap().tls_mode,
+        Some(TlsMode::Internal)
+    );
+    assert_eq!(
+        spec.previews.as_ref().unwrap().access,
+        Some(Access::Tailscale)
+    );
+    assert_eq!(parse_toml(&render_v2(&spec)).unwrap().spec, spec);
+
+    let changes = diff(&base, &spec);
+    let patched_toml = patch_toml(PREVIEW_CONFIG, &changes, None).unwrap();
+    assert_eq!(parse_toml(&patched_toml).unwrap().spec, spec);
+    let remove: Vec<_> = changes
+        .into_iter()
+        .map(|change| SpecPatchOp {
+            path: change.path,
+            value: None,
+        })
+        .collect();
+    assert_eq!(remove.len(), 2);
+    assert_eq!(
+        spec_hash(&apply_patch_ops(&spec, &remove).unwrap()),
+        spec_hash(&base)
+    );
+}
+
+#[test]
+fn preview_domain_options_validate_access_and_tls_values() {
+    for value in [
+        "access = \"local\"",
+        "access = true",
+        "tls_mode = \"invalid\"",
+    ] {
+        assert!(parse_toml(&format!("{PREVIEW_CONFIG}{value}\n")).is_err());
+    }
+    let mut spec = parse_toml(PREVIEW_CONFIG).unwrap().spec;
+    spec.previews.as_mut().unwrap().access = Some(Access::Local);
+    assert!(
+        validate(&spec)
+            .iter()
+            .any(|i| i.path == "previews.access" && i.severity == "error")
+    );
+
+    let schema = json_schema_v2();
+    let preview = &schema["properties"]["previews"]["properties"];
+    assert_eq!(
+        preview["access"]["enum"],
+        json!(["public", "lan", "tailscale"])
+    );
+    assert_eq!(
+        preview["tls_mode"]["enum"],
+        json!(["auto", "internal", "off", "tailscale"])
+    );
 }
 
 #[test]
@@ -356,4 +431,176 @@ domains = ["acme.com"]
     let parsed_v2 = parse_toml(&v2_text).unwrap();
     assert_eq!(parsed_v2.format_version, 2);
     assert!(diff(&parsed_v1.spec, &parsed_v2.spec).is_empty());
+}
+
+#[test]
+fn diff_and_patch_round_trip_build_type_and_compose_fields() {
+    let before_toml = r#"
+version = 2
+[project]
+name = "compose-demo"
+
+[services.web]
+source = "."
+build_type = "compose"
+compose_path = "compose.yaml"
+compose_service = "app"
+port = 3000
+"#;
+    let after_toml = r#"
+version = 2
+[project]
+name = "compose-demo"
+
+[services.web]
+source = "."
+build_type = "dockerfile"
+compose_path = "other.yaml"
+compose_service = "worker"
+port = 3000
+"#;
+    let before = parse_toml(before_toml).unwrap().spec;
+    let after = parse_toml(after_toml).unwrap().spec;
+    let changes = diff(&before, &after);
+    assert_eq!(changes.len(), 3, "expected 3 compose/build_type changes: {changes:?}");
+    assert!(changes.iter().any(|c| c.path == "services.web.build_type"));
+    assert!(changes.iter().any(|c| c.path == "services.web.compose_path"));
+    assert!(changes.iter().any(|c| c.path == "services.web.compose_service"));
+
+    let ops: Vec<SpecPatchOp> = changes
+        .iter()
+        .map(|c| SpecPatchOp {
+            path: c.path.clone(),
+            value: c.new.clone(),
+        })
+        .collect();
+    let applied = apply_patch_ops(&before, &ops).unwrap();
+    assert_eq!(spec_hash(&applied), spec_hash(&after));
+
+    let patched_toml = patch_toml(before_toml, &changes, None).unwrap();
+    let reparsed = parse_toml(&patched_toml).unwrap().spec;
+    assert_eq!(spec_hash(&reparsed), spec_hash(&after));
+}
+
+#[test]
+fn parse_rejects_unknown_keys_with_typo_suggestions() {
+    let typo_port = r#"
+version = 2
+[project]
+name = "demo"
+
+[services.web]
+source = "."
+ports = 8080
+"#;
+    let err = parse_toml(typo_port).unwrap_err().to_string();
+    assert!(err.contains("unknown key `ports`"), "unexpected error: {err}");
+    assert!(err.contains("did you mean `port`?"), "expected typo suggestion: {err}");
+
+    let typo_root = r#"
+version = 2
+[projects]
+name = "demo"
+"#;
+    let err = parse_toml(typo_root).unwrap_err().to_string();
+    assert!(err.contains("unknown key `projects`"), "unexpected error: {err}");
+    assert!(err.contains("did you mean `project`?"), "expected typo suggestion: {err}");
+}
+
+#[test]
+fn merge3_preserves_all_fields_on_delete_vs_modify_conflict() {
+    let base_toml = r#"
+version = 2
+[project]
+name = "demo"
+
+[services.web]
+image = "nginx:alpine"
+port = 8080
+volumes = ["data:/data"]
+
+[services.web.env]
+NODE_ENV = "production"
+"#;
+    let base = normalize(&parse_toml(base_toml).unwrap().spec);
+    let mut local = base.clone();
+    local.services.remove("web");
+    let remote = apply_patch_ops(
+        &base,
+        &[SpecPatchOp {
+            path: "services.web.port".into(),
+            value: Some(json!(9090)),
+        }],
+    )
+    .unwrap();
+
+    match merge3(&base, &local, &remote, 1, 2, None) {
+        Merge3Result::Conflict { conflict, .. } => {
+            assert_eq!(conflict.conflicts.len(), 1);
+            assert_eq!(conflict.conflicts[0].path, "services.web");
+            let mut picks = std::collections::BTreeMap::new();
+            picks.insert("services.web".into(), "remote".into());
+            let kept = resolve_conflicts(&base, &local, &remote, "per_field", Some(&picks), None)
+                .unwrap();
+            let web = kept.services.get("web").expect("web service preserved");
+            assert_eq!(web.port, Some(9090));
+            assert_eq!(web.volumes, vec!["data:/data".to_string()]);
+            assert_eq!(web.env.get("NODE_ENV").map(String::as_str), Some("production"));
+            assert!(web.source.is_some());
+
+            picks.insert("services.web".into(), "local".into());
+            let deleted = resolve_conflicts(&base, &local, &remote, "per_field", Some(&picks), None)
+                .unwrap();
+            assert!(!deleted.services.contains_key("web"));
+        }
+        Merge3Result::Merged { .. } => panic!("expected delete-vs-modify conflict"),
+    }
+}
+
+#[test]
+fn patch_toml_prunes_empty_service_tables_after_deletion() {
+    let before = r#"version = 2
+[project]
+name = "demo"
+
+[services.web]
+image = "nginx:alpine"
+port = 8080
+
+[services.web.env]
+FOO = "bar"
+
+[services.api]
+image = "node:22"
+port = 3000
+"#;
+    let spec_before = parse_toml(before).unwrap().spec;
+    let mut spec_after = spec_before.clone();
+    spec_after.services.remove("web");
+    let changes = diff(&spec_before, &spec_after);
+    let patched = patch_toml(before, &changes, None).unwrap();
+    assert!(!patched.contains("[services.web]"), "empty [services.web] leaked:\n{patched}");
+    assert!(!patched.contains("[services.web.env]"), "empty [services.web.env] leaked:\n{patched}");
+    assert!(patched.contains("[services.api]"));
+}
+
+#[test]
+fn detect_node_backend_beats_vite_dev_dep_and_python_checks_gunicorn() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "package.json".into(),
+        r#"{"dependencies":{"express":"^4.19.0"},"devDependencies":{"vite":"^5.0.0"},"scripts":{"start":"node server.js"}}"#.into(),
+    );
+    let report = rig_config::detect_from_map(&files);
+    assert_eq!(report.framework_id, "express");
+    assert_eq!(report.kind, ServiceKind::Server);
+    assert_eq!(report.port, 3000);
+
+    let mut py_files = std::collections::BTreeMap::new();
+    py_files.insert("requirements.txt".into(), "flask==3.1.0\n".into());
+    py_files.insert("app.py".into(), "from flask import Flask\napp = Flask(__name__)\n".into());
+    let flask_report = rig_config::detect_from_map(&py_files);
+    assert_eq!(flask_report.framework_id, "flask");
+    assert!(flask_report.hints.iter().any(|h| h.code == "missing_gunicorn"));
+    assert!(!flask_report.start_cmd.as_deref().unwrap().contains("gunicorn"));
 }

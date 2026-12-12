@@ -659,6 +659,9 @@ pub struct App {
     /// Loopback port of the live container, for reaching the app without a domain.
     pub host_port: Option<u16>,
     pub domains: Vec<String>,
+    /// Full URL of the app's primary attached domain (including scheme, custom listener port, and path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_url: Option<String>,
     /// Paths inside the container backed by persistent volumes. Apps with
     /// volumes deploy stop-then-start so two containers never share one.
     pub volumes: Vec<String>,
@@ -722,6 +725,8 @@ pub struct CreateAppRequest {
     /// Required for `git` sources. `https://` or `ssh://` URL.
     pub git_url: Option<String>,
     pub git_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_deploy: Option<bool>,
     pub dockerfile_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compose_path: Option<String>,
@@ -999,6 +1004,9 @@ pub struct Domain {
     /// For Docker Compose apps: which service in the stack this domain routes to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_name: Option<String>,
+    /// Optional non-fatal proxy or routing notice (e.g. Caddy unreachable or Compose redeploy needed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_warning: Option<String>,
     pub created_at: String,
 }
 
@@ -1178,6 +1186,15 @@ pub struct SystemInfo {
     /// False when the proxy's admin endpoint cannot be reached; apps still
     /// run and stay reachable on their loopback ports.
     pub proxy_ready: bool,
+    /// Result of the most recent Caddy `/load` sync (`None` before the first sync).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_sync_ok: Option<bool>,
+    /// Error message from the most recent failed Caddy `/load` sync, cleared on success.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_sync_error: Option<String>,
+    /// RFC 3339 timestamp of the most recent Caddy `/load` sync attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_sync_at: Option<String>,
     pub cpu_percent: f32,
     pub memory_used: u64,
     pub memory_total: u64,
@@ -1432,8 +1449,12 @@ pub struct GithubStatus {
     pub app: Option<GithubAppInfo>,
     /// Seconds between branch polls for auto-deploy apps; 0 when polling is off.
     pub poll_interval: u64,
-    /// Where GitHub sends push events for this organization.
+    /// Webhook path for this organization.
     pub webhook_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_web: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webhook_full_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1447,6 +1468,8 @@ pub struct GithubAppInfo {
     /// Install the App on repositories here.
     pub install_url: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
 }
 
 /// Start creating a GitHub App through GitHub's manifest flow.
@@ -1807,6 +1830,8 @@ pub struct AdoptPreviewRequest {
     #[serde(default)]
     pub port: Option<u16>,
     #[serde(default)]
+    pub memory_mb: Option<u32>,
+    #[serde(default)]
     pub health_path: Option<String>,
     /// Optional explicit domains to attach instead of the auto-detected ones.
     #[serde(default)]
@@ -1817,6 +1842,17 @@ pub struct AdoptPreviewRequest {
     /// Force these env keys to be stored as non-secret (still encrypted at rest, shown unmasked).
     #[serde(default)]
     pub plain_keys: Option<Vec<String>>,
+    /// Whether the caller intends to stop the old container (default true; false checks `--keep-old` compatibility).
+    #[serde(default = "default_true")]
+    pub stop_old: bool,
+}
+
+/// One generated Podman Quadlet unit file (`.container`, `.network`, or `.volume`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct AdoptQuadletFile {
+    pub filename: String,
+    pub content: String,
 }
 
 /// One environment variable's planned vault classification during adoption.
@@ -1850,6 +1886,9 @@ pub struct AdoptPreview {
     pub quadlet_container: String,
     /// Preview of the generated Podman Quadlet `.network` unit.
     pub quadlet_network: String,
+    /// All generated Podman Quadlet unit files with exact referenced filenames.
+    #[serde(default)]
+    pub quadlet_files: Vec<AdoptQuadletFile>,
     /// `"zero-downtime"` for stateless containers, `"stop-start-with-rollback"` when writable mounts exist.
     pub cutover_strategy: String,
     pub warnings: Vec<String>,
@@ -1865,6 +1904,8 @@ pub struct AdoptExecuteRequest {
     pub app_name: Option<String>,
     #[serde(default)]
     pub port: Option<u16>,
+    #[serde(default)]
+    pub memory_mb: Option<u32>,
     #[serde(default)]
     pub health_path: Option<String>,
     #[serde(default)]
@@ -1900,6 +1941,50 @@ pub struct AdoptExecuteResult {
     pub rig_toml: String,
     pub quadlet_container: String,
     pub quadlet_network: String,
+    #[serde(default)]
+    pub quadlet_files: Vec<AdoptQuadletFile>,
+    /// Whether reverse proxy routes were synced cleanly after cutover.
+    #[serde(default = "default_true")]
+    pub proxy_synced: bool,
+    /// Non-fatal post-cutover warnings (e.g., unreachable proxy or old container stop error).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+// --------------------------------------------------- curated app catalog
+
+/// Environment variable definition for a curated app catalog template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct CatalogVariable {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate: Option<String>,
+    #[serde(default)]
+    pub secret: bool,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// A curated one-click app template served by `GET /api/v1/catalog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct CatalogTemplate {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub image: String,
+    pub port: u16,
+    pub health_path: Option<String>,
+    pub memory_mb: u32,
+    pub volumes: Vec<String>,
+    pub variables: Vec<CatalogVariable>,
+    pub website: String,
 }
 
 // --------------------------------------------------- portable server snapshots
@@ -2037,6 +2122,10 @@ pub struct SnapshotInspectResult {
     pub has_github_app: bool,
     pub media_count: usize,
     pub alert_channel_count: usize,
+    #[serde(default)]
+    pub project_secret_count: usize,
+    #[serde(default)]
+    pub project_secret_conflicts: usize,
     pub projects: Vec<SnapshotProjectPreview>,
     pub apps: Vec<SnapshotAppPreview>,
     pub databases: Vec<SnapshotDatabasePreview>,
@@ -2056,6 +2145,10 @@ pub struct SnapshotRestoreReport {
     pub apps_skipped: usize,
     pub apps_deployments_queued: usize,
     pub env_vars_restored: usize,
+    #[serde(default)]
+    pub project_secrets_restored: usize,
+    #[serde(default)]
+    pub project_secrets_skipped: usize,
     pub domains_restored: usize,
     pub volumes_restored: usize,
     pub databases_created: usize,

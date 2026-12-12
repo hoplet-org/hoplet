@@ -2,9 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rig_api::{
-    MemorySpec, PlanValidationIssue, ProjectSpec, ServiceKind, ServiceSpec,
-};
+use rig_api::{Access, MemorySpec, PlanValidationIssue, ProjectSpec, ServiceKind, ServiceSpec};
 use sha2::{Digest, Sha256};
 
 use crate::secrets::{classify_secret_env, is_public_build_env_key};
@@ -357,6 +355,14 @@ pub fn validate(spec: &ProjectSpec) -> Vec<PlanValidationIssue> {
 
     // Validate previews section.
     if let Some(prev) = &norm.previews {
+        if prev.access == Some(Access::Local) {
+            issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: "previews.access".into(),
+                message: "previews.access must be public, lan, or tailscale".into(),
+                fix_hint: None,
+            });
+        }
         if prev.domain.trim().is_empty() {
             issues.push(PlanValidationIssue {
                 severity: "error".into(),

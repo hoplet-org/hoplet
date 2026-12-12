@@ -32,6 +32,50 @@ pub fn is_reference_value(value: &str) -> bool {
         || (v.contains("${databases.") && v.contains('}'))
 }
 
+/// Returns true ONLY when the entire trimmed `value` is a single validated symbolic
+/// reference (`vault:<path>`, `${services.<name>.<field>}`, or `${databases.<name>.<field>}`)
+/// with no surrounding literal text that could smuggle a secret.
+pub fn is_pure_reference_value(value: &str) -> bool {
+    let v = value.trim();
+    if let Some(vault_path) = v.strip_prefix("vault:") {
+        let clean = vault_path.trim();
+        return !clean.is_empty()
+            && clean.len() <= 160
+            && !clean.contains("..")
+            && clean.split('/').all(|seg| {
+                !seg.is_empty()
+                    && seg
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            });
+    }
+    if let Some(inner) = v.strip_prefix("${").and_then(|s| s.strip_suffix('}')) {
+        let expr = inner.trim();
+        if expr.contains("${") || expr.contains('}') {
+            return false;
+        }
+        let rest = expr
+            .strip_prefix("services.")
+            .or_else(|| expr.strip_prefix("databases."));
+        if let Some(rest) = rest {
+            let mut parts = rest.split('.');
+            let first = parts.next();
+            let second = parts.next();
+            if let (Some(a), Some(b)) = (first, second)
+                && parts.next().is_none()
+            {
+                let valid = |s: &str| {
+                    !s.is_empty()
+                        && s.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                };
+                return valid(a) && valid(b);
+            }
+        }
+    }
+    false
+}
+
 /// Heuristic classifier identifying env vars that look like plaintext secrets.
 /// Returns `Some(reason)` when the entry should be stored in Rig's vault instead of `rig.toml`.
 pub fn classify_secret_env(key: &str, value: &str) -> Option<&'static str> {
@@ -165,5 +209,18 @@ mod tests {
         assert!(is_public_build_env_key("NEXT_PUBLIC_API_URL"));
         assert!(is_public_build_env_key("VITE_STRIPE_PK"));
         assert!(!is_public_build_env_key("STRIPE_SECRET_KEY"));
+    }
+
+    #[test]
+    fn pure_reference_value_blocks_embedded_secret_smuggling() {
+        assert!(is_pure_reference_value("vault:prod/stripe_key"));
+        assert!(is_pure_reference_value("  vault:prod/stripe_key  "));
+        assert!(is_pure_reference_value("${databases.db.url}"));
+        assert!(is_pure_reference_value("${services.api.url}"));
+        assert!(!is_pure_reference_value("whsec_${leak_me_123}"));
+        assert!(!is_pure_reference_value("sk_live_secret_${services.api.url}"));
+        assert!(!is_pure_reference_value("${databases.db.url}?password=secret"));
+        assert!(!is_pure_reference_value("vault:"));
+        assert!(!is_pure_reference_value("vault:../escape"));
     }
 }

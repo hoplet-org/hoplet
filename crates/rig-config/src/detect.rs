@@ -302,6 +302,12 @@ fn detect_js_ts(
         }
         None
     };
+    let has_runtime_dep = |name: &str| -> Option<String> {
+        pkg.get("dependencies")
+            .and_then(|m| m.get(name))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
     let script = |name: &str| -> Option<String> {
         pkg.get("scripts")
             .and_then(|s| s.get(name))
@@ -612,9 +618,15 @@ fn detect_js_ts(
         };
     }
 
-    // 7. Vite SPA (React / Vue / Svelte / Solid)
-    if has_dep("vite").is_some()
-        || files.keys().any(|k| k.starts_with("vite.config."))
+    let has_node_server_framework = has_runtime_dep("fastify").is_some()
+        || has_runtime_dep("express").is_some()
+        || has_runtime_dep("hono").is_some()
+        || has_runtime_dep("koa").is_some();
+
+    // 7. Vite SPA (React / Vue / Svelte / Solid) — skip if a Node backend framework is in dependencies
+    if !has_node_server_framework
+        && (has_dep("vite").is_some()
+            || files.keys().any(|k| k.starts_with("vite.config.")))
     {
         let flavor = if has_dep("react").is_some() {
             "Vite (React)"
@@ -773,6 +785,19 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
                 severity: "info".into(),
             });
         }
+        let has_gunicorn = deps_blob.contains("gunicorn");
+        if !has_gunicorn {
+            hints.push(DetectHint {
+                code: "missing_gunicorn".into(),
+                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in rig.toml".into(),
+                severity: "warning".into(),
+            });
+        }
+        let start_cmd = if has_gunicorn {
+            format!("gunicorn -w ${{WEB_CONCURRENCY:-2}} -b 0.0.0.0:$PORT {project_mod}.wsgi")
+        } else {
+            "python manage.py runserver 0.0.0.0:$PORT".into()
+        };
         return DetectReport {
             framework_id: "django".into(),
             framework_label: "Django".into(),
@@ -780,9 +805,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
             package_manager: Some(pm),
             kind: ServiceKind::Server,
             build_cmd: Some("python manage.py collectstatic --noinput".into()),
-            start_cmd: Some(format!(
-                "gunicorn -w ${{WEB_CONCURRENCY:-2}} -b 0.0.0.0:$PORT {project_mod}.wsgi"
-            )),
+            start_cmd: Some(start_cmd),
             release_cmd: Some("python manage.py migrate --noinput".into()),
             port: 8000,
             health: HealthDefaults {
@@ -833,6 +856,20 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
     // 3. Flask
     if deps_blob.contains("flask") {
         let module = detect_python_wsgi_module(files);
+        let has_gunicorn = deps_blob.contains("gunicorn");
+        if !has_gunicorn {
+            hints.push(DetectHint {
+                code: "missing_gunicorn".into(),
+                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in rig.toml".into(),
+                severity: "warning".into(),
+            });
+        }
+        let start_cmd = if has_gunicorn {
+            format!("gunicorn -w ${{WEB_CONCURRENCY:-2}} -b 0.0.0.0:$PORT {module}")
+        } else {
+            let app_mod = module.split(':').next().unwrap_or("app");
+            format!("flask --app {app_mod} run --host 0.0.0.0 --port $PORT")
+        };
         return DetectReport {
             framework_id: "flask".into(),
             framework_label: "Flask".into(),
@@ -840,9 +877,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
             package_manager: Some(pm),
             kind: ServiceKind::Server,
             build_cmd: None,
-            start_cmd: Some(format!(
-                "gunicorn -w ${{WEB_CONCURRENCY:-2}} -b 0.0.0.0:$PORT {module}"
-            )),
+            start_cmd: Some(start_cmd),
             release_cmd: None,
             port: 8000,
             health: HealthDefaults {

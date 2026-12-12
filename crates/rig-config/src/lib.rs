@@ -13,6 +13,7 @@
 pub mod canonical;
 pub mod detect;
 pub mod diff;
+pub mod dotenv;
 pub mod merge;
 pub mod parse;
 pub mod patch;
@@ -26,12 +27,16 @@ pub use canonical::{
 };
 pub use detect::{detect_dir, detect_from_map, report_to_service_spec};
 pub use diff::{apply_patch_ops, diff, render_diff};
+pub use dotenv::{
+    DotenvError, is_valid_env_key, parse_dotenv_lenient, parse_dotenv_strict, quote_dotenv_value,
+};
 pub use merge::{Merge3Result, merge3, resolve_conflicts};
 pub use parse::{ParsedConfig, migrate_v1_to_v2, parse_toml, render_v2};
 pub use patch::patch_toml;
-pub use quadlet::{QuadletFile, export_quadlet};
+pub use quadlet::{QuadletFile, export_quadlet, shell_quote_args};
 pub use schema::json_schema_v2;
 pub use secrets::{
-    PUBLIC_BUILD_ENV_PREFIXES, classify_secret_env, is_public_build_env_key, is_reference_value,
+    PUBLIC_BUILD_ENV_PREFIXES, classify_secret_env, is_public_build_env_key,
+    is_pure_reference_value, is_reference_value,
 };
 pub use units::{format_bytes, format_bytes_matching_style, format_duration, parse_bytes, parse_duration};

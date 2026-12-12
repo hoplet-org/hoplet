@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, anyhow, bail};
 use rig_api::{
-    DatabaseBackupSpec, DatabaseEngine, DatabaseSpec, DefaultsSpec, HealthSpec, MemorySpec,
+    Access, DatabaseBackupSpec, DatabaseEngine, DatabaseSpec, DefaultsSpec, HealthSpec, MemorySpec,
     PreviewsSpec, ProjectMetaSpec, ProjectSpec, RuntimeOptionsSpec, ServiceKind, ServiceSourceSpec,
-    ServiceSpec, StaticRedirect, StaticSiteSpec, SyncSpec,
+    ServiceSpec, StaticRedirect, StaticSiteSpec, SyncSpec, TlsMode,
 };
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value as TomlValue};
 
@@ -66,6 +66,25 @@ pub fn parse_toml(input: &str) -> Result<ParsedConfig> {
 }
 
 fn parse_v1_table(root: &Table) -> Result<ProjectSpec> {
+    reject_unknown_keys(
+        root,
+        "legacy rig.toml",
+        &[
+            "app",
+            "project",
+            "context",
+            "server",
+            "image",
+            "port",
+            "dockerfile",
+            "health_path",
+            "memory_mb",
+            "cpu_millis",
+            "remote_build",
+            "volumes",
+            "domains",
+        ],
+    )?;
     let app_name = get_str(root, "app")
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| anyhow!("legacy rig.toml is missing `app`"))?;
@@ -122,31 +141,53 @@ fn parse_v1_table(root: &Table) -> Result<ProjectSpec> {
 }
 
 fn parse_v2_table(root: &Table) -> Result<ProjectSpec> {
+    reject_unknown_keys(
+        root,
+        "root",
+        &[
+            "version",
+            "project",
+            "defaults",
+            "sync",
+            "services",
+            "databases",
+            "previews",
+        ],
+    )?;
     let project = match root.get("project").and_then(|i| i.as_table_like()) {
-        Some(tbl) => ProjectMetaSpec {
-            name: get_str_like(tbl, "name").unwrap_or_default(),
-            server: get_str_like(tbl, "server"),
-            node: get_str_like(tbl, "node"),
-        },
+        Some(tbl) => {
+            reject_unknown_keys(tbl, "[project]", &["name", "server", "node"])?;
+            ProjectMetaSpec {
+                name: get_str_like(tbl, "name").unwrap_or_default(),
+                server: get_str_like(tbl, "server"),
+                node: get_str_like(tbl, "node"),
+            }
+        }
         None => ProjectMetaSpec::default(),
     };
 
     let defaults = match root.get("defaults").and_then(|i| i.as_table_like()) {
-        Some(tbl) => Some(DefaultsSpec {
-            memory: parse_memory_item(tbl.get("memory"))?,
-            sleep_after_secs: parse_duration_item(tbl.get("sleep_after"))?,
-            build_where: get_str_like(tbl, "build_where"),
-        }),
+        Some(tbl) => {
+            reject_unknown_keys(tbl, "[defaults]", &["memory", "sleep_after", "build_where"])?;
+            Some(DefaultsSpec {
+                memory: parse_memory_item(tbl.get("memory"))?,
+                sleep_after_secs: parse_duration_item(tbl.get("sleep_after"))?,
+                build_where: get_str_like(tbl, "build_where"),
+            })
+        }
         None => None,
     };
 
     let sync = match root.get("sync").and_then(|i| i.as_table_like()) {
-        Some(tbl) => Some(SyncSpec {
-            annotate: tbl
-                .get("annotate")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
-        }),
+        Some(tbl) => {
+            reject_unknown_keys(tbl, "[sync]", &["annotate"])?;
+            Some(SyncSpec {
+                annotate: tbl
+                    .get("annotate")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+            })
+        }
         None => None,
     };
 
@@ -158,7 +199,8 @@ fn parse_v2_table(root: &Table) -> Result<ProjectSpec> {
                 .ok_or_else(|| anyhow!("services.{name} must be a table"))?;
             services.insert(
                 name.to_string(),
-                parse_service_table(tbl).with_context(|| format!("parsing services.{name}"))?,
+                parse_service_table(tbl)
+                    .map_err(|e| anyhow!("parsing services.{name}: {e:#}"))?,
             );
         }
     }
@@ -171,7 +213,8 @@ fn parse_v2_table(root: &Table) -> Result<ProjectSpec> {
                 .ok_or_else(|| anyhow!("databases.{name} must be a table"))?;
             databases.insert(
                 name.to_string(),
-                parse_database_table(tbl).with_context(|| format!("parsing databases.{name}"))?,
+                parse_database_table(tbl)
+                    .map_err(|e| anyhow!("parsing databases.{name}: {e:#}"))?,
             );
         }
     }
@@ -193,9 +236,42 @@ fn parse_v2_table(root: &Table) -> Result<ProjectSpec> {
 }
 
 fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
+    reject_unknown_keys(
+        tbl,
+        "service table",
+        &[
+            "source",
+            "image",
+            "git",
+            "from",
+            "framework",
+            "kind",
+            "build_type",
+            "build",
+            "start",
+            "release",
+            "dockerfile",
+            "compose_path",
+            "compose",
+            "compose_service",
+            "build_where",
+            "port",
+            "domains",
+            "health",
+            "memory",
+            "cpu",
+            "volumes",
+            "sleep_after",
+            "static",
+            "env",
+            "build_env",
+            "runtime",
+        ],
+    )?;
     let source = if let Some(img) = get_str_like(tbl, "image") {
         Some(ServiceSourceSpec::Image { image: img })
     } else if let Some(git) = tbl.get("git").and_then(|i| i.as_table_like()) {
+        reject_unknown_keys(git, "git table", &["url", "branch"])?;
         let url = get_str_like(git, "url").ok_or_else(|| anyhow!("git.url is required"))?;
         Some(ServiceSourceSpec::Git {
             url,
@@ -207,6 +283,7 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
                 path: path.to_string(),
             })
         } else if let Some(src_tbl) = src_item.as_table_like() {
+            reject_unknown_keys(src_tbl, "source table", &["url", "branch", "image", "path"])?;
             if let Some(url) = get_str_like(src_tbl, "url") {
                 Some(ServiceSourceSpec::Git {
                     url,
@@ -227,6 +304,13 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
     };
 
     let build_tbl = tbl.get("build").and_then(|i| i.as_table_like());
+    if let Some(bt) = build_tbl {
+        reject_unknown_keys(
+            bt,
+            "build table",
+            &["cmd", "dockerfile", "where", "type", "compose_path", "compose_service"],
+        )?;
+    }
     let build = tbl
         .get("build")
         .and_then(|i| i.as_str())
@@ -264,6 +348,7 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
 
     let static_site = match tbl.get("static").and_then(|i| i.as_table_like()) {
         Some(st) => {
+            reject_unknown_keys(st, "static table", &["output", "spa", "headers", "redirects"])?;
             let output = get_str_like(st, "output").unwrap_or_else(|| "dist".into());
             let spa = st.get("spa").and_then(|v| v.as_bool()).unwrap_or(false);
             let mut headers = BTreeMap::new();
@@ -334,6 +419,7 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
             let ht = item
                 .as_table_like()
                 .ok_or_else(|| anyhow!("`health` must be a path string or table"))?;
+            reject_unknown_keys(ht, "health table", &["path", "grace"])?;
             let grace_secs = match parse_duration_item(ht.get("grace"))? {
                 Some(s) => Some(u32::try_from(s).context("health.grace out of range")?),
                 None => None,
@@ -386,6 +472,21 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
 }
 
 fn parse_runtime_table(tbl: &dyn TableLike) -> Result<RuntimeOptionsSpec> {
+    reject_unknown_keys(
+        tbl,
+        "runtime table",
+        &[
+            "shm_size",
+            "ulimits",
+            "cap_add",
+            "read_only",
+            "tmpfs",
+            "user",
+            "stop_signal",
+            "stop_timeout",
+            "init",
+        ],
+    )?;
     let shm_size_bytes = parse_bytes_item(tbl.get("shm_size"))?;
     let ulimits = get_string_map_like(tbl, "ulimits")?;
     let cap_add = get_string_array_like(tbl, "cap_add")?;
@@ -413,19 +514,27 @@ fn parse_runtime_table(tbl: &dyn TableLike) -> Result<RuntimeOptionsSpec> {
 }
 
 fn parse_database_table(tbl: &dyn TableLike) -> Result<DatabaseSpec> {
+    reject_unknown_keys(
+        tbl,
+        "database table",
+        &["engine", "version", "memory", "backups"],
+    )?;
     let eng_str = get_str_like(tbl, "engine")
         .ok_or_else(|| anyhow!("database table is missing `engine`"))?;
     let engine = DatabaseEngine::parse(&eng_str.to_ascii_lowercase())
         .ok_or_else(|| anyhow!("unknown database engine `{eng_str}`"))?;
     let backups = match tbl.get("backups").and_then(|i| i.as_table_like()) {
-        Some(bt) => Some(DatabaseBackupSpec {
-            schedule: get_str_like(bt, "schedule").unwrap_or_else(|| "daily".into()),
-            keep: bt
-                .get("keep")
-                .and_then(|v| v.as_integer())
-                .and_then(|n| u32::try_from(n).ok())
-                .unwrap_or(7),
-        }),
+        Some(bt) => {
+            reject_unknown_keys(bt, "backups table", &["schedule", "keep"])?;
+            Some(DatabaseBackupSpec {
+                schedule: get_str_like(bt, "schedule").unwrap_or_else(|| "daily".into()),
+                keep: bt
+                    .get("keep")
+                    .and_then(|v| v.as_integer())
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(7),
+            })
+        }
         None => None,
     };
     Ok(DatabaseSpec {
@@ -437,10 +546,42 @@ fn parse_database_table(tbl: &dyn TableLike) -> Result<DatabaseSpec> {
 }
 
 fn parse_previews_table(tbl: &dyn TableLike) -> Result<PreviewsSpec> {
+    reject_unknown_keys(
+        tbl,
+        "[previews]",
+        &[
+            "domain",
+            "tls_mode",
+            "access",
+            "services",
+            "auto",
+            "sleep_after",
+            "ttl",
+            "memory",
+            "env",
+        ],
+    )?;
     let domain = get_str_like(tbl, "domain")
         .ok_or_else(|| anyhow!("[previews] requires `domain`"))?;
     Ok(PreviewsSpec {
         domain,
+        tls_mode: tbl
+            .get("tls_mode")
+            .map(|v| {
+                v.as_str().and_then(TlsMode::parse).ok_or_else(|| {
+                    anyhow!("previews.tls_mode must be auto, internal, off, or tailscale")
+                })
+            })
+            .transpose()?,
+        access: tbl
+            .get("access")
+            .map(|v| {
+                v.as_str()
+                    .and_then(Access::parse)
+                    .filter(|mode| *mode != Access::Local)
+                    .ok_or_else(|| anyhow!("previews.access must be public, lan, or tailscale"))
+            })
+            .transpose()?,
         services: get_string_array_like(tbl, "services")?,
         auto: tbl.get("auto").and_then(|v| v.as_bool()).unwrap_or(false),
         sleep_after_secs: parse_duration_item(tbl.get("sleep_after"))?,
@@ -472,10 +613,52 @@ fn parse_memory_item(item: Option<&Item>) -> Result<Option<MemorySpec>> {
     let tbl = item
         .as_table_like()
         .ok_or_else(|| anyhow!("`memory` must be a string, integer, or table {{ high, max }}"))?;
+    reject_unknown_keys(tbl, "memory table", &["high", "max"])?;
     Ok(Some(MemorySpec {
         high_bytes: parse_bytes_item(tbl.get("high"))?,
         max_bytes: parse_bytes_item(tbl.get("max"))?,
     }))
+}
+
+fn reject_unknown_keys(tbl: &dyn TableLike, context: &str, allowed: &[&str]) -> Result<()> {
+    for (key, _) in tbl.iter() {
+        if !allowed.contains(&key) {
+            if let Some(suggestion) = suggest_closest_key(key, allowed) {
+                bail!("unknown key `{key}` in {context} (did you mean `{suggestion}`?)");
+            }
+            bail!("unknown key `{key}` in {context}");
+        }
+    }
+    Ok(())
+}
+
+fn suggest_closest_key<'a>(needle: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    let needle_lc = needle.to_ascii_lowercase();
+    candidates
+        .iter()
+        .filter_map(|&cand| {
+            let d = levenshtein(&needle_lc, &cand.to_ascii_lowercase());
+            let max_dist = if cand.len() <= 3 { 1 } else { 2 };
+            (d <= max_dist).then_some((d, cand))
+        })
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b.len()]
 }
 
 fn parse_bytes_item(item: Option<&Item>) -> Result<Option<u64>> {
@@ -921,6 +1104,12 @@ pub fn render_v2(spec: &ProjectSpec) -> String {
     if let Some(prev) = &spec.previews {
         out.push_str("\n[previews]\n");
         out.push_str(&format!("domain = {:?}\n", prev.domain));
+        if let Some(tls_mode) = prev.tls_mode {
+            out.push_str(&format!("tls_mode = {:?}\n", tls_mode.as_str()));
+        }
+        if let Some(access) = prev.access {
+            out.push_str(&format!("access = {:?}\n", access.as_str()));
+        }
         if !prev.services.is_empty() {
             let vals: Vec<String> = prev.services.iter().map(|s| format!("{s:?}")).collect();
             out.push_str(&format!("services = [{}]\n", vals.join(", ")));

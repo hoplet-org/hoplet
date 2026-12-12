@@ -51,9 +51,11 @@ pub fn patch_toml(
         None
     };
 
+    let mut touched_tables: Vec<Vec<String>> = Vec::new();
     for ch in changes {
-        apply_change_to_doc(&mut doc, ch, annotation)?;
+        apply_change_to_doc(&mut doc, ch, annotation, &mut touched_tables)?;
     }
+    prune_empty_tables(&mut doc, &touched_tables);
 
     let out = doc.to_string();
     if crlf {
@@ -67,6 +69,7 @@ fn apply_change_to_doc(
     doc: &mut DocumentMut,
     ch: &SpecChange,
     annotation: Option<&str>,
+    touched_tables: &mut Vec<Vec<String>>,
 ) -> Result<()> {
     let parts: Vec<&str> = ch.path.split('.').collect();
     if parts.is_empty() {
@@ -83,6 +86,7 @@ fn apply_change_to_doc(
                     remove_key_preserving_section_comments(tbl, "image");
                     remove_key_preserving_section_comments(tbl, "git");
                 }
+                touched_tables.push(vec!["services".into(), svc_name.into()]);
             }
             Some(val) => {
                 if let Some(tbl) = get_service_table_mut(doc, svc_name, true, annotation) {
@@ -149,6 +153,9 @@ fn apply_change_to_doc(
         if let Some(parent_tbl) = navigate_table_mut(doc, parent_parts, create, annotation) {
             patch_subtable_or_inline(parent_tbl, sub_key, leaf_key, &ch.path, ch.new.as_ref())?;
         }
+        if ch.new.is_none() || matches!(ch.new, Some(Value::Null)) {
+            touched_tables.push(parent_parts.iter().map(|s| (*s).to_string()).collect());
+        }
         return Ok(());
     }
 
@@ -160,6 +167,7 @@ fn apply_change_to_doc(
     match ch.new.as_ref() {
         None | Some(Value::Null) => {
             remove_key_preserving_section_comments(target_tbl, leaf_key);
+            touched_tables.push(table_parts.iter().map(|s| (*s).to_string()).collect());
         }
         Some(new_val) => {
             if is_semantically_equal(target_tbl.get(leaf_key), &ch.path, new_val) {
@@ -248,6 +256,33 @@ fn patch_subtable_or_inline(
         parent.insert(sub_key, Item::Value(TomlValue::InlineTable(inline)));
     }
     Ok(())
+}
+
+fn prune_empty_tables(doc: &mut DocumentMut, touched_tables: &[Vec<String>]) {
+    // Walk deepest paths first so empty child tables (e.g. `[services.web.env]`) get removed
+    // before checking whether `[services.web]` or `[services]` became empty.
+    let mut paths: Vec<Vec<String>> = touched_tables.to_vec();
+    paths.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    paths.dedup();
+
+    for path in paths {
+        for depth in (1..=path.len()).rev() {
+            let sub = &path[..depth];
+            let (parent_parts, leaf) = sub.split_at(sub.len() - 1);
+            let leaf_key = &leaf[0];
+            let parent_refs: Vec<&str> = parent_parts.iter().map(String::as_str).collect();
+            let Some(cur) = navigate_table_mut(doc, &parent_refs, false, None) else {
+                continue;
+            };
+            let is_empty_tbl = cur
+                .get(leaf_key)
+                .and_then(|i| i.as_table())
+                .is_some_and(|t| t.is_empty());
+            if is_empty_tbl {
+                remove_key_preserving_section_comments(cur, leaf_key);
+            }
+        }
+    }
 }
 
 fn get_service_table_mut<'a>(

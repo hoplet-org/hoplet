@@ -356,6 +356,10 @@ pub struct DatabaseSpec {
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct PreviewsSpec {
     pub domain: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_mode: Option<crate::TlsMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<crate::Access>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<String>,
     #[serde(default)]
@@ -494,6 +498,8 @@ pub struct SpecRevisionSummary {
     pub origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
     pub summary: String,
     pub created_at: String,
 }
@@ -698,6 +704,13 @@ pub struct SpecMergeResponse {
     pub conflict: Option<SpecConflict>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ApproveAndApplyRequest {
+    #[serde(default)]
+    pub acknowledge_warnings: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct SpecApplyRequest {
@@ -798,6 +811,26 @@ pub struct RevealedSecret {
 
 // ----------------------------------------------------------------- Previews
 
+/// Normalize a branch or preview name into a single DNS label component.
+pub fn sanitize_preview_name(raw: &str) -> String {
+    let mut name = String::with_capacity(raw.len().min(40));
+    for c in raw.chars() {
+        if c.is_ascii_alphanumeric() {
+            name.push(c.to_ascii_lowercase());
+        } else if !name.is_empty() && !name.ends_with('-') {
+            name.push('-');
+        }
+        if name.len() == 40 {
+            break;
+        }
+    }
+    if name.is_empty() {
+        "item".into()
+    } else {
+        name.trim_end_matches('-').to_owned()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct PreviewInfo {
@@ -806,6 +839,10 @@ pub struct PreviewInfo {
     pub parent_app_name: String,
     pub project_id: String,
     pub preview_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_number: Option<u64>,
     pub status: crate::AppStatus,
     #[serde(default)]
     pub sleeping: bool,
@@ -841,4 +878,37 @@ pub struct CreatePreviewRequest {
     /// immediately (used by local folder/image deploys that upload right after).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_deploy: bool,
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn preview_names_keep_the_server_slug_rules() {
+        assert_eq!(
+            sanitize_preview_name(" /Feat/Å Login___42-- "),
+            "feat-login-42"
+        );
+        assert_eq!(sanitize_preview_name("ß--"), "item");
+        let prefix = "a".repeat(39);
+        assert_eq!(sanitize_preview_name(&format!("{prefix}/beta")), prefix);
+        assert_eq!(sanitize_preview_name(&"A".repeat(41)), "a".repeat(40));
+    }
+
+    #[test]
+    fn old_preview_payloads_round_trip_without_new_fields() {
+        let legacy = serde_json::json!({
+            "id": "preview", "parent_app_id": "a", "parent_app_name": "web", "project_id": "p",
+            "preview_name": "pr-42", "status": "idle", "sleeping": false, "domains": [],
+            "created_at": "now", "updated_at": "now"
+        });
+        let mut info: PreviewInfo = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&info).unwrap(), legacy);
+        info.git_branch = Some("feature/branch".into());
+        info.pr_number = Some(42);
+        let updated = serde_json::to_value(info).unwrap();
+        assert_eq!(updated["git_branch"], "feature/branch");
+        assert_eq!(updated["pr_number"], 42);
+    }
 }
