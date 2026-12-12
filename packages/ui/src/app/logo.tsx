@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { cn } from '../lib/utils'
 
+/** The Rig corner mark on its app tile (32-unit grid: arm 16, stroke 2, square 4). */
 export function Logo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('size-6', className)}>
-      <rect width="32" height="32" rx="7" className="fill-primary" />
-      <path
-        d="M9 23V9h8.2a4.6 4.6 0 0 1 1.7 8.9L22.5 23h-3.7l-3.1-4.6H12V23zm3-7.4h4.9a1.9 1.9 0 0 0 0-3.8H12z"
-        className="fill-primary-foreground"
-      />
+    <svg viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges" className={cn('size-6', className)}>
+      <rect width="32" height="32" rx="7" fill="#12151C" />
+      <path d="M8 8H24V10H10V24H8Z" fill="#EDF1F6" />
+      <rect x="12" y="12" width="4" height="4" fill="#C45D86" />
     </svg>
   )
 }

@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/public/brand/rig-lockup-inverse.svg">
+    <img src="docs/public/brand/rig-lockup.svg" alt="Rig" height="48">
+  </picture>
+</p>
+
 # Rig
 
 A self-hosted platform for deploying apps and databases on your own server.
