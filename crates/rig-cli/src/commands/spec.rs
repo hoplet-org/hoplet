@@ -166,7 +166,7 @@ pub struct PlanArgs {
     /// Move any detected plaintext secrets in `rig.toml` into the project vault and rewrite to `vault:` refs.
     #[arg(long)]
     pub fix: bool,
-    /// Exit with code 2 when the plan has pending changes (Terraform-style for CI).
+    /// Exit with code 11 when the plan has pending changes (for CI gating).
     #[arg(long)]
     pub detailed_exitcode: bool,
 }
@@ -177,7 +177,8 @@ pub async fn run_plan(api: &Client, args: PlanArgs, out: OutputOpts) -> CliResul
     let mut parsed = rig_config::parse_toml(&toml_text)
         .map_err(|e| CliError::message(e.to_string()))?;
 
-    let project_id = resolve_or_create_project_id(api, &project_dir, &parsed.spec.project.name).await?;
+    let project_id =
+        resolve_existing_project_id(api, &project_dir, &parsed.spec.project.name).await?;
 
     // `--fix`: seal plaintext secrets into vault and rewrite rig.toml in place via toml_edit.
     if args.fix {
@@ -301,8 +302,8 @@ pub async fn run_apply(api: &Client, args: ApplyArgs, out: OutputOpts) -> CliRes
         let head = api.get_project_spec(&project_id).await?;
         (pid, head.revision, None)
     } else {
-        let plan = api
-            .plan_project_spec(
+        let plan_res = api
+            .plan_project_spec_raw(
                 &project_id,
                 &SpecPlanRequest {
                     spec: Some(parsed.spec.clone()),
@@ -313,7 +314,31 @@ pub async fn run_apply(api: &Client, args: ApplyArgs, out: OutputOpts) -> CliRes
                     changed_sources: Vec::new(),
                 },
             )
-            .await?;
+            .await;
+        let plan = match plan_res {
+            Ok(p) => p,
+            Err(rig_client::ClientError::SpecConflict(conflict)) => {
+                if out.is_structured() || !std::io::stdin().is_terminal() {
+                    return Err(CliError::SpecConflict(serde_json::to_string_pretty(&conflict)?));
+                }
+                let merged =
+                    resolve_conflict_interactive(api, &project_id, &conflict, &parsed.spec).await?;
+                let head = api.get_project_spec(&project_id).await?;
+                api.plan_project_spec(
+                    &project_id,
+                    &SpecPlanRequest {
+                        spec: Some(merged),
+                        toml: None,
+                        patch: None,
+                        base_revision: Some(head.revision),
+                        origin: Some("cli".into()),
+                        changed_sources: Vec::new(),
+                    },
+                )
+                .await?
+            }
+            Err(e) => return Err(e.into()),
+        };
         if !out.is_structured() {
             print_plan_human(&parsed.spec.project.name, &plan);
         }
@@ -385,6 +410,9 @@ pub async fn run_apply(api: &Client, args: ApplyArgs, out: OutputOpts) -> CliRes
             format!(" · {} deployment(s) queued", res.deployment_ids.len())
         };
         println!("✔ Applied   rev {rev}{deps}");
+        if let Some(msg) = &res.message {
+            println!("  ◆ {msg}");
+        }
         let _ = plan_opt;
     }
     Ok(())
@@ -512,7 +540,8 @@ pub async fn run_drift(api: &Client, _args: DriftArgs, out: OutputOpts) -> CliRe
     let (_toml_path, project_dir, toml_text) = load_local_toml()?;
     let parsed = rig_config::parse_toml(&toml_text)
         .map_err(|e| CliError::message(e.to_string()))?;
-    let project_id = resolve_or_create_project_id(api, &project_dir, &parsed.spec.project.name).await?;
+    let project_id =
+        resolve_existing_project_id(api, &project_dir, &parsed.spec.project.name).await?;
     let state = load_state(&project_dir);
     let base_rev = resolve_base_revision(api, &project_id, state.as_ref(), &parsed.spec).await;
 
@@ -720,9 +749,10 @@ pub async fn run_previews(api: &Client, args: PreviewsArgs, out: OutputOpts) -> 
             let app_ref = resolve_app_ref(app.as_deref())?;
             let resolved = ops::apps::resolve_app(api, &app_ref).await?;
             let list = api.list_app_previews(&resolved.id).await?;
+            let normalized = rig_api::spec::sanitize_preview_name(&name);
             let prev = list
                 .into_iter()
-                .find(|p| p.preview_name == name)
+                .find(|p| p.preview_name == normalized || p.preview_name == name)
                 .ok_or_else(|| CliError::not_found(format!("preview `{name}` not found")))?;
             let url = prev
                 .url
@@ -949,6 +979,29 @@ fn resolve_app_ref(explicit: Option<&str>) -> CliResult<String> {
     Ok(link.app_ref())
 }
 
+pub async fn resolve_existing_project_id(
+    api: &Client,
+    project_dir: &Path,
+    project_name: &str,
+) -> CliResult<String> {
+    if let Some(st) = load_state(project_dir)
+        && st.server == api.base()
+        && !st.project_id.is_empty()
+    {
+        return Ok(st.project_id);
+    }
+    let projects = api.list_projects().await?;
+    projects
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case(project_name) || p.slug.eq_ignore_ascii_case(project_name))
+        .map(|p| p.id)
+        .ok_or_else(|| {
+            CliError::not_found(format!(
+                "project `{project_name}` does not exist on the server yet; run `rig apply` or `rig projects create {project_name}` first"
+            ))
+        })
+}
+
 pub async fn resolve_or_create_project_id(
     api: &Client,
     project_dir: &Path,
@@ -1055,8 +1108,11 @@ async fn resolve_conflict_interactive(
             .map(|o| format!(" ({} · rev {})", o.origin, o.revision))
             .unwrap_or_default();
         println!(
-            "\nConflict  {}\n   base {:?}   local {:?}   remote {:?}{origin_str}",
-            c.path, c.base, c.local, c.remote
+            "\nConflict  {}\n   base {}   local {}   remote {}{origin_str}",
+            c.path,
+            format_conflict_value(&c.path, c.base.as_ref()),
+            format_conflict_value(&c.path, c.local.as_ref()),
+            format_conflict_value(&c.path, c.remote.as_ref()),
         );
         let choice = cliclack::select(format!("Resolve {}", c.path))
             .item("local", "keep local", "")
@@ -1101,4 +1157,267 @@ async fn resolve_conflict_interactive(
     merged
         .merged_spec
         .ok_or_else(|| CliError::conflict("conflict could not be resolved"))
+}
+
+fn format_conflict_value(path: &str, value: Option<&serde_json::Value>) -> String {
+    match value {
+        None | Some(serde_json::Value::Null) => "<unset>".into(),
+        Some(serde_json::Value::Object(_)) => {
+            if path.starts_with("services.") && path.matches('.').count() == 1 {
+                "<service definition>".into()
+            } else if path.starts_with("databases.") && path.matches('.').count() == 1 {
+                "<database definition>".into()
+            } else {
+                serde_json::to_string(value.unwrap()).unwrap_or_else(|_| "<object>".into())
+            }
+        }
+        Some(v) => rig_config::diff::format_field_val(path, v),
+    }
+}
+
+// ------------------------------------------------ rig plans / rig revisions
+
+#[derive(Args)]
+pub struct PlansArgs {
+    /// Target project name or id (defaults to `rig.toml` in the current directory).
+    #[arg(long)]
+    pub project: Option<String>,
+    #[command(subcommand)]
+    pub action: Option<PlansAction>,
+}
+
+#[derive(Subcommand)]
+pub enum PlansAction {
+    /// List pending and active spec plans for the project.
+    #[command(alias = "list")]
+    Ls,
+    /// Approve a pending spec plan (pass `--apply` to atomically approve and apply).
+    Approve {
+        /// Plan id (e.g. `pln_...`).
+        plan_id: String,
+        /// Atomically apply the plan after approving it.
+        #[arg(long)]
+        apply: bool,
+        /// Acknowledge RAM overcommit warnings when applying.
+        #[arg(long)]
+        acknowledge_warnings: bool,
+    },
+    /// Reject a pending spec plan.
+    Reject {
+        /// Plan id (e.g. `pln_...`).
+        plan_id: String,
+    },
+}
+
+pub async fn run_plans(api: &Client, args: PlansArgs, out: OutputOpts) -> CliResult<()> {
+    let project_id = resolve_existing_project_arg(api, args.project.as_deref()).await?;
+    match args.action.unwrap_or(PlansAction::Ls) {
+        PlansAction::Ls => {
+            let plans = api.list_spec_plans(&project_id).await?;
+            if out.is_structured() {
+                out.print_value(&plans)?;
+                return Ok(());
+            }
+            if plans.is_empty() {
+                println!("No pending or active plans.");
+                return Ok(());
+            }
+            for p in plans {
+                let destructive = if p.destructive_ops.is_empty() {
+                    String::new()
+                } else {
+                    format!("  [DESTRUCTIVE: {}]", p.destructive_ops.join(", "))
+                };
+                println!(
+                    "{}  status={}  origin={}  rev {}→{}  changes={}  expires={}{}",
+                    p.id,
+                    p.approval_status,
+                    p.origin,
+                    p.head_revision,
+                    p.target_revision,
+                    p.changes.len(),
+                    p.expires_at,
+                    destructive
+                );
+            }
+            Ok(())
+        }
+        PlansAction::Approve {
+            plan_id,
+            apply,
+            acknowledge_warnings,
+        } => {
+            if apply {
+                let res = api
+                    .approve_and_apply_spec_plan(
+                        &project_id,
+                        &plan_id,
+                        acknowledge_warnings || out.yes,
+                    )
+                    .await?;
+                if out.is_structured() {
+                    out.print_value(&res)?;
+                } else {
+                    println!(
+                        "✔ Approved & applied plan {} (rev {})",
+                        res.plan_id,
+                        res.revision.unwrap_or(0)
+                    );
+                    if let Some(msg) = &res.message {
+                        println!("  ◆ {msg}");
+                    }
+                }
+            } else {
+                let plan = api.approve_spec_plan(&project_id, &plan_id).await?;
+                if out.is_structured() {
+                    out.print_value(&plan)?;
+                } else {
+                    println!("✔ Approved plan {} ({})", plan.id, plan.approval_status);
+                }
+            }
+            Ok(())
+        }
+        PlansAction::Reject { plan_id } => {
+            let plan = api.reject_spec_plan(&project_id, &plan_id).await?;
+            if out.is_structured() {
+                out.print_value(&plan)?;
+            } else {
+                println!("✔ Rejected plan {} ({})", plan.id, plan.approval_status);
+            }
+            Ok(())
+        }
+    }
+}
+
+#[derive(Args)]
+pub struct RevisionsArgs {
+    /// Target project name or id (defaults to `rig.toml` in the current directory).
+    #[arg(long)]
+    pub project: Option<String>,
+    #[command(subcommand)]
+    pub action: Option<RevisionsAction>,
+}
+
+#[derive(Subcommand)]
+pub enum RevisionsAction {
+    /// List recorded spec revisions.
+    #[command(alias = "list")]
+    Ls,
+    /// Print the rendered `rig.toml` for a specific revision.
+    Show {
+        /// Revision number.
+        revision: i64,
+    },
+    /// Revert the project spec to a previous revision.
+    Revert {
+        /// Target revision number to restore.
+        revision: i64,
+        /// Acknowledge RAM overcommit warnings.
+        #[arg(long)]
+        acknowledge_warnings: bool,
+    },
+}
+
+pub async fn run_revisions(api: &Client, args: RevisionsArgs, out: OutputOpts) -> CliResult<()> {
+    let project_id = resolve_existing_project_arg(api, args.project.as_deref()).await?;
+    match args.action.unwrap_or(RevisionsAction::Ls) {
+        RevisionsAction::Ls => {
+            let revs = api.list_spec_revisions(&project_id, None, None).await?;
+            if out.is_structured() {
+                out.print_value(&revs)?;
+                return Ok(());
+            }
+            if revs.is_empty() {
+                println!("No revisions recorded.");
+                return Ok(());
+            }
+            for r in revs {
+                let author = r
+                    .author_name
+                    .as_deref()
+                    .or(r.author_id.as_deref())
+                    .unwrap_or("system");
+                println!(
+                    "rev {:<4}  {:<10}  {:<16}  {}  ({})",
+                    r.revision, r.origin, author, r.summary, r.created_at
+                );
+            }
+            Ok(())
+        }
+        RevisionsAction::Show { revision } => {
+            let detail = api.get_spec_revision(&project_id, revision).await?;
+            if out.is_structured() {
+                out.print_value(&detail)?;
+            } else {
+                println!(
+                    "{}",
+                    detail
+                        .source_text
+                        .unwrap_or_else(|| rig_config::render_v2(&detail.spec))
+                );
+            }
+            Ok(())
+        }
+        RevisionsAction::Revert {
+            revision,
+            acknowledge_warnings,
+        } => {
+            let detail = api.get_spec_revision(&project_id, revision).await?;
+            let head = api.get_project_spec(&project_id).await?;
+            let plan = api
+                .plan_project_spec(
+                    &project_id,
+                    &SpecPlanRequest {
+                        spec: Some(detail.spec),
+                        toml: None,
+                        patch: None,
+                        base_revision: Some(head.revision),
+                        origin: Some("cli".into()),
+                        changed_sources: Vec::new(),
+                    },
+                )
+                .await?;
+            if !plan.errors.is_empty() {
+                return Err(CliError::message(plan.errors.join("; ")));
+            }
+            let res = api
+                .apply_project_spec(
+                    &project_id,
+                    &SpecApplyRequest {
+                        plan_id: plan.id,
+                        expected_head: head.revision,
+                        acknowledge_warnings: acknowledge_warnings || out.yes,
+                    },
+                )
+                .await?;
+            if out.is_structured() {
+                out.print_value(&res)?;
+            } else if res.status == "pending_approval" {
+                println!(
+                    "◆ Pending   revert plan {} requires human approval before applying.",
+                    res.plan_id
+                );
+            } else {
+                println!(
+                    "✔ Reverted  to rev {revision} (committed as rev {})",
+                    res.revision.unwrap_or(head.revision + 1)
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn resolve_existing_project_arg(api: &Client, explicit: Option<&str>) -> CliResult<String> {
+    if let Some(p) = explicit {
+        let projects = api.list_projects().await?;
+        return projects
+            .into_iter()
+            .find(|x| x.id == p || x.slug.eq_ignore_ascii_case(p) || x.name.eq_ignore_ascii_case(p))
+            .map(|x| x.id)
+            .ok_or_else(|| CliError::not_found(format!("project `{p}` not found")));
+    }
+    let (_p, dir, text) = load_local_toml()?;
+    let parsed = rig_config::parse_toml(&text).map_err(|e| CliError::message(e.to_string()))?;
+    resolve_existing_project_id(api, &dir, &parsed.spec.project.name).await
 }

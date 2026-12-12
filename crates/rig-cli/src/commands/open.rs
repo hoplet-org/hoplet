@@ -26,7 +26,20 @@ pub async fn run(api: &Client, args: OpenArgs, out: OutputOpts) -> CliResult<()>
     } else if args.app.is_some() || crate::link::discover()?.is_some() {
         let app = ops::apps::resolve_app_or_linked(api, args.app.as_deref()).await?;
         let app = api.get_app(&app.id).await?;
-        if let Some(domain) = app.domains.first() {
+        let domains = api.list_domains(&app.id).await.unwrap_or_default();
+        if let Some(d) = domains.first() {
+            let base = match d.port {
+                Some(p) => format!("{}:{p}", domain_url(&d.host, d.tls_mode == rig_api::TlsMode::Off)),
+                None => domain_url(&d.host, d.tls_mode == rig_api::TlsMode::Off),
+            };
+            if d.path != "/" && !d.path.is_empty() {
+                format!("{base}{}", d.path)
+            } else {
+                base
+            }
+        } else if let Some(primary) = app.primary_url.as_deref() {
+            primary.to_string()
+        } else if let Some(domain) = app.domains.first() {
             domain_url(domain, false)
         } else if let Some(hp) = app.host_port {
             format!("http://127.0.0.1:{hp}")

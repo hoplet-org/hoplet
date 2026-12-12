@@ -6,6 +6,7 @@ pub mod apps;
 pub mod audit;
 pub mod auth;
 pub mod backup;
+pub mod catalog;
 pub mod completions;
 pub mod context;
 pub mod databases;
@@ -55,6 +56,10 @@ pub enum Command {
     Pull(spec::PullArgs),
     /// Show local, remote, and live runtime drift for this project.
     Drift(spec::DriftArgs),
+    /// List, approve, or reject pending spec plans (`ls`, `approve`, `reject`).
+    Plans(spec::PlansArgs),
+    /// Inspect or revert project spec revisions (`ls`, `show`, `revert`).
+    Revisions(spec::RevisionsArgs),
     /// Manage project-scoped `vault:` secrets (`set`, `ls`, `rm`).
     Secrets(spec::SecretsArgs),
     /// Manage ephemeral preview deployments (`ls`, `open`, `rm`).
@@ -81,6 +86,8 @@ pub enum Command {
     Up(up::UpArgs),
     /// Discover and adopt running Docker/Podman containers into Rig with zero downtime.
     Adopt(adopt::AdoptArgs),
+    /// Browse and deploy curated one-click apps (`ls`, `deploy`).
+    Catalog(catalog::CatalogArgs),
     /// Start a stopped app.
     Start(deploy::StartArgs),
     /// Restart an app with zero-downtime swap.
@@ -89,6 +96,8 @@ pub enum Command {
     Rollback(deploy::RollbackArgs),
     /// Stop an app.
     Stop(deploy::StopArgs),
+    /// Wake a sleeping (scale-to-zero) app.
+    Wake(deploy::WakeArgs),
     /// Inspect, stream, or cancel deployments.
     Deployments(deployments::DeploymentsArgs),
     /// Stream or query an app's container logs.

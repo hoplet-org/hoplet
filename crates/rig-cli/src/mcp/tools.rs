@@ -92,7 +92,7 @@ const fn write(
     }
 }
 
-pub static TOOLS: [Tool; 39] = [
+pub static TOOLS: [Tool; 47] = [
     read(
         "system_status",
         "Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts.",
@@ -102,12 +102,20 @@ pub static TOOLS: [Tool; 39] = [
     read(
         "list_apps",
         "List apps with their status, source and domains.",
-        &[Param {
-            name: "project",
-            kind: Kind::Str,
-            required: false,
-            about: "Only apps in this project (name or id).",
-        }],
+        &[
+            Param {
+                name: "project",
+                kind: Kind::Str,
+                required: false,
+                about: "Only apps in this project (name or id).",
+            },
+            Param {
+                name: "include_previews",
+                kind: Kind::Bool,
+                required: false,
+                about: "Include ephemeral preview apps (default false).",
+            },
+        ],
     ),
     read(
         "get_app",
@@ -212,6 +220,12 @@ pub static TOOLS: [Tool; 39] = [
         &[APP],
         true,
     ),
+    write(
+        "wake_app",
+        "Wake a sleeping (scale-to-zero) app and wait for it to become healthy.",
+        &[APP],
+        false,
+    ),
     read(
         "list_env",
         "An app's environment variables. Secret values are masked and cannot be revealed through MCP.",
@@ -219,7 +233,7 @@ pub static TOOLS: [Tool; 39] = [
     ),
     write(
         "set_env",
-        "Create or replace one environment variable. It takes effect on the next deployment.",
+        "Create or replace one environment variable. Refuses to downgrade an existing secret to plaintext; requires overwrite_secret=true to replace an existing secret. Takes effect on the next deployment.",
         &[
             APP,
             Param {
@@ -238,10 +252,16 @@ pub static TOOLS: [Tool; 39] = [
                 name: "secret",
                 kind: Kind::Bool,
                 required: false,
-                about: "Store encrypted and masked (default true).",
+                about: "Store encrypted and masked (default true). Existing secrets cannot be downgraded to false via MCP.",
+            },
+            Param {
+                name: "overwrite_secret",
+                kind: Kind::Bool,
+                required: false,
+                about: "Set true to explicitly confirm overwriting an existing secret variable (default false).",
             },
         ],
-        false,
+        true,
     ),
     read(
         "list_domains",
@@ -250,7 +270,7 @@ pub static TOOLS: [Tool; 39] = [
     ),
     write(
         "add_domain",
-        "Attach a custom domain to an app.",
+        "Attach a custom domain (and optional path/port/compose routing) to an app.",
         &[
             APP,
             Param {
@@ -269,20 +289,50 @@ pub static TOOLS: [Tool; 39] = [
                 name: "access",
                 kind: Kind::Str,
                 required: false,
-                about: "Access mode: `public` (default), `lan`, or `tailscale`.",
+                about: "Access mode: `public` (default), `lan`, `tailscale`, or `local`.",
             },
             Param {
                 name: "port",
                 kind: Kind::Int { min: 1024, max: 65535 },
                 required: false,
-                about: "Optional custom listener port.",
+                about: "Optional custom external listener port.",
+            },
+            Param {
+                name: "path",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional URL path prefix (default `/`, e.g. `/api`).",
+            },
+            Param {
+                name: "strip_path",
+                kind: Kind::Bool,
+                required: false,
+                about: "Strip the matched `path` prefix before forwarding upstream (default false).",
+            },
+            Param {
+                name: "internal_path",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional internal path prefix prepended when forwarding upstream.",
+            },
+            Param {
+                name: "container_port",
+                kind: Kind::Int { min: 1, max: 65535 },
+                required: false,
+                about: "Target port inside the container or Compose service.",
+            },
+            Param {
+                name: "service_name",
+                kind: Kind::Str,
+                required: false,
+                about: "Target Compose service name (Docker Compose apps only).",
             },
         ],
         false,
     ),
     write(
         "remove_domain",
-        "Remove a domain from an app by hostname or domain id.",
+        "Remove a domain from an app by domain id or hostname (use `port`/`path` or domain id if a hostname has multiple routes).",
         &[
             APP,
             Param {
@@ -290,6 +340,18 @@ pub static TOOLS: [Tool; 39] = [
                 kind: Kind::Str,
                 required: true,
                 about: "Domain hostname or id.",
+            },
+            Param {
+                name: "port",
+                kind: Kind::Int { min: 1024, max: 65535 },
+                required: false,
+                about: "Optional listener port to disambiguate shared hostnames.",
+            },
+            Param {
+                name: "path",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional URL path prefix to disambiguate shared hostnames.",
             },
         ],
         true,
@@ -498,6 +560,24 @@ pub static TOOLS: [Tool; 39] = [
         false,
     ),
     read(
+        "list_catalog",
+        "List curated one-click app templates from the Rig catalog with pinned images, ports, health paths, volumes, and variables.",
+        &[
+            Param {
+                name: "category",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional category filter (e.g. Productivity, Developer tools, Monitoring, Media).",
+            },
+            Param {
+                name: "search",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional search term across id, name, description, category, or image.",
+            },
+        ],
+    ),
+    read(
         "discover_containers",
         "Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`rig adopt`). Suspected secret env values are masked.",
         &[Param {
@@ -536,10 +616,40 @@ pub static TOOLS: [Tool; 39] = [
                 about: "Optional container port override.",
             },
             Param {
+                name: "memory_mb",
+                kind: Kind::Int { min: 64, max: 65536 },
+                required: false,
+                about: "Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped).",
+            },
+            Param {
                 name: "health_path",
                 kind: Kind::Str,
                 required: false,
                 about: "Optional HTTP health check path.",
+            },
+            Param {
+                name: "domains",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional explicit domain hostnames to attach instead of auto-detected ones.",
+            },
+            Param {
+                name: "secret_keys",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional env var keys to force into Rig's encrypted secret vault.",
+            },
+            Param {
+                name: "plain_keys",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional env var keys to store unmasked.",
+            },
+            Param {
+                name: "stop_old",
+                kind: Kind::Bool,
+                required: false,
+                about: "Whether the caller intends to stop the old container (default true; false checks writable-mount compatibility).",
             },
             Param {
                 name: "node",
@@ -578,10 +688,34 @@ pub static TOOLS: [Tool; 39] = [
                 about: "Optional container port override.",
             },
             Param {
+                name: "memory_mb",
+                kind: Kind::Int { min: 64, max: 65536 },
+                required: false,
+                about: "Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped).",
+            },
+            Param {
                 name: "health_path",
                 kind: Kind::Str,
                 required: false,
                 about: "Optional HTTP health check path.",
+            },
+            Param {
+                name: "domains",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional explicit domain hostnames to attach instead of auto-detected ones.",
+            },
+            Param {
+                name: "secret_keys",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional env var keys to force into Rig's encrypted secret vault.",
+            },
+            Param {
+                name: "plain_keys",
+                kind: Kind::StrList,
+                required: false,
+                about: "Optional env var keys to store unmasked.",
             },
             Param {
                 name: "stop_old",
@@ -820,6 +954,82 @@ pub static TOOLS: [Tool; 39] = [
         ],
         true,
     ),
+    read(
+        "list_previews",
+        "List active ephemeral preview environments for an app.",
+        &[APP],
+    ),
+    write(
+        "create_preview",
+        "Create or update an ephemeral preview environment for an app.",
+        &[
+            APP,
+            Param {
+                name: "name",
+                kind: Kind::Str,
+                required: true,
+                about: "Preview name (e.g. `pr-42` or branch name).",
+            },
+            Param {
+                name: "branch",
+                kind: Kind::Str,
+                required: false,
+                about: "Optional Git branch to build and deploy for this preview.",
+            },
+            Param {
+                name: "pr_number",
+                kind: Kind::Int {
+                    min: 1,
+                    max: 1_000_000_000,
+                },
+                required: false,
+                about: "Optional GitHub pull request number associated with this preview.",
+            },
+        ],
+        false,
+    ),
+    write(
+        "delete_preview",
+        "Delete an ephemeral preview environment and its container and domain.",
+        &[
+            APP,
+            Param {
+                name: "name",
+                kind: Kind::Str,
+                required: true,
+                about: "Preview name to delete.",
+            },
+        ],
+        true,
+    ),
+    read(
+        "github_status",
+        "Show the organization's connected GitHub App status (read-only).",
+        &[],
+    ),
+    read(
+        "list_github_repos",
+        "List GitHub repositories accessible to the connected GitHub App.",
+        &[],
+    ),
+    read(
+        "list_github_branches",
+        "List branches of a GitHub repository accessible to the connected GitHub App.",
+        &[
+            Param {
+                name: "owner",
+                kind: Kind::Str,
+                required: true,
+                about: "Repository owner (user or organization).",
+            },
+            Param {
+                name: "repo",
+                kind: Kind::Str,
+                required: true,
+                about: "Repository name.",
+            },
+        ],
+    ),
 ];
 
 impl Tool {
@@ -959,6 +1169,18 @@ fn flag(args: &Map<String, Value>, key: &str, default: bool) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
+fn str_list_opt(args: &Map<String, Value>, key: &str) -> Option<Vec<String>> {
+    let arr = args.get(key).and_then(Value::as_array)?;
+    let list: Vec<String> = arr
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!list.is_empty()).then_some(list)
+}
+
 async fn resolve_arg_app(api: &Client, args: &Map<String, Value>) -> CliResult<App> {
     ops::apps::resolve_app(api, text(args, "app").unwrap_or_default()).await
 }
@@ -991,8 +1213,9 @@ fn parse_access(raw: Option<&str>) -> CliResult<Access> {
         None | Some("public") => Ok(Access::Public),
         Some("lan") => Ok(Access::Lan),
         Some("tailscale") => Ok(Access::Tailscale),
+        Some("local") => Ok(Access::Local),
         Some(other) => Err(CliError::message(format!(
-            "invalid access `{other}`; use `public`, `lan`, or `tailscale`"
+            "invalid access `{other}`; use `public`, `lan`, `tailscale`, or `local`"
         ))),
     }
 }
@@ -1006,6 +1229,19 @@ fn parse_db_engine(raw: &str) -> CliResult<DatabaseEngine> {
         "mongodb" => Ok(DatabaseEngine::Mongodb),
         other => Err(CliError::message(format!(
             "invalid engine `{other}`; use postgres, mysql, mariadb, redis, or mongodb"
+        ))),
+    }
+}
+
+async fn enforce_mcp_mutation_policy(api: &Client, tool: &str) -> CliResult<()> {
+    let policy = api.get_mcp_policy().await?.mcp_apply;
+    match policy.as_str() {
+        "allow" => Ok(()),
+        "deny" => Err(CliError::auth(format!(
+            "MCP tool `{tool}` is blocked by server policy (mcp_apply = deny)"
+        ))),
+        _ => Err(CliError::auth(format!(
+            "MCP tool `{tool}` cannot mutate topology directly while server policy is `mcp_apply = approval`; propose the change via `rig_plan_config` and `rig_apply_config` for human approval"
         ))),
     }
 }
@@ -1028,7 +1264,13 @@ pub async fn run(
             })
         }
         "list_projects" => serde_json::to_value(api.list_projects().await?)?,
-        "list_apps" => serde_json::to_value(ops::apps::list_apps(api, text(args, "project")).await?)?,
+        "list_apps" => {
+            let mut apps = ops::apps::list_apps(api, text(args, "project")).await?;
+            if !flag(args, "include_previews", false) {
+                apps.retain(|a| a.parent_app_id.is_none());
+            }
+            serde_json::to_value(apps)?
+        }
         "get_app" => serde_json::to_value(resolve_arg_app(api, args).await?)?,
         "deploy_app" => {
             let app = resolve_arg_app(api, args).await?;
@@ -1112,16 +1354,43 @@ pub async fn run(
             let app = resolve_arg_app(api, args).await?;
             serde_json::to_value(api.stop_app(&app.id).await?)?
         }
+        "wake_app" => {
+            let app = resolve_arg_app(api, args).await?;
+            let resp = api.wake_app(&app.id).await?;
+            json!({ "app": app.name, "id": app.id, "result": resp })
+        }
         "list_env" => {
             let app = resolve_arg_app(api, args).await?;
             serde_json::to_value(api.list_env(&app.id).await?)?
         }
         "set_env" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let app = resolve_arg_app(api, args).await?;
+            let key = text(args, "key").unwrap_or_default().to_string();
+            let value = text(args, "value").unwrap_or_default().to_string();
+            let is_secret = flag(args, "secret", true);
+            let overwrite_secret = flag(args, "overwrite_secret", false);
+
+            let existing = api.list_env(&app.id).await?;
+            if let Some(cur) = existing.iter().find(|v| v.key == key)
+                && cur.is_secret
+            {
+                if !is_secret {
+                    return Err(CliError::message(format!(
+                        "Refusing to downgrade existing secret `{key}` to plaintext via MCP; keep `secret: true` or update it from the dashboard/CLI"
+                    )));
+                }
+                if !overwrite_secret {
+                    return Err(CliError::message(format!(
+                        "Variable `{key}` is an existing secret; pass `overwrite_secret: true` to confirm replacing its value"
+                    )));
+                }
+            }
+
             let body = SetEnvVarRequest {
-                key: text(args, "key").unwrap_or_default().to_string(),
-                value: text(args, "value").unwrap_or_default().to_string(),
-                is_secret: flag(args, "secret", true),
+                key,
+                value,
+                is_secret,
             };
             let saved = api.set_env(&app.id, &body).await?;
             json!({ "saved": saved, "note": "Takes effect on the next deployment." })
@@ -1131,6 +1400,7 @@ pub async fn run(
             serde_json::to_value(api.list_domains(&app.id).await?)?
         }
         "add_domain" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let app = resolve_arg_app(api, args).await?;
             let host = text(args, "host").unwrap_or_default().to_string();
             let tls_mode = parse_tls_mode(text(args, "tls_mode"))?;
@@ -1139,6 +1409,20 @@ pub async fn run(
                 .get("port")
                 .and_then(Value::as_u64)
                 .and_then(|p| u16::try_from(p).ok());
+            let path = text(args, "path").map(str::to_owned);
+            let strip_path = flag(args, "strip_path", false);
+            let internal_path = text(args, "internal_path")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let container_port = args
+                .get("container_port")
+                .and_then(Value::as_u64)
+                .and_then(|p| u16::try_from(p).ok());
+            let service_name = text(args, "service_name")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let created = api
                 .add_domain(
                     &app.id,
@@ -1147,22 +1431,71 @@ pub async fn run(
                         tls_mode,
                         access,
                         port,
-                        ..Default::default()
+                        path,
+                        strip_path,
+                        internal_path,
+                        container_port,
+                        service_name,
                     },
                 )
                 .await?;
             serde_json::to_value(created)?
         }
         "remove_domain" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let app = resolve_arg_app(api, args).await?;
             let wanted = text(args, "domain").unwrap_or_default();
+            let port = args
+                .get("port")
+                .and_then(Value::as_u64)
+                .and_then(|p| u16::try_from(p).ok());
+            let norm_path = text(args, "path").map(|p| {
+                let trimmed = p.trim().trim_end_matches('/');
+                if trimmed.is_empty() || trimmed == "/" {
+                    "/".to_string()
+                } else if trimmed.starts_with('/') {
+                    trimmed.to_string()
+                } else {
+                    format!("/{trimmed}")
+                }
+            });
             let domains = api.list_domains(&app.id).await?;
-            let target = domains
-                .into_iter()
-                .find(|d| d.id == wanted || d.host.eq_ignore_ascii_case(wanted))
-                .ok_or_else(|| {
-                    CliError::not_found(format!("no domain `{wanted}` on {}", app.name))
-                })?;
+            let target = if let Some(exact) = domains.iter().find(|d| d.id == wanted) {
+                exact.clone()
+            } else {
+                let matches: Vec<_> = domains
+                    .into_iter()
+                    .filter(|d| {
+                        d.host.eq_ignore_ascii_case(wanted)
+                            && port.is_none_or(|p| d.port == Some(p))
+                            && norm_path.as_deref().is_none_or(|p| d.path == p)
+                    })
+                    .collect();
+                match matches.len() {
+                    0 => {
+                        return Err(CliError::not_found(format!(
+                            "no domain `{wanted}` on {}",
+                            app.name
+                        )));
+                    }
+                    1 => matches.into_iter().next().unwrap(),
+                    _ => {
+                        let summary: Vec<String> = matches
+                            .iter()
+                            .map(|d| {
+                                let p = d.port.map(|n| format!(":{n}")).unwrap_or_default();
+                                let path = if d.path == "/" { "" } else { &d.path };
+                                format!("{} ({}{p}{path})", d.id, d.host)
+                            })
+                            .collect();
+                        return Err(CliError::message(format!(
+                            "multiple routes match `{wanted}` on {}; pass the exact domain id or `port`/`path`: {}",
+                            app.name,
+                            summary.join(", ")
+                        )));
+                    }
+                }
+            };
             api.delete_domain(&app.id, &target.id).await?;
             json!({ "app": app.name, "deleted": target.host, "id": target.id })
         }
@@ -1203,6 +1536,7 @@ pub async fn run(
         }
         "list_databases" => serde_json::to_value(api.list_databases().await?)?,
         "create_database" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let proj =
                 ops::projects::resolve_project(api, text(args, "project").unwrap_or_default())
                     .await?;
@@ -1230,6 +1564,7 @@ pub async fn run(
             serde_json::to_value(api.stop_database(&db.id).await?)?
         }
         "delete_database" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let db =
                 ops::databases::resolve_database(api, text(args, "database").unwrap_or_default())
                     .await?;
@@ -1399,6 +1734,23 @@ pub async fn run(
             }
             return Ok(outcome);
         }
+        "list_catalog" => {
+            let mut templates = api.list_catalog().await?;
+            if let Some(cat) = text(args, "category").map(str::trim).filter(|s| !s.is_empty()) {
+                templates.retain(|t| t.category.eq_ignore_ascii_case(cat));
+            }
+            if let Some(q) = text(args, "search").map(str::trim).filter(|s| !s.is_empty()) {
+                let needle = q.to_ascii_lowercase();
+                templates.retain(|t| {
+                    t.id.to_ascii_lowercase().contains(&needle)
+                        || t.name.to_ascii_lowercase().contains(&needle)
+                        || t.description.to_ascii_lowercase().contains(&needle)
+                        || t.category.to_ascii_lowercase().contains(&needle)
+                        || t.image.to_ascii_lowercase().contains(&needle)
+                });
+            }
+            serde_json::to_value(templates)?
+        }
         "discover_containers" => serde_json::to_value(api.list_adoptable_containers().await?)?,
         "preview_adopt" => {
             let project_id = match text(args, "project") {
@@ -1409,21 +1761,40 @@ pub async fn run(
                 .get("port")
                 .and_then(Value::as_u64)
                 .and_then(|p| u16::try_from(p).ok());
+            let memory_mb = args
+                .get("memory_mb")
+                .and_then(Value::as_u64)
+                .and_then(|m| u32::try_from(m).ok());
+            let domains = str_list_opt(args, "domains").map(|hosts| {
+                hosts
+                    .into_iter()
+                    .map(|host| AddDomainRequest {
+                        host,
+                        tls_mode: TlsMode::Auto,
+                        access: Access::Public,
+                        port: None,
+                        ..Default::default()
+                    })
+                    .collect()
+            });
             let preview = api
                 .preview_adopt(&AdoptPreviewRequest {
                     container_id: text(args, "container_id").unwrap_or_default().to_string(),
                     project_id,
                     app_name: text(args, "app_name").map(str::to_owned),
                     port,
+                    memory_mb,
                     health_path: text(args, "health_path").map(str::to_owned),
-                    domains: None,
-                    secret_keys: None,
-                    plain_keys: None,
+                    domains,
+                    secret_keys: str_list_opt(args, "secret_keys"),
+                    plain_keys: str_list_opt(args, "plain_keys"),
+                    stop_old: flag(args, "stop_old", true),
                 })
                 .await?;
             serde_json::to_value(preview)?
         }
         "adopt_container" => {
+            enforce_mcp_mutation_policy(api, tool).await?;
             let proj =
                 ops::projects::resolve_project(api, text(args, "project").unwrap_or_default())
                     .await?;
@@ -1431,16 +1802,33 @@ pub async fn run(
                 .get("port")
                 .and_then(Value::as_u64)
                 .and_then(|p| u16::try_from(p).ok());
+            let memory_mb = args
+                .get("memory_mb")
+                .and_then(Value::as_u64)
+                .and_then(|m| u32::try_from(m).ok());
+            let domains = str_list_opt(args, "domains").map(|hosts| {
+                hosts
+                    .into_iter()
+                    .map(|host| AddDomainRequest {
+                        host,
+                        tls_mode: TlsMode::Auto,
+                        access: Access::Public,
+                        port: None,
+                        ..Default::default()
+                    })
+                    .collect()
+            });
             let res = api
                 .execute_adopt(&AdoptExecuteRequest {
                     container_id: text(args, "container_id").unwrap_or_default().to_string(),
                     project_id: proj.id,
                     app_name: text(args, "app_name").map(str::to_owned),
                     port,
+                    memory_mb,
                     health_path: text(args, "health_path").map(str::to_owned),
-                    domains: None,
-                    secret_keys: None,
-                    plain_keys: None,
+                    domains,
+                    secret_keys: str_list_opt(args, "secret_keys"),
+                    plain_keys: str_list_opt(args, "plain_keys"),
                     stop_old: flag(args, "stop_old", true),
                     remove_old: flag(args, "remove_old", false),
                 })
@@ -1679,6 +2067,46 @@ pub async fn run(
             }
             serde_json::to_value(res)?
         }
+        "list_previews" => {
+            let app = resolve_arg_app(api, args).await?;
+            serde_json::to_value(api.list_app_previews(&app.id).await?)?
+        }
+        "create_preview" => {
+            let app = resolve_arg_app(api, args).await?;
+            let name = text(args, "name").unwrap_or_default().to_string();
+            let branch = text(args, "branch")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let pr_number = args.get("pr_number").and_then(Value::as_u64);
+            let created = api
+                .create_app_preview(
+                    &app.id,
+                    &rig_api::CreatePreviewRequest {
+                        preview_name: name,
+                        git_branch: branch,
+                        pr_number,
+                        image_ref: None,
+                        source_dir: None,
+                        defer_deploy: false,
+                    },
+                )
+                .await?;
+            serde_json::to_value(created)?
+        }
+        "delete_preview" => {
+            let app = resolve_arg_app(api, args).await?;
+            let name = text(args, "name").unwrap_or_default();
+            api.delete_app_preview(&app.id, name).await?;
+            json!({ "app": app.name, "deleted": name })
+        }
+        "github_status" => serde_json::to_value(api.github_status().await?)?,
+        "list_github_repos" => serde_json::to_value(api.github_repos().await?)?,
+        "list_github_branches" => {
+            let owner = text(args, "owner").unwrap_or_default();
+            let repo = text(args, "repo").unwrap_or_default();
+            serde_json::to_value(api.github_branches(owner, repo).await?)?
+        }
         other => return Err(CliError::message(format!("unknown tool: {other}"))),
     };
     Ok(value.into())
@@ -1756,11 +2184,87 @@ mod tests {
         assert_eq!(stop["inputSchema"]["required"], json!(["app"]));
         let env = tools.iter().find(|t| t["name"] == "list_env").unwrap();
         assert_eq!(env["annotations"]["readOnlyHint"], true);
-        // Security invariant: never expose a secret-reveal tool via MCP.
+        let set_env = tools.iter().find(|t| t["name"] == "set_env").unwrap();
+        assert_eq!(set_env["annotations"]["destructiveHint"], true);
+        assert_eq!(
+            set_env["inputSchema"]["properties"]["overwrite_secret"]["type"],
+            "boolean"
+        );
+        // Security invariant: never expose a secret-reveal tool or GitHub mutation/token tool via MCP.
         assert!(
             !tools
                 .iter()
                 .any(|t| t["name"].as_str().unwrap().contains("reveal"))
+        );
+        for forbidden in ["connect", "disconnect", "manifest", "clone_token", "clone-token"] {
+            assert!(
+                !tools
+                    .iter()
+                    .any(|t| t["name"].as_str().unwrap().contains(forbidden)),
+                "MCP must not expose `{forbidden}` tool"
+            );
+        }
+
+        // Verify list_apps `include_previews` optional boolean param.
+        let list_apps = tools.iter().find(|t| t["name"] == "list_apps").unwrap();
+        assert_eq!(list_apps["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            list_apps["inputSchema"]["properties"]["include_previews"]["type"],
+            "boolean"
+        );
+
+        // Verify preview & read-only GitHub tool schemas and annotations.
+        let list_previews = tools.iter().find(|t| t["name"] == "list_previews").unwrap();
+        assert_eq!(list_previews["annotations"]["readOnlyHint"], true);
+        assert_eq!(list_previews["annotations"]["destructiveHint"], false);
+        assert_eq!(list_previews["inputSchema"]["required"], json!(["app"]));
+
+        let create_preview = tools
+            .iter()
+            .find(|t| t["name"] == "create_preview")
+            .unwrap();
+        assert_eq!(create_preview["annotations"]["readOnlyHint"], false);
+        assert_eq!(create_preview["annotations"]["destructiveHint"], false);
+        assert_eq!(
+            create_preview["inputSchema"]["required"],
+            json!(["app", "name"])
+        );
+        assert_eq!(
+            create_preview["inputSchema"]["properties"]["branch"]["type"],
+            "string"
+        );
+        assert_eq!(
+            create_preview["inputSchema"]["properties"]["pr_number"]["type"],
+            "integer"
+        );
+
+        let delete_preview = tools
+            .iter()
+            .find(|t| t["name"] == "delete_preview")
+            .unwrap();
+        assert_eq!(delete_preview["annotations"]["readOnlyHint"], false);
+        assert_eq!(delete_preview["annotations"]["destructiveHint"], true);
+        assert_eq!(
+            delete_preview["inputSchema"]["required"],
+            json!(["app", "name"])
+        );
+
+        for ro_gh in ["github_status", "list_github_repos"] {
+            let t = tools.iter().find(|t| t["name"] == ro_gh).unwrap();
+            assert_eq!(t["annotations"]["readOnlyHint"], true);
+            assert_eq!(t["annotations"]["destructiveHint"], false);
+            assert_eq!(t["inputSchema"]["required"], json!([]));
+        }
+
+        let gh_branches = tools
+            .iter()
+            .find(|t| t["name"] == "list_github_branches")
+            .unwrap();
+        assert_eq!(gh_branches["annotations"]["readOnlyHint"], true);
+        assert_eq!(gh_branches["annotations"]["destructiveHint"], false);
+        assert_eq!(
+            gh_branches["inputSchema"]["required"],
+            json!(["owner", "repo"])
         );
     }
 
@@ -1807,5 +2311,190 @@ mod tests {
             call("app_logs", r#"{"app":"web","tail":50,"grep":"err"}"#),
             Step::Call { tool, .. } if tool.name == "app_logs"
         ));
+        assert!(matches!(
+            call("list_apps", r#"{"include_previews":true}"#),
+            Step::Call { tool, .. } if tool.name == "list_apps"
+        ));
+        assert!(
+            bad(call("list_apps", r#"{"include_previews":"yes"}"#)).contains("true or false")
+        );
+        assert!(bad(call("list_previews", "{}")).contains("missing argument `app`"));
+        assert!(bad(call("create_preview", r#"{"app":"web"}"#)).contains("missing argument `name`"));
+        assert!(
+            bad(call(
+                "create_preview",
+                r#"{"app":"web","name":"pr-1","pr_number":0}"#
+            ))
+            .contains("1 to")
+        );
+        assert!(matches!(
+            call(
+                "create_preview",
+                r#"{"app":"web","name":"pr-99","branch":"feat/checkout","pr_number":99}"#
+            ),
+            Step::Call { tool, .. } if tool.name == "create_preview"
+        ));
+        assert!(bad(call("delete_preview", r#"{"app":"web"}"#)).contains("missing argument `name`"));
+        assert!(bad(call("github_status", r#"{"extra":1}"#)).contains("unknown argument `extra`"));
+        assert!(matches!(
+            call("github_status", "{}"),
+            Step::Call { tool, .. } if tool.name == "github_status"
+        ));
+        assert!(matches!(
+            call("list_github_repos", "{}"),
+            Step::Call { tool, .. } if tool.name == "list_github_repos"
+        ));
+        assert!(
+            bad(call("list_github_branches", r#"{"owner":"acme"}"#))
+                .contains("missing argument `repo`")
+        );
+        assert!(matches!(
+            call("list_github_branches", r#"{"owner":"acme","repo":"web"}"#),
+            Step::Call { tool, .. } if tool.name == "list_github_branches"
+        ));
+
+        // P1-12: set_env validates overwrite_secret boolean arg.
+        assert!(
+            bad(call(
+                "set_env",
+                r#"{"app":"web","key":"K","value":"V","overwrite_secret":"yes"}"#
+            ))
+            .contains("true or false")
+        );
+    }
+
+    #[tokio::test]
+    async fn set_env_blocks_secret_downgrade_and_unconfirmed_overwrite() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let body = if first.starts_with("GET /api/v1/system/mcp-policy") {
+                    json!({ "mcp_apply": "allow" }).to_string()
+                } else if first.starts_with("GET /api/v1/projects") {
+                    "[]".to_string()
+                } else if first.starts_with("GET /api/v1/apps/a1/env") {
+                    json!([{
+                        "key": "API_SECRET",
+                        "value": null,
+                        "is_secret": true,
+                        "updated_at": "2026-12-12T00:00:00Z"
+                    }])
+                    .to_string()
+                } else if first.starts_with("GET /api/v1/apps/resolve")
+                    || first.starts_with("GET /api/v1/apps ")
+                    || first.starts_with("GET /api/v1/apps?")
+                {
+                    let app = rig_api::App {
+                        id: "a1".into(),
+                        project_id: "p1".into(),
+                        project_name: "acme".into(),
+                        name: "web".into(),
+                        slug: "web".into(),
+                        source_kind: rig_api::SourceKind::Image,
+                        build_type: rig_api::BuildType::Auto,
+                        image: Some("nginx:alpine".into()),
+                        git_url: None,
+                        git_branch: None,
+                        dockerfile_path: "Dockerfile".into(),
+                        compose_path: "docker-compose.yml".into(),
+                        compose_service: None,
+                        port: 8080,
+                        memory_mb: None,
+                        cpu_millis: None,
+                        health_path: None,
+                        status: rig_api::AppStatus::Running,
+                        current_deployment_id: None,
+                        host_port: None,
+                        domains: vec![],
+                        primary_url: None,
+                        volumes: vec![],
+                        last_crash: None,
+                        auto_deploy: false,
+                        framework: None,
+                        service_kind: rig_api::ServiceKind::Server,
+                        static_site: None,
+                        build_cmd: None,
+                        start_cmd: None,
+                        release_cmd: None,
+                        from_service: None,
+                        memory_high_mb: None,
+                        sleep_after_secs: None,
+                        sleeping: false,
+                        last_request_at: None,
+                        parent_app_id: None,
+                        preview_name: None,
+                        preview_expires_at: None,
+                        secrets_restart_needed: false,
+                        created_at: "2026-12-12T00:00:00Z".into(),
+                        updated_at: "2026-12-12T00:00:00Z".into(),
+                    };
+                    if first.starts_with("GET /api/v1/apps/resolve") {
+                        serde_json::to_string(&app).unwrap()
+                    } else {
+                        serde_json::to_string(&vec![app]).unwrap()
+                    }
+                } else if first.starts_with("PUT /api/v1/apps/a1/env") {
+                    assert!(req.contains("\"is_secret\":true"));
+                    json!({
+                        "key": "API_SECRET",
+                        "value": null,
+                        "is_secret": true,
+                        "updated_at": "2026-12-12T00:00:00Z"
+                    })
+                    .to_string()
+                } else {
+                    "{}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+
+        let api = Client::new(crate::config::Context::basic(
+            format!("http://{addr}"),
+            "rig_test_tok".into(),
+        ))
+        .unwrap();
+
+        // 1. Downgrading secret -> plaintext must be rejected.
+        let args1 = json!({"app": "web", "key": "API_SECRET", "value": "x", "secret": false});
+        let err = run(&api, "set_env", args1.as_object().unwrap(), None)
+            .await
+            .err()
+            .expect("expected downgrade rejection");
+        assert!(err.to_string().contains("downgrade"), "unexpected err: {err}");
+
+        // 2. Overwriting existing secret without overwrite_secret=true must be rejected.
+        let args2 = json!({"app": "web", "key": "API_SECRET", "value": "x", "secret": true});
+        let err = run(&api, "set_env", args2.as_object().unwrap(), None)
+            .await
+            .err()
+            .expect("expected overwrite confirmation rejection");
+        assert!(err.to_string().contains("overwrite_secret"), "unexpected err: {err}");
+
+        // 3. Confirmed secret overwrite with secret=true succeeds.
+        let args3 = json!({"app": "web", "key": "API_SECRET", "value": "rotated", "secret": true, "overwrite_secret": true});
+        let ok = run(&api, "set_env", args3.as_object().unwrap(), None)
+            .await
+            .unwrap();
+        assert_eq!(ok.value["saved"]["key"], "API_SECRET");
+        srv.abort();
     }
 }

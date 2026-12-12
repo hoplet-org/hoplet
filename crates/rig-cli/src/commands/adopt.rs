@@ -4,13 +4,15 @@
 use std::{
     io::IsTerminal,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use anyhow::Context as _;
 use clap::Args;
+use indicatif::{ProgressBar, ProgressStyle};
 use rig_api::{
     Access, AddDomainRequest, AdoptExecuteRequest, AdoptPreview, AdoptPreviewRequest,
-    DiscoveredContainer, TlsMode,
+    AdoptQuadletFile, DiscoveredContainer, TlsMode,
 };
 use serde_json::json;
 
@@ -37,6 +39,9 @@ pub struct AdoptArgs {
     /// Override detected container port (only when adopting a single container).
     #[arg(long)]
     pub port: Option<u16>,
+    /// Override memory limit in MB (defaults to container limit or 512 MB if uncapped).
+    #[arg(long, value_name = "MB")]
+    pub memory: Option<u32>,
     /// Override HTTP health check path (e.g. `/health`).
     #[arg(long)]
     pub health_path: Option<String>,
@@ -82,9 +87,10 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
         println!("No containers selected.");
         return Ok(());
     }
-    if selected.len() > 1 && (args.app.is_some() || args.port.is_some()) {
+    if selected.len() > 1 && (args.app.is_some() || args.port.is_some() || !args.domains.is_empty())
+    {
         return Err(CliError::message(
-            "--app and --port can only be used when adopting a single container",
+            "--app, --port, and --domain can only be used when adopting a single container",
         ));
     }
 
@@ -115,10 +121,12 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
                 project_id: project.as_ref().map(|p| p.id.clone()),
                 app_name: args.app.clone(),
                 port: args.port,
+                memory_mb: args.memory,
                 health_path: args.health_path.clone(),
                 domains: explicit_domains.clone(),
                 secret_keys: secret_keys.clone(),
                 plain_keys: plain_keys.clone(),
+                stop_old: !args.keep_old,
             })
             .await?;
         previews.push(preview);
@@ -126,7 +134,13 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
 
     if let Some(dir) = &args.export_quadlets {
         for p in &previews {
-            write_quadlet_files(dir, &p.app_name, &p.quadlet_container, &p.quadlet_network)?;
+            write_quadlet_files(
+                dir,
+                &p.app_name,
+                &p.quadlet_files,
+                &p.quadlet_container,
+                &p.quadlet_network,
+            )?;
         }
         if !out.is_structured() {
             println!("Exported Quadlet unit previews to {}", dir.display());
@@ -177,20 +191,47 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
     // 4. Execute safe cutover one container at a time.
     let mut results = Vec::with_capacity(previews.len());
     for p in &previews {
-        if !out.is_structured() {
-            eprintln!(
-                "Adopting `{}` ({}) via {}...",
-                p.container.name,
-                short(&p.container.id),
-                p.cutover_strategy
+        let adopt_msg = format!(
+            "Adopting `{}` ({}) via {} (waiting for health check)",
+            p.container.name,
+            short(&p.container.id),
+            p.cutover_strategy
+        );
+        let spinner = if !out.is_structured() && std::io::stderr().is_terminal() {
+            let pb = ProgressBar::new_spinner();
+            pb.set_style(
+                ProgressStyle::with_template("{spinner:.cyan} {msg} ({elapsed})")
+                    .unwrap_or_else(|_| ProgressStyle::default_spinner()),
             );
-        }
-        let res = api
+            pb.set_message(adopt_msg.clone());
+            pb.enable_steady_tick(Duration::from_millis(120));
+            Some(pb)
+        } else {
+            if !out.is_structured() {
+                eprintln!("{adopt_msg}...");
+            }
+            None
+        };
+        let heartbeat = if !out.is_structured() && spinner.is_none() {
+            let name = p.container.name.clone();
+            Some(tokio::spawn(async move {
+                let mut elapsed = 0u64;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    elapsed += 10;
+                    eprintln!("  Still waiting for `{name}` health check ({elapsed}s)...");
+                }
+            }))
+        } else {
+            None
+        };
+        let exec_res = api
             .execute_adopt(&AdoptExecuteRequest {
                 container_id: p.container.id.clone(),
                 project_id: project.id.clone(),
                 app_name: Some(p.app_name.clone()),
                 port: Some(p.port),
+                memory_mb: args.memory.or(p.memory_mb),
                 health_path: p.health_path.clone(),
                 domains: explicit_domains.clone(),
                 secret_keys: secret_keys.clone(),
@@ -198,10 +239,23 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
                 stop_old: !args.keep_old,
                 remove_old: args.remove_old,
             })
-            .await?;
+            .await;
+        if let Some(hb) = heartbeat {
+            hb.abort();
+        }
+        if let Some(pb) = spinner {
+            pb.finish_and_clear();
+        }
+        let res = exec_res?;
 
         if let Some(dir) = &args.export_quadlets {
-            write_quadlet_files(dir, &res.app.slug, &res.quadlet_container, &res.quadlet_network)?;
+            write_quadlet_files(
+                dir,
+                &res.app.slug,
+                &res.quadlet_files,
+                &res.quadlet_container,
+                &res.quadlet_network,
+            )?;
         }
         if let Some(dir) = &args.write_rig_toml {
             write_rig_toml_file(dir, &res.app.slug, previews.len() > 1, &res.rig_toml)?;
@@ -217,7 +271,14 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
                 res.volumes_preserved.len()
             );
             for d in &res.domains_registered {
-                println!("  Live at {}", domain_url(d, false));
+                if res.proxy_synced {
+                    println!("  Live at {}", domain_url(d, false));
+                } else {
+                    println!("  Domain registered (pending proxy sync): {}", domain_url(d, false));
+                }
+            }
+            for w in &res.warnings {
+                eprintln!("  Warning: {w}");
             }
             if res.old_container_removed {
                 println!("  Old container {} removed", short(&res.old_container_id));
@@ -246,17 +307,43 @@ fn select_containers<'a>(
         let mut matched = Vec::new();
         for w in wanted {
             let w_trim = w.trim();
-            let hits: Vec<&DiscoveredContainer> = discovered
+            // 1. Exact ID or exact container name match.
+            let exact: Vec<&DiscoveredContainer> = discovered
                 .iter()
-                .filter(|c| {
-                    c.id == w_trim
-                        || c.id.starts_with(w_trim)
-                        || c.name.eq_ignore_ascii_case(w_trim)
-                        || c.stack
+                .filter(|c| c.id == w_trim || c.name.eq_ignore_ascii_case(w_trim))
+                .collect();
+            let hits = if !exact.is_empty() {
+                exact
+            } else {
+                // 2. Stack name match (Compose/Coolify/Dokploy stack can legitimately match multiple).
+                let stack_hits: Vec<&DiscoveredContainer> = discovered
+                    .iter()
+                    .filter(|c| {
+                        c.stack
                             .as_deref()
                             .is_some_and(|s| s.eq_ignore_ascii_case(w_trim))
-                })
-                .collect();
+                    })
+                    .collect();
+                if !stack_hits.is_empty() {
+                    stack_hits
+                } else {
+                    // 3. Container ID prefix match — reject ambiguous short prefixes.
+                    let prefix_hits: Vec<&DiscoveredContainer> = discovered
+                        .iter()
+                        .filter(|c| c.id.starts_with(w_trim))
+                        .collect();
+                    if prefix_hits.len() > 1 {
+                        let names: Vec<&str> =
+                            prefix_hits.iter().map(|c| c.name.as_str()).collect();
+                        return Err(CliError::message(format!(
+                            "ambiguous container ID prefix `{w_trim}` matches {} containers ({}); pass a longer ID prefix or exact container name",
+                            prefix_hits.len(),
+                            names.join(", ")
+                        )));
+                    }
+                    prefix_hits
+                }
+            };
             if hits.is_empty() {
                 return Err(CliError::not_found(format!(
                     "no unmanaged container or stack matching `{w_trim}`"
@@ -276,6 +363,7 @@ fn select_containers<'a>(
         let rows: Vec<Vec<String>> = discovered
             .iter()
             .map(|c| {
+                let id_short: String = c.id.chars().take(12).collect();
                 let origin = match &c.stack {
                     Some(s) => format!("{}:{s}", c.origin),
                     None => c.origin.clone(),
@@ -295,6 +383,7 @@ fn select_containers<'a>(
                 };
                 let secrets = c.env.iter().filter(|e| e.is_secret_guess).count();
                 vec![
+                    id_short,
                     c.name.clone(),
                     style_status(&c.state),
                     origin,
@@ -305,11 +394,22 @@ fn select_containers<'a>(
                 ]
             })
             .collect();
+        // Never truncate container names when running non-interactively so users can copy exact names/IDs.
+        let wide_table = out.wide || !std::io::stdin().is_terminal();
         table(
-            &["NAME", "STATE", "ORIGIN", "IMAGE", "PORT", "DOMAINS", "MOUNTS/SECRETS"],
+            &[
+                "ID",
+                "NAME",
+                "STATE",
+                "ORIGIN",
+                "IMAGE",
+                "PORT",
+                "DOMAINS",
+                "MOUNTS/SECRETS",
+            ],
             rows,
             None,
-            out.wide,
+            wide_table,
         );
         println!();
     }
@@ -380,6 +480,9 @@ fn print_preview(p: &AdoptPreview) {
     );
     println!("  Image:    {}", p.image);
     println!("  Port:     {}", p.port);
+    if let Some(mb) = p.memory_mb {
+        println!("  Memory:   {mb} MB");
+    }
     println!("  Strategy: {}", p.cutover_strategy);
     if !p.domains.is_empty() {
         let hosts: Vec<&str> = p.domains.iter().map(|d| d.host.as_str()).collect();
@@ -425,16 +528,41 @@ fn print_preview(p: &AdoptPreview) {
     );
 }
 
-fn write_quadlet_files(dir: &Path, name: &str, container: &str, network: &str) -> CliResult<()> {
+fn write_quadlet_files(
+    dir: &Path,
+    name: &str,
+    files: &[AdoptQuadletFile],
+    container: &str,
+    network: &str,
+) -> CliResult<()> {
     std::fs::create_dir_all(dir)
         .with_context(|| format!("creating directory {}", dir.display()))?;
+    if !files.is_empty() {
+        for f in files {
+            // Defend against any path separator in server-supplied filename.
+            let base = Path::new(&f.filename)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&f.filename);
+            std::fs::write(dir.join(base), &f.content)?;
+        }
+        return Ok(());
+    }
+    // Backward-compatible fallback for older servers that don't populate `quadlet_files`.
     let safe: String = name
         .to_ascii_lowercase()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
+    let net_filename = container
+        .lines()
+        .find_map(|line| line.strip_prefix("Network=").map(str::trim))
+        .filter(|n| n.ends_with(".network"))
+        .and_then(|n| Path::new(n).file_name().and_then(|s| s.to_str()))
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("rig-{safe}.network"));
     std::fs::write(dir.join(format!("rig-{safe}.container")), container)?;
-    std::fs::write(dir.join(format!("rig-{safe}.network")), network)?;
+    std::fs::write(dir.join(net_filename), network)?;
     Ok(())
 }
 

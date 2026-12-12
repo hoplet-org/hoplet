@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    Backup, BinaryDeployRequest, BulkSetEnvRequest, CheckBlobsResponse, CreateAlertChannelRequest,
+    Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, CheckBlobsResponse,
+    CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
     CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
     DashboardDomainRequest, Database, DatabaseCredentials,
@@ -212,6 +213,10 @@ impl Client {
         Ok(self.inner.execute_adopt(req).await?)
     }
 
+    pub async fn list_catalog(&self) -> CliResult<Vec<CatalogTemplate>> {
+        Ok(self.inner.list_catalog().await?)
+    }
+
     pub async fn download(&self, path: &str, dest: Option<&Path>) -> CliResult<(PathBuf, u64)> {
         Ok(self.inner.download(path, dest).await?)
     }
@@ -362,6 +367,10 @@ impl Client {
 
     pub async fn stop_app(&self, app_id: &str) -> CliResult<App> {
         Ok(self.inner.stop_app(app_id).await?)
+    }
+
+    pub async fn wake_app(&self, app_id: &str) -> CliResult<serde_json::Value> {
+        Ok(self.inner.wake_app(app_id).await?)
     }
 
     pub async fn get_webhook(&self, app_id: &str) -> CliResult<AppWebhook> {
@@ -679,6 +688,50 @@ impl Client {
             .inner
             .list_spec_revisions(project_id, since, hash)
             .await?)
+    }
+
+    pub async fn get_spec_revision(
+        &self,
+        project_id: &str,
+        revision: i64,
+    ) -> CliResult<rig_api::SpecRevisionDetail> {
+        Ok(self.inner.get_spec_revision(project_id, revision).await?)
+    }
+
+    pub async fn list_spec_plans(&self, project_id: &str) -> CliResult<Vec<rig_api::SpecPlan>> {
+        Ok(self.inner.list_spec_plans(project_id).await?)
+    }
+
+    pub async fn approve_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+    ) -> CliResult<rig_api::SpecPlan> {
+        Ok(self.inner.approve_spec_plan(project_id, plan_id).await?)
+    }
+
+    pub async fn approve_and_apply_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+        acknowledge_warnings: bool,
+    ) -> CliResult<rig_api::SpecApplyResult> {
+        Ok(self
+            .inner
+            .approve_and_apply_spec_plan(project_id, plan_id, acknowledge_warnings)
+            .await?)
+    }
+
+    pub async fn reject_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+    ) -> CliResult<rig_api::SpecPlan> {
+        Ok(self.inner.reject_spec_plan(project_id, plan_id).await?)
+    }
+
+    pub async fn get_mcp_policy(&self) -> CliResult<rig_api::McpPolicySetting> {
+        Ok(self.inner.get_mcp_policy().await?)
     }
 
     pub async fn plan_project_spec_raw(

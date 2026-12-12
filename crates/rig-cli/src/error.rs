@@ -8,6 +8,9 @@
 //! - `4`   resource not found
 //! - `5`   network / server unreachable / interrupted stream
 //! - `10`  deployment failed or cancelled
+//! - `11`  plan has pending changes (`--detailed-exitcode`)
+//! - `12`  three-way spec merge conflict
+//! - `13`  RAM budget limit exceeded
 //! - `130` detached via Ctrl-C while a deployment continues on the server
 
 use thiserror::Error;
@@ -69,11 +72,13 @@ impl CliError {
 
     pub fn exit_code(&self) -> i32 {
         match self {
-            Self::PlanHasChanges(_) => 2,
-            Self::Auth(_) | Self::SpecConflict(_) => 3,
-            Self::NotFound(_) | Self::BudgetError(_) => 4,
+            Self::Auth(_) => 3,
+            Self::NotFound(_) => 4,
             Self::Network(_) => 5,
             Self::DeployFailed(_) => 10,
+            Self::PlanHasChanges(_) => 11,
+            Self::SpecConflict(_) => 12,
+            Self::BudgetError(_) => 13,
             Self::Detached(_) => 130,
             Self::Conflict(_) | Self::Other(_) => 1,
         }
@@ -155,6 +160,9 @@ mod tests {
         assert_eq!(CliError::not_found("no app").exit_code(), 4);
         assert_eq!(CliError::network("unreachable").exit_code(), 5);
         assert_eq!(CliError::deploy_failed("failed").exit_code(), 10);
+        assert_eq!(CliError::PlanHasChanges(String::new()).exit_code(), 11);
+        assert_eq!(CliError::SpecConflict(String::new()).exit_code(), 12);
+        assert_eq!(CliError::BudgetError(String::new()).exit_code(), 13);
         assert_eq!(CliError::detached("detached").exit_code(), 130);
     }
 }

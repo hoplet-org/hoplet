@@ -66,14 +66,17 @@ pub async fn run(api: &Client, out: OutputOpts) -> CliResult<()> {
         (Some(engine), Some(version)) => println!("Engine   {engine} {version}"),
         _ => println!("Engine   {}", style_status("not reachable")),
     }
-    println!(
-        "Proxy    {}",
-        if sys.proxy_ready {
-            style_status("ready")
-        } else {
-            style_status("not reachable")
+    let proxy_line = if !sys.proxy_ready {
+        style_status("not reachable")
+    } else if sys.proxy_sync_ok == Some(false) {
+        match sys.proxy_sync_error.as_deref() {
+            Some(err) => format!("{} ({err})", style_status("sync error")),
+            None => style_status("sync error"),
         }
-    );
+    } else {
+        style_status("ready")
+    };
+    println!("Proxy    {proxy_line}");
     println!(
         "Apps     {} running of {}",
         sys.apps_running, sys.apps_total

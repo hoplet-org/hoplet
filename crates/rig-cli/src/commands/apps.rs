@@ -8,15 +8,26 @@ use crate::api::Client;
 use crate::error::{CliError, CliResult};
 use crate::ops;
 use crate::output::{
-    OutputOpts, confirm, domain_url, label, print_names, print_structured, short, style_status,
-    table,
+    OutputOpts, confirm, domain_url, label, parse_duration_secs, print_names, print_structured,
+    short, style_status, table,
 };
+
+fn parse_sleep_after(raw: &str) -> CliResult<u64> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if matches!(trimmed.as_str(), "0" | "off" | "never" | "none" | "false") {
+        return Ok(0);
+    }
+    Ok(parse_duration_secs(&trimmed)?.as_secs())
+}
 
 #[derive(Args)]
 pub struct AppsArgs {
     /// Only apps in this project (name or id).
     #[arg(long)]
     pub project: Option<String>,
+    /// Include ephemeral preview apps.
+    #[arg(long)]
+    pub include_previews: bool,
     #[command(subcommand)]
     pub command: Option<AppsCommand>,
 }
@@ -28,6 +39,9 @@ pub enum AppsCommand {
         /// Only apps in this project (name or id).
         #[arg(long)]
         project: Option<String>,
+        /// Include ephemeral preview apps.
+        #[arg(long)]
+        include_previews: bool,
     },
     /// Show full configuration, status, and domains for one app.
     Show {
@@ -50,6 +64,9 @@ pub enum AppsCommand {
         /// Git branch to deploy (defaults to repo default branch).
         #[arg(long)]
         branch: Option<String>,
+        /// Enable deploy-on-push for Git apps.
+        #[arg(long)]
+        auto_deploy: bool,
         /// Dockerfile path relative to repo root.
         #[arg(long)]
         dockerfile: Option<String>,
@@ -89,6 +106,9 @@ pub enum AppsCommand {
         /// HTTP health check path (e.g. `/health`).
         #[arg(long)]
         health: Option<String>,
+        /// Scale to zero after idle duration (e.g. `5m`, `10m`, `1h`, or `off`).
+        #[arg(long)]
+        sleep_after: Option<String>,
         /// Persistent volume mount paths inside the container (repeatable).
         #[arg(long = "volume")]
         volumes: Vec<String>,
@@ -154,6 +174,9 @@ pub enum AppsCommand {
         /// Enable or disable deploy-on-push for Git apps.
         #[arg(long)]
         auto_deploy: Option<bool>,
+        /// Scale to zero after idle duration (e.g. `5m`, `10m`, `1h`, or `off` to disable).
+        #[arg(long)]
+        sleep_after: Option<String>,
         /// Replace persistent volume mount paths inside the container (repeatable).
         #[arg(long = "volume")]
         volumes: Option<Vec<String>>,
@@ -167,9 +190,18 @@ pub enum AppsCommand {
 
 pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()> {
     match args.command {
-        None => list(api, args.project.as_deref(), out).await,
-        Some(AppsCommand::Ls { project }) => {
-            list(api, project.as_deref().or(args.project.as_deref()), out).await
+        None => list(api, args.project.as_deref(), args.include_previews, out).await,
+        Some(AppsCommand::Ls {
+            project,
+            include_previews,
+        }) => {
+            list(
+                api,
+                project.as_deref().or(args.project.as_deref()),
+                include_previews || args.include_previews,
+                out,
+            )
+            .await
         }
         Some(AppsCommand::Show { app }) => show(api, app.as_deref(), out).await,
         Some(AppsCommand::Create {
@@ -178,6 +210,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             image,
             git,
             branch,
+            auto_deploy,
             dockerfile,
             build_type,
             compose_path,
@@ -191,9 +224,14 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             memory,
             cpu,
             health,
+            sleep_after,
             volumes,
             env,
         }) => {
+            let sleep_after_secs = sleep_after
+                .as_deref()
+                .map(parse_sleep_after)
+                .transpose()?;
             let source_kind = match (&image, &git) {
                 (Some(_), None) => SourceKind::Image,
                 (None, Some(_)) => SourceKind::Git,
@@ -230,6 +268,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 image,
                 git_url: git,
                 git_branch: branch,
+                auto_deploy: auto_deploy.then_some(true),
                 dockerfile_path: dockerfile,
                 compose_path,
                 compose_service,
@@ -253,7 +292,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 release_cmd,
                 from_service: None,
                 memory_high_mb: None,
-                sleep_after_secs: None,
+                sleep_after_secs,
                 static_site,
                 build_env: std::collections::BTreeMap::new(),
                 runtime: None,
@@ -294,9 +333,14 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             cpu,
             health,
             auto_deploy,
+            sleep_after,
             volumes,
         }) => {
-            let any_flag = name.is_some()
+            let sleep_after_secs = sleep_after
+                .as_deref()
+                .map(parse_sleep_after)
+                .transpose()?;
+            let deploy_time_changed = name.is_some()
                 || image.is_some()
                 || git.is_some()
                 || branch.is_some()
@@ -313,8 +357,9 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 || memory.is_some()
                 || cpu.is_some()
                 || health.is_some()
-                || auto_deploy.is_some()
                 || volumes.is_some();
+            let any_flag =
+                deploy_time_changed || auto_deploy.is_some() || sleep_after_secs.is_some();
             if !any_flag {
                 return Err(CliError::message(
                     "pass at least one flag to update (run `rig apps set --help` to see options)",
@@ -366,6 +411,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 cpu_millis: cpu,
                 health_path: health,
                 auto_deploy,
+                sleep_after_secs,
                 volumes,
                 ..Default::default()
             };
@@ -378,7 +424,23 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 return Ok(());
             }
             println!("Updated {}/{}", updated.project_name, updated.name);
-            println!("Changes apply on the next deploy: rig deploy {}", updated.name);
+            if deploy_time_changed {
+                println!("Changes apply on the next deploy: rig deploy {}", updated.name);
+            } else {
+                if let Some(enabled) = auto_deploy {
+                    println!(
+                        "Auto-deploy {} (takes effect immediately).",
+                        if enabled { "enabled" } else { "disabled" }
+                    );
+                }
+                if let Some(secs) = sleep_after_secs {
+                    if secs == 0 {
+                        println!("Idle sleep disabled (takes effect immediately).");
+                    } else {
+                        println!("Idle sleep set to {secs}s (takes effect immediately).");
+                    }
+                }
+            }
             Ok(())
         }
         Some(AppsCommand::Rm { app }) => {
@@ -410,8 +472,16 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
     }
 }
 
-async fn list(api: &Client, project: Option<&str>, out: OutputOpts) -> CliResult<()> {
-    let apps = ops::apps::list_apps(api, project).await?;
+async fn list(
+    api: &Client,
+    project: Option<&str>,
+    include_previews: bool,
+    out: OutputOpts,
+) -> CliResult<()> {
+    let mut apps = ops::apps::list_apps(api, project).await?;
+    if !include_previews {
+        apps.retain(|a| a.parent_app_id.is_none());
+    }
     if out.is_structured() {
         return print_structured(&apps, out.format);
     }
@@ -435,13 +505,18 @@ async fn list(api: &Client, project: Option<&str>, out: OutputOpts) -> CliResult
                     .unwrap_or_default(),
             };
             let url = a
-                .domains
-                .first()
-                .map(|d| domain_url(d, false))
+                .primary_url
+                .clone()
+                .or_else(|| a.domains.first().map(|d| domain_url(d, false)))
                 .unwrap_or_default();
+            let status_label = if a.sleeping {
+                "sleeping".to_string()
+            } else {
+                label(&a.status)
+            };
             vec![
                 format!("{}/{}", a.project_name, a.name),
-                style_status(&label(&a.status)),
+                style_status(&status_label),
                 source,
                 url,
             ]
@@ -467,7 +542,12 @@ async fn show(api: &Client, wanted: Option<&str>, out: OutputOpts) -> CliResult<
         return Ok(());
     }
     println!("{}/{} ({})", app.project_name, app.name, app.id);
-    println!("Status      {}", style_status(&label(&app.status)));
+    let status_label = if app.sleeping {
+        "sleeping".to_string()
+    } else {
+        label(&app.status)
+    };
+    println!("Status      {}", style_status(&status_label));
     let source_display = match app.source_kind {
         SourceKind::Local => "Local upload (rig up)".to_string(),
         _ => label(&app.source_kind),
@@ -530,11 +610,27 @@ async fn show(api: &Client, wanted: Option<&str>, out: OutputOpts) -> CliResult<
     if let Some(health) = &app.health_path {
         println!("Health      {health}");
     }
+    if let Some(secs) = app.sleep_after_secs.filter(|&s| s > 0) {
+        println!("Idle sleep  {secs}s");
+    }
     if let Some(dep_id) = &app.current_deployment_id {
         println!("Deployment  {} ({dep_id})", short(dep_id));
     }
     if !app.domains.is_empty() {
-        let urls: Vec<String> = app.domains.iter().map(|d| domain_url(d, false)).collect();
+        let urls: Vec<String> = app
+            .domains
+            .iter()
+            .enumerate()
+            .map(|(idx, d)| {
+                if idx == 0 {
+                    app.primary_url
+                        .clone()
+                        .unwrap_or_else(|| domain_url(d, false))
+                } else {
+                    domain_url(d, false)
+                }
+            })
+            .collect();
         println!("Domains     {}", urls.join(", "));
     }
     if !app.volumes.is_empty() {

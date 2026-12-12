@@ -20,10 +20,11 @@ use axum::{
 };
 use rig_api::{
     Access, AddDomainRequest, AdoptEnvPreview, AdoptExecuteRequest, AdoptExecuteResult,
-    AdoptPreview, AdoptPreviewRequest, App, AppStatus, BinaryDeployRequest, CheckBlobsRequest,
-    CheckBlobsResponse, Deployment, DeploymentEndEvent, DeploymentStatus, DiscoveredContainer,
-    DiscoveredDomain, DiscoveredEnvVar, DiscoveredMount, DiscoveredPort, LocalSourceDeployRequest,
-    LogLine, Project, SourceKind, StoredBlob, StoredBlobBatch, TlsMode,
+    AdoptPreview, AdoptPreviewRequest, AdoptQuadletFile, App, AppStatus, BinaryDeployRequest,
+    CatalogTemplate, CatalogVariable, CheckBlobsRequest, CheckBlobsResponse, CreateAppRequest,
+    Deployment, DeploymentEndEvent, DeploymentStatus, DiscoveredContainer, DiscoveredDomain,
+    DiscoveredEnvVar, DiscoveredMount, DiscoveredPort, LocalSourceDeployRequest, LogLine, Project,
+    SourceKind, StoredBlob, StoredBlobBatch, TlsMode,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -40,6 +41,9 @@ struct MockServer {
     last_source_files: Mutex<Vec<String>>,
     last_binary_filename: Mutex<Option<String>>,
     adopt_executed: Mutex<bool>,
+    last_adopt_preview: Mutex<Option<AdoptPreviewRequest>>,
+    last_adopt_execute: Mutex<Option<AdoptExecuteRequest>>,
+    last_created_app: Mutex<Option<CreateAppRequest>>,
 }
 
 fn sample_app() -> App {
@@ -65,6 +69,7 @@ fn sample_app() -> App {
         current_deployment_id: Some(DEP_ID.into()),
         host_port: Some(25000),
         domains: vec!["demo.example.com".into()],
+        primary_url: Some("https://demo.example.com".into()),
         volumes: vec![],
         last_crash: None,
         auto_deploy: false,
@@ -278,47 +283,105 @@ async fn start_mock_server() -> (String, Arc<MockServer>) {
             }),
         )
         .route(
+            "/api/v1/catalog",
+            get(|| async {
+                Json(vec![CatalogTemplate {
+                    id: "gotify".into(),
+                    name: "Gotify".into(),
+                    description: "Push notifications.".into(),
+                    category: "Monitoring".into(),
+                    image: "gotify/server:3".into(),
+                    port: 80,
+                    health_path: Some("/health".into()),
+                    memory_mb: 128,
+                    volumes: vec!["/app/data".into()],
+                    variables: vec![CatalogVariable {
+                        key: "GOTIFY_DEFAULTUSER_PASS".into(),
+                        value: None,
+                        generate: Some("password".into()),
+                        secret: true,
+                        required: false,
+                        description: Some("Password for initial admin user (name: admin).".into()),
+                    }],
+                    website: "https://gotify.net".into(),
+                }])
+            }),
+        )
+        .route(
+            "/api/v1/apps",
+            post(
+                |State(st): State<Arc<MockServer>>, Json(req): Json<CreateAppRequest>| async move {
+                    *st.last_created_app.lock().unwrap() = Some(req);
+                    (StatusCode::CREATED, Json(sample_app()))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/apps/{id}/deploy",
+            post(|| async { (StatusCode::ACCEPTED, Json(sample_deployment("manual"))) }),
+        )
+        .route(
             "/api/v1/adopt/containers",
-            get(|| async { Json(vec![sample_discovered()]) }),
+            get(|| async {
+                let mut second = sample_discovered();
+                second.id = "docker-ext-8888".into();
+                second.name = "legacy-worker".into();
+                second.service = Some("worker".into());
+                Json(vec![sample_discovered(), second])
+            }),
         )
         .route(
             "/api/v1/adopt/preview",
-            post(|Json(_req): Json<AdoptPreviewRequest>| async {
-                Json(AdoptPreview {
-                    container: sample_discovered(),
-                    app_name: "web".into(),
-                    project_id: Some(PROJ_ID.into()),
-                    project_name: Some("Prod".into()),
-                    image: "docker.io/library/nginx@sha256:aaa".into(),
-                    port: 80,
-                    health_path: Some("/healthz".into()),
-                    memory_mb: Some(256),
-                    cpu_millis: Some(500),
-                    mounts: sample_discovered().mounts,
-                    domains: vec![AddDomainRequest {
-                        host: "legacy.example.com".into(),
-                        tls_mode: TlsMode::Auto,
-                        access: Access::Public,
-                        port: None,
-                        ..Default::default()
-                    }],
-                    env_keys: vec![AdoptEnvPreview {
-                        key: "API_SECRET".into(),
-                        is_secret: true,
-                        secret_reason: Some("key contains SECRET".into()),
-                    }],
-                    rig_toml: "app = \"web\"\nport = 80\n".into(),
-                    quadlet_container: "[Container]\nImage=nginx:1.27\n".into(),
-                    quadlet_network: "[Network]\nNetworkName=rig-prod\n".into(),
-                    cutover_strategy: "zero-downtime".into(),
-                    warnings: vec![],
-                })
-            }),
+            post(
+                |State(st): State<Arc<MockServer>>, Json(req): Json<AdoptPreviewRequest>| async move {
+                    *st.last_adopt_preview.lock().unwrap() = Some(req);
+                    Json(AdoptPreview {
+                        container: sample_discovered(),
+                        app_name: "web".into(),
+                        project_id: Some(PROJ_ID.into()),
+                        project_name: Some("Prod".into()),
+                        image: "docker.io/library/nginx@sha256:aaa".into(),
+                        port: 80,
+                        health_path: Some("/healthz".into()),
+                        memory_mb: Some(256),
+                        cpu_millis: Some(500),
+                        mounts: sample_discovered().mounts,
+                        domains: vec![AddDomainRequest {
+                            host: "legacy.example.com".into(),
+                            tls_mode: TlsMode::Auto,
+                            access: Access::Public,
+                            port: None,
+                            ..Default::default()
+                        }],
+                        env_keys: vec![AdoptEnvPreview {
+                            key: "API_SECRET".into(),
+                            is_secret: true,
+                            secret_reason: Some("key contains SECRET".into()),
+                        }],
+                        rig_toml: "app = \"web\"\nport = 80\n".into(),
+                        quadlet_container: "[Container]\nImage=nginx:1.27\nNetwork=rig-prod.network\n".into(),
+                        quadlet_network: "[Network]\nNetworkName=rig-prod\n".into(),
+                        quadlet_files: vec![
+                            AdoptQuadletFile {
+                                filename: "rig-prod.network".into(),
+                                content: "[Network]\nNetworkName=rig-prod\n".into(),
+                            },
+                            AdoptQuadletFile {
+                                filename: "rig-prod-web.container".into(),
+                                content: "[Container]\nImage=nginx:1.27\nNetwork=rig-prod.network\n".into(),
+                            },
+                        ],
+                        cutover_strategy: "zero-downtime".into(),
+                        warnings: vec![],
+                    })
+                },
+            ),
         )
         .route(
             "/api/v1/adopt/execute",
             post(
-                |State(st): State<Arc<MockServer>>, Json(_req): Json<AdoptExecuteRequest>| async move {
+                |State(st): State<Arc<MockServer>>, Json(req): Json<AdoptExecuteRequest>| async move {
+                    *st.last_adopt_execute.lock().unwrap() = Some(req);
                     *st.adopt_executed.lock().unwrap() = true;
                     (
                         StatusCode::CREATED,
@@ -332,8 +395,20 @@ async fn start_mock_server() -> (String, Arc<MockServer>) {
                             volumes_preserved: sample_discovered().mounts,
                             secrets_encrypted: 1,
                             rig_toml: "app = \"web\"\nport = 80\n".into(),
-                            quadlet_container: "[Container]\nImage=nginx:1.27\n".into(),
+                            quadlet_container: "[Container]\nImage=nginx:1.27\nNetwork=rig-prod.network\n".into(),
                             quadlet_network: "[Network]\nNetworkName=rig-prod\n".into(),
+                            quadlet_files: vec![
+                                AdoptQuadletFile {
+                                    filename: "rig-prod.network".into(),
+                                    content: "[Network]\nNetworkName=rig-prod\n".into(),
+                                },
+                                AdoptQuadletFile {
+                                    filename: "rig-prod-web.container".into(),
+                                    content: "[Container]\nImage=nginx:1.27\nNetwork=rig-prod.network\n".into(),
+                                },
+                            ],
+                            proxy_synced: true,
+                            warnings: vec![],
                         }),
                     )
                 },
@@ -450,11 +525,45 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(!*state.adopt_executed.lock().unwrap());
-    assert!(export_dir.path().join("rig-web.container").is_file());
-    assert!(export_dir.path().join("rig-web.network").is_file());
+    // Exact filenames from quadlet_files match `Network=rig-prod.network`.
+    assert!(export_dir.path().join("rig-prod-web.container").is_file());
+    assert!(export_dir.path().join("rig-prod.network").is_file());
     assert!(export_dir.path().join("rig.toml").is_file());
 
-    // 2. Confirmed cutover (`--yes --json`).
+    // 1b. P2-5: Ambiguous short ID prefix & multi-container --domain are rejected.
+    let ambig = rig_bin(&cfg)
+        .args(["adopt", "docker-ext-", "--node", &url, "--dry-run"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!ambig.status.success());
+    assert!(
+        String::from_utf8_lossy(&ambig.stderr).contains("ambiguous container ID prefix"),
+        "stderr: {}",
+        String::from_utf8_lossy(&ambig.stderr)
+    );
+
+    let multi_dom = rig_bin(&cfg)
+        .args([
+            "adopt",
+            "legacy-stack",
+            "--node",
+            &url,
+            "--domain",
+            "dup.example.com",
+            "--dry-run",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(!multi_dom.status.success());
+    assert!(
+        String::from_utf8_lossy(&multi_dom.stderr).contains("--domain"),
+        "stderr: {}",
+        String::from_utf8_lossy(&multi_dom.stderr)
+    );
+
+    // 2. Confirmed cutover (`--yes --json --memory 1024`).
     let out = rig_bin(&cfg)
         .args([
             "adopt",
@@ -463,6 +572,8 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
             &url,
             "--project",
             "Prod",
+            "--memory",
+            "1024",
             "--yes",
             "--json",
         ])
@@ -475,8 +586,47 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(*state.adopt_executed.lock().unwrap());
+    assert_eq!(
+        state
+            .last_adopt_execute
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|r| r.memory_mb),
+        Some(1024)
+    );
 
-    // 3. MCP tools: `discover_containers` and `preview_adopt`.
+    // 2b. P2-8: `rig catalog ls` and `rig catalog deploy`.
+    let cat_ls = rig_bin(&cfg)
+        .args(["--server", &url, "catalog", "ls", "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(cat_ls.status.success());
+    assert!(String::from_utf8_lossy(&cat_ls.stdout).contains("\"gotify\""));
+
+    let cat_dep = rig_bin(&cfg)
+        .args([
+            "--server", &url, "catalog", "deploy", "gotify", "--project", "Prod", "--memory", "256",
+            "--json",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        cat_dep.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&cat_dep.stderr)
+    );
+    let created_app = state.last_created_app.lock().unwrap().take().unwrap();
+    assert_eq!(created_app.image.as_deref(), Some("gotify/server:3"));
+    assert_eq!(created_app.memory_mb, Some(256));
+    assert_eq!(created_app.env.len(), 1);
+    assert_eq!(created_app.env[0].key, "GOTIFY_DEFAULTUSER_PASS");
+    assert!(created_app.env[0].is_secret);
+    assert!(!created_app.env[0].value.is_empty());
+
+    // 3. MCP tools: `list_catalog`, `discover_containers`, `preview_adopt` with overrides.
     let mut child = rig_bin(&cfg)
         .args(["--server", &url, "mcp"])
         .stdin(Stdio::piped())
@@ -488,7 +638,14 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
         let mut stdin = child.stdin.take().unwrap();
         let reqs = [
             json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"discover_containers","arguments":{}}}),
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"preview_adopt","arguments":{"container_id":"docker-ext-9999"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"preview_adopt","arguments":{
+                "container_id":"docker-ext-9999",
+                "memory_mb": 768,
+                "domains": ["custom.example.com"],
+                "secret_keys": ["EXTRA_SEC"],
+                "plain_keys": ["API_SECRET"]
+            }}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_catalog","arguments":{"category":"Monitoring"}}}),
         ];
         for r in reqs {
             stdin
@@ -499,13 +656,29 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
     }
     let out = child.wait_with_output().await.unwrap();
     assert!(out.status.success());
-    let replies: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+    let mut replies: Vec<Value> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(replies.len(), 2);
+    // Concurrent MCP calls can finish in any order.
+    replies.sort_by_key(|reply| reply["id"].as_u64().unwrap());
+    assert_eq!(replies.len(), 3);
     assert_eq!(replies[0]["result"]["isError"], Value::Bool(false));
     assert_eq!(replies[1]["result"]["isError"], Value::Bool(false));
+    assert_eq!(replies[2]["result"]["isError"], Value::Bool(false));
     let preview_str = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(preview_str.contains("quadlet_container"));
+    let last_prev = state.last_adopt_preview.lock().unwrap().clone().unwrap();
+    assert_eq!(last_prev.memory_mb, Some(768));
+    assert_eq!(
+        last_prev
+            .domains
+            .as_ref()
+            .map(|d| d.iter().map(|x| x.host.as_str()).collect::<Vec<_>>()),
+        Some(vec!["custom.example.com"])
+    );
+    assert_eq!(last_prev.secret_keys, Some(vec!["EXTRA_SEC".into()]));
+    assert_eq!(last_prev.plain_keys, Some(vec!["API_SECRET".into()]));
+    let catalog_str = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(catalog_str.contains("gotify"));
 }

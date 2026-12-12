@@ -26,34 +26,41 @@ pub enum EnvCommand {
         /// App name, `project/app`, or id. Defaults to `rig.toml`.
         app: Option<String>,
     },
-    /// Set variables: `rig env set web KEY=value OTHER=-` (use `KEY=-` to read from stdin).
+    /// Set variables: `rig env set [app] KEY=value OTHER=-` (use `KEY=-` to read from stdin; app defaults to `rig.toml`).
     Set {
-        /// App name, `project/app`, or id.
-        app: String,
-        #[arg(required = true, value_name = "KEY=VALUE")]
-        pairs: Vec<String>,
+        /// Optional app name/id (defaults to `rig.toml`) followed by one or more `KEY=VALUE` pairs.
+        #[arg(required = true, value_name = "[APP] KEY=VALUE")]
+        args: Vec<String>,
         /// Store as plain, readable values instead of secrets.
         #[arg(long)]
         plain: bool,
     },
     /// Print one variable's value. Reading a secret is recorded in the audit log.
     Get {
-        /// App name, `project/app`, or id.
-        app: String,
-        key: String,
+        /// App name/id (optional if `rig.toml` is linked) or variable key.
+        #[arg(value_name = "APP_OR_KEY")]
+        first: String,
+        /// Variable key (when app is explicitly provided).
+        #[arg(value_name = "KEY")]
+        second: Option<String>,
     },
     /// Delete a variable.
     Rm {
-        /// App name, `project/app`, or id.
-        app: String,
-        key: String,
+        /// App name/id (optional if `rig.toml` is linked) or variable key.
+        #[arg(value_name = "APP_OR_KEY")]
+        first: String,
+        /// Variable key (when app is explicitly provided).
+        #[arg(value_name = "KEY")]
+        second: Option<String>,
     },
     /// Atomically import variables from a `.env` file (or `-` for stdin).
     Import {
-        /// App name, `project/app`, or id.
-        app: String,
-        /// Path to `.env` file, or `-` to read from stdin.
-        file: String,
+        /// App name/id (optional if `rig.toml` is linked) or path to `.env` file (`-` for stdin).
+        #[arg(value_name = "APP_OR_FILE")]
+        first: String,
+        /// Path to `.env` file, or `-` to read from stdin (when app is explicitly provided).
+        #[arg(value_name = "FILE")]
+        second: Option<String>,
         /// Store imported values as plain text instead of secrets.
         #[arg(long)]
         plain: bool,
@@ -74,10 +81,12 @@ pub enum EnvCommand {
     },
     /// Compare a local `.env` file against an app's environment variables.
     Diff {
-        /// App name, `project/app`, or id.
-        app: String,
-        /// Path to local `.env` file.
-        file: PathBuf,
+        /// App name/id (optional if `rig.toml` is linked) or path to local `.env` file.
+        #[arg(value_name = "APP_OR_FILE")]
+        first: String,
+        /// Path to local `.env` file (when app is explicitly provided).
+        #[arg(value_name = "FILE")]
+        second: Option<PathBuf>,
         /// Reveal secret values on the server to compare them accurately (audited).
         #[arg(long)]
         reveal: bool,
@@ -116,9 +125,22 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
                 out.wide,
             );
         }
-        EnvCommand::Set { app, pairs, plain } => {
-            let parsed = ops::env::parse_pairs(&pairs)?;
-            let app = ops::apps::resolve_app(api, &app).await?;
+        EnvCommand::Set { args, plain } => {
+            let (app_opt, pairs) = if let Some(first) = args.first()
+                && !first.contains('=')
+            {
+                let rest = &args[1..];
+                if rest.is_empty() {
+                    return Err(CliError::message(
+                        "expected at least one KEY=VALUE pair (usage: rig env set [app] KEY=VALUE ...)",
+                    ));
+                }
+                (Some(first.as_str()), rest)
+            } else {
+                (None, args.as_slice())
+            };
+            let parsed = ops::env::parse_pairs(pairs)?;
+            let app = ops::apps::resolve_app_or_linked(api, app_opt).await?;
             let saved = ops::env::set_batch(api, &app.id, &parsed, !plain, false).await?;
             if out.is_structured() {
                 return print_structured(
@@ -139,16 +161,24 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
             }
             println!("Changes apply on the next deploy: rig deploy {}", app.name);
         }
-        EnvCommand::Get { app, key } => {
-            let app = ops::apps::resolve_app(api, &app).await?;
+        EnvCommand::Get { first, second } => {
+            let (app_opt, key) = match second {
+                Some(k) => (Some(first.as_str()), k),
+                None => (None, first),
+            };
+            let app = ops::apps::resolve_app_or_linked(api, app_opt).await?;
             let var = api.reveal_env(&app.id, &key).await?;
             if out.is_structured() {
                 return print_structured(&var, out.format);
             }
             println!("{}", var.value);
         }
-        EnvCommand::Rm { app, key } => {
-            let app = ops::apps::resolve_app(api, &app).await?;
+        EnvCommand::Rm { first, second } => {
+            let (app_opt, key) = match second {
+                Some(k) => (Some(first.as_str()), k),
+                None => (None, first),
+            };
+            let app = ops::apps::resolve_app_or_linked(api, app_opt).await?;
             api.delete_env(&app.id, &key).await?;
             if out.is_structured() {
                 return print_structured(
@@ -166,11 +196,15 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
             println!("Deleted {key}");
         }
         EnvCommand::Import {
-            app,
-            file,
+            first,
+            second,
             plain,
             replace,
         } => {
+            let (app_opt, file) = match second {
+                Some(f) => (Some(first.as_str()), f),
+                None => (None, first),
+            };
             let text = if file == "-" {
                 let mut buf = String::new();
                 std::io::stdin().read_to_string(&mut buf)?;
@@ -183,7 +217,7 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
             if pairs.is_empty() && !replace {
                 return Err(CliError::message("no variables found to import"));
             }
-            let app = ops::apps::resolve_app(api, &app).await?;
+            let app = ops::apps::resolve_app_or_linked(api, app_opt).await?;
             let saved = ops::env::set_batch(api, &app.id, &pairs, !plain, replace).await?;
             if out.is_structured() {
                 return print_structured(
@@ -243,12 +277,20 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
                 print!("{content}");
             }
         }
-        EnvCommand::Diff { app, file, reveal } => {
+        EnvCommand::Diff {
+            first,
+            second,
+            reveal,
+        } => {
+            let (app_opt, file) = match second {
+                Some(f) => (Some(first.as_str()), f),
+                None => (None, PathBuf::from(first)),
+            };
             let text = std::fs::read_to_string(&file).map_err(|e| {
                 CliError::message(format!("could not read {}: {e}", file.display()))
             })?;
             let local = ops::env::parse_dotenv(&text)?;
-            let app = ops::apps::resolve_app(api, &app).await?;
+            let app = ops::apps::resolve_app_or_linked(api, app_opt).await?;
             let remote = api.list_env(&app.id).await?;
             let mut revealed = HashMap::new();
             if reveal {
@@ -293,4 +335,73 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct TestCli {
+        #[command(flatten)]
+        env: EnvArgs,
+    }
+
+    #[test]
+    fn env_subcommands_accept_both_explicit_app_and_inferred_rig_toml_forms() {
+        let parsed = TestCli::try_parse_from(["rig", "set", "FOO=bar", "BAZ=qux"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Set { args, plain } => {
+                assert_eq!(args, vec!["FOO=bar", "BAZ=qux"]);
+                assert!(!plain);
+            }
+            _ => panic!("expected Set"),
+        }
+
+        let parsed = TestCli::try_parse_from(["rig", "set", "web", "FOO=bar", "--plain"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Set { args, plain } => {
+                assert_eq!(args, vec!["web", "FOO=bar"]);
+                assert!(plain);
+            }
+            _ => panic!("expected Set"),
+        }
+
+        let parsed = TestCli::try_parse_from(["rig", "get", "DATABASE_URL"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Get { first, second } => {
+                assert_eq!(first, "DATABASE_URL");
+                assert_eq!(second, None);
+            }
+            _ => panic!("expected Get"),
+        }
+
+        let parsed = TestCli::try_parse_from(["rig", "rm", "web", "OLD_KEY"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Rm { first, second } => {
+                assert_eq!(first, "web");
+                assert_eq!(second.as_deref(), Some("OLD_KEY"));
+            }
+            _ => panic!("expected Rm"),
+        }
+
+        let parsed = TestCli::try_parse_from(["rig", "import", ".env.prod"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Import { first, second, .. } => {
+                assert_eq!(first, ".env.prod");
+                assert_eq!(second, None);
+            }
+            _ => panic!("expected Import"),
+        }
+
+        let parsed = TestCli::try_parse_from(["rig", "diff", ".env.local"]).unwrap();
+        match parsed.env.command {
+            EnvCommand::Diff { first, second, .. } => {
+                assert_eq!(first, ".env.local");
+                assert_eq!(second, None);
+            }
+            _ => panic!("expected Diff"),
+        }
+    }
 }

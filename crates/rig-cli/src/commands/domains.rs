@@ -41,6 +41,7 @@ pub enum AccessArg {
     Public,
     Lan,
     Tailscale,
+    Local,
 }
 
 impl From<AccessArg> for Access {
@@ -49,6 +50,7 @@ impl From<AccessArg> for Access {
             AccessArg::Public => Access::Public,
             AccessArg::Lan => Access::Lan,
             AccessArg::Tailscale => Access::Tailscale,
+            AccessArg::Local => Access::Local,
         }
     }
 }
@@ -97,7 +99,25 @@ pub enum DomainsCommand {
         app: String,
         /// Domain hostname or id.
         domain: String,
+        /// Disambiguate when multiple routes share a hostname by listener port.
+        #[arg(long)]
+        port: Option<u16>,
+        /// Disambiguate when multiple routes share a hostname by path prefix (e.g. `/api`).
+        #[arg(long)]
+        path: Option<String>,
     },
+}
+
+fn format_domain_display(d: &rig_api::Domain) -> String {
+    let base = match d.port {
+        Some(p) => format!("{}:{p}", domain_url(&d.host, d.tls_mode == TlsMode::Off)),
+        None => domain_url(&d.host, d.tls_mode == TlsMode::Off),
+    };
+    if d.path != "/" && !d.path.is_empty() {
+        format!("{base}{}", d.path)
+    } else {
+        base
+    }
 }
 
 pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<()> {
@@ -189,21 +209,66 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
             }
             println!(
                 "Added {} to {}",
-                domain_url(&created.host, created.tls_mode == TlsMode::Off),
+                format_domain_display(&created),
                 app.name
             );
+            if let Some(warn) = &created.proxy_warning {
+                eprintln!("Warning: {warn}");
+            }
         }
-        DomainsCommand::Rm { app, domain } => {
+        DomainsCommand::Rm {
+            app,
+            domain,
+            port,
+            path,
+        } => {
             let app = ops::apps::resolve_app(api, &app).await?;
             let domains = api.list_domains(&app.id).await?;
-            let target = domains
-                .into_iter()
-                .find(|d| d.id == domain || d.host.eq_ignore_ascii_case(&domain))
-                .ok_or_else(|| {
-                    CliError::not_found(format!("no domain `{domain}` on {}", app.name))
-                })?;
+            let target = if let Some(exact) = domains.iter().find(|d| d.id == domain) {
+                exact.clone()
+            } else {
+                let norm_path = path.as_deref().map(|p| {
+                    let trimmed = p.trim().trim_end_matches('/');
+                    if trimmed.is_empty() || trimmed == "/" {
+                        "/".to_string()
+                    } else if trimmed.starts_with('/') {
+                        trimmed.to_string()
+                    } else {
+                        format!("/{trimmed}")
+                    }
+                });
+                let matches: Vec<_> = domains
+                    .into_iter()
+                    .filter(|d| {
+                        d.host.eq_ignore_ascii_case(&domain)
+                            && port.is_none_or(|p| d.port == Some(p))
+                            && norm_path.as_deref().is_none_or(|p| d.path == p)
+                    })
+                    .collect();
+                match matches.len() {
+                    0 => {
+                        return Err(CliError::not_found(format!(
+                            "no domain `{domain}` on {}",
+                            app.name
+                        )));
+                    }
+                    1 => matches.into_iter().next().unwrap(),
+                    _ => {
+                        let choices: Vec<String> = matches
+                            .iter()
+                            .map(|d| format!("  {} ({})", d.id, format_domain_display(d)))
+                            .collect();
+                        return Err(CliError::message(format!(
+                            "multiple routes match `{domain}` on {}; pass the domain id or --port/--path:\n{}",
+                            app.name,
+                            choices.join("\n")
+                        )));
+                    }
+                }
+            };
+            let display = format_domain_display(&target);
             confirm(
-                &format!("Remove domain {} from {}?", target.host, app.name),
+                &format!("Remove domain {display} from {}?", app.name),
                 out.yes,
             )?;
             api.delete_domain(&app.id, &target.id).await?;
@@ -221,7 +286,7 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
                 println!("{}", target.host);
                 return Ok(());
             }
-            println!("Removed {} from {}", target.host, app.name);
+            println!("Removed {display} from {}", app.name);
         }
     }
     Ok(())

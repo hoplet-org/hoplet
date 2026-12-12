@@ -536,6 +536,7 @@ async fn resolve_or_create_app(
         image: None,
         git_url: None,
         git_branch: None,
+        auto_deploy: None,
         dockerfile_path: dockerfile,
         compose_path: detected.as_ref().and_then(|d| d.compose_file.clone()),
         compose_service: None,

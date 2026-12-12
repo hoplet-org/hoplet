@@ -44,74 +44,10 @@ pub fn parse_pairs(pairs: &[String]) -> CliResult<Vec<(String, String)>> {
     Ok(out)
 }
 
-/// Parses `.env` text into `(key, value)` pairs.
-///
-/// Supports blank lines, `#` comments, optional `export ` prefix, and single/double quotes.
-/// Later duplicate keys override earlier ones (preserving last-seen value).
+/// Parses `.env` text into `(key, value)` pairs using the shared quote-aware
+/// multiline parser in `rig-config`.
 pub fn parse_dotenv(text: &str) -> CliResult<Vec<(String, String)>> {
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    for (idx, raw_line) in text.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line = line
-            .strip_prefix("export ")
-            .or_else(|| line.strip_prefix("export\t"))
-            .map(str::trim_start)
-            .unwrap_or(line);
-        let Some((k, v)) = line.split_once('=') else {
-            return Err(CliError::message(format!(
-                "line {}: expected KEY=VALUE",
-                idx + 1
-            )));
-        };
-        let key = k.trim();
-        if key.is_empty() {
-            return Err(CliError::message(format!(
-                "line {}: empty variable name",
-                idx + 1
-            )));
-        }
-        let value = unquote_dotenv_value(v.trim());
-        map.insert(key.to_string(), value);
-    }
-    Ok(map.into_iter().collect())
-}
-
-fn unquote_dotenv_value(v: &str) -> String {
-    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
-        let inner = &v[1..v.len() - 1];
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                match chars.next() {
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => out.push('\\'),
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        return out;
-    }
-    if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
-        return v[1..v.len() - 1].to_string();
-    }
-    // Strip inline comments after whitespace for unquoted values.
-    if let Some(pos) = v.find(" #") {
-        return v[..pos].trim_end().to_string();
-    }
-    v.to_string()
+    rig_config::parse_dotenv_strict(text).map_err(|e| CliError::message(e.to_string()))
 }
 
 /// Formats variables in `.env` syntax.
@@ -131,17 +67,7 @@ pub fn format_dotenv(vars: &[EnvVar], revealed: &HashMap<String, String>) -> Str
 }
 
 fn quote_dotenv_value(val: &str) -> String {
-    let needs_quotes = val.is_empty()
-        || val.contains([' ', '\t', '\n', '\r', '#', '"', '\'', '$', '\\']);
-    if !needs_quotes {
-        return val.to_string();
-    }
-    let escaped = val
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r");
-    format!("\"{escaped}\"")
+    rig_config::quote_dotenv_value(val)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

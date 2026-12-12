@@ -114,6 +114,7 @@ fn sample_apps() -> Vec<App> {
             current_deployment_id: Some(DEP_LIVE.into()),
             host_port: Some(41001),
             domains: vec!["web.example.com".into()],
+            primary_url: Some("https://web.example.com".into()),
             volumes: vec!["/data".into()],
             last_crash: None,
             auto_deploy: false,
@@ -157,6 +158,7 @@ fn sample_apps() -> Vec<App> {
             current_deployment_id: None,
             host_port: None,
             domains: vec![],
+            primary_url: None,
             volumes: vec![],
             last_crash: None,
             auto_deploy: true,
@@ -200,6 +202,7 @@ fn sample_apps() -> Vec<App> {
             current_deployment_id: Some(DEP_LIVE.into()),
             host_port: Some(41002),
             domains: vec!["api.example.com".into()],
+            primary_url: Some("https://api.example.com".into()),
             volumes: vec![],
             last_crash: None,
             auto_deploy: false,
@@ -354,6 +357,9 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
                     engine: Some("podman".into()),
                     engine_version: Some("5.2.0".into()),
                     proxy_ready: true,
+                    proxy_sync_ok: Some(true),
+                    proxy_sync_error: None,
+                    proxy_sync_at: None,
                     cpu_percent: 12.4,
                     memory_used: 512 * 1024 * 1024,
                     memory_total: 2048 * 1024 * 1024,
@@ -1166,7 +1172,11 @@ async fn mcp_starts_unauthenticated_and_runs_concurrent_with_cancel_and_progress
         .collect();
     assert_eq!(replies.len(), 3);
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "rig");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 39);
+    let tools = replies[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 47);
+    for name in ["wake_app", "list_catalog"] {
+        assert!(tools.iter().any(|tool| tool["name"] == name));
+    }
     assert_eq!(replies[2]["result"]["isError"], true);
     assert!(
         replies[2]["result"]["content"][0]["text"]

@@ -117,6 +117,7 @@ fn sample_app() -> App {
         current_deployment_id: Some(DEP_ACTIVE.into()),
         host_port: Some(41001),
         domains: vec!["web.example.com".into()],
+        primary_url: Some("https://web.example.com".into()),
         volumes: vec![],
         last_crash: None,
         auto_deploy: false,
@@ -271,6 +272,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
             internal_path: None,
             container_port: None,
             service_name: None,
+            proxy_warning: None,
             created_at: "2026-11-20T00:00:00Z".into(),
         }]),
         tokens: Mutex::new(vec![ApiToken {
@@ -364,6 +366,9 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                     engine: Some("podman".into()),
                     engine_version: Some("5.2.0".into()),
                     proxy_ready: true,
+                    proxy_sync_ok: Some(true),
+                    proxy_sync_error: None,
+                    proxy_sync_at: None,
                     cpu_percent: 15.0,
                     memory_used: 512 * 1024 * 1024,
                     memory_total: 2048 * 1024 * 1024,
@@ -373,6 +378,15 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                     apps_total: 1,
                 })
                 .into_response()
+            }),
+        )
+        .route(
+            "/api/v1/system/mcp-policy",
+            get(|headers: HeaderMap| async move {
+                if let Some(r) = check_auth(&headers) {
+                    return r;
+                }
+                Json(json!({ "mcp_apply": "allow" })).into_response()
             }),
         )
         .route(
@@ -519,6 +533,9 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                     if let Some(m) = req.memory_mb {
                         app.memory_mb = Some(m);
                     }
+                    if let Some(s) = req.sleep_after_secs {
+                        app.sleep_after_secs = Some(s);
+                    }
                     Json(app).into_response()
                 },
             )
@@ -573,6 +590,15 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                     Json(make_dep(DEP_ACTIVE, DeploymentStatus::Queued, "api")),
                 )
                     .into_response()
+            }),
+        )
+        .route(
+            "/api/v1/apps/{id}/wake",
+            post(|headers: HeaderMap, Path(id): Path<String>| async move {
+                if let Some(r) = check_auth(&headers) {
+                    return r;
+                }
+                Json(json!({ "woke": true, "app_id": id, "host_port": 41001 })).into_response()
             }),
         )
         .route(
@@ -795,8 +821,10 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                     if let Some(r) = check_auth(&headers) {
                         return r;
                     }
+                    let mut list = st.domains.lock().unwrap();
+                    let next_idx = list.len() + 1;
                     let d = Domain {
-                        id: format!("dom-{}", req.host),
+                        id: format!("dom-{}-{next_idx}", req.host),
                         host: req.host,
                         tls_mode: req.tls_mode,
                         access: req.access,
@@ -806,9 +834,10 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         internal_path: req.internal_path,
                         container_port: req.container_port,
                         service_name: req.service_name,
+                        proxy_warning: None,
                         created_at: "2026-11-22T12:00:00Z".into(),
                     };
-                    st.domains.lock().unwrap().push(d.clone());
+                    list.push(d.clone());
                     (StatusCode::CREATED, Json(d)).into_response()
                 },
             ),
@@ -1261,9 +1290,12 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         owner: "acme".into(),
                         install_url: "https://github.com/apps/rig-bot/installations/new".into(),
                         created_at: "2026-11-20T00:00:00Z".into(),
+                        events: Vec::new(),
                     }),
                     poll_interval: 60,
                     webhook_url: "/api/v1/hooks/github/o1".into(),
+                    github_web: None,
+                    webhook_full_url: None,
                 })
                 .into_response()
             }),
@@ -1819,4 +1851,130 @@ async fn mcp_phase2_tools_end_to_end() {
     assert_eq!(replies[&5]["result"]["structuredContent"]["host"], "mcp.example.com");
     assert_eq!(replies[&6]["result"]["structuredContent"]["deleted"], "mcp.example.com");
     assert_eq!(replies[&12]["result"]["structuredContent"]["status"], "cancelled");
+}
+
+#[tokio::test]
+async fn m08_domains_open_sleep_and_wake_cli_mcp() {
+    let (url, st) = start_phase2_server().await;
+    let dir = TempDir::new().unwrap();
+    let cfg = dir.path().join("config.toml");
+
+    // 1. Replace default domain with http://plain.lan:8080/api and verify `rig open --print` preserves scheme/port/path.
+    st.domains.lock().unwrap().clear();
+    let add1 = rig_cmd(&cfg)
+        .args([
+            "--server", &url, "domains", "add", "web", "plain.lan",
+            "--tls", "off", "--access", "local", "--port", "8080", "--path", "/api",
+            "--strip-path", "--internal-path", "/v1", "--container-port", "9000", "--json",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(add1.status.success(), "stderr: {}", String::from_utf8_lossy(&add1.stderr));
+    let added1: Value = serde_json::from_slice(&add1.stdout).unwrap();
+    assert_eq!(added1["access"], "local");
+    assert_eq!(added1["path"], "/api");
+
+    let open_out = rig_cmd(&cfg)
+        .args(["--server", &url, "open", "web", "--print"])
+        .output()
+        .await
+        .unwrap();
+    assert!(open_out.status.success(), "stderr: {}", String::from_utf8_lossy(&open_out.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&open_out.stdout).trim(),
+        "http://plain.lan:8080/api"
+    );
+
+    // 2. Add a second path on plain.lan and verify `rig domains rm` errors on ambiguity unless --path is passed.
+    let add2 = rig_cmd(&cfg)
+        .args([
+            "--server", &url, "domains", "add", "web", "plain.lan",
+            "--tls", "off", "--port", "8080", "--path", "/v2",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(add2.status.success());
+
+    let ambig = rig_cmd(&cfg)
+        .args(["--server", &url, "domains", "rm", "web", "plain.lan", "--yes"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!ambig.status.success());
+    assert!(
+        String::from_utf8_lossy(&ambig.stderr).contains("multiple routes match"),
+        "stderr: {}",
+        String::from_utf8_lossy(&ambig.stderr)
+    );
+
+    let disambig = rig_cmd(&cfg)
+        .args([
+            "--server", &url, "domains", "rm", "web", "plain.lan", "--path", "/v2", "--yes",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(disambig.status.success(), "stderr: {}", String::from_utf8_lossy(&disambig.stderr));
+    assert_eq!(st.domains.lock().unwrap().len(), 1);
+
+    // 3. `rig apps set --sleep-after 10m` and `rig wake web`.
+    let set_sleep = rig_cmd(&cfg)
+        .args(["--server", &url, "apps", "set", "web", "--sleep-after", "10m", "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(set_sleep.status.success(), "stderr: {}", String::from_utf8_lossy(&set_sleep.stderr));
+    let updated: Value = serde_json::from_slice(&set_sleep.stdout).unwrap();
+    assert_eq!(updated["sleep_after_secs"], 600);
+
+    let wake = rig_cmd(&cfg)
+        .args(["--server", &url, "wake", "web", "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(wake.status.success(), "stderr: {}", String::from_utf8_lossy(&wake.stderr));
+    let woke: Value = serde_json::from_slice(&wake.stdout).unwrap();
+    assert_eq!(woke["woke"], true);
+
+    // 4. MCP add_domain (with 5 routing params), remove_domain ambiguity + path disambiguation, and wake_app.
+    let mut child = rig_cmd(&cfg)
+        .args(["--server", &url, "mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let calls = [
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_domain","arguments":{
+            "app":"web","host":"plain.lan","tls_mode":"off","access":"local","port":8080,
+            "path":"/admin","strip_path":true,"internal_path":"/internal","container_port":9090,"service_name":"admin"
+        }}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remove_domain","arguments":{"app":"web","domain":"plain.lan"}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_domain","arguments":{"app":"web","domain":"plain.lan","path":"/admin"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wake_app","arguments":{"app":"web"}}}),
+    ];
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for c in &calls {
+            stdin.write_all(format!("{c}\n").as_bytes()).await.unwrap();
+        }
+    }
+    let out = child.wait_with_output().await.unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let replies: HashMap<i64, Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).unwrap();
+            (v["id"].as_i64().unwrap(), v)
+        })
+        .collect();
+    assert_eq!(replies[&1]["result"]["isError"], false, "add_domain failed: {}", replies[&1]);
+    assert_eq!(replies[&1]["result"]["structuredContent"]["path"], "/admin");
+    assert_eq!(replies[&1]["result"]["structuredContent"]["strip_path"], true);
+    assert_eq!(replies[&1]["result"]["structuredContent"]["service_name"], "admin");
+    assert_eq!(replies[&2]["result"]["isError"], true, "expected ambiguity error: {}", replies[&2]);
+    assert_eq!(replies[&3]["result"]["isError"], false, "disambiguated remove failed: {}", replies[&3]);
+    assert_eq!(replies[&4]["result"]["isError"], false, "wake_app failed: {}", replies[&4]);
 }

@@ -150,6 +150,19 @@ pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult
             );
             let rows = vec![
                 vec!["Projects".into(), preview.projects.len().to_string()],
+                vec![
+                    "Vault secrets".into(),
+                    if preview.project_secret_conflicts > 0 {
+                        format!(
+                            "{} ({} conflict{})",
+                            preview.project_secret_count,
+                            preview.project_secret_conflicts,
+                            if preview.project_secret_conflicts == 1 { "" } else { "s" }
+                        )
+                    } else {
+                        preview.project_secret_count.to_string()
+                    },
+                ],
                 vec!["Apps".into(), preview.apps.len().to_string()],
                 vec!["Databases".into(), preview.databases.len().to_string()],
                 vec![
@@ -217,10 +230,12 @@ pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult
                 return Ok(());
             }
             println!(
-                "Restored onto {}: {} projects (+{} skipped), {} apps (+{} skipped, {} deploys queued), {} databases (+{} skipped, {} dumps restoring), {} alerts",
+                "Restored onto {}: {} projects (+{} skipped), {} vault secrets (+{} skipped), {} apps (+{} skipped, {} deploys queued), {} databases (+{} skipped, {} dumps restoring), {} alerts",
                 api.base(),
                 report.projects_created,
                 report.projects_skipped,
+                report.project_secrets_restored,
+                report.project_secrets_skipped,
                 report.apps_created,
                 report.apps_skipped,
                 report.apps_deployments_queued,

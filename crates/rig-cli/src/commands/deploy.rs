@@ -32,6 +32,9 @@ pub struct DeployArgs {
     /// Deploy as an ephemeral preview (defaults to current Git branch name when omitted).
     #[arg(long, num_args = 0..=1, default_missing_value = "")]
     pub preview: Option<String>,
+    /// Git branch to deploy for a `--preview` environment (defaults to current local branch).
+    #[arg(long)]
+    pub branch: Option<String>,
     /// Skip `.rig/cache.json` no-op check when using `--local-build` or `--remote-build`.
     #[arg(long)]
     pub force: bool,
@@ -102,6 +105,12 @@ pub struct StopArgs {
     pub app: Option<String>,
 }
 
+#[derive(Args)]
+pub struct WakeArgs {
+    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    pub app: Option<String>,
+}
+
 pub(crate) struct FollowOptions {
     pub(crate) no_follow: bool,
     pub(crate) wait_healthy: bool,
@@ -132,8 +141,15 @@ pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliR
     if let Some(preview_arg) = args.preview {
         let cwd = std::env::current_dir().ok();
         let current_branch = cwd.as_deref().and_then(link::read_current_branch);
+        let git_branch = args
+            .branch
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or(current_branch);
         let preview_name = if preview_arg.trim().is_empty() {
-            current_branch.clone().unwrap_or_else(|| "preview".into())
+            git_branch.clone().unwrap_or_else(|| "preview".into())
         } else {
             preview_arg.trim().to_owned()
         };
@@ -143,7 +159,7 @@ pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliR
                 &app.id,
                 &rig_api::CreatePreviewRequest {
                     preview_name: preview_name.clone(),
-                    git_branch: current_branch,
+                    git_branch,
                     image_ref: None,
                     source_dir: None,
                     pr_number: None,
@@ -423,6 +439,20 @@ pub async fn run_stop(api: &Client, args: StopArgs, out: OutputOpts) -> CliResul
         return Ok(());
     }
     println!("Stopped {}", app.name);
+    Ok(())
+}
+
+pub async fn run_wake(api: &Client, args: WakeArgs, out: OutputOpts) -> CliResult<()> {
+    let app = ops::apps::resolve_app_or_linked(api, args.app.as_deref()).await?;
+    let resp = api.wake_app(&app.id).await?;
+    if out.is_structured() {
+        return print_structured(&resp, out.format);
+    }
+    if out.is_name() {
+        println!("{}", app.name);
+        return Ok(());
+    }
+    println!("Woke {}", app.name);
     Ok(())
 }
 

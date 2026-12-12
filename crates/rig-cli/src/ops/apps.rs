@@ -236,6 +236,7 @@ mod tests {
             current_deployment_id: None,
             host_port: None,
             domains: vec![],
+            primary_url: None,
             volumes: vec![],
             last_crash: None,
             auto_deploy: false,

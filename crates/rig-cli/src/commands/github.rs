@@ -46,7 +46,9 @@ pub async fn run(api: &Client, args: GithubArgs, out: OutputOpts) -> CliResult<(
                     println!("Poll         {}s", status.poll_interval);
                 }
                 None => {
-                    println!("No GitHub App connected. Connect one in the Rig dashboard.");
+                    println!(
+                        "No GitHub App connected. Connect one in the Rig dashboard or Rig Desktop."
+                    );
                 }
             }
         }
