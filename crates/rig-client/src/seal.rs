@@ -7,7 +7,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{
     Engine,
-    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD},
 };
 use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
@@ -65,4 +65,13 @@ pub fn seal_secret_box(server_pubkey_b64: &str, plaintext: &str) -> Result<Strin
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&ct);
     Ok(STANDARD_NO_PAD.encode(out))
+}
+
+/// Generate a cryptographically random URL-safe secret (e.g. 24 bytes -> 32 chars).
+pub fn random_url_safe_secret(num_bytes: usize) -> Result<String> {
+    let rng = SystemRandom::new();
+    let mut buf = vec![0u8; num_bytes];
+    rng.fill(&mut buf)
+        .map_err(|_| anyhow!("generating random secret bytes"))?;
+    Ok(URL_SAFE_NO_PAD.encode(buf))
 }

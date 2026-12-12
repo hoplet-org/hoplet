@@ -22,7 +22,8 @@ use reqwest::{Method, Response, StatusCode, header};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    Backup, BinaryDeployRequest, BulkSetEnvRequest, ChangePasswordRequest, CheckBlobsRequest,
+    Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, ChangePasswordRequest,
+    CheckBlobsRequest,
     CheckBlobsResponse, ComposeFileView, ComposeServiceStatus, CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest,
     CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel,
@@ -107,6 +108,7 @@ pub struct Client {
     verbose: bool,
     warn_skew: bool,
     skew_warned: Arc<AtomicBool>,
+    sealed_box_key: Arc<tokio::sync::RwLock<Option<Option<String>>>>,
 }
 
 impl Client {
@@ -142,6 +144,7 @@ impl Client {
             verbose: opts.verbose,
             warn_skew: opts.warn_skew,
             skew_warned: Arc::new(AtomicBool::new(false)),
+            sealed_box_key: Arc::new(tokio::sync::RwLock::new(None)),
         })
     }
 
@@ -663,6 +666,12 @@ impl Client {
             Duration::from_secs(300),
         )
         .await
+    }
+
+    // --------------------------------------------------------------- catalog
+
+    pub async fn list_catalog(&self) -> ClientResult<Vec<CatalogTemplate>> {
+        self.get("/api/v1/catalog").await
     }
 
     /// Streams a binary response into `dest` (or derives filename from `Content-Disposition`).
@@ -2082,6 +2091,25 @@ impl Client {
         .await
     }
 
+    pub async fn approve_and_apply_spec_plan(
+        &self,
+        project_id: &str,
+        plan_id: &str,
+        acknowledge_warnings: bool,
+    ) -> ClientResult<rig_api::SpecApplyResult> {
+        self.post(
+            &format!(
+                "/api/v1/projects/{}/spec/plans/{}/approve-and-apply",
+                segment(project_id),
+                segment(plan_id)
+            ),
+            Some(&rig_api::ApproveAndApplyRequest {
+                acknowledge_warnings,
+            }),
+        )
+        .await
+    }
+
     pub async fn reject_spec_plan(
         &self,
         project_id: &str,
@@ -2149,6 +2177,98 @@ impl Client {
         .await
     }
 
+    async fn resolve_sealed_box_public_key(
+        &self,
+        force_refresh: bool,
+    ) -> ClientResult<Option<String>> {
+        if !force_refresh {
+            let guard = self.sealed_box_key.read().await;
+            if let Some(cached) = guard.as_ref() {
+                return Ok(cached.clone());
+            }
+        }
+        match self.meta().await {
+            Ok(meta) => {
+                let mut guard = self.sealed_box_key.write().await;
+                *guard = Some(meta.sealed_box_public_key.clone());
+                Ok(meta.sealed_box_public_key)
+            }
+            Err(ClientError::NotFound(_))
+            | Err(ClientError::Api { status: 404, .. }) => {
+                // Older servers without `/api/v1/meta` cannot negotiate sealed-box keys.
+                let mut guard = self.sealed_box_key.write().await;
+                *guard = Some(None);
+                Ok(None)
+            }
+            Err(e) => {
+                // Fail closed on transient transport/TLS/auth/5xx errors rather than
+                // silently downgrading secret transport to plaintext.
+                Err(e)
+            }
+        }
+    }
+
+    /// Set or rotate a vault secret, returning `(meta, sealed)` where `sealed` is `true`
+    /// iff the value was X25519-sealed in transit using `/api/v1/meta.sealed_box_public_key`.
+    pub async fn put_project_secret_with_seal_info(
+        &self,
+        project_id: &str,
+        path: &str,
+        plaintext: &str,
+    ) -> ClientResult<(rig_api::ProjectSecretMeta, bool)> {
+        let clean_path = path.trim().trim_start_matches('/');
+        let encoded_path = clean_path
+            .split('/')
+            .map(segment)
+            .collect::<Vec<_>>()
+            .join("/");
+        let endpoint = format!(
+            "/api/v1/projects/{}/secrets/{encoded_path}",
+            segment(project_id)
+        );
+
+        let build_req = |pubkey: Option<&str>| -> ClientResult<(rig_api::PutSecretRequest, bool)> {
+            match pubkey {
+                Some(pk) => {
+                    let sealed = seal_secret_box(pk, plaintext)
+                        .map_err(|e| ClientError::message(format!("sealing secret: {e}")))?;
+                    Ok((
+                        rig_api::PutSecretRequest {
+                            value: None,
+                            sealed_box: Some(sealed),
+                        },
+                        true,
+                    ))
+                }
+                None => Ok((
+                    rig_api::PutSecretRequest {
+                        value: Some(plaintext.to_string()),
+                        sealed_box: None,
+                    },
+                    false,
+                )),
+            }
+        };
+
+        let pubkey = self.resolve_sealed_box_public_key(false).await?;
+        let (req, sealed) = build_req(pubkey.as_deref())?;
+        match self.put::<_, rig_api::ProjectSecretMeta>(&endpoint, &req).await {
+            Ok(meta) => Ok((meta, sealed)),
+            Err(ClientError::Api {
+                status: 422,
+                ref message,
+                ..
+            }) if sealed && message.contains("sealed_box") => {
+                // Server keypair may have rotated; refresh `/api/v1/meta` once and retry.
+                let refreshed = self.resolve_sealed_box_public_key(true).await?;
+                let (retry_req, retry_sealed) = build_req(refreshed.as_deref())?;
+                let meta = self.put(&endpoint, &retry_req).await?;
+                Ok((meta, retry_sealed))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Set or rotate a vault secret. Automatically seals in transit using X25519
     /// when the server advertises `sealed_box_public_key` on `/api/v1/meta`.
     pub async fn put_project_secret(
@@ -2157,34 +2277,10 @@ impl Client {
         path: &str,
         plaintext: &str,
     ) -> ClientResult<rig_api::ProjectSecretMeta> {
-        let clean_path = path.trim().trim_start_matches('/');
-        let encoded_path = clean_path
-            .split('/')
-            .map(segment)
-            .collect::<Vec<_>>()
-            .join("/");
-        let req = match self.meta().await.ok().and_then(|m| m.sealed_box_public_key) {
-            Some(pubkey) => {
-                let sealed = seal_secret_box(&pubkey, plaintext)
-                    .map_err(|e| ClientError::message(format!("sealing secret: {e}")))?;
-                rig_api::PutSecretRequest {
-                    value: None,
-                    sealed_box: Some(sealed),
-                }
-            }
-            None => rig_api::PutSecretRequest {
-                value: Some(plaintext.to_string()),
-                sealed_box: None,
-            },
-        };
-        self.put(
-            &format!(
-                "/api/v1/projects/{}/secrets/{encoded_path}",
-                segment(project_id)
-            ),
-            &req,
-        )
-        .await
+        let (meta, _) = self
+            .put_project_secret_with_seal_info(project_id, path, plaintext)
+            .await?;
+        Ok(meta)
     }
 
     pub async fn delete_project_secret(&self, project_id: &str, path: &str) -> ClientResult<()> {
@@ -2502,6 +2598,109 @@ mod tests {
         assert_eq!(detect_raster_image_type(b"GIF89a..."), Some("image/gif"));
         assert_eq!(detect_raster_image_type(b"<svg></svg>"), None);
         assert_eq!(detect_raster_image_type(b"<html></html>"), None);
+    }
+
+    #[tokio::test]
+    async fn put_project_secret_caches_meta_key_and_fails_closed_on_meta_error() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // 1. Server advertising sealed_box_public_key: /api/v1/meta is hit ONCE across 2 puts.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let meta_hits = Arc::new(AtomicUsize::new(0));
+        let meta_hits_srv = meta_hits.clone();
+        let pubkey_b64 = BASE64.encode([7u8; 32]);
+        let pk_clone = pubkey_b64.clone();
+
+        let srv = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                if first_line.starts_with("GET /api/v1/meta") {
+                    meta_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let body = serde_json::json!({
+                        "server_version": "0.1.0",
+                        "api_version": 1,
+                        "mode": "full",
+                        "access": "local",
+                        "capabilities": ["sealed_box"],
+                        "sealed_box_public_key": pk_clone,
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                } else if first_line.starts_with("PUT /api/v1/projects/p1/secrets/") {
+                    assert!(req.contains("\"sealed_box\""), "expected sealed payload: {req}");
+                    assert!(!req.contains("\"value\""), "plaintext value must not be sent: {req}");
+                    let body = serde_json::json!({
+                        "path": "prod/stripe_key",
+                        "version": 1,
+                        "updated_at": "2026-12-12T00:00:00Z",
+                        "referenced_by": [],
+                        "needs_restart": false,
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                }
+            }
+        });
+
+        let client = Client::build(ClientOptions::new(format!("http://{addr}"))).unwrap();
+        let (m1, s1) = client
+            .put_project_secret_with_seal_info("p1", "prod/stripe_key", "synthetic-secret-1")
+            .await
+            .unwrap();
+        let (m2, s2) = client
+            .put_project_secret_with_seal_info("p1", "prod/stripe_key", "synthetic-secret-2")
+            .await
+            .unwrap();
+        assert!(s1 && s2);
+        assert_eq!(m1.path, "prod/stripe_key");
+        assert_eq!(m2.path, "prod/stripe_key");
+        assert_eq!(meta_hits.load(Ordering::SeqCst), 1);
+        srv.await.unwrap();
+
+        // 2. Transient 500 on /api/v1/meta must fail closed without sending plaintext PUT.
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let put_hits = Arc::new(AtomicUsize::new(0));
+        let put_hits_srv = put_hits.clone();
+        let srv2 = tokio::spawn(async move {
+            let (mut sock, _) = listener2.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.starts_with("PUT ") {
+                put_hits_srv.fetch_add(1, Ordering::SeqCst);
+            }
+            let body = r#"{"error":{"code":"internal","message":"transient"}}"#;
+            let resp = format!(
+                "HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client2 = Client::build(ClientOptions::new(format!("http://{addr2}"))).unwrap();
+        let res = client2
+            .put_project_secret_with_seal_info("p1", "prod/stripe_key", "synthetic-secret-3")
+            .await;
+        assert!(res.is_err(), "transient /api/v1/meta failure must fail closed");
+        assert_eq!(put_hits.load(Ordering::SeqCst), 0);
+        srv2.await.unwrap();
     }
 
     #[test]
