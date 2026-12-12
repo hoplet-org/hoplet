@@ -293,6 +293,12 @@ macro_rules! app_select {
         d.host_port,
         (SELECT group_concat(h.host, char(10)) FROM
            (SELECT host FROM domains WHERE app_id = a.id ORDER BY host) h) AS domains,
+        (SELECT
+           (CASE WHEN tls_mode = 'off' THEN 'http://' ELSE 'https://' END) ||
+           host ||
+           (CASE WHEN port IS NOT NULL THEN ':' || port ELSE '' END) ||
+           (CASE WHEN path IS NOT NULL AND path != '' AND path != '/' THEN path ELSE '' END)
+         FROM domains WHERE app_id = a.id ORDER BY host, port, path LIMIT 1) AS primary_url,
         (SELECT group_concat(v.mount_path, char(10)) FROM
            (SELECT mount_path FROM app_volumes WHERE app_id = a.id ORDER BY mount_path) v) AS volumes
    FROM apps a
@@ -349,6 +355,7 @@ fn app_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<App> {
             .get::<Option<String>, _>("domains")
             .map(|d| d.lines().map(str::to_owned).collect())
             .unwrap_or_default(),
+        primary_url: r.try_get("primary_url").ok().flatten(),
         volumes: r
             .get::<Option<String>, _>("volumes")
             .map(|v| v.lines().map(str::to_owned).collect())
@@ -625,6 +632,11 @@ async fn create_app(
     Json(req): Json<CreateAppRequest>,
 ) -> ApiResult<(StatusCode, Json<App>)> {
     let name = validate_name("app name", &req.name, 64)?;
+    if req.auto_deploy == Some(true) && req.source_kind != SourceKind::Git {
+        return Err(ApiError::validation(
+            "deploy on push needs an app built from a Git repository",
+        ));
+    }
     let source = validate_source_with(
         req.source_kind,
         req.image.as_deref(),
@@ -774,7 +786,16 @@ async fn create_app(
         None => None,
     };
     let memory_high_mb = req.memory_high_mb.filter(|&v| v > 0).map(i64::from);
-    let sleep_after_secs = req.sleep_after_secs.map(|v| v as i64);
+    if build_type == rig_api::BuildType::Compose && req.sleep_after_secs.is_some_and(|v| v > 0) {
+        return Err(ApiError::validation(
+            "idle sleep is not supported for Docker Compose stacks",
+        ));
+    }
+    let sleep_after_secs = if build_type == rig_api::BuildType::Compose {
+        None
+    } else {
+        req.sleep_after_secs.map(|v| v as i64)
+    };
     let static_config_json = resolved_static_site
         .as_ref()
         .and_then(|s| serde_json::to_string(s).ok());
@@ -805,8 +826,8 @@ async fn create_app(
                            git_branch, dockerfile_path, compose_path, compose_service, port, memory_mb, memory_high_mb, cpu_millis, health_path,
                            health_grace_secs, webhook_secret, framework, service_kind, build_cmd, start_cmd,
                            release_cmd, from_service, sleep_after_secs, static_config_json, build_env_json,
-                           runtime_opts_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           runtime_opts_json, auto_deploy, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&auth.org_id)
@@ -839,6 +860,7 @@ async fn create_app(
     .bind(&static_config_json)
     .bind(&build_env_json)
     .bind(&runtime_opts_json)
+    .bind(req.auto_deploy.unwrap_or(false))
     .bind(&at)
     .bind(&at)
     .execute(&mut *tx)
@@ -875,7 +897,7 @@ async fn create_app(
     let _ = crate::spec_service::record_mutation(
         &state,
         &req.project_id,
-        "api",
+        auth.spec_origin(),
         Some(&auth.user_id),
         &format!("+service {name}"),
     )
@@ -972,10 +994,6 @@ async fn update_app(
         Some(v) => Some(validate_memory(v)?),
         None => app.memory_high_mb,
     };
-    let sleep_after_secs = match req.sleep_after_secs {
-        Some(v) => Some(v as i64),
-        None => app.sleep_after_secs.map(|v| v as i64),
-    };
     let build_type = if app.source_kind == SourceKind::Image {
         rig_api::BuildType::Auto
     } else if let Some(bt) = req.build_type {
@@ -984,6 +1002,19 @@ async fn update_app(
         rig_api::BuildType::Spa
     } else {
         app.build_type
+    };
+    if build_type == rig_api::BuildType::Compose && req.sleep_after_secs.is_some_and(|v| v > 0) {
+        return Err(ApiError::validation(
+            "idle sleep is not supported for Docker Compose stacks",
+        ));
+    }
+    let sleep_after_secs = if build_type == rig_api::BuildType::Compose {
+        None
+    } else {
+        match req.sleep_after_secs {
+            Some(v) => Some(v as i64),
+            None => app.sleep_after_secs.map(|v| v as i64),
+        }
     };
     let compose_path = req
         .compose_path
@@ -1133,13 +1164,18 @@ async fn update_app(
     .await?;
 
     if let Some(paths) = next_volumes {
-        let existing: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, mount_path FROM app_volumes WHERE app_id = ? AND kind = 'volume'",
+        let existing: Vec<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT id, mount_path, kind, owned FROM app_volumes WHERE app_id = ?",
         )
         .bind(&id)
         .fetch_all(&mut *tx)
         .await?;
-        for (vol_id, mount_path) in &existing {
+        for (vol_id, mount_path, kind, owned) in &existing {
+            // Preserve external / adopted mounts (`owned == 0` or `kind == "bind"`) —
+            // never silently drop or overwrite external ownership via the managed-paths array.
+            if *owned == 0 || kind == "bind" {
+                continue;
+            }
             if !paths.iter().any(|p| p == mount_path) {
                 sqlx::query("DELETE FROM app_volumes WHERE id = ?")
                     .bind(vol_id)
@@ -1148,7 +1184,7 @@ async fn update_app(
             }
         }
         for path in &paths {
-            if !existing.iter().any(|(_, mp)| mp == path) {
+            if !existing.iter().any(|(_, mp, _, _)| mp == path) {
                 let volume_id = new_id();
                 sqlx::query(
                     "INSERT INTO app_volumes (id, app_id, name, mount_path, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -1168,7 +1204,7 @@ async fn update_app(
     let _ = crate::spec_service::record_mutation(
         &state,
         &app.project_id,
-        "api",
+        auth.spec_origin(),
         Some(&auth.user_id),
         &format!("update {name}"),
     )
@@ -1215,6 +1251,14 @@ async fn delete_app(
         .bind(&auth.org_id)
         .execute(&state.db)
         .await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &app.project_id,
+        auth.spec_origin(),
+        Some(&auth.user_id),
+        &format!("-service {}", app.name),
+    )
+    .await;
     sync_proxy(&state, "deleting an app").await;
     auth.audit(&state, "app.delete", Some(&id), Some(&app.name))
         .await?;
@@ -1356,6 +1400,7 @@ pub(crate) async fn start_deployment_with_logs<R: MinRole>(
             image_ref,
             image_id,
             source_dir,
+            commit_sha: None,
             commit_msg,
         },
         initial_logs,
@@ -1525,7 +1570,7 @@ async fn activate_existing_static_release<R: MinRole>(
     }
     sqlx::query(
         "UPDATE apps SET status = 'running', current_deployment_id = ?, static_root = ?,
-                     sleeping = 0, updated_at = ? WHERE id = ?",
+                     sleeping = 0, secrets_restart_needed = 0, updated_at = ? WHERE id = ?",
     )
     .bind(&dep_id)
     .bind(&current_str)
@@ -1883,7 +1928,7 @@ async fn stop_app(
     .bind(&id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE apps SET status = 'stopped', current_deployment_id = NULL, updated_at = ? WHERE id = ?")
+    sqlx::query("UPDATE apps SET status = 'stopped', sleeping = 0, current_deployment_id = NULL, updated_at = ? WHERE id = ?")
         .bind(now())
         .bind(&id)
         .execute(&mut *tx)
@@ -2360,6 +2405,51 @@ async fn list_env(
 
 const MAX_BULK_ENV: usize = 256;
 
+async fn finalize_env_mutation(
+    state: &AppState,
+    auth: &Auth<Developer>,
+    app_id: &str,
+    action_title: String,
+    detail: String,
+) {
+    let _ = sqlx::query(
+        "UPDATE apps SET secrets_restart_needed = 1
+          WHERE id = ? AND org_id = ? AND status = 'running'",
+    )
+    .bind(app_id)
+    .bind(&auth.org_id)
+    .execute(&state.db)
+    .await;
+
+    if let Ok(Some(project_id)) = sqlx::query_scalar::<_, String>(
+        "SELECT project_id FROM apps WHERE id = ? AND org_id = ?",
+    )
+    .bind(app_id)
+    .bind(&auth.org_id)
+    .fetch_optional(&state.db)
+    .await
+    {
+        let _ = crate::spec_service::record_mutation(
+            state,
+            &project_id,
+            "api",
+            Some(&auth.user_id),
+            &detail,
+        )
+        .await;
+    }
+
+    state.events.publish(
+        &auth.org_id,
+        "env.updated",
+        action_title,
+        Some(detail),
+        Some(app_id.to_string()),
+        None,
+        None,
+    );
+}
+
 async fn apply_bulk_env(
     state: &AppState,
     auth: &Auth<Developer>,
@@ -2431,6 +2521,14 @@ async fn apply_bulk_env(
     let detail = format!("{} variable(s)", saved.len());
     auth.audit(state, "env.set_bulk", Some(id), Some(&detail))
         .await?;
+    finalize_env_mutation(
+        state,
+        auth,
+        id,
+        format!("Updated {} environment variable(s)", saved.len()),
+        detail,
+    )
+    .await;
     Ok(saved)
 }
 
@@ -2475,6 +2573,14 @@ async fn set_env(
     // The key is recorded, never the value.
     auth.audit(&state, "env.set", Some(&id), Some(&req.key))
         .await?;
+    finalize_env_mutation(
+        &state,
+        &auth,
+        &id,
+        format!("Updated env {}", req.key),
+        req.key.clone(),
+    )
+    .await;
     Ok(Json(EnvVar {
         value: (!req.is_secret).then_some(req.value),
         key: req.key,
@@ -2517,18 +2623,30 @@ async fn delete_env(
     }
     auth.audit(&state, "env.delete", Some(&id), Some(&key))
         .await?;
+    finalize_env_mutation(
+        &state,
+        &auth,
+        &id,
+        format!("Deleted env {key}"),
+        key,
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Read one secret's value. Every reveal is written to the audit log.
+/// Read one app variable's value. Every reveal is written to the audit log.
+///
+/// App-level env reveal requires `Developer` + interactive session or paired device token
+/// (blocking headless `kind = 'api'` tokens), while shared project vault reveals require `Admin` + interactive.
 #[utoipa::path(post, path = "/api/v1/apps/{id}/env/{key}/reveal", tag = "env",
     params(("id" = String, Path), ("key" = String, Path)),
-    responses((status = 200, body = RevealedEnvVar), (status = 404, body = ErrorBody)))]
+    responses((status = 200, body = RevealedEnvVar), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
 async fn reveal_env(
     State(state): State<AppState>,
     auth: Auth<Developer>,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult<Json<RevealedEnvVar>> {
+    auth.require_interactive("reveal app environment secrets from the dashboard, Rig Desktop, or a paired CLI")?;
     let enc: Option<String> = sqlx::query_scalar(
         "SELECT value_enc FROM env_vars WHERE app_id = ? AND org_id = ? AND key = ?",
     )
@@ -2589,6 +2707,7 @@ async fn list_domains(
                     .flatten()
                     .and_then(|p| u16::try_from(p).ok()),
                 service_name: r.try_get("service_name").ok().flatten(),
+                proxy_warning: None,
                 created_at: r.get("created_at"),
             })
         })
@@ -2629,14 +2748,27 @@ async fn add_domain(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        Some(_) if app.build_type != rig_api::BuildType::Compose => {
+            return Err(ApiError::validation(
+                "service_name is only valid for Docker Compose apps",
+            ));
+        }
         Some(svc) => {
             crate::compose::validate_compose_service(svc).map_err(ApiError::validation)?;
+            if let Some(known) = crate::compose::known_services(&state, &id).await
+                && !known.iter().any(|k| k == svc)
+            {
+                return Err(ApiError::validation(format!(
+                    "compose service `{svc}` was not found in this stack (available: {})",
+                    known.join(", ")
+                )));
+            }
             Some(svc.to_string())
         }
         None if app.build_type == rig_api::BuildType::Compose => app.compose_service.clone(),
         None => None,
     };
-    let domain = Domain {
+    let mut domain = Domain {
         id: new_id(),
         host: validate_host(&req.host)?,
         tls_mode: req.tls_mode,
@@ -2647,6 +2779,7 @@ async fn add_domain(
         internal_path,
         container_port,
         service_name,
+        proxy_warning: None,
         created_at: now(),
     };
     check_domain(&state, &domain).await?;
@@ -2686,24 +2819,116 @@ async fn add_domain(
         }
         Err(e) => return Err(e),
     }
-    sync_proxy(&state, "adding a domain").await;
+    if let Err(e) = proxy::sync(&state).await {
+        if let Some(rej) = e.downcast_ref::<proxy::ProxyRejected>()
+            && (400..500).contains(&rej.status)
+        {
+            let _ = sqlx::query("DELETE FROM domains WHERE id = ?")
+                .bind(&domain.id)
+                .execute(&state.db)
+                .await;
+            let _ = proxy::sync(&state).await;
+            return Err(ApiError::validation(format!(
+                "Caddy rejected this domain configuration: {}",
+                rej.message
+            )));
+        }
+        tracing::warn!(error = %format!("{e:#}"), "proxy not updated after adding a domain");
+        domain.proxy_warning = Some(format!(
+            "Domain saved, but Caddy could not be updated: {e:#}"
+        ));
+    } else if app.build_type == rig_api::BuildType::Compose && app.status == AppStatus::Running {
+        let target_port = domain.container_port.unwrap_or(app.port);
+        let is_non_primary_target = domain
+            .service_name
+            .as_deref()
+            .is_some_and(|svc| app.compose_service.as_deref() != Some(svc))
+            || target_port != app.port;
+        if is_non_primary_target {
+            let cid = if let Some(svc) = domain.service_name.as_deref() {
+                crate::compose::resolve_service_container(&state, &id, svc)
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+            let has_loopback = match cid.as_deref() {
+                Some(cid) => state
+                    .runtime
+                    .published_port_once(cid, target_port)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some(),
+                None => false,
+            };
+            if !has_loopback {
+                domain.proxy_warning = Some(
+                    "Redeploy stack to bind a loopback port for this service route (required on rootless Podman)."
+                        .to_string(),
+                );
+            }
+        }
+    }
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &app.project_id,
+        "api",
+        Some(&auth.user_id),
+        &format!("+domain {}", domain.host),
+    )
+    .await;
     auth.audit(&state, "domain.add", Some(&id), Some(&domain.host))
         .await?;
     Ok((StatusCode::CREATED, Json(domain)))
 }
 
 /// Rules a domain must meet beyond a valid host name.
-async fn check_domain(state: &AppState, d: &Domain) -> ApiResult<()> {
+pub(crate) async fn check_domain(state: &AppState, d: &Domain) -> ApiResult<()> {
     let bad = |m: &str| Err(ApiError::Validation(m.to_owned()));
+    let dash = proxy::dashboard_domain(&state.db).await?;
     if d.port.is_none()
-        && proxy::dashboard_domain(&state.db)
-            .await?
-            .is_some_and(|dash| dash.host == d.host)
+        && dash
+            .as_ref()
+            .is_some_and(|dash| dash.host.eq_ignore_ascii_case(&d.host))
     {
         return bad("this name serves the Rig dashboard; pick another");
     }
+    if d.tls_mode == TlsMode::Auto && d.host.parse::<std::net::IpAddr>().is_ok() {
+        return bad(
+            "Automatic HTTPS requires a domain name, not an IP address; choose Private CA or Off for an IP",
+        );
+    }
     if d.tls_mode == TlsMode::Tailscale && !d.host.ends_with(".ts.net") {
         return bad("Tailscale certificates only cover this machine's .ts.net name");
+    }
+    // Conflicting non-`off` TLS automation policies on the same hostname collide in Caddy.
+    // Mixed `auto` + `off` on different paths/ports is allowed because `off` adds no TLS policy.
+    if d.tls_mode != TlsMode::Off {
+        if let Some(dash) = dash.as_ref()
+            && dash.host.eq_ignore_ascii_case(&d.host)
+            && dash.tls_mode != TlsMode::Off
+            && dash.tls_mode != d.tls_mode
+        {
+            return bad(&format!(
+                "{} already uses TLS mode `{}` on the dashboard; all HTTPS routes on the same hostname must share one TLS mode",
+                d.host,
+                dash.tls_mode.as_str()
+            ));
+        }
+        let existing_tls: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT tls_mode FROM domains WHERE lower(host) = lower(?) AND tls_mode != 'off'",
+        )
+        .bind(&d.host)
+        .fetch_all(&state.db)
+        .await?;
+        if let Some(conflict) = existing_tls.iter().find(|m| m.as_str() != d.tls_mode.as_str()) {
+            return bad(&format!(
+                "{} already uses TLS mode `{conflict}`; all HTTPS routes on the same hostname must share one TLS mode",
+                d.host
+            ));
+        }
     }
     let Some(port) = d.port else {
         return Ok(());
@@ -2714,6 +2939,12 @@ async fn check_domain(state: &AppState, d: &Domain) -> ApiResult<()> {
     let (http, https) = state.proxy.ports();
     if port == http || port == https {
         return bad("That port is the proxy's own; leave the port empty to use it");
+    }
+    if port == state.config.listen_port {
+        return bad("That port is used by the Rig server; pick another");
+    }
+    if state.proxy.admin_port() == Some(port) {
+        return bad("That port is used by Caddy's admin endpoint; pick another");
     }
     if d.tls_mode == TlsMode::Auto {
         return bad("Public certificates need the standard HTTPS port; leave the port empty");
@@ -2738,6 +2969,12 @@ async fn delete_domain(
     auth: Auth<Developer>,
     Path((id, domain_id)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
+    let project_id: Option<String> =
+        sqlx::query_scalar("SELECT project_id FROM apps WHERE id = ? AND org_id = ?")
+            .bind(&id)
+            .bind(&auth.org_id)
+            .fetch_optional(&state.db)
+            .await?;
     let host: Option<String> = sqlx::query_scalar(
         "DELETE FROM domains WHERE id = ? AND app_id = ? AND org_id = ? RETURNING host",
     )
@@ -2748,6 +2985,16 @@ async fn delete_domain(
     .await?;
     let host = host.ok_or(ApiError::NotFound("domain"))?;
     sync_proxy(&state, "removing a domain").await;
+    if let Some(pid) = project_id {
+        let _ = crate::spec_service::record_mutation(
+            &state,
+            &pid,
+            "api",
+            Some(&auth.user_id),
+            &format!("-domain {host}"),
+        )
+        .await;
+    }
     auth.audit(&state, "domain.remove", Some(&id), Some(&host))
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -2851,6 +3098,53 @@ mod tests {
             assert!(v(bad).is_err(), "{bad:?}");
         }
         assert!(v(&["/d"; MAX_VOLUMES + 1]).is_err());
+    }
+
+    #[tokio::test]
+    async fn app_creation_persists_auto_deploy_only_for_git_sources() {
+        use crate::state::test_support::{TOKEN, serve, test_state};
+        use serde_json::json;
+
+        let (_dir, state, _) = test_state().await;
+        let (url, server) = serve(crate::routes::app(state.clone())).await;
+        let http = reqwest::Client::new();
+        let request = |body| {
+            http.post(format!("{url}/api/v1/apps"))
+                .bearer_auth(TOKEN)
+                .json(&body)
+        };
+
+        let git = request(json!({
+            "project_id": "project", "name": "Git", "source_kind": "git", "port": 80,
+            "git_url": "https://github.com/acme/site.git", "auto_deploy": true
+        }))
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(git.status(), StatusCode::CREATED);
+        assert!(git.json::<App>().await.unwrap().auto_deploy);
+
+        let image = json!({
+            "project_id": "project", "name": "Image", "source_kind": "image", "port": 80,
+            "image": "nginx:alpine", "auto_deploy": true
+        });
+        assert_eq!(
+            request(image.clone()).send().await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM apps WHERE name = 'Image'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap(),
+            0
+        );
+        let mut image = image;
+        image["auto_deploy"] = json!(false);
+        let image = request(image).send().await.unwrap();
+        assert_eq!(image.status(), StatusCode::CREATED);
+        assert!(!image.json::<App>().await.unwrap().auto_deploy);
+        server.abort();
     }
 
     #[test]
@@ -4136,6 +4430,21 @@ mod tests {
             .unwrap();
         assert_eq!(bad_compose.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
+        // The rejected patch left the app in SPA mode. Restore Compose before
+        // exercising service-specific routes.
+        let restored = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_type": "compose",
+                "compose_path": "deploy/compose.prod.yml",
+                "compose_service": "web"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(restored.status(), StatusCode::OK);
+
         // Multi-service Compose domain routing: same host with different paths, container ports & strip_path.
         let root_dom_res = http
             .post(format!("{base}/api/v1/apps/{}/domains", compose_app.id))
@@ -4205,6 +4514,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(svc_res.status(), StatusCode::OK);
+
+        // Restore the SPA fixture for the remaining lifecycle checks.
+        let spa_patch = http
+            .patch(format!("{base}/api/v1/apps/{}", compose_app.id))
+            .bearer_auth(api_token)
+            .json(&serde_json::json!({
+                "build_type": "spa",
+                "compose_service": "",
+                "build_cmd": "pnpm build",
+                "static_site": { "output": "build", "spa": true }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(spa_patch.status(), StatusCode::OK);
+        let spa_app: App = spa_patch.json().await.unwrap();
+        assert_eq!(spa_app.build_type, rig_api::BuildType::Spa);
+        assert_eq!(spa_app.service_kind, rig_api::ServiceKind::Static);
+        assert_eq!(spa_app.compose_service, None);
+        assert_eq!(spa_app.build_cmd.as_deref(), Some("pnpm build"));
+        assert_eq!(
+            spa_app.static_site.as_ref().map(|s| (s.output.as_str(), s.spa)),
+            Some(("build", true))
+        );
 
         // M04 P0-3: Renaming an app to an existing name in the same project (case-insensitive) returns 409.
         let dup_rename = http
@@ -4428,5 +4761,365 @@ mod tests {
         );
 
         server_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn m08_domains_validation_local_access_spec_and_stop_resets_sleep() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        struct ControllableProxy {
+            reject_400: Arc<AtomicBool>,
+        }
+        #[async_trait::async_trait]
+        impl crate::proxy::Proxy for ControllableProxy {
+            async fn ready(&self) -> bool {
+                true
+            }
+            async fn apply(
+                &self,
+                _: &[crate::proxy::Route],
+                _: Option<&rig_api::DashboardDomain>,
+                _: &[String],
+            ) -> anyhow::Result<()> {
+                if self.reject_400.load(Ordering::Relaxed) {
+                    return Err(crate::proxy::ProxyRejected {
+                        status: 400,
+                        message: "rejected by mock caddy".into(),
+                    }
+                    .into());
+                }
+                Ok(())
+            }
+            fn ports(&self) -> (u16, u16) {
+                (80, 443)
+            }
+            fn admin_port(&self) -> Option<u16> {
+                Some(2019)
+            }
+        }
+
+        struct NoopRuntime;
+        #[async_trait::async_trait]
+        impl crate::runtime::Runtime for NoopRuntime {
+            async fn info(&self) -> anyhow::Result<crate::runtime::EngineInfo> {
+                Ok(crate::runtime::EngineInfo {
+                    name: "docker".into(),
+                    version: "27.0".into(),
+                })
+            }
+            async fn pull(&self, _: &str, _: &crate::runtime::LogSink) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build(
+                &self,
+                _: crate::runtime::BuildSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build_plan(
+                &self,
+                _: crate::runtime::PlanSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn run(
+                &self,
+                _: &crate::runtime::ContainerSpec,
+            ) -> anyhow::Result<crate::runtime::Started> {
+                anyhow::bail!("unused")
+            }
+            async fn state(&self, _: &str) -> anyhow::Result<crate::runtime::ContainerState> {
+                Ok(crate::runtime::ContainerState::Running)
+            }
+            async fn health(&self, _: &str) -> anyhow::Result<Option<crate::runtime::Health>> {
+                Ok(None)
+            }
+            async fn start(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn stop(&self, _: &str, _: u32) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn logs_with(
+                &self,
+                _: &str,
+                _: crate::runtime::LogOptions,
+            ) -> crate::runtime::LogStream {
+                Box::pin(futures_util::stream::empty())
+            }
+            async fn list_by_label(&self, _: &str, _: &str) -> anyhow::Result<Vec<String>> {
+                Ok(vec![])
+            }
+            async fn remove_volume(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove_network(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn shell(
+                &self,
+                _: &str,
+                _: u16,
+                _: u16,
+            ) -> anyhow::Result<crate::runtime::Shell> {
+                anyhow::bail!("unused")
+            }
+            async fn image_id(&self, _: &str) -> anyhow::Result<Option<String>> {
+                Ok(None)
+            }
+            async fn usage(&self, _: &str) -> anyhow::Result<Option<crate::runtime::Usage>> {
+                Ok(None)
+            }
+            async fn resize_shell(&self, _: &str, _: u16, _: u16) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn exec(
+                &self,
+                _: &str,
+                _: Vec<String>,
+                _: Vec<String>,
+                _: Option<crate::runtime::ByteReader>,
+                _: crate::runtime::ByteWriter,
+            ) -> anyhow::Result<crate::runtime::ExecOutcome> {
+                anyhow::bail!("unused")
+            }
+        }
+
+        let (_dir, mut state, _proxy) = crate::state::test_support::test_state().await;
+        let reject_flag = Arc::new(AtomicBool::new(false));
+        state.runtime = Arc::new(NoopRuntime);
+        state.proxy = Arc::new(ControllableProxy {
+            reject_400: reject_flag.clone(),
+        });
+        let db = state.db.clone();
+        let (base, server_task) = crate::state::test_support::serve(crate::routes::app(state)).await;
+        let http = reqwest::Client::new();
+        let tok = crate::state::test_support::TOKEN;
+
+        // Create a standard app and a compose app.
+        let std_app: App = http
+            .post(format!("{base}/api/v1/apps"))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "project_id": "project",
+                "name": "web",
+                "source_kind": "image",
+                "image": "nginx:alpine",
+                "port": 80
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let comp_res = http
+            .post(format!("{base}/api/v1/apps"))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "project_id": "project",
+                "name": "stack",
+                "source_kind": "git",
+                "build_type": "compose",
+                "git_url": "https://github.com/acme/stack.git",
+                "port": 8080,
+                "sleep_after_secs": 300
+            }))
+            .send()
+            .await
+            .unwrap();
+        // P1-9: Compose apps reject sleep_after_secs > 0.
+        assert_eq!(comp_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // P1-1: access = "local" (Loopback only) succeeds via migration 0021.
+        let local_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "host": "local-only.example.test",
+                "tls_mode": "off",
+                "access": "local",
+                "port": 8080,
+                "path": "/api"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(local_dom_res.status(), StatusCode::CREATED);
+        let local_dom: Domain = local_dom_res.json().await.unwrap();
+        assert_eq!(local_dom.access, rig_api::Access::Local);
+
+        // P1-12: App primary_url preserves http scheme, custom port, and path.
+        let fetched_app: App = http
+            .get(format!("{base}/api/v1/apps/{}", std_app.id))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            fetched_app.primary_url.as_deref(),
+            Some("http://local-only.example.test:8080/api")
+        );
+
+        // P1-7: Reject IPv4 + tls_mode=auto, listen_port (7460), Caddy admin port (2019), and service_name on non-Compose.
+        for bad_body in [
+            serde_json::json!({ "host": "192.168.1.50", "tls_mode": "auto", "access": "public" }),
+            serde_json::json!({ "host": "p1.example.test", "tls_mode": "off", "access": "public", "port": 7460 }),
+            serde_json::json!({ "host": "p2.example.test", "tls_mode": "off", "access": "public", "port": 2019 }),
+            serde_json::json!({ "host": "svc.example.test", "tls_mode": "off", "access": "public", "service_name": "api" }),
+        ] {
+            let res = http
+                .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+                .bearer_auth(tok)
+                .json(&bad_body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "body={bad_body}");
+        }
+
+        // P1-8: Mixed auto + off on same host (different path) is allowed, while conflicting non-off (auto vs internal) is rejected.
+        let rev_before: i64 = sqlx::query_scalar("SELECT spec_revision FROM projects WHERE id = 'project'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let auto_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "host": "mixed.example.test",
+                "tls_mode": "auto",
+                "access": "public",
+                "path": "/"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(auto_dom_res.status(), StatusCode::CREATED);
+        let auto_dom: Domain = auto_dom_res.json().await.unwrap();
+        // Domain mutation recorded a new spec revision!
+        let rev_after_add: i64 =
+            sqlx::query_scalar("SELECT spec_revision FROM projects WHERE id = 'project'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert!(rev_after_add > rev_before);
+
+        let off_dom_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "host": "mixed.example.test",
+                "tls_mode": "off",
+                "access": "public",
+                "path": "/plain"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(off_dom_res.status(), StatusCode::CREATED);
+
+        let internal_conflict = http
+            .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "host": "mixed.example.test",
+                "tls_mode": "internal",
+                "access": "public",
+                "path": "/internal"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(internal_conflict.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // P0-3: Caddy 400 config rejection rolls back the inserted domain and returns 422.
+        reject_flag.store(true, Ordering::Relaxed);
+        let rejected_res = http
+            .post(format!("{base}/api/v1/apps/{}/domains", std_app.id))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "host": "rollback.example.test",
+                "tls_mode": "auto",
+                "access": "public"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let count_rolled_back: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM domains WHERE host = 'rollback.example.test'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(count_rolled_back, 0);
+        reject_flag.store(false, Ordering::Relaxed);
+
+        // P0-4: rig.toml plan rejects dashboard_domain hijack.
+        crate::proxy::store_dashboard_domain(&db, Some("dash.example.test"), rig_api::TlsMode::Auto)
+            .await
+            .unwrap();
+        let hijack_plan_res = http
+            .post(format!("{base}/api/v1/projects/project/spec/plan"))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "toml": "version = 2\n[project]\nname = \"Demo\"\n[services.web]\nimage = \"nginx:alpine\"\nport = 80\ndomains = [\"dash.example.test\"]\n"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hijack_plan_res.status(), StatusCode::OK);
+        let hijack_plan: rig_api::SpecPlan = hijack_plan_res.json().await.unwrap();
+        assert!(
+            hijack_plan.errors.iter().any(|e| e.contains("dash.example.test")),
+            "expected dashboard_domain hijack error, got {:?}",
+            hijack_plan.errors
+        );
+
+        // Removing root domain records a spec revision.
+        let del_res = http
+            .delete(format!("{base}/api/v1/apps/{}/domains/{}", std_app.id, auto_dom.id))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::NO_CONTENT);
+        let rev_after_del: i64 =
+            sqlx::query_scalar("SELECT spec_revision FROM projects WHERE id = 'project'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert!(rev_after_del > rev_after_add);
+
+        // P1-6: stop_app clears sleeping = 0.
+        sqlx::query("UPDATE apps SET status = 'running', sleeping = 1 WHERE id = ?")
+            .bind(&std_app.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let stopped_app: App = http
+            .post(format!("{base}/api/v1/apps/{}/stop", std_app.id))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(stopped_app.status, AppStatus::Stopped);
+        assert!(!stopped_app.sleeping);
+
+        server_task.abort();
     }
 }

@@ -360,10 +360,14 @@ pub async fn store(db: &sqlx::SqlitePool, access: Access) -> anyhow::Result<()> 
 
 /// Turns away dashboard and API requests from outside the allowed networks.
 /// Deploy webhooks stay reachable: they come from Git hosts and carry their
-/// own signature.
+/// own signature. Internal `/__rig/wake/` callbacks from host Caddy also pass
+/// when both the direct peer is loopback and the per-boot wake secret matches.
 pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let mode = state.access.get();
-    if mode != Access::Public && !req.uri().path().starts_with("/api/v1/hooks/") {
+    let path = req.uri().path();
+    let is_authorized_wake = path.starts_with("/__rig/wake/")
+        && crate::activator::is_authorized_wake_request(&state, &req);
+    if mode != Access::Public && !path.starts_with("/api/v1/hooks/") && !is_authorized_wake {
         let peer = req
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()

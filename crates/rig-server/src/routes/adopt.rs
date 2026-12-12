@@ -236,11 +236,14 @@ mod tests {
         }
     }
 
-    struct RecordingProxy(Arc<Mutex<Vec<String>>>);
+    struct RecordingProxy {
+        hosts: Arc<Mutex<Vec<String>>>,
+        fail: Arc<Mutex<bool>>,
+    }
     #[async_trait::async_trait]
     impl Proxy for RecordingProxy {
         async fn ready(&self) -> bool {
-            true
+            !*self.fail.lock().unwrap()
         }
         async fn apply(
             &self,
@@ -248,7 +251,10 @@ mod tests {
             _: Option<&rig_api::DashboardDomain>,
             _: &[String],
         ) -> anyhow::Result<()> {
-            let mut hosts = self.0.lock().unwrap();
+            if *self.fail.lock().unwrap() {
+                anyhow::bail!("simulated caddy unreachable");
+            }
+            let mut hosts = self.hosts.lock().unwrap();
             *hosts = routes.iter().map(|r| r.host.clone()).collect();
             Ok(())
         }
@@ -275,6 +281,7 @@ mod tests {
             .unwrap();
         let vault = crate::crypto::Vault::open(dir.path()).unwrap();
         let proxy_hosts = Arc::new(Mutex::new(Vec::new()));
+        let proxy_fail = Arc::new(Mutex::new(false));
         let state = AppState {
             db: db.clone(),
             vault: vault.clone(),
@@ -291,7 +298,10 @@ mod tests {
                 listen_port: 7460,
             }),
             runtime: Arc::new(MockRuntime(mock_state)),
-            proxy: Arc::new(RecordingProxy(Arc::clone(&proxy_hosts))),
+            proxy: Arc::new(RecordingProxy {
+                hosts: Arc::clone(&proxy_hosts),
+                fail: Arc::clone(&proxy_fail),
+            }),
             deploys: Arc::new(crate::deploy::Deployer::new().unwrap()),
             access: crate::access::DashboardAccess::default(),
             caches: Arc::new(RuntimeCaches::default()),
@@ -605,10 +615,12 @@ mod tests {
                 project_id: Some(proj_id.clone()),
                 app_name: None,
                 port: None,
+                memory_mb: None,
                 health_path: None,
                 domains: None,
                 secret_keys: None,
                 plain_keys: None,
+                stop_old: true,
             })
             .send()
             .await
@@ -616,9 +628,64 @@ mod tests {
         assert_eq!(res.status(), 200);
         let preview: AdoptPreview = res.json().await.unwrap();
         assert!(preview.rig_toml.contains("billing.acme.test"));
+        assert!(preview.rig_toml.contains("APP_ENV = \"production\""));
+        assert!(preview.rig_toml.contains("STRIPE_SECRET_KEY = \"vault:STRIPE_SECRET_KEY\""));
         assert!(preview.quadlet_container.contains("[Container]"));
         assert!(preview.quadlet_network.contains("[Network]"));
+        assert!(preview.quadlet_files.iter().any(|f| f.filename == "rig-prod.network"));
+        assert!(preview.quadlet_container.contains("Network=rig-prod.network"));
         assert_eq!(preview.cutover_strategy, "stop-start-with-rollback");
+
+        // 2b. Preview with stop_old=false on writable mounts emits specific warning,
+        // and execute returns 422 Validation.
+        let warn_prev: AdoptPreview = http
+            .post(format!("{base}/api/v1/adopt/preview"))
+            .bearer_auth(&token)
+            .json(&AdoptPreviewRequest {
+                container_id: "ext-coolify-1234567890".into(),
+                project_id: Some(proj_id.clone()),
+                app_name: None,
+                port: None,
+                memory_mb: None,
+                health_path: None,
+                domains: None,
+                secret_keys: None,
+                plain_keys: None,
+                stop_old: false,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(
+            warn_prev
+                .warnings
+                .iter()
+                .any(|w| w.contains("--keep-old") && w.contains("writable mounts")),
+            "preview must warn when --keep-old is paired with writable mounts"
+        );
+        let keep_old_res = http
+            .post(format!("{base}/api/v1/adopt/execute"))
+            .bearer_auth(&token)
+            .json(&AdoptExecuteRequest {
+                container_id: "ext-coolify-1234567890".into(),
+                project_id: proj_id.clone(),
+                app_name: None,
+                port: None,
+                memory_mb: None,
+                health_path: None,
+                domains: None,
+                secret_keys: None,
+                plain_keys: None,
+                stop_old: false,
+                remove_old: false,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(keep_old_res.status(), 422);
 
         // 3. Automatic rollback when adopted container fails health check!
         mock.lock().unwrap().fail_health = true;
@@ -630,6 +697,7 @@ mod tests {
                 project_id: proj_id.clone(),
                 app_name: None,
                 port: None,
+                memory_mb: None,
                 health_path: None,
                 domains: None,
                 secret_keys: None,
@@ -653,7 +721,8 @@ mod tests {
             .unwrap();
         assert_eq!(count, 0);
 
-        // 4. Successful cutover!
+        // 4. Successful cutover! Also verify SSE event + spec_revisions recording (P1-6).
+        let mut events_rx = state.events.subscribe();
         mock.lock().unwrap().fail_health = false;
         let res = http
             .post(format!("{base}/api/v1/adopt/execute"))
@@ -663,6 +732,7 @@ mod tests {
                 project_id: proj_id.clone(),
                 app_name: None,
                 port: None,
+                memory_mb: Some(768),
                 health_path: None,
                 domains: None,
                 secret_keys: None,
@@ -676,11 +746,68 @@ mod tests {
         assert_eq!(res.status(), 201);
         let adopted: AdoptExecuteResult = res.json().await.unwrap();
         assert_eq!(adopted.app.name, "billing-api");
+        assert_eq!(adopted.app.memory_mb, Some(768));
         assert_eq!(adopted.secrets_encrypted, 1);
         assert_eq!(adopted.domains_registered, vec!["billing.acme.test"]);
         assert!(adopted.old_container_stopped);
         assert!(!adopted.old_container_removed);
+        assert!(adopted.proxy_synced);
+        assert!(adopted.warnings.is_empty());
         assert!(proxy_hosts.lock().unwrap().contains(&"billing.acme.test".to_string()));
+
+        // Verify spec_revisions recorded with origin='adopt' and EventBus published deploy.finished.
+        let rev_origin: String = sqlx::query_scalar(
+            "SELECT origin FROM spec_revisions WHERE project_id = ? ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(&proj_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(rev_origin, "adopt");
+        let mut published_kinds = Vec::new();
+        while let Ok(evt) = events_rx.try_recv() {
+            published_kinds.push(evt.event.kind);
+        }
+        assert!(
+            published_kinds.iter().any(|k| k == "deploy.finished"),
+            "expected deploy.finished event on adopt, got: {published_kinds:?}"
+        );
+
+        // 4b. P0-2: PATCH /api/v1/apps/{id} resubmitting adopted bind mount path must NOT 409,
+        // and omitting it must preserve external owned=0 ownership!
+        let patch_res = http
+            .patch(format!("{base}/api/v1/apps/{}", adopted.app.id))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({
+                "memory_mb": 1024,
+                "volumes": ["/data", "/cache"]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(patch_res.status(), 200);
+        let patched_app: rig_api::App = patch_res.json().await.unwrap();
+        assert_eq!(patched_app.memory_mb, Some(1024));
+        assert!(patched_app.volumes.contains(&"/data".to_string()));
+        assert!(patched_app.volumes.contains(&"/cache".to_string()));
+
+        // Clearing managed volumes array must still preserve owned=0 bind mount!
+        let patch_clear = http
+            .patch(format!("{base}/api/v1/apps/{}", adopted.app.id))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "volumes": [] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(patch_clear.status(), 200);
+        let preserved_row: (String, i64) = sqlx::query_as(
+            "SELECT kind, owned FROM app_volumes WHERE app_id = ? AND mount_path = '/data'",
+        )
+        .bind(&adopted.app.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(preserved_row, ("bind".to_string(), 0));
 
         // Verify secret was encrypted into Rig's vault and decrypts cleanly.
         let enc: String = sqlx::query_scalar(
@@ -704,5 +831,269 @@ mod tests {
             mock.lock().unwrap().removed_volumes.is_empty(),
             "adopted bind mounts (owned=0) must never be removed when deleting the app"
         );
+    }
+
+    #[tokio::test]
+    async fn adopt_excludes_rig_caddy_warns_on_uncapped_memory_and_reports_proxy_failure() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live_port = listener.local_addr().unwrap().port();
+        let _accept = tokio::spawn(async move {
+            loop {
+                if let Ok((_s, _)) = listener.accept().await {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            }
+        });
+
+        let mock = Arc::new(Mutex::new(MockEngineState {
+            external: vec![
+                InspectedContainer {
+                    id: "proxy-caddy-1".into(),
+                    name: "rig-caddy".into(),
+                    state: "running".into(),
+                    image: "caddy:2-alpine".into(),
+                    image_digest: None,
+                    image_id: None,
+                    labels: HashMap::from([("rig.system".into(), "proxy".into())]),
+                    env: vec![],
+                    ports: vec![],
+                    mounts: vec![],
+                    networks: vec!["host".into()],
+                    restart_policy: None,
+                    memory_mb: None,
+                    cpu_millis: None,
+                    command: None,
+                    entrypoint: None,
+                    created_at: None,
+                },
+                InspectedContainer {
+                    id: "uncapped-stateless-1".into(),
+                    name: "echo-svc".into(),
+                    state: "running".into(),
+                    image: "nginx:1.27".into(),
+                    image_digest: None,
+                    image_id: Some("sha256:localonly".into()),
+                    labels: HashMap::new(),
+                    env: vec![],
+                    ports: vec![InspectedPort {
+                        container_port: 80,
+                        protocol: "tcp".into(),
+                        host_ip: None,
+                        host_port: None,
+                    }],
+                    mounts: vec![],
+                    networks: vec![],
+                    restart_policy: None,
+                    memory_mb: None,
+                    cpu_millis: None,
+                    command: None,
+                    entrypoint: None,
+                    created_at: None,
+                },
+            ],
+            live_port,
+            ..Default::default()
+        }));
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::state::open_db(&format!("sqlite://{}", dir.path().join("rig.db").display()))
+            .await
+            .unwrap();
+        let vault = crate::crypto::Vault::open(dir.path()).unwrap();
+        let state = AppState {
+            db: db.clone(),
+            vault,
+            config: Arc::new(Config {
+                data_dir: dir.path().to_path_buf(),
+                secure_cookies: false,
+                github_api: "https://api.github.com".into(),
+                github_web: "https://github.com".into(),
+                poll_interval: 0,
+                allow_private_alerts: false,
+                allow_private_git: false,
+                enable_api_docs: false,
+                mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
+            }),
+            runtime: Arc::new(MockRuntime(Arc::clone(&mock))),
+            proxy: Arc::new(RecordingProxy {
+                hosts: Arc::new(Mutex::new(Vec::new())),
+                fail: Arc::new(Mutex::new(true)),
+            }),
+            deploys: Arc::new(crate::deploy::Deployer::new().unwrap()),
+            access: crate::access::DashboardAccess::default(),
+            caches: Arc::new(RuntimeCaches::default()),
+            events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
+        };
+
+        let org_id = "01940000-0000-7000-8000-000000000011";
+        let user_id = "01940000-0000-7000-8000-000000000012";
+        let proj_id = "01940000-0000-7000-8000-000000000013";
+        let raw_token = "rig_test_owner_token_proxy_fail";
+        let token_hash = crate::crypto::hash_token(raw_token);
+        sqlx::query("INSERT INTO organizations (id, name, slug) VALUES (?, 'Acme', 'acme')")
+            .bind(org_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users (id, email, name, password_hash) VALUES (?, 'o@acme.test', 'O', 'x')")
+            .bind(user_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO memberships (org_id, user_id, role) VALUES (?, ?, 'owner')")
+            .bind(org_id)
+            .bind(user_id)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role)
+             VALUES ('t2', ?, ?, 'cli', ?, 'rig_test', 'owner')",
+        )
+        .bind(org_id)
+        .bind(user_id)
+        .bind(&token_hash)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO projects (id, org_id, name, slug) VALUES (?, ?, 'Prod', 'prod')")
+            .bind(proj_id)
+            .bind(org_id)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let router = crate::routes::app(state);
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(
+                tcp,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+        let base = format!("http://{addr}");
+        let http = reqwest::Client::new();
+
+        // P2-7 & P2-8: /api/v1/meta advertises adopt+catalog; /api/v1/catalog returns 18 templates.
+        let meta: rig_api::ServerMeta = http
+            .get(format!("{base}/api/v1/meta"))
+            .bearer_auth(raw_token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(meta.capabilities.contains(&"adopt".to_string()));
+        assert!(meta.capabilities.contains(&"catalog".to_string()));
+
+        let catalog: Vec<rig_api::CatalogTemplate> = http
+            .get(format!("{base}/api/v1/catalog"))
+            .bearer_auth(raw_token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(catalog.len(), 18);
+
+        // P0-1: rig-caddy is excluded from discovery and rejected in preview.
+        let found: Vec<DiscoveredContainer> = http
+            .get(format!("{base}/api/v1/adopt/containers"))
+            .bearer_auth(raw_token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "echo-svc");
+
+        let caddy_prev = http
+            .post(format!("{base}/api/v1/adopt/preview"))
+            .bearer_auth(raw_token)
+            .json(&AdoptPreviewRequest {
+                container_id: "proxy-caddy-1".into(),
+                project_id: Some(proj_id.into()),
+                app_name: None,
+                port: None,
+                memory_mb: None,
+                health_path: None,
+                domains: None,
+                secret_keys: None,
+                plain_keys: None,
+                stop_old: true,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(caddy_prev.status(), 422);
+
+        // P1-5: uncapped container emits 512 MB cap warning in preview.
+        let prev: AdoptPreview = http
+            .post(format!("{base}/api/v1/adopt/preview"))
+            .bearer_auth(raw_token)
+            .json(&AdoptPreviewRequest {
+                container_id: "uncapped-stateless-1".into(),
+                project_id: Some(proj_id.into()),
+                app_name: None,
+                port: None,
+                memory_mb: None,
+                health_path: None,
+                domains: None,
+                secret_keys: None,
+                plain_keys: None,
+                stop_old: true,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(prev.memory_mb, Some(512));
+        assert!(prev.warnings.iter().any(|w| w.contains("512 MB")));
+
+        // P1-11: proxy sync failure is reported on AdoptExecuteResult.
+        let res = http
+            .post(format!("{base}/api/v1/adopt/execute"))
+            .bearer_auth(raw_token)
+            .json(&AdoptExecuteRequest {
+                container_id: "uncapped-stateless-1".into(),
+                project_id: proj_id.into(),
+                app_name: None,
+                port: None,
+                memory_mb: None,
+                health_path: None,
+                domains: Some(vec![rig_api::AddDomainRequest {
+                    host: "echo.acme.test".into(),
+                    tls_mode: rig_api::TlsMode::Auto,
+                    access: rig_api::Access::Public,
+                    port: None,
+                    ..Default::default()
+                }]),
+                secret_keys: None,
+                plain_keys: None,
+                stop_old: false,
+                remove_old: false,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), 201);
+        let body: AdoptExecuteResult = res.json().await.unwrap();
+        assert!(!body.proxy_synced);
+        assert!(
+            body.warnings
+                .iter()
+                .any(|w| w.contains("Proxy routes were not updated"))
+        );
+        assert!(!body.old_container_stopped, "stateless --keep-old keeps old container running");
     }
 }

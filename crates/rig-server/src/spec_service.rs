@@ -82,7 +82,7 @@ pub async fn bootstrap_revisions(state: &AppState) -> Result<()> {
             let key: String = r.get("key");
             let val_enc: String = r.get("value_enc");
             if let Ok(plain) = state.vault.decrypt(&val_enc)
-                && !plain.starts_with("vault:")
+                && !rig_config::is_pure_reference_value(&plain)
             {
                 let path = format!("prod/{}", key.to_ascii_lowercase());
                 let _ = sqlx::query(
@@ -147,13 +147,27 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
         ..Default::default()
     };
 
-    // Preserve previews/defaults/sync from previous head if one exists.
-    if let Some(prev) = load_head_spec_optional(state, project_id).await? {
-        spec.project.server = prev.project.server;
-        spec.project.node = prev.project.node;
-        spec.defaults = prev.defaults;
-        spec.sync = prev.sync;
-        spec.previews = prev.previews;
+    // Preserve previews/defaults/sync (and database backup metadata) from previous head if one exists.
+    let prev_head = load_head_spec_optional(state, project_id).await?;
+    if let Some(prev) = &prev_head {
+        spec.project.server = prev.project.server.clone();
+        spec.project.node = prev.project.node.clone();
+        spec.defaults = prev.defaults.clone();
+        spec.sync = prev.sync.clone();
+        spec.previews = prev.previews.clone();
+    }
+
+    let vault_secret_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT path, value_enc FROM project_secrets WHERE project_id = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    let mut vault_plain_by_path: BTreeMap<String, String> = BTreeMap::new();
+    for (vpath, venc) in vault_secret_rows {
+        if let Ok(vplain) = state.vault.decrypt(&venc) {
+            vault_plain_by_path.insert(vpath, vplain);
+        }
     }
 
     let app_rows = sqlx::query(
@@ -188,7 +202,7 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
         };
 
         let domains: Vec<String> = sqlx::query_scalar(
-            "SELECT host FROM domains WHERE app_id = ? ORDER BY host",
+            "SELECT DISTINCT host FROM domains WHERE app_id = ? AND port IS NULL AND path = '/' ORDER BY host",
         )
         .bind(&app_id)
         .fetch_all(&state.db)
@@ -211,9 +225,21 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
         let mut env = BTreeMap::new();
         for (k, enc, is_sec) in env_rows {
             if let Ok(plain) = state.vault.decrypt(&enc) {
-                if is_sec != 0 && !plain.starts_with("vault:") && !plain.contains("${") {
-                    // Never leak raw secret values into spec revisions / rig.toml!
-                    env.insert(k.clone(), format!("vault:prod/{}", k.to_ascii_lowercase()));
+                if is_sec != 0 {
+                    if rig_config::is_pure_reference_value(&plain) {
+                        env.insert(k, plain.trim().to_string());
+                    } else {
+                        // Only emit `vault:prod/<key>` when a matching vault secret actually exists
+                        // (e.g. migrated during bootstrap). Never emit raw secret values or unbacked
+                        // `vault:prod/*` references into spec revisions / `rig.toml`.
+                        let legacy_path = format!("prod/{}", k.to_ascii_lowercase());
+                        if vault_plain_by_path
+                            .get(&legacy_path)
+                            .is_some_and(|vp| vp == &plain)
+                        {
+                            env.insert(k, format!("vault:{legacy_path}"));
+                        }
+                    }
                 } else {
                     env.insert(k, plain);
                 }
@@ -302,7 +328,7 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
     }
 
     let db_rows = sqlx::query(
-        "SELECT name, engine, version FROM databases WHERE project_id = ? ORDER BY name COLLATE NOCASE",
+        "SELECT name, engine, version, memory_mb FROM databases WHERE project_id = ? ORDER BY name COLLATE NOCASE",
     )
     .bind(project_id)
     .fetch_all(&state.db)
@@ -311,13 +337,22 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
         let name: String = r.get("name");
         let eng_str: String = r.get("engine");
         if let Some(engine) = DatabaseEngine::parse(&eng_str) {
+            let mem_mb = r
+                .try_get::<Option<i64>, _>("memory_mb")
+                .ok()
+                .flatten()
+                .and_then(|v| u32::try_from(v).ok());
+            let prev_db = prev_head.as_ref().and_then(|p| p.databases.get(&name));
             spec.databases.insert(
                 name,
                 DatabaseSpec {
                     engine,
                     version: Some(r.get("version")),
-                    memory: None,
-                    backups: None,
+                    memory: mem_mb.map(|mb| MemorySpec {
+                        high_bytes: None,
+                        max_bytes: Some(mb_to_bytes(mb)),
+                    }),
+                    backups: prev_db.and_then(|d| d.backups.clone()),
                 },
             );
         }
@@ -379,6 +414,23 @@ pub async fn record_mutation(
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        if origin != "migration"
+            && let Ok(Some(org_id)) =
+                sqlx::query_scalar::<_, String>("SELECT org_id FROM projects WHERE id = ?")
+                    .bind(project_id)
+                    .fetch_optional(&state.db)
+                    .await
+        {
+            state.events.publish(
+                &org_id,
+                "spec.applied",
+                format!("Recorded rev {next_rev} ({origin})"),
+                Some(summary),
+                None,
+                Some(project_id.to_string()),
+                Some("applied".into()),
+            );
+        }
         return Ok(next_rev);
     }
 
@@ -407,6 +459,23 @@ pub async fn record_mutation(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    if origin != "migration"
+        && let Ok(Some(org_id)) =
+            sqlx::query_scalar::<_, String>("SELECT org_id FROM projects WHERE id = ?")
+                .bind(project_id)
+                .fetch_optional(&state.db)
+                .await
+    {
+        state.events.publish(
+            &org_id,
+            "spec.applied",
+            format!("Recorded rev 1 ({origin})"),
+            Some(fallback_summary.to_string()),
+            None,
+            Some(project_id.to_string()),
+            Some("applied".into()),
+        );
+    }
     Ok(1)
 }
 
@@ -477,10 +546,12 @@ pub async fn list_revisions(
     require_project(state, org_id, project_id).await?;
     let rows = if let Some(h) = hash_filter {
         sqlx::query(
-            "SELECT id, project_id, revision, hash, origin, author_id, summary, created_at
-               FROM spec_revisions
-              WHERE project_id = ? AND hash = ?
-              ORDER BY revision DESC LIMIT 50",
+            "SELECT r.id, r.project_id, r.revision, r.hash, r.origin, r.author_id,
+                    u.name AS author_name, r.summary, r.created_at
+               FROM spec_revisions r
+               LEFT JOIN users u ON u.id = r.author_id
+              WHERE r.project_id = ? AND r.hash = ?
+              ORDER BY r.revision DESC LIMIT 50",
         )
         .bind(project_id)
         .bind(h)
@@ -488,10 +559,12 @@ pub async fn list_revisions(
         .await?
     } else if let Some(s) = since {
         sqlx::query(
-            "SELECT id, project_id, revision, hash, origin, author_id, summary, created_at
-               FROM spec_revisions
-              WHERE project_id = ? AND revision > ?
-              ORDER BY revision DESC LIMIT 100",
+            "SELECT r.id, r.project_id, r.revision, r.hash, r.origin, r.author_id,
+                    u.name AS author_name, r.summary, r.created_at
+               FROM spec_revisions r
+               LEFT JOIN users u ON u.id = r.author_id
+              WHERE r.project_id = ? AND r.revision > ?
+              ORDER BY r.revision DESC LIMIT 100",
         )
         .bind(project_id)
         .bind(s)
@@ -499,10 +572,12 @@ pub async fn list_revisions(
         .await?
     } else {
         sqlx::query(
-            "SELECT id, project_id, revision, hash, origin, author_id, summary, created_at
-               FROM spec_revisions
-              WHERE project_id = ?
-              ORDER BY revision DESC LIMIT 100",
+            "SELECT r.id, r.project_id, r.revision, r.hash, r.origin, r.author_id,
+                    u.name AS author_name, r.summary, r.created_at
+               FROM spec_revisions r
+               LEFT JOIN users u ON u.id = r.author_id
+              WHERE r.project_id = ?
+              ORDER BY r.revision DESC LIMIT 100",
         )
         .bind(project_id)
         .fetch_all(&state.db)
@@ -518,6 +593,7 @@ pub async fn list_revisions(
             hash: r.get("hash"),
             origin: r.get("origin"),
             author_id: r.get("author_id"),
+            author_name: r.try_get("author_name").ok().flatten(),
             summary: r.get("summary"),
             created_at: r.get("created_at"),
         })
@@ -532,9 +608,11 @@ pub async fn get_revision(
 ) -> ApiResult<SpecRevisionDetail> {
     require_project(state, org_id, project_id).await?;
     let r = sqlx::query(
-        "SELECT id, project_id, revision, hash, spec_json, source_text, origin, author_id, summary, created_at
-           FROM spec_revisions
-          WHERE project_id = ? AND revision = ?",
+        "SELECT r.id, r.project_id, r.revision, r.hash, r.spec_json, r.source_text,
+                r.origin, r.author_id, u.name AS author_name, r.summary, r.created_at
+           FROM spec_revisions r
+           LEFT JOIN users u ON u.id = r.author_id
+          WHERE r.project_id = ? AND r.revision = ?",
     )
     .bind(project_id)
     .bind(revision)
@@ -555,6 +633,7 @@ pub async fn get_revision(
             hash: r.get("hash"),
             origin: r.get("origin"),
             author_id: r.get("author_id"),
+            author_name: r.try_get("author_name").ok().flatten(),
             summary: r.get("summary"),
             created_at: r.get("created_at"),
         },
@@ -673,6 +752,50 @@ pub async fn create_plan<M: crate::auth::MinRole>(
 
     let mut validation_issues = validate(&effective_spec);
 
+    // Validate [databases.*] versions, engine immutability, and service name collisions.
+    for (db_name, db_spec) in &effective_spec.databases {
+        let eng_spec = crate::databases::engine_spec(db_spec.engine);
+        if let Some(ver) = db_spec.version.as_deref().map(str::trim).filter(|v| !v.is_empty())
+            && !eng_spec.versions.contains(&ver)
+        {
+            validation_issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("databases.{db_name}.version"),
+                message: format!(
+                    "{} {ver} is not offered (choose one of: {})",
+                    eng_spec.label,
+                    eng_spec.versions.join(", ")
+                ),
+                fix_hint: Some(format!("set version = {:?}", eng_spec.versions[0])),
+            });
+        }
+        if effective_spec.services.contains_key(db_name) {
+            validation_issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("databases.{db_name}"),
+                message: format!(
+                    "database `{db_name}` collides with a service of the same name in this project"
+                ),
+                fix_hint: None,
+            });
+        }
+        if let Some(prev_db) = head.spec.databases.get(db_name)
+            && prev_db.engine != db_spec.engine
+        {
+            validation_issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("databases.{db_name}.engine"),
+                message: format!(
+                    "cannot change database `{db_name}` engine from {} to {} in place; create a new database instead",
+                    prev_db.engine.as_str(),
+                    db_spec.engine.as_str()
+                ),
+                fix_hint: None,
+            });
+        }
+    }
+    validation_issues.extend(validate_spec_domains_and_sleep(state, project_id, &effective_spec).await?);
+
     // Check that all `vault:<path>` references exist in `project_secrets`.
     let vault_refs = extract_vault_refs(&effective_spec);
     if !vault_refs.is_empty() {
@@ -732,20 +855,33 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         }
     }
 
-    let origin = req
-        .origin
-        .clone()
-        .unwrap_or_else(|| "cli".into());
+    let is_non_interactive_token = !auth.is_interactive();
+    let requested_origin = req.origin.as_deref().unwrap_or("");
+    let origin = if is_non_interactive_token {
+        // Non-interactive `api` tokens cannot spoof interactive origins (`cli`/`desktop`/`web`)
+        // to bypass server-side MCP approval policy.
+        if requested_origin == "mcp" {
+            "mcp".to_string()
+        } else {
+            "api".to_string()
+        }
+    } else if !requested_origin.is_empty() {
+        requested_origin.to_string()
+    } else {
+        auth.spec_origin().to_string()
+    };
 
-    // MCP approval policy enforcement.
+    // MCP approval policy enforcement: enforced server-side for non-interactive `api` tokens
+    // as well as explicit `mcp` plans.
+    let subject_to_mcp_policy = origin == "mcp" || is_non_interactive_token;
     let mcp_policy = get_mcp_policy(state).await;
-    if origin == "mcp" && mcp_policy == "deny" {
+    if subject_to_mcp_policy && mcp_policy == "deny" {
         return Err(ApiError::Forbidden(
-            "MCP config applies are disabled by server policy (mcp_apply = deny)",
+            "MCP/non-interactive config applies are disabled by server policy (mcp_apply = deny)",
         ));
     }
     let requires_approval =
-        !destructive_ops.is_empty() || (origin == "mcp" && mcp_policy == "approval");
+        !destructive_ops.is_empty() || (subject_to_mcp_policy && mcp_policy == "approval");
     let approval_status = if requires_approval {
         "pending".to_string()
     } else {
@@ -759,7 +895,14 @@ pub async fn create_plan<M: crate::auth::MinRole>(
             && let Some((svc_name, field)) = rest.split_once('.')
             && (matches!(
                 field,
-                "source" | "build" | "dockerfile" | "static.output" | "static.spa"
+                "source"
+                    | "build"
+                    | "build_type"
+                    | "dockerfile"
+                    | "compose_path"
+                    | "compose_service"
+                    | "static.output"
+                    | "static.spa"
             ) || field.starts_with("build_env."))
             && effective_spec.services.contains_key(svc_name)
         {
@@ -782,8 +925,9 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         "INSERT INTO spec_plans (
             id, project_id, base_revision, head_revision, spec_json, ops_json,
             budget_json, validation_json, rendered_diff, requires_approval,
-            approval_status, created_by, origin, created_at, expires_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            approval_status, created_by, origin, created_at, expires_at,
+            destructive_ops_json, rebuild_services_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&plan_id)
     .bind(project_id)
@@ -800,6 +944,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
     .bind(&origin)
     .bind(&created_at)
     .bind(&expires_at)
+    .bind(serde_json::to_string(&destructive_ops).map_err(|e| ApiError::Internal(e.into()))?)
+    .bind(serde_json::to_string(&rebuild_services).map_err(|e| ApiError::Internal(e.into()))?)
     .execute(&state.db)
     .await?;
 
@@ -850,7 +996,8 @@ pub async fn list_plans(
     let rows = sqlx::query(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
-                approval_status, created_by, origin, created_at, expires_at
+                approval_status, created_by, origin, created_at, expires_at,
+                destructive_ops_json, rebuild_services_json
            FROM spec_plans
           WHERE project_id = ? AND applied_at IS NULL AND expires_at > ?
           ORDER BY created_at DESC LIMIT 30",
@@ -876,27 +1023,54 @@ pub async fn decide_plan<M: crate::auth::MinRole>(
     approve: bool,
 ) -> ApiResult<SpecPlan> {
     require_project(state, &auth.org_id, project_id).await?;
+    let now_ts = now();
     let status = if approve { "approved" } else { "rejected" };
     let n = sqlx::query(
         "UPDATE spec_plans
             SET approval_status = ?, approved_by = ?, approved_at = ?
-          WHERE id = ? AND project_id = ? AND applied_at IS NULL",
+          WHERE id = ? AND project_id = ? AND applied_at IS NULL
+            AND approval_status = 'pending' AND expires_at > ?",
     )
     .bind(status)
     .bind(&auth.user_id)
-    .bind(now())
+    .bind(&now_ts)
     .bind(plan_id)
     .bind(project_id)
+    .bind(&now_ts)
     .execute(&state.db)
     .await?
     .rows_affected();
     if n == 0 {
-        return Err(ApiError::NotFound("spec plan"));
+        let existing = sqlx::query(
+            "SELECT approval_status, expires_at, applied_at
+               FROM spec_plans WHERE id = ? AND project_id = ?",
+        )
+        .bind(plan_id)
+        .bind(project_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some(ex) = existing else {
+            return Err(ApiError::NotFound("spec plan"));
+        };
+        if ex.get::<Option<String>, _>("applied_at").is_some() {
+            return Err(ApiError::Conflict("this plan has already been applied".into()));
+        }
+        let exp: String = ex.get("expires_at");
+        if exp <= now_ts {
+            return Err(ApiError::Conflict(
+                "this plan has expired (TTL 15m); re-plan before deciding".into(),
+            ));
+        }
+        let cur: String = ex.get("approval_status");
+        return Err(ApiError::Conflict(format!(
+            "cannot decide plan: current status is `{cur}` (expected `pending`)"
+        )));
     }
     let row = sqlx::query(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
-                approval_status, created_by, origin, created_at, expires_at
+                approval_status, created_by, origin, created_at, expires_at,
+                destructive_ops_json, rebuild_services_json
            FROM spec_plans WHERE id = ?",
     )
     .bind(plan_id)
@@ -917,6 +1091,18 @@ pub async fn decide_plan<M: crate::auth::MinRole>(
     Ok(plan)
 }
 
+/// Atomically approve and apply a pending plan, rolling `approval_status` back to `pending`
+/// if apply fails (stale head, budget error, unacknowledged warnings, etc.).
+pub async fn approve_and_apply_plan<M: crate::auth::MinRole>(
+    state: &AppState,
+    auth: &Auth<M>,
+    project_id: &str,
+    plan_id: &str,
+    acknowledge_warnings: bool,
+) -> ApiResult<SpecApplyResult> {
+    apply_plan_inner(state, auth, project_id, plan_id, None, acknowledge_warnings).await
+}
+
 /// Transactionally apply a planned spec revision (`POST /api/v1/projects/{id}/spec/apply`).
 pub async fn apply_plan<M: crate::auth::MinRole>(
     state: &AppState,
@@ -924,16 +1110,38 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
     project_id: &str,
     req: &SpecApplyRequest,
 ) -> ApiResult<SpecApplyResult> {
+    apply_plan_inner(
+        state,
+        auth,
+        project_id,
+        &req.plan_id,
+        Some(req.expected_head),
+        req.acknowledge_warnings,
+    )
+    .await
+}
+
+/// A missing expected head denotes the interactive admin approve-and-apply path.
+/// In that case use the head recorded in the plan itself.
+async fn apply_plan_inner<M: crate::auth::MinRole>(
+    state: &AppState,
+    auth: &Auth<M>,
+    project_id: &str,
+    plan_id: &str,
+    expected_head: Option<i64>,
+    acknowledge_warnings: bool,
+) -> ApiResult<SpecApplyResult> {
     require_project(state, &auth.org_id, project_id).await?;
     let head = get_head(state, &auth.org_id, project_id).await?;
 
     let row = sqlx::query(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
-                approval_status, created_by, origin, created_at, expires_at, applied_at
+                approval_status, created_by, origin, created_at, expires_at, applied_at,
+                destructive_ops_json, rebuild_services_json
            FROM spec_plans WHERE id = ? AND project_id = ?",
     )
-    .bind(&req.plan_id)
+    .bind(plan_id)
     .bind(project_id)
     .fetch_optional(&state.db)
     .await?
@@ -949,7 +1157,26 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         ));
     }
 
-    let plan = plan_from_row(&row)?;
+    let mut plan = plan_from_row(&row)?;
+    let approve = expected_head.is_none();
+    let expected_head = expected_head.unwrap_or(plan.head_revision);
+    if approve {
+        if plan.approval_status != "pending" {
+            return Err(ApiError::Conflict("plan is no longer pending".into()));
+        }
+        // Only the local copy changes until the revision transaction commits.
+        plan.approval_status = "approved".into();
+    }
+
+    // Re-check MCP policy at apply time for non-interactive/MCP plans not approved by an interactive admin.
+    if (plan.origin == "mcp" || !auth.is_interactive())
+        && !(plan.approval_status == "approved" && auth.is_interactive())
+        && get_mcp_policy(state).await == "deny"
+    {
+        return Err(ApiError::Forbidden(
+            "MCP/non-interactive config applies are disabled by server policy (mcp_apply = deny)",
+        ));
+    }
 
     // Principal check: MCP/developer plans must be applied by their creator (unless admin approved).
     if plan.origin == "mcp"
@@ -962,10 +1189,10 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
     }
 
     // Optimistic concurrency check against live head.
-    if req.expected_head != head.revision || plan.head_revision != head.revision {
+    if expected_head != head.revision || plan.head_revision != head.revision {
         return Err(ApiError::Conflict(format!(
             "stale head revision: expected {}, server head is {}; re-plan before applying",
-            req.expected_head, head.revision
+            expected_head, head.revision
         )));
     }
 
@@ -976,7 +1203,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             plan.errors.join("; ")
         )));
     }
-    if plan.budget.status == BudgetSeverity::Warning && !req.acknowledge_warnings {
+    if plan.budget.status == BudgetSeverity::Warning && !acknowledge_warnings {
         return Err(ApiError::validation(
             "plan has RAM overcommit warnings; pass acknowledge_warnings: true to proceed",
         ));
@@ -1001,6 +1228,21 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         });
     }
 
+    // Re-validate domains & compose sleep against live state before mutating,
+    // in case dashboard_domain or another project's domains changed since plan time.
+    let live_domain_issues = validate_spec_domains_and_sleep(state, project_id, &plan.spec).await?;
+    let live_errors: Vec<String> = live_domain_issues
+        .into_iter()
+        .filter(|i| i.severity == "error")
+        .map(|i| format!("{}: {}", i.path, i.message))
+        .collect();
+    if !live_errors.is_empty() {
+        return Err(ApiError::validation(format!(
+            "domain or service validation failed: {}",
+            live_errors.join("; ")
+        )));
+    }
+
     // ---- Transactional DB mutation + revision commit
     let now_ts = now();
     let new_rev = head.revision + 1;
@@ -1012,18 +1254,37 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         .unwrap_or_else(|| render_v2(&plan.spec));
 
     let mut tx = state.db.begin().await?;
-    let mut created_or_changed_apps: Vec<(String, String, bool)> = Vec::new(); // (app_id, name, needs_deploy)
+    // (app_id, name, needs_auto_deploy, needs_local_restart)
+    let mut created_or_changed_apps: Vec<(String, String, bool, bool)> = Vec::new();
+
+    if approve {
+        let updated = sqlx::query(
+            "UPDATE spec_plans SET approval_status = 'approved', approved_by = ?, approved_at = ?
+             WHERE id = ? AND project_id = ? AND applied_at IS NULL
+               AND approval_status = 'pending' AND expires_at > ?",
+        )
+        .bind(&auth.user_id)
+        .bind(&now_ts)
+        .bind(plan_id)
+        .bind(project_id)
+        .bind(&now_ts)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(ApiError::Conflict("plan expired or was already decided".into()));
+        }
+    }
 
     // 1. Upsert services into `apps`, `domains`, `env_vars`, `app_volumes`.
-    let existing_apps: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, name FROM apps WHERE project_id = ? AND parent_app_id IS NULL",
+    let existing_apps: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT id, name, status, service_kind FROM apps WHERE project_id = ? AND parent_app_id IS NULL",
     )
     .bind(project_id)
     .fetch_all(&mut *tx)
     .await?;
-    let existing_by_name: BTreeMap<String, String> = existing_apps
+    let existing_by_name: BTreeMap<String, (String, String, String)> = existing_apps
         .into_iter()
-        .map(|(id, name)| (name, id))
+        .map(|(id, name, status, kind)| (name, (id, status, kind)))
         .collect();
 
     for (svc_name, svc) in &plan.spec.services {
@@ -1095,7 +1356,12 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             .and_then(|r| serde_json::to_string(r).ok());
         let sleep_secs = svc.sleep_after_secs.map(|s| s as i64);
 
-        let app_id = if let Some(id) = existing_by_name.get(svc_name) {
+        let changed = head.spec.services.get(svc_name) != Some(svc);
+        let can_auto_deploy = matches!(source_kind, "image" | "git") || svc.from.is_some();
+
+        let (app_id, was_running_non_static) = if let Some((id, status, prev_kind)) = existing_by_name.get(svc_name) {
+            let running_non_static = status == "running" && prev_kind != "static" && service_kind != "static";
+            let mark_config_restart = i64::from(changed && !can_auto_deploy && running_non_static);
             sqlx::query(
                 "UPDATE apps SET
                     source_kind = ?, build_type = ?, image = ?, git_url = ?, git_branch = ?,
@@ -1104,7 +1370,8 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
                     framework = ?, service_kind = ?, build_cmd = ?, start_cmd = ?,
                     release_cmd = ?, from_service = ?, sleep_after_secs = ?,
                     static_config_json = ?, build_env_json = ?, runtime_opts_json = ?,
-                    secrets_restart_needed = 0, updated_at = ?
+                    config_restart_needed = CASE WHEN ? = 1 THEN 1 ELSE config_restart_needed END,
+                    updated_at = ?
                   WHERE id = ?",
             )
             .bind(source_kind)
@@ -1131,11 +1398,12 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             .bind(&static_json)
             .bind(&build_env_json)
             .bind(&runtime_json)
+            .bind(mark_config_restart)
             .bind(&now_ts)
             .bind(id)
             .execute(&mut *tx)
             .await?;
-            id.clone()
+            (id.clone(), running_non_static)
         } else {
             let id = new_id();
             let slug = slugify(svc_name);
@@ -1194,30 +1462,42 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             .bind(&now_ts)
             .execute(&mut *tx)
             .await?;
-            id
+            (id, false)
         };
 
-        // Sync domains for this service.
-        let existing_doms: Vec<String> =
-            sqlx::query_scalar("SELECT host FROM domains WHERE app_id = ?")
-                .bind(&app_id)
-                .fetch_all(&mut *tx)
-                .await?;
-        let desired_doms: BTreeSet<&str> = svc.domains.iter().map(String::as_str).collect();
+        // Sync root domains (`port IS NULL AND path = '/'`) for this service, preserving
+        // custom TLS/access attributes on retained hosts and leaving custom-port/subpath routes intact.
+        let existing_doms: Vec<String> = sqlx::query_scalar(
+            "SELECT host FROM domains WHERE app_id = ? AND port IS NULL AND path = '/'",
+        )
+        .bind(&app_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let desired_doms: Vec<String> = svc
+            .domains
+            .iter()
+            .map(|h| crate::routes::apps::validate_host(h))
+            .collect::<ApiResult<Vec<_>>>()?;
+        let desired_set: BTreeSet<&str> = desired_doms.iter().map(String::as_str).collect();
         for old_h in &existing_doms {
-            if !desired_doms.contains(old_h.as_str()) {
-                sqlx::query("DELETE FROM domains WHERE app_id = ? AND host = ?")
-                    .bind(&app_id)
-                    .bind(old_h)
-                    .execute(&mut *tx)
-                    .await?;
+            if !desired_set.contains(old_h.to_ascii_lowercase().as_str()) {
+                sqlx::query(
+                    "DELETE FROM domains WHERE app_id = ? AND lower(host) = lower(?) AND port IS NULL AND path = '/'",
+                )
+                .bind(&app_id)
+                .bind(old_h)
+                .execute(&mut *tx)
+                .await?;
             }
         }
-        for new_h in &svc.domains {
-            if !existing_doms.iter().any(|e| e == new_h) {
-                sqlx::query(
-                    "INSERT OR IGNORE INTO domains (id, org_id, app_id, host, tls_mode, access, created_at)
-                     VALUES (?, ?, ?, ?, 'auto', 'public', ?)",
+        for new_h in &desired_doms {
+            if !existing_doms
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(new_h))
+            {
+                let inserted = sqlx::query(
+                    "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, path, created_at)
+                     VALUES (?, ?, ?, ?, 'auto', 'public', '/', ?)",
                 )
                 .bind(new_id())
                 .bind(&auth.org_id)
@@ -1225,19 +1505,39 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
                 .bind(new_h)
                 .bind(&now_ts)
                 .execute(&mut *tx)
-                .await?;
+                .await;
+                match inserted.map_err(ApiError::from) {
+                    Ok(_) => {}
+                    Err(ApiError::Conflict(_)) => {
+                        return Err(ApiError::Conflict(format!(
+                            "{new_h} is already routed to an app"
+                        )));
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
 
-        // Sync env vars (preserving vault: and ${...} references encrypted at rest).
+        // Sync env vars (preserving vault: and ${...} references encrypted at rest,
+        // and keeping app-local secrets that are intentionally omitted from rig.toml).
         let desired_keys: BTreeSet<&str> = svc.env.keys().map(String::as_str).collect();
-        let existing_keys: Vec<String> =
-            sqlx::query_scalar("SELECT key FROM env_vars WHERE app_id = ?")
-                .bind(&app_id)
-                .fetch_all(&mut *tx)
-                .await?;
-        for ek in &existing_keys {
+        let existing_env: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT key, value_enc, is_secret FROM env_vars WHERE app_id = ?",
+        )
+        .bind(&app_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (ek, enc, is_sec) in &existing_env {
             if !desired_keys.contains(ek.as_str()) {
+                let is_app_local_secret = *is_sec != 0
+                    && state
+                        .vault
+                        .decrypt(enc)
+                        .map(|p| !rig_config::is_pure_reference_value(&p))
+                        .unwrap_or(true);
+                if is_app_local_secret {
+                    continue;
+                }
                 sqlx::query("DELETE FROM env_vars WHERE app_id = ? AND key = ?")
                     .bind(&app_id)
                     .bind(ek)
@@ -1246,8 +1546,10 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             }
         }
         for (k, v) in &svc.env {
-            let enc = state.vault.encrypt(v).map_err(ApiError::Internal)?;
-            let is_sec = i64::from(v.starts_with("vault:"));
+            let trimmed = v.trim();
+            let is_sec = i64::from(trimmed.starts_with("vault:"));
+            let store_val = if is_sec != 0 { trimmed } else { v.as_str() };
+            let enc = state.vault.encrypt(store_val).map_err(ApiError::Internal)?;
             sqlx::query(
                 "INSERT INTO env_vars (id, org_id, app_id, key, value_enc, is_secret, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1290,20 +1592,177 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             .await?;
         }
 
-        let changed = head.spec.services.get(svc_name) != Some(svc);
-        let can_auto_deploy = matches!(source_kind, "image" | "git") || svc.from.is_some();
-        created_or_changed_apps.push((app_id, svc_name.clone(), changed && can_auto_deploy));
+        created_or_changed_apps.push((
+            app_id,
+            svc_name.clone(),
+            changed && can_auto_deploy,
+            changed && !can_auto_deploy && was_running_non_static,
+        ));
     }
 
     // 2. Collect removed services so their containers are retired after commit.
     let mut removed_app_ids = Vec::new();
-    for (old_name, old_id) in &existing_by_name {
+    for (old_name, (old_id, _, _)) in &existing_by_name {
         if !plan.spec.services.contains_key(old_name) {
             sqlx::query("DELETE FROM apps WHERE id = ?")
                 .bind(old_id)
                 .execute(&mut *tx)
                 .await?;
             removed_app_ids.push(old_id.clone());
+        }
+    }
+
+    // 2b. Reconcile `[databases.*]` rows inside `tx` and record engine operations for post-commit.
+    let existing_db_rows = sqlx::query(
+        "SELECT id, name, slug, engine, version, volume, memory_mb, status, busy_op
+           FROM databases WHERE project_id = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    struct ExistingDbRow {
+        id: String,
+        engine: String,
+        version: String,
+        volume: String,
+        memory_mb: Option<i64>,
+        status: String,
+        busy_op: Option<String>,
+    }
+    let existing_dbs: BTreeMap<String, ExistingDbRow> = existing_db_rows
+        .into_iter()
+        .map(|r| {
+            let name: String = r.get("name");
+            (
+                name,
+                ExistingDbRow {
+                    id: r.get("id"),
+                    engine: r.get("engine"),
+                    version: r.get("version"),
+                    volume: r.get("volume"),
+                    memory_mb: r.try_get("memory_mb").ok().flatten(),
+                    status: r.get("status"),
+                    busy_op: r.try_get("busy_op").ok().flatten(),
+                },
+            )
+        })
+        .collect();
+
+    let mut dbs_to_provision: Vec<String> = Vec::new();
+    let mut removed_dbs: Vec<(String, String)> = Vec::new();
+
+    for (db_name, db_spec) in &plan.spec.databases {
+        let eng_spec = crate::databases::engine_spec(db_spec.engine);
+        let version = match db_spec.version.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            None => eng_spec.versions[0],
+            Some(v) => eng_spec
+                .versions
+                .iter()
+                .copied()
+                .find(|offered| *offered == v)
+                .ok_or_else(|| {
+                    ApiError::validation(format!(
+                        "{} {v} is not offered. Choose one of: {}",
+                        eng_spec.label,
+                        eng_spec.versions.join(", ")
+                    ))
+                })?,
+        };
+        let mem_max_mb = db_spec
+            .memory
+            .as_ref()
+            .and_then(|m| m.max_bytes)
+            .map(|b| i64::from(bytes_to_mb(b)));
+
+        if let Some(ex) = existing_dbs.get(db_name) {
+            if ex.engine != db_spec.engine.as_str() {
+                return Err(ApiError::validation(format!(
+                    "cannot change database `{db_name}` engine from {} to {} in place",
+                    ex.engine,
+                    db_spec.engine.as_str()
+                )));
+            }
+            if ex.version != version || ex.memory_mb != mem_max_mb {
+                if ex.busy_op.is_some() || ex.status == "creating" {
+                    return Err(ApiError::Conflict(format!(
+                        "database `{db_name}` is currently busy; retry after it finishes"
+                    )));
+                }
+                let next_status = if ex.status == "stopped" {
+                    "stopped"
+                } else {
+                    "creating"
+                };
+                sqlx::query(
+                    "UPDATE databases SET version = ?, memory_mb = ?, status = ?, error = NULL WHERE id = ?",
+                )
+                .bind(version)
+                .bind(mem_max_mb)
+                .bind(next_status)
+                .bind(&ex.id)
+                .execute(&mut *tx)
+                .await?;
+                if next_status == "creating" {
+                    dbs_to_provision.push(ex.id.clone());
+                }
+            }
+        } else {
+            let slug = slugify(db_name);
+            let id = new_id();
+            let (username, db_ident) = crate::databases::identifiers(db_spec.engine, &slug);
+            let password_enc = state
+                .vault
+                .encrypt(&crate::databases::new_password())
+                .map_err(ApiError::Internal)?;
+            let volume = crate::databases::volume_name(&id);
+            sqlx::query(
+                "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume,
+                                        db_name, username, password_enc, memory_mb, status, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'creating', ?)",
+            )
+            .bind(&id)
+            .bind(&auth.org_id)
+            .bind(project_id)
+            .bind(db_name)
+            .bind(&slug)
+            .bind(db_spec.engine.as_str())
+            .bind(version)
+            .bind(&volume)
+            .bind(&db_ident)
+            .bind(&username)
+            .bind(&password_enc)
+            .bind(mem_max_mb)
+            .bind(&now_ts)
+            .execute(&mut *tx)
+            .await?;
+            dbs_to_provision.push(id);
+        }
+    }
+
+    for (old_name, ex) in &existing_dbs {
+        if !plan.spec.databases.contains_key(old_name) {
+            if ex.busy_op.is_some() || ex.status == "creating" {
+                return Err(ApiError::Conflict(format!(
+                    "database `{old_name}` is still starting or busy; wait before removing it"
+                )));
+            }
+            let running_backup: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM backups WHERE database_id = ? AND status = 'running'",
+            )
+            .bind(&ex.id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if running_backup > 0 {
+                return Err(ApiError::Conflict(format!(
+                    "database `{old_name}` has a backup running; wait before removing it"
+                )));
+            }
+            sqlx::query("DELETE FROM databases WHERE id = ? AND org_id = ?")
+                .bind(&ex.id)
+                .bind(&auth.org_id)
+                .execute(&mut *tx)
+                .await?;
+            removed_dbs.push((ex.id.clone(), ex.volume.clone()));
         }
     }
 
@@ -1340,7 +1799,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
 
     tx.commit().await?;
 
-    // 4. Retire deleted service containers & sync proxy once.
+    // 4. Retire deleted service containers, reconcile databases, & sync proxy once.
     for old_id in removed_app_ids {
         if let Ok(cids) = state
             .runtime
@@ -1353,12 +1812,22 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             }
         }
     }
+    for (db_id, volume) in removed_dbs {
+        if let Err(e) = crate::databases::destroy(state, &db_id, &volume).await {
+            tracing::warn!(database = %db_id, error = %format!("{e:#}"), "failed to destroy removed spec database container/volume");
+        }
+        crate::backups::remove_all(state, &db_id).await;
+    }
+    for db_id in dbs_to_provision {
+        tokio::spawn(crate::databases::provision(state.clone(), db_id));
+    }
     let _ = proxy::sync(state).await;
 
-    // 5. Queue deployments for changed image/git/`from` services.
+    // 5. Queue deployments for changed image/git/`from` services, and restart/flag changed local services.
     let mut deployment_ids = Vec::new();
-    for (app_id, _name, needs_deploy) in created_or_changed_apps {
-        if needs_deploy {
+    let mut manual_restart_services: Vec<String> = Vec::new();
+    for (app_id, svc_name, needs_auto_deploy, needs_local_restart) in created_or_changed_apps {
+        if needs_auto_deploy {
             if let Ok(dep_id) = deploy::enqueue(
                 state,
                 NewDeployment {
@@ -1369,6 +1838,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
                     image_ref: None,
                     image_id: None,
                     source_dir: None,
+                    commit_sha: None,
                     commit_msg: Some(&format!("spec rev {new_rev}")),
                 },
             )
@@ -1376,7 +1846,60 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
             {
                 deployment_ids.push(dep_id);
             }
+        } else if needs_local_restart {
+            let needs_rebuild = plan.rebuild_services.contains(&svc_name);
+            let existing_image: Option<(Option<String>, Option<String>)> = if !needs_rebuild {
+                sqlx::query_as(
+                    "SELECT d.image_ref, d.image_id
+                       FROM apps a
+                       JOIN deployments d ON d.id = a.current_deployment_id
+                      WHERE a.id = ? AND d.image_ref IS NOT NULL",
+                )
+                .bind(&app_id)
+                .fetch_optional(&state.db)
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            };
+            if let Some((Some(image_ref), image_id)) = existing_image {
+                if let Ok(dep_id) = deploy::enqueue(
+                    state,
+                    NewDeployment {
+                        org_id: &auth.org_id,
+                        app_id: &app_id,
+                        trigger: "api",
+                        created_by: Some(&auth.user_id),
+                        image_ref: Some(&image_ref),
+                        image_id: image_id.as_deref(),
+                        source_dir: None,
+                        commit_sha: None,
+                        commit_msg: Some(&format!("spec rev {new_rev} (config restart)")),
+                    },
+                )
+                .await
+                {
+                    deployment_ids.push(dep_id);
+                    continue;
+                }
+            }
+            manual_restart_services.push(svc_name);
         }
+    }
+
+    let message = if manual_restart_services.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "Local service(s) {} require a restart or `rig up` redeploy to apply updated runtime config.",
+            manual_restart_services.join(", ")
+        ))
+    };
+
+    if approve {
+        auth.audit(state, "spec.plan_approve", Some(plan_id), Some(project_id))
+            .await?;
     }
 
     auth.audit(
@@ -1403,7 +1926,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         revision: Some(new_rev),
         spec_hash: Some(new_hash),
         deployment_ids,
-        message: None,
+        message,
         failed_phase: None,
     })
 }
@@ -1432,7 +1955,7 @@ pub async fn get_drift(
     let mut runtime_drift = Vec::new();
     let app_rows = sqlx::query(
         "SELECT a.id, a.name, a.status, a.service_kind, a.sleeping, a.static_root,
-                a.secrets_restart_needed, d.container_id, d.host_port
+                a.secrets_restart_needed, a.config_restart_needed, d.container_id, d.host_port
            FROM apps a
            LEFT JOIN deployments d ON d.id = a.current_deployment_id
           WHERE a.project_id = ? AND a.parent_app_id IS NULL",
@@ -1447,6 +1970,10 @@ pub async fn get_drift(
         let kind: String = r.get("service_kind");
         let sleeping = r.get::<i64, _>("sleeping") != 0;
         let secrets_dirty = r.get::<i64, _>("secrets_restart_needed") != 0;
+        let config_dirty = r
+            .try_get::<i64, _>("config_restart_needed")
+            .unwrap_or(0)
+            != 0;
 
         if secrets_dirty {
             runtime_drift.push(RuntimeDriftItem {
@@ -1454,6 +1981,14 @@ pub async fn get_drift(
                 kind: "secrets_rotated".into(),
                 expected: "restarted with latest vault secret version".into(),
                 actual: "running with previous secret version".into(),
+            });
+        }
+        if config_dirty {
+            runtime_drift.push(RuntimeDriftItem {
+                service: name.clone(),
+                kind: "config_restart_needed".into(),
+                expected: "restarted with latest spec config".into(),
+                actual: "running with previous config".into(),
             });
         }
 
@@ -1491,7 +2026,7 @@ pub async fn get_drift(
                         service: name,
                         kind: "container_stopped".into(),
                         expected: "running".into(),
-                        actual: format!("{:?}", h.state),
+                        actual: format_container_state(&h.state),
                     });
                 }
                 Ok(Some(h)) => {
@@ -1502,12 +2037,22 @@ pub async fn get_drift(
                         runtime_drift.push(RuntimeDriftItem {
                             service: name,
                             kind: "port_mismatch".into(),
-                            expected: format!("{stored_port:?}"),
-                            actual: format!("{:?}", h.host_port),
+                            expected: stored_port
+                                .map(|p| p.to_string())
+                                .unwrap_or_else(|| "none".into()),
+                            actual: h
+                                .host_port
+                                .map(|p| p.to_string())
+                                .unwrap_or_else(|| "none".into()),
                         });
                     }
                 }
-                Err(_) => {}
+                Err(e) => runtime_drift.push(RuntimeDriftItem {
+                    service: name,
+                    kind: "runtime_unavailable".into(),
+                    expected: "container engine reachable".into(),
+                    actual: format!("runtime check failed: {e}"),
+                }),
             }
         }
     }
@@ -1643,13 +2188,23 @@ fn plan_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<SpecPlan> {
             warnings.push(format!("{}: {}", iss.path, iss.message));
         }
     }
+    let destructive_ops: Vec<String> = r
+        .try_get::<String, _>("destructive_ops_json")
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let rebuild_services: Vec<String> = r
+        .try_get::<String, _>("rebuild_services_json")
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
     let head_rev: i64 = r.get("head_revision");
     Ok(SpecPlan {
         id: r.get("id"),
         project_id: r.get("project_id"),
         base_revision: r.get("base_revision"),
         head_revision: head_rev,
-        target_revision: if changes.is_empty() {
+        target_revision: if changes.is_empty() && rebuild_services.is_empty() {
             head_rev
         } else {
             head_rev + 1
@@ -1657,13 +2212,13 @@ fn plan_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<SpecPlan> {
         spec_hash: spec_hash(&spec),
         spec,
         changes,
-        rebuild_services: Vec::new(),
+        rebuild_services,
         budget,
         validation_issues,
         warnings,
         errors,
         requires_approval: r.get::<i64, _>("requires_approval") != 0,
-        destructive_ops: Vec::new(),
+        destructive_ops,
         approval_status: r.get("approval_status"),
         rendered_diff: r.get("rendered_diff"),
         origin: r.get("origin"),
@@ -1671,6 +2226,148 @@ fn plan_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<SpecPlan> {
         created_at: r.get("created_at"),
         expires_at: r.get("expires_at"),
     })
+}
+
+fn format_container_state(state: &ContainerState) -> String {
+    match state {
+        ContainerState::Running => "running".into(),
+        ContainerState::Exited(Some(code)) => format!("exited (code {code})"),
+        ContainerState::Exited(None) => "exited".into(),
+        ContainerState::Missing => "missing".into(),
+        ContainerState::Other(s) => s.to_ascii_lowercase(),
+    }
+}
+
+async fn validate_spec_domains_and_sleep(
+    state: &AppState,
+    project_id: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<Vec<PlanValidationIssue>> {
+    let mut issues = Vec::new();
+    let existing_apps: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, name FROM apps WHERE project_id = ? AND parent_app_id IS NULL",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    let existing_by_name: BTreeMap<String, String> = existing_apps
+        .into_iter()
+        .map(|(id, name)| (name, id))
+        .collect();
+    let dash = proxy::dashboard_domain(&state.db).await?;
+    let mut seen_hosts: BTreeMap<String, String> = BTreeMap::new();
+
+    for (svc_name, svc) in &spec.services {
+        let build_type = svc
+            .build_type
+            .unwrap_or(if svc.kind == Some(ServiceKind::Static) || svc.static_site.is_some() {
+                rig_api::BuildType::Spa
+            } else if svc.compose_path.is_some() {
+                rig_api::BuildType::Compose
+            } else {
+                rig_api::BuildType::Auto
+            });
+        if build_type == rig_api::BuildType::Compose && svc.sleep_after_secs.is_some_and(|s| s > 0) {
+            issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("services.{svc_name}.sleep_after_secs"),
+                message: "idle sleep is not supported for Docker Compose stacks".into(),
+                fix_hint: Some("remove `sleep_after` on Compose services".into()),
+            });
+        }
+
+        let current_app_id = existing_by_name.get(svc_name).map(String::as_str);
+        for raw_host in &svc.domains {
+            let field_path = format!("services.{svc_name}.domains");
+            let host = match crate::routes::apps::validate_host(raw_host) {
+                Ok(h) => h,
+                Err(ApiError::Validation(msg)) => {
+                    issues.push(PlanValidationIssue {
+                        severity: "error".into(),
+                        path: field_path,
+                        message: format!("invalid domain `{raw_host}`: {msg}"),
+                        fix_hint: None,
+                    });
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(prev_svc) = seen_hosts.get(&host) {
+                if prev_svc != svc_name {
+                    issues.push(PlanValidationIssue {
+                        severity: "error".into(),
+                        path: field_path,
+                        message: format!(
+                            "`{host}` is listed on both `{prev_svc}` and `{svc_name}`"
+                        ),
+                        fix_hint: None,
+                    });
+                }
+                continue;
+            }
+            seen_hosts.insert(host.clone(), svc_name.clone());
+
+            if dash
+                .as_ref()
+                .is_some_and(|d| d.host.eq_ignore_ascii_case(&host))
+            {
+                issues.push(PlanValidationIssue {
+                    severity: "error".into(),
+                    path: field_path,
+                    message: format!("`{host}` serves the Rig dashboard; pick another domain"),
+                    fix_hint: None,
+                });
+                continue;
+            }
+
+            let owner_app_id: Option<String> = sqlx::query_scalar(
+                "SELECT app_id FROM domains WHERE lower(host) = lower(?) AND port IS NULL AND path = '/' LIMIT 1",
+            )
+            .bind(&host)
+            .fetch_optional(&state.db)
+            .await?;
+
+            if let Some(owner) = owner_app_id {
+                if current_app_id != Some(owner.as_str()) {
+                    issues.push(PlanValidationIssue {
+                        severity: "error".into(),
+                        path: field_path,
+                        message: format!("`{host}` is already routed to another app"),
+                        fix_hint: None,
+                    });
+                }
+                // Already owned by this service: preserve existing TLS/access attributes.
+                continue;
+            }
+
+            let candidate = rig_api::Domain {
+                id: String::new(),
+                host: host.clone(),
+                tls_mode: rig_api::TlsMode::Auto,
+                access: rig_api::Access::Public,
+                port: None,
+                path: "/".into(),
+                strip_path: false,
+                internal_path: None,
+                container_port: None,
+                service_name: None,
+                proxy_warning: None,
+                created_at: String::new(),
+            };
+            if let Err(ApiError::Validation(msg)) =
+                crate::routes::apps::check_domain(state, &candidate).await
+            {
+                issues.push(PlanValidationIssue {
+                    severity: "error".into(),
+                    path: field_path,
+                    message: format!("`{host}`: {msg}"),
+                    fix_hint: None,
+                });
+            }
+        }
+    }
+
+    Ok(issues)
 }
 
 async fn require_project(state: &AppState, org_id: &str, project_id: &str) -> ApiResult<()> {

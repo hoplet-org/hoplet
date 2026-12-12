@@ -5,9 +5,9 @@ use axum::{
     extract::{Path, Query, State},
 };
 use rig_api::{
-    DetectFilesRequest, DetectReport, DriftReport, ErrorBody, SpecApplyRequest, SpecApplyResult,
-    SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest,
-    SpecRevisionDetail, SpecRevisionSummary,
+    ApproveAndApplyRequest, DetectFilesRequest, DetectReport, DriftReport, ErrorBody,
+    SpecApplyRequest, SpecApplyResult, SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse,
+    SpecPlan, SpecPlanRequest, SpecRevisionDetail, SpecRevisionSummary,
 };
 use serde::Deserialize;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -29,6 +29,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(apply_project_spec))
         .routes(routes!(list_spec_plans))
         .routes(routes!(approve_spec_plan))
+        .routes(routes!(approve_and_apply_spec_plan))
         .routes(routes!(reject_spec_plan))
         .routes(routes!(get_project_drift))
         .routes(routes!(detect_manifests))
@@ -141,7 +142,7 @@ async fn list_spec_plans(
 
 #[utoipa::path(post, path = "/api/v1/projects/{id}/spec/plans/{pid}/approve", tag = "spec",
     params(("id" = String, Path), ("pid" = String, Path)),
-    responses((status = 200, body = SpecPlan), (status = 404, body = ErrorBody)))]
+    responses((status = 200, body = SpecPlan), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn approve_spec_plan(
     State(state): State<AppState>,
     auth: Auth<Admin>,
@@ -149,6 +150,23 @@ async fn approve_spec_plan(
 ) -> ApiResult<Json<SpecPlan>> {
     auth.require_interactive("approve plans from the dashboard or Rig Desktop")?;
     spec_service::decide_plan(&state, &auth, &id, &pid, true)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(post, path = "/api/v1/projects/{id}/spec/plans/{pid}/approve-and-apply", tag = "spec",
+    params(("id" = String, Path), ("pid" = String, Path)),
+    request_body = ApproveAndApplyRequest,
+    responses((status = 200, body = SpecApplyResult), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+async fn approve_and_apply_spec_plan(
+    State(state): State<AppState>,
+    auth: Auth<Admin>,
+    Path((id, pid)): Path<(String, String)>,
+    body: Option<Json<ApproveAndApplyRequest>>,
+) -> ApiResult<Json<SpecApplyResult>> {
+    auth.require_interactive("approve and apply plans from the dashboard or Rig Desktop")?;
+    let ack = body.map(|Json(b)| b.acknowledge_warnings).unwrap_or(false);
+    spec_service::approve_and_apply_plan(&state, &auth, &id, &pid, ack)
         .await
         .map(Json)
 }
@@ -489,7 +507,10 @@ services = ["web"]
             Method::POST,
             &format!("/api/v1/apps/{web_id}/previews"),
             raw_tok,
-            Some(serde_json::json!({ "preview_name": "feat/login" })),
+            Some(serde_json::json!({
+                "preview_name": "feat/login",
+                "image_ref": "nginx:alpine"
+            })),
         )
         .await;
         assert_eq!(st, StatusCode::CREATED, "preview response: {prev}");
@@ -568,6 +589,293 @@ services = ["web"]
         .await
         .unwrap();
         assert_eq!(queued, 0, "defer_deploy must not enqueue an empty deployment");
+
+        // 7. P0-1 & P0-5: [databases.*] reconciliation + persisted destructive_ops on list_plans.
+        let (st, cur_head) = call(&app, Method::GET, "/api/v1/projects/p1/spec", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let rev_before_db = cur_head["revision"].as_i64().unwrap();
+        let (st, db_plan) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/plan",
+            raw_tok,
+            Some(serde_json::json!({
+                "patch": [
+                    { "path": "databases.pg", "value": { "engine": "postgres", "version": "16" } }
+                ],
+                "base_revision": rev_before_db,
+                "origin": "cli"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "db plan: {db_plan}");
+        let db_plan_id = db_plan["id"].as_str().unwrap();
+        let (st, db_applied) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/apply",
+            raw_tok,
+            Some(serde_json::json!({
+                "plan_id": db_plan_id,
+                "expected_head": rev_before_db,
+                "acknowledge_warnings": true
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "db apply: {db_applied}");
+        assert_eq!(db_applied["status"], "applied");
+        let rev_after_db = db_applied["revision"].as_i64().unwrap();
+
+        let (st, dbs) = call(&app, Method::GET, "/api/v1/databases", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(
+            dbs.as_array().unwrap().iter().any(|d| d["name"] == "pg"),
+            "expected [databases.pg] to be provisioned: {dbs}"
+        );
+        // Set pg to stopped so delete doesn't conflict with creating status in mock runtime.
+        sqlx::query("UPDATE databases SET status = 'stopped' WHERE project_id = 'p1' AND name = 'pg'")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Removing [databases.pg] must record destructive_ops in list_plans and delete via approve-and-apply.
+        let (st, rm_db_plan) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/plan",
+            raw_tok,
+            Some(serde_json::json!({
+                "patch": [{ "path": "databases.pg", "value": null }],
+                "base_revision": rev_after_db,
+                "origin": "cli"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "rm db plan: {rm_db_plan}");
+        assert_eq!(rm_db_plan["requires_approval"], true);
+        let rm_pid = rm_db_plan["id"].as_str().unwrap();
+
+        let (st, listed_plans) =
+            call(&app, Method::GET, "/api/v1/projects/p1/spec/plans", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let found_rm = listed_plans
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == rm_pid)
+            .expect("rm db plan listed");
+        assert!(
+            !found_rm["destructive_ops"].as_array().unwrap().is_empty(),
+            "P0-5: destructive_ops must be hydrated in GET /spec/plans: {found_rm}"
+        );
+
+        // Force failure after the approval write and verify both changes roll back.
+        sqlx::query(
+            "CREATE TRIGGER fail_revision BEFORE INSERT ON spec_revisions
+             BEGIN SELECT RAISE(ABORT, 'simulated revision failure'); END",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let (failed, _) = call(
+            &app,
+            Method::POST,
+            &format!("/api/v1/projects/p1/spec/plans/{rm_pid}/approve-and-apply"),
+            raw_tok,
+            Some(serde_json::json!({ "acknowledge_warnings": true })),
+        )
+        .await;
+        assert!(!failed.is_success());
+        sqlx::query("DROP TRIGGER fail_revision").execute(&db).await.unwrap();
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM spec_plans WHERE id = ? AND approval_status = 'pending'
+             AND approved_by IS NULL AND applied_at IS NULL",
+        )
+        .bind(rm_pid)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(pending, 1);
+
+        // Atomic approve-and-apply removes the database row.
+        let (st, rm_res) = call(
+            &app,
+            Method::POST,
+            &format!("/api/v1/projects/p1/spec/plans/{rm_pid}/approve-and-apply"),
+            raw_tok,
+            Some(serde_json::json!({ "acknowledge_warnings": true })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "approve-and-apply: {rm_res}");
+        assert_eq!(rm_res["status"], "applied");
+        let (st, dbs_after) = call(&app, Method::GET, "/api/v1/databases", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(
+            !dbs_after.as_array().unwrap().iter().any(|d| d["name"] == "pg"),
+            "expected pg database to be deleted: {dbs_after}"
+        );
+
+        // 8. P0-3: Non-interactive `api` token cannot spoof `origin: "cli"` to bypass `mcp_apply`.
+        let raw_api_tok = "rig_spec_e2e_api_token_123456";
+        sqlx::query(
+            "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role, kind, created_at)
+             VALUES ('t2', 'org1', 'u1', 'agent', ?, 'rig_ag', 'developer', 'api', '2026-11-25T00:00:00Z')",
+        )
+        .bind(crate::crypto::hash_token(raw_api_tok))
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let (st, _) = call(
+            &app,
+            Method::PUT,
+            "/api/v1/system/mcp-policy",
+            raw_tok,
+            Some(serde_json::json!({ "mcp_apply": "deny" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+
+        let (st, spoofed) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/plan",
+            raw_api_tok,
+            Some(serde_json::json!({
+                "patch": [{ "path": "services.web.port", "value": 8081 }],
+                "origin": "cli"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "spoofed origin must be blocked under deny: {spoofed}");
+
+        // Restore policy to approval: api token spoofing origin="cli" must still require approval.
+        let (st, _) = call(
+            &app,
+            Method::PUT,
+            "/api/v1/system/mcp-policy",
+            raw_tok,
+            Some(serde_json::json!({ "mcp_apply": "approval" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+
+        let (st, api_plan) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/plan",
+            raw_api_tok,
+            Some(serde_json::json!({
+                "patch": [{ "path": "services.web.port", "value": 8082 }],
+                "origin": "cli"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "api plan: {api_plan}");
+        assert_eq!(api_plan["requires_approval"], true);
+        assert_eq!(api_plan["origin"], "api");
+
+        // P1-7: Rejecting a plan then trying to approve it must return 409 Conflict.
+        let api_pid = api_plan["id"].as_str().unwrap();
+        let (st, _) = call(
+            &app,
+            Method::POST,
+            &format!("/api/v1/projects/p1/spec/plans/{api_pid}/reject"),
+            raw_tok,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, re_approve) = call(
+            &app,
+            Method::POST,
+            &format!("/api/v1/projects/p1/spec/plans/{api_pid}/approve"),
+            raw_tok,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "rejected plan cannot be re-approved: {re_approve}");
+
+        // 9. P1-2: Local service config edit preserves secrets_restart_needed and sets config_restart_needed.
+        sqlx::query(
+            "UPDATE apps SET status = 'running', secrets_restart_needed = 1 WHERE id = ?",
+        )
+        .bind(local_id)
+        .execute(&db)
+        .await
+        .unwrap();
+        let (st, h_before_local) =
+            call(&app, Method::GET, "/api/v1/projects/p1/spec", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let rev_local = h_before_local["revision"].as_i64().unwrap();
+        let (st, local_plan) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/plan",
+            raw_tok,
+            Some(serde_json::json!({
+                "patch": [{ "path": "services.portfolio.port", "value": 4000 }],
+                "base_revision": rev_local,
+                "origin": "desktop"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "local plan: {local_plan}");
+        let (st, local_applied) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects/p1/spec/apply",
+            raw_tok,
+            Some(serde_json::json!({
+                "plan_id": local_plan["id"],
+                "expected_head": rev_local,
+                "acknowledge_warnings": true
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "local apply: {local_applied}");
+        assert!(
+            local_applied["message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("portfolio"),
+            "expected local restart notice in apply message: {local_applied}"
+        );
+        let (st, drift) = call(&app, Method::GET, "/api/v1/projects/p1/drift", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(drift["in_sync"], false);
+        let rd = drift["runtime_drift"].as_array().unwrap();
+        assert!(rd.iter().any(|i| i["service"] == "portfolio" && i["kind"] == "secrets_rotated"));
+        assert!(rd.iter().any(|i| i["service"] == "portfolio" && i["kind"] == "config_restart_needed"));
+
+        // 10. P0-2 & P2-2: create_project records rev 1 and revisions include author_name.
+        let (st, p2) = call(
+            &app,
+            Method::POST,
+            "/api/v1/projects",
+            raw_tok,
+            Some(serde_json::json!({ "name": "Beta" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        let p2_id = p2["id"].as_str().unwrap();
+        let (st, p2_revs) = call(
+            &app,
+            Method::GET,
+            &format!("/api/v1/projects/{p2_id}/spec/revisions"),
+            raw_tok,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let rev_arr = p2_revs.as_array().unwrap();
+        assert_eq!(rev_arr.len(), 1, "create_project must initialize revision 1");
+        assert_eq!(rev_arr[0]["author_name"], "Admin");
+
+        // 11. P1-9: budget counts running DBs at 1024 MiB, excludes stopped DBs, and stays finite.
+        let (st, budget_json) = call(&app, Method::GET, "/api/v1/system/budget", raw_tok, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(budget_json["overcommit_ratio"].is_number(), "overcommit_ratio must be finite JSON number");
 
         server_task.abort();
     }

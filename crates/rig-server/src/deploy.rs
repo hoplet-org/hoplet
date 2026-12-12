@@ -175,6 +175,8 @@ pub struct NewDeployment<'a> {
     pub image_id: Option<&'a str>,
     /// Optional staged local source directory for `rig up --remote-build`.
     pub source_dir: Option<&'a str>,
+    /// Commit known at enqueue time, before a checkout.
+    pub commit_sha: Option<&'a str>,
     /// Optional short label/message recorded on the deployment.
     pub commit_msg: Option<&'a str>,
 }
@@ -189,8 +191,8 @@ pub async fn enqueue_with_logs(
     let id = new_id();
     let ts = now();
     sqlx::query(
-        "INSERT INTO deployments (id, org_id, app_id, status, trigger, image_ref, image_id, source_dir, commit_msg, created_by, created_at)
-         VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO deployments (id, org_id, app_id, status, trigger, image_ref, image_id, source_dir, commit_sha, commit_msg, created_by, created_at)
+         VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(d.org_id)
@@ -199,6 +201,7 @@ pub async fn enqueue_with_logs(
     .bind(d.image_ref)
     .bind(d.image_id)
     .bind(d.source_dir)
+    .bind(d.commit_sha)
     .bind(d.commit_msg)
     .bind(d.created_by)
     .bind(&ts)
@@ -442,6 +445,7 @@ struct AppRow {
     static_config: Option<rig_api::StaticSiteSpec>,
     build_env: Vec<(String, String)>,
     runtime_opts: Option<rig_api::RuntimeOptionsSpec>,
+    adopted_from: Option<String>,
 }
 
 /// An image or staged source fixed when the deployment was queued.
@@ -466,7 +470,7 @@ async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Pres
                 a.port, a.memory_mb, a.memory_high_mb, a.cpu_millis, a.health_path, a.health_grace_secs,
                 a.current_deployment_id, a.project_id, a.org_id, a.command, a.entrypoint, a.extra_networks,
                 a.framework, a.service_kind, a.build_cmd, a.start_cmd, a.release_cmd, a.from_service,
-                a.static_config_json, a.build_env_json, a.runtime_opts_json,
+                a.static_config_json, a.build_env_json, a.runtime_opts_json, a.adopted_from,
                 d.commit_msg, d.image_ref, d.image_id, d.source_dir
            FROM deployments d JOIN apps a ON a.id = d.app_id
           WHERE d.id = ?",
@@ -526,6 +530,7 @@ async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Pres
         runtime_opts: r
             .get::<Option<String>, _>("runtime_opts_json")
             .and_then(|j| serde_json::from_str(&j).ok()),
+        adopted_from: r.get("adopted_from"),
     };
     let preset = Preset {
         commit_msg: r.get("commit_msg"),
@@ -813,6 +818,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         None
     };
 
+    let mut local_adopted_image_id: Option<String> = None;
     let image = if let Some((img_ref, _)) = &from_image {
         img_ref.clone()
     } else if let Some(source_dir) = preset.source_dir.as_deref() {
@@ -834,7 +840,8 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             }
             (Some(image), _) => {
                 log.line("build", format!("Pulling {image}")).await;
-                state.runtime.pull(&image, log).await?;
+                local_adopted_image_id =
+                    pull_or_reuse_local_adopted(state, &app, &image, log).await?;
                 image
             }
             (None, "git") => {
@@ -849,12 +856,16 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             (None, _) => {
                 let image = app.image.clone().context("the app has no image set")?;
                 log.line("build", format!("Pulling {image}")).await;
-                state.runtime.pull(&image, log).await?;
+                local_adopted_image_id =
+                    pull_or_reuse_local_adopted(state, &app, &image, log).await?;
                 image
             }
         }
     };
-    let image_id = match pinned.or_else(|| from_image.and_then(|(_, id)| id)) {
+    let image_id = match pinned
+        .or(local_adopted_image_id)
+        .or_else(|| from_image.and_then(|(_, id)| id))
+    {
         Some(id) => id,
         None => state.runtime.image_id(&image).await?.with_context(|| {
             format!("the image {image} is not available after pulling or building it")
@@ -1025,7 +1036,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     }
     sqlx::query(
         "UPDATE apps SET status = 'running', current_deployment_id = ?, restart_count = 0,
-                     sleeping = 0, secrets_restart_needed = 0,
+                     sleeping = 0, secrets_restart_needed = 0, config_restart_needed = 0,
                      last_crash_at = NULL, last_crash_reason = NULL, updated_at = ? WHERE id = ?",
     )
     .bind(deployment_id)
@@ -1093,6 +1104,65 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         }
     }
     Ok(())
+}
+
+/// Pull an OCI image, falling back to the local engine image when redeploying
+/// an adopted app whose image was built locally (no remote registry manifest).
+async fn pull_or_reuse_local_adopted(
+    state: &AppState,
+    app: &AppRow,
+    image: &str,
+    log: &LogSink,
+) -> Result<Option<String>> {
+    match state.runtime.pull(image, log).await {
+        Ok(()) => Ok(None),
+        Err(pull_err) if app.adopted_from.is_some() => {
+            if let Ok(Some(local_id)) = state.runtime.image_id(image).await {
+                log.line(
+                    "build",
+                    format!(
+                        "Pull failed for adopted image {image} ({pull_err:#}); reusing local engine image {local_id}"
+                    ),
+                )
+                .await;
+                return Ok(Some(local_id));
+            }
+            if let Some(cur_dep_id) = app.current_deployment_id.as_deref() {
+                let prev_image_id: Option<String> = sqlx::query_scalar(
+                    "SELECT image_id FROM deployments WHERE id = ? AND image_id IS NOT NULL",
+                )
+                .bind(cur_dep_id)
+                .fetch_optional(&state.db)
+                .await
+                .ok()
+                .flatten();
+                if let Some(prev_id) = prev_image_id
+                    && !prev_id.is_empty()
+                {
+                    if let Ok(Some(resolved)) = state.runtime.image_id(&prev_id).await {
+                        log.line(
+                            "build",
+                            format!(
+                                "Pull failed for adopted image {image} ({pull_err:#}); reusing local adopted image {resolved}"
+                            ),
+                        )
+                        .await;
+                        return Ok(Some(resolved));
+                    }
+                    log.line(
+                        "build",
+                        format!(
+                            "Pull failed for adopted image {image} ({pull_err:#}); reusing previous adopted image id {prev_id}"
+                        ),
+                    )
+                    .await;
+                    return Ok(Some(prev_id));
+                }
+            }
+            Err(pull_err)
+        }
+        Err(pull_err) => Err(pull_err),
+    }
 }
 
 /// Restart containers stopped for a stateful swap after the new one failed.
@@ -1321,7 +1391,7 @@ async fn run_static_pipeline(
     }
     sqlx::query(
         "UPDATE apps SET status = 'running', current_deployment_id = ?, static_root = ?,
-                     sleeping = 0, updated_at = ? WHERE id = ?",
+                     sleeping = 0, secrets_restart_needed = 0, updated_at = ? WHERE id = ?",
     )
     .bind(deployment_id)
     .bind(&current_str)
@@ -1511,7 +1581,7 @@ async fn run_compose_pipeline(
     }
     sqlx::query(
         "UPDATE apps SET status = 'running', current_deployment_id = ?, restart_count = 0,
-                     sleeping = 0, secrets_restart_needed = 0,
+                     sleeping = 0, secrets_restart_needed = 0, config_restart_needed = 0,
                      last_crash_at = NULL, last_crash_reason = NULL, updated_at = ? WHERE id = ?",
     )
     .bind(deployment_id)
@@ -1812,6 +1882,7 @@ pub async fn wait_container_healthy_with_timeout(
     // be running on the next look.
     let mut passes = 0;
     let mut attempt: usize = 0;
+    let mut last_http_status: Option<u16> = None;
     loop {
         match state.runtime.state(&started.id).await? {
             ContainerState::Exited(code) => bail!(
@@ -1824,7 +1895,14 @@ pub async fn wait_container_healthy_with_timeout(
         let ok = match health_path {
             Some(path) => {
                 let url = format!("http://127.0.0.1:{}{path}", started.host_port);
-                matches!(state.deploys.http.get(&url).send().await, Ok(r) if r.status().as_u16() < 400)
+                match state.deploys.http.get(&url).send().await {
+                    Ok(r) => {
+                        let code = r.status().as_u16();
+                        last_http_status = Some(code);
+                        code < 400
+                    }
+                    Err(_) => false,
+                }
             }
             None => tcp_ready(started.host_port).await,
         };
@@ -1838,6 +1916,12 @@ pub async fn wait_container_healthy_with_timeout(
             return Ok(());
         }
         if begin.elapsed() > timeout {
+            if let Some(code) = last_http_status {
+                bail!(
+                    "{what} returned HTTP {code} for {}s (expected 2xx/3xx). Check the health path and container logs",
+                    timeout.as_secs(),
+                );
+            }
             bail!(
                 "nothing answered on {what} within {}s. Check that the app listens on 0.0.0.0:{port} \
                  (not 127.0.0.1) and that the port setting matches",
@@ -2811,5 +2895,180 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(dep_count, 35);
+    }
+
+    #[tokio::test]
+    async fn wait_container_healthy_reports_http_500_and_adopted_pull_reuses_local_image() {
+        use tokio::io::AsyncWriteExt;
+
+        struct PullFailRuntime;
+        #[async_trait::async_trait]
+        impl crate::runtime::Runtime for PullFailRuntime {
+            async fn info(&self) -> Result<crate::runtime::EngineInfo> {
+                Ok(crate::runtime::EngineInfo {
+                    name: "docker".into(),
+                    version: "27".into(),
+                })
+            }
+            async fn pull(&self, image: &str, _: &LogSink) -> Result<()> {
+                bail!("pull access denied for {image}")
+            }
+            async fn build(&self, _: BuildSpec, _: &LogSink) -> Result<()> { Ok(()) }
+            async fn build_plan(&self, _: PlanSpec, _: &LogSink) -> Result<()> { Ok(()) }
+            async fn run(&self, _: &ContainerSpec) -> Result<Started> { bail!("unused") }
+            async fn state(&self, _: &str) -> Result<ContainerState> { Ok(ContainerState::Running) }
+            async fn health(&self, _: &str) -> Result<Option<crate::runtime::Health>> { Ok(None) }
+            async fn start(&self, _: &str) -> Result<()> { Ok(()) }
+            async fn stop(&self, _: &str, _: u32) -> Result<()> { Ok(()) }
+            async fn remove(&self, _: &str) -> Result<()> { Ok(()) }
+            fn logs_with(&self, _: &str, _: crate::runtime::LogOptions) -> crate::runtime::LogStream {
+                Box::pin(futures_util::stream::empty())
+            }
+            async fn list_by_label(&self, _: &str, _: &str) -> Result<Vec<String>> { Ok(vec![]) }
+            async fn remove_volume(&self, _: &str) -> Result<()> { Ok(()) }
+            async fn remove_network(&self, _: &str) -> Result<()> { Ok(()) }
+            async fn shell(&self, _: &str, _: u16, _: u16) -> Result<crate::runtime::Shell> { bail!("unused") }
+            async fn image_id(&self, tag: &str) -> Result<Option<String>> {
+                if tag == "local-coolify:latest" {
+                    Ok(Some("sha256:local123".into()))
+                } else {
+                    Ok(None)
+                }
+            }
+            async fn usage(&self, _: &str) -> Result<Option<crate::runtime::Usage>> { Ok(None) }
+            async fn resize_shell(&self, _: &str, _: u16, _: u16) -> Result<()> { Ok(()) }
+            async fn exec(
+                &self,
+                _: &str,
+                _: Vec<String>,
+                _: Vec<String>,
+                _: Option<crate::runtime::ByteReader>,
+                _: crate::runtime::ByteWriter,
+            ) -> Result<crate::runtime::ExecOutcome> {
+                bail!("unused")
+            }
+        }
+        struct NoopProxy;
+        #[async_trait::async_trait]
+        impl crate::proxy::Proxy for NoopProxy {
+            async fn ready(&self) -> bool { true }
+            async fn apply(&self, _: &[crate::proxy::Route], _: Option<&rig_api::DashboardDomain>, _: &[String]) -> Result<()> { Ok(()) }
+            fn ports(&self) -> (u16, u16) { (80, 443) }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::state::open_db(&format!("sqlite://{}", dir.path().join("rig.db").display()))
+            .await
+            .unwrap();
+        let vault = crate::crypto::Vault::open(dir.path()).unwrap();
+        let state = AppState {
+            db,
+            vault,
+            config: Arc::new(crate::state::Config {
+                data_dir: dir.path().to_path_buf(),
+                secure_cookies: false,
+                github_api: "https://api.github.com".into(),
+                github_web: "https://github.com".into(),
+                poll_interval: 0,
+                allow_private_alerts: false,
+                allow_private_git: false,
+                enable_api_docs: false,
+                mode: rig_api::ServerMode::Full,
+                listen_port: 7460,
+            }),
+            runtime: Arc::new(PullFailRuntime),
+            proxy: Arc::new(NoopProxy),
+            deploys: Arc::new(Deployer::new().unwrap()),
+            access: crate::access::DashboardAccess::default(),
+            caches: Arc::new(crate::state::RuntimeCaches::default()),
+            events: Arc::new(crate::events::EventBus::new()),
+            idle: Arc::new(crate::activator::IdleTracker::default()),
+        };
+
+        // 1. P1-9: HTTP 500 server reports status code instead of "nothing answered".
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            loop {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock
+                        .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfail")
+                        .await;
+                    let _ = sock.shutdown().await;
+                }
+            }
+        });
+        let (tx, mut rx) = mpsc::channel(32);
+        let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let log = LogSink::new(tx);
+        let err = wait_container_healthy_with_timeout(
+            &state,
+            &Started { id: "c1".into(), host_port: port },
+            8080,
+            Some("/healthz"),
+            Duration::from_millis(250),
+            &log,
+        )
+        .await
+        .unwrap_err();
+        srv.abort();
+        assert!(
+            err.to_string().contains("returned HTTP 500"),
+            "expected HTTP 500 status in error, got: {err}"
+        );
+
+        // 2. P1-7: Adopted app with local-only image reuses local engine image when pull fails.
+        let mut app = AppRow {
+            id: "app1".into(),
+            name: "cool".into(),
+            slug: "cool".into(),
+            source_kind: "image".into(),
+            build_type: rig_api::BuildType::Auto,
+            image: Some("local-coolify:latest".into()),
+            git_url: None,
+            git_branch: None,
+            dockerfile_path: "Dockerfile".into(),
+            compose_path: "docker-compose.yml".into(),
+            compose_service: None,
+            port: 8080,
+            memory_mb: Some(512),
+            memory_high_mb: None,
+            cpu_millis: None,
+            health_path: None,
+            health_grace_secs: None,
+            current_deployment_id: None,
+            project_id: "p1".into(),
+            org_id: "o1".into(),
+            command: None,
+            entrypoint: None,
+            extra_networks: vec![],
+            framework: None,
+            service_kind: "server".into(),
+            build_cmd: None,
+            start_cmd: None,
+            release_cmd: None,
+            from_service: None,
+            static_config: None,
+            build_env: vec![],
+            runtime_opts: None,
+            adopted_from: Some("legacy-coolify".into()),
+        };
+        let reused = pull_or_reuse_local_adopted(&state, &app, "local-coolify:latest", &log)
+            .await
+            .unwrap();
+        assert_eq!(reused.as_deref(), Some("sha256:local123"));
+
+        // Non-adopted app still errors on pull failure.
+        app.adopted_from = None;
+        assert!(
+            pull_or_reuse_local_adopted(&state, &app, "local-coolify:latest", &log)
+                .await
+                .is_err()
+        );
+        drop(log);
+        let _ = drain.await;
     }
 }

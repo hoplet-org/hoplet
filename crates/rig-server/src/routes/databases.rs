@@ -154,6 +154,11 @@ async fn create_database(
     auth: Auth<Developer>,
     Json(req): Json<CreateDatabaseRequest>,
 ) -> ApiResult<(StatusCode, Json<Database>)> {
+    if !auth.is_interactive() && crate::spec_service::get_mcp_policy(&state).await == "deny" {
+        return Err(ApiError::Forbidden(
+            "non-interactive database mutations are disabled by server policy (mcp_apply = deny)",
+        ));
+    }
     let name = validate_name("database name", &req.name, 64)?;
     let slug = slugify(&name);
     let spec = engine_spec(req.engine);
@@ -228,6 +233,14 @@ async fn create_database(
     .await?;
     auth.audit(&state, "database.create", Some(&id), Some(&name))
         .await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &req.project_id,
+        auth.spec_origin(),
+        Some(&auth.user_id),
+        &format!("+database {name}"),
+    )
+    .await;
     tokio::spawn(databases::provision(state.clone(), id.clone()));
     Ok((
         StatusCode::ACCEPTED,
@@ -325,6 +338,11 @@ async fn delete_database(
     auth: Auth<Admin>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
+    if !auth.is_interactive() && crate::spec_service::get_mcp_policy(&state).await == "deny" {
+        return Err(ApiError::Forbidden(
+            "non-interactive database mutations are disabled by server policy (mcp_apply = deny)",
+        ));
+    }
     let db = load(&state, &auth.org_id, &id).await?;
     // Atomically claim the row for deletion so concurrent start/stop/restore/backup
     // calls cannot race and leave orphaned containers.
@@ -365,6 +383,14 @@ async fn delete_database(
         .bind(&auth.org_id)
         .execute(&state.db)
         .await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &db.project_id,
+        auth.spec_origin(),
+        Some(&auth.user_id),
+        &format!("-database {}", db.name),
+    )
+    .await;
     auth.audit(&state, "database.delete", Some(&id), Some(&db.name))
         .await?;
     Ok(StatusCode::NO_CONTENT)

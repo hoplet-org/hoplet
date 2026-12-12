@@ -291,35 +291,79 @@ struct RepoJson {
     private: bool,
 }
 
-/// Repositories the App is installed on, across its installations (the first
-/// 100 of each of up to 20 installations).
+/// Repositories the App is installed on (up to 500 repos per installation).
 pub async fn installed_repos(state: &AppState, org_id: &str) -> Result<Vec<rig_api::GithubRepo>> {
     let Some(c) = creds(state, org_id).await? else {
         return Ok(Vec::new());
     };
     let jwt = app_jwt(c.app_id, &c.private_key, unix_now())?;
-    let installs: Vec<Installation> =
-        api_get(state, "/app/installations?per_page=20", &jwt).await?;
-    let mut out = Vec::new();
-    for inst in installs {
-        let tok: AccessToken = api_post(
+    let mut installs = Vec::new();
+    for page in 1..=5 {
+        let batch: Vec<Installation> = api_get(
             state,
-            &format!("/app/installations/{}/access_tokens", inst.id),
-            Some(&jwt),
-            &serde_json::json!({ "permissions": { "metadata": "read" } }),
+            &format!("/app/installations?per_page=100&page={page}"),
+            &jwt,
         )
         .await?;
-        let page: InstalledRepos =
-            api_get(state, "/installation/repositories?per_page=100", &tok.token).await?;
-        out.extend(page.repositories.into_iter().map(|r| rig_api::GithubRepo {
-            full_name: r.full_name,
-            clone_url: r.clone_url,
-            default_branch: r.default_branch,
-            private: r.private,
-        }));
+        let last = batch.len() < 100;
+        installs.extend(batch);
+        if last {
+            break;
+        }
     }
-    out.sort_by_key(|r| r.full_name.to_lowercase());
+    let mut out = Vec::new();
+    let mut any_success = false;
+    let mut last_error = None;
+    for inst in installs {
+        match installation_repos(state, &jwt, inst.id).await {
+            Ok(repos) => {
+                any_success = true;
+                out.extend(repos.into_iter().map(|r| rig_api::GithubRepo {
+                    full_name: r.full_name,
+                    clone_url: r.clone_url,
+                    default_branch: r.default_branch,
+                    private: r.private,
+                }));
+            }
+            Err(e) => {
+                tracing::warn!(installation_id = inst.id, error = %format!("{e:#}"), "listing GitHub installation repositories failed");
+                last_error = Some(e);
+            }
+        }
+    }
+    if !any_success && let Some(e) = last_error {
+        return Err(e.context("all GitHub installations failed"));
+    }
+    out.sort_by_cached_key(|r| r.full_name.to_ascii_lowercase());
+    out.dedup_by(|a, b| a.full_name.eq_ignore_ascii_case(&b.full_name));
     Ok(out)
+}
+
+async fn installation_repos(state: &AppState, jwt: &str, id: i64) -> Result<Vec<RepoJson>> {
+    let tok: AccessToken = api_post(
+        state,
+        &format!("/app/installations/{id}/access_tokens"),
+        Some(jwt),
+        &serde_json::json!({ "permissions": { "metadata": "read" } }),
+    )
+    .await
+    .context("exchanging installation token")?;
+    let mut repos = Vec::new();
+    for page in 1..=5 {
+        let batch: InstalledRepos = api_get(
+            state,
+            &format!("/installation/repositories?per_page=100&page={page}"),
+            &tok.token,
+        )
+        .await
+        .context("fetching installation repositories")?;
+        let last = batch.repositories.len() < 100;
+        repos.extend(batch.repositories);
+        if last {
+            break;
+        }
+    }
+    Ok(repos)
 }
 
 #[derive(Deserialize)]
@@ -426,6 +470,8 @@ pub struct Conversion {
     pub client_secret: String,
     pub webhook_secret: Option<String>,
     pub pem: String,
+    #[serde(default)]
+    pub events: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -438,13 +484,17 @@ pub async fn convert_manifest(state: &AppState, code: &str) -> Result<Conversion
     if code.is_empty() || code.len() > 100 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
         bail!("the code from GitHub is malformed");
     }
-    api_post(
+    let mut conversion: Conversion = api_post(
         state,
         &format!("/app-manifests/{code}/conversions"),
         None,
         &serde_json::json!({}),
     )
-    .await
+    .await?;
+    if conversion.events.is_empty() {
+        conversion.events = vec!["push".into(), "pull_request".into()];
+    }
+    Ok(conversion)
 }
 
 // ------------------------------------------------------------------ deploying
@@ -461,7 +511,7 @@ pub async fn deploy_commit(
 ) -> Result<Result<String, String>> {
     let latest: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT status, commit_sha FROM deployments WHERE app_id = ?
-          ORDER BY created_at DESC LIMIT 1",
+          ORDER BY created_at DESC, id DESC LIMIT 1",
     )
     .bind(app_id)
     .fetch_optional(&state.db)
@@ -474,7 +524,7 @@ pub async fn deploy_commit(
             && a.eq_ignore_ascii_case(b)
         {
             return Ok(Err(format!(
-                "commit {} is already deployed",
+                "commit {} already has a deployment",
                 &a[..a.len().min(10)]
             )));
         }
@@ -489,6 +539,7 @@ pub async fn deploy_commit(
             image_ref: None,
             image_id: None,
             source_dir: None,
+            commit_sha: sha,
             commit_msg: None,
         },
     )
@@ -500,11 +551,16 @@ pub async fn deploy_commit(
         }
         Err(e) => return Err(e.into()),
     };
-    sqlx::query("UPDATE apps SET status = 'deploying', updated_at = ? WHERE id = ?")
-        .bind(now())
-        .bind(app_id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "UPDATE apps SET status = 'deploying', updated_at = ? WHERE id = ?
+         AND EXISTS (SELECT 1 FROM deployments WHERE id = ?
+                     AND status IN ('queued', 'building', 'deploying'))",
+    )
+    .bind(now())
+    .bind(app_id)
+    .bind(&id)
+    .execute(&state.db)
+    .await?;
     crate::auth::audit(
         state,
         crate::auth::AuditEvent {
@@ -600,7 +656,7 @@ async fn poll_once(state: &AppState) -> Result<()> {
     let apps: Vec<PollRow> = sqlx::query_as(
         "SELECT a.id, a.org_id, a.git_url, a.git_branch,
                 (SELECT commit_sha FROM deployments d WHERE d.app_id = a.id
-                  ORDER BY created_at DESC LIMIT 1)
+                  ORDER BY created_at DESC, id DESC LIMIT 1)
            FROM apps a
           WHERE a.auto_deploy = 1 AND a.source_kind = 'git' AND a.git_url IS NOT NULL
             AND EXISTS (SELECT 1 FROM deployments d WHERE d.app_id = a.id)",
@@ -673,9 +729,155 @@ async fn remote_head(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::test_support::{serve, test_state};
+    use axum::{
+        Json, Router,
+        extract::{Path, Query},
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+    };
+    use serde_json::{Value, json};
+    use std::sync::Arc;
 
     // A throwaway 1024-bit key, used only by these tests.
     const TEST_KEY: &str = include_str!("../tests/github-test-key.pem");
+
+    #[tokio::test]
+    async fn failed_deployment_keeps_queued_sha_and_deduplicates_same_head() {
+        let (_dir, state, _) = test_state().await;
+        sqlx::query(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, git_url, webhook_secret, auto_deploy)
+             VALUES ('app', 'org', 'project', 'App', 'app', 'git', 'https://github.com/acme/site', '', 1)",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO deployments (id, org_id, app_id, status)
+             VALUES ('0000', 'org', 'app', 'failed')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let sha = "a".repeat(40);
+        let id = deploy_commit(&state, "org", "app", Some(&sha), "github")
+            .await
+            .unwrap()
+            .unwrap();
+        // Same timestamp as the previous deployment so the UUIDv7 tie-breaker matters.
+        sqlx::query("UPDATE deployments SET created_at = (SELECT created_at FROM deployments WHERE id = ?)")
+        .bind(&id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let mut activity = state.deploys.subscribe_deployment(&id);
+        let worker = tokio::spawn(deploy::worker(state.clone()));
+        let stored_sha = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (status, stored, error): (String, Option<String>, Option<String>) =
+                    sqlx::query_as(
+                        "SELECT status, commit_sha, error FROM deployments WHERE id = ?",
+                    )
+                    .bind(&id)
+                    .fetch_one(&state.db)
+                    .await
+                    .unwrap();
+                if status == "failed" {
+                    assert!(error.unwrap().contains("container engine is not reachable"));
+                    break stored;
+                }
+                activity.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(stored_sha.as_deref(), Some(sha.as_str()));
+        assert!(
+            deploy_commit(&state, "org", "app", Some(&sha), "poll")
+                .await
+                .unwrap()
+                .unwrap_err()
+                .contains("commit")
+        );
+        state.deploys.shutdown().await;
+        worker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn installed_repos_paginates_and_isolates_installation_failures() {
+        let (_dir, mut state, _) = test_state().await;
+        sqlx::query(
+            "INSERT INTO github_apps (org_id, app_id, slug, name, html_url, owner, client_id,
+                                      client_secret, webhook_secret, private_key)
+             VALUES ('org', 1, 'rig', 'Rig', 'https://github.com/apps/rig', 'acme', 'client', '', ?, ?)",
+        )
+        .bind(state.vault.encrypt("hook").unwrap())
+        .bind(state.vault.encrypt(TEST_KEY).unwrap())
+        .execute(&state.db).await.unwrap();
+
+        let mock = Router::new()
+            .route("/app/installations", get(|Query(q): Query<HashMap<String, u32>>| async move {
+                assert_eq!(q["per_page"], 100);
+                Json(match q["page"] {
+                    1 => (1..=100).map(|id| json!({"id": id})).collect::<Vec<_>>(),
+                    2 => vec![json!({"id": 101})],
+                    _ => panic!("unexpected installations page"),
+                })
+            }))
+            .route("/app/installations/{id}/access_tokens", post(|Path(id): Path<u32>| async move {
+                if matches!(id, 1 | 2 | 101) {
+                    (StatusCode::CREATED, Json(json!({"token": format!("token-{id}")})))
+                } else {
+                    (StatusCode::FORBIDDEN, Json(json!({"message": "token exchange failed"})))
+                }
+            }))
+            .route("/installation/repositories", get(
+                |headers: HeaderMap, Query(q): Query<HashMap<String, u32>>| async move {
+                    assert_eq!(q["per_page"], 100);
+                    let repo = |name: String| json!({
+                        "full_name": name, "clone_url": format!("https://github.com/{name}.git"),
+                        "default_branch": "main", "private": false
+                    });
+                    let repos: Vec<Value> = match (headers["authorization"].to_str().unwrap(), q["page"]) {
+                        ("Bearer token-1", 1) => (0..100)
+                            .rev().map(|n| repo(format!("acme/repo-{n:03}"))).collect(),
+                        ("Bearer token-1", 2) => vec![repo("acme/repo-100".into())],
+                        ("Bearer token-101", 1) => vec![repo("ACME/REPO-000".into()), repo("acme/another".into())],
+                        ("Bearer token-2", 1) => return (StatusCode::BAD_GATEWAY, Json(json!({}))),
+                        _ => panic!("unexpected repositories page"),
+                    };
+                    (StatusCode::OK, Json(json!({"repositories": repos})))
+                },
+            ));
+        let (url, task) = serve(mock).await;
+        Arc::make_mut(&mut state.config).github_api = url;
+        let repos = installed_repos(&state, "org").await.unwrap();
+        assert_eq!(repos.len(), 102);
+        assert_eq!(repos[0].full_name, "acme/another");
+        assert_eq!(repos[1].full_name, "acme/repo-000");
+        assert_eq!(repos[101].full_name, "acme/repo-100");
+        task.abort();
+
+        let mock = Router::new()
+            .route(
+                "/app/installations",
+                get(|| async { Json(json!([{"id": 1}])) }),
+            )
+            .route(
+                "/app/installations/1/access_tokens",
+                post(|| async { StatusCode::FORBIDDEN }),
+            );
+        let (url, task) = serve(mock).await;
+        Arc::make_mut(&mut state.config).github_api = url;
+        assert_eq!(
+            installed_repos(&state, "org")
+                .await
+                .unwrap_err()
+                .to_string(),
+            "all GitHub installations failed"
+        );
+        task.abort();
+    }
 
     #[test]
     fn repo_urls() {

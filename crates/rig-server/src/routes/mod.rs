@@ -3,6 +3,7 @@ mod adopt;
 mod alerts;
 pub mod apps;
 pub mod auth;
+mod catalog;
 mod databases;
 pub mod devices;
 mod events;
@@ -109,6 +110,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(uploads::json_router())
         .merge(snapshot::json_router())
         .merge(adopt::router())
+        .merge(catalog::router())
         .merge(spec::router())
         .merge(secrets::router())
         .merge(previews::router())
@@ -164,7 +166,7 @@ pub fn app(state: AppState) -> Router {
             }),
         );
     }
-    router = router
+    let wake_router = Router::new()
         .route(
             "/__rig/wake/{app_id}",
             axum::routing::any(crate::activator::wake_proxy_root),
@@ -172,7 +174,8 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/__rig/wake/{app_id}/{*rest}",
             axum::routing::any(crate::activator::wake_proxy_path),
-        );
+        )
+        .layer(RequestBodyLimitLayer::new(10 * 1024 * 1024));
     let router = if state.config.mode == rig_api::ServerMode::Full {
         router.fallback(crate::dashboard::serve)
     } else {
@@ -188,6 +191,7 @@ pub fn app(state: AppState) -> Router {
     };
     router
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
+        .merge(wake_router)
         .merge(uploads::streaming_router())
         .merge(snapshot::streaming_router())
         .layer(axum::middleware::from_fn_with_state(

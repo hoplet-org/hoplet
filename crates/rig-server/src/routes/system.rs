@@ -51,6 +51,8 @@ const CAPABILITIES: &[&str] = &[
     "previews",
     "scale_to_zero",
     "vault",
+    "adopt",
+    "catalog",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -145,11 +147,15 @@ async fn system_info(
     let snap = snap?;
     let (apps_total, apps_running) = counts?;
 
+    let sync_status = state.caches.proxy_sync_status();
     Ok(Json(SystemInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         engine: snap.engine.as_ref().map(|e| e.name.clone()),
         engine_version: snap.engine.map(|e| e.version),
         proxy_ready: snap.proxy_ready,
+        proxy_sync_ok: sync_status.last_sync_ok,
+        proxy_sync_error: sync_status.last_sync_error,
+        proxy_sync_at: sync_status.last_sync_at,
         cpu_percent: snap.cpu_percent,
         memory_used: snap.memory_used,
         memory_total: snap.memory_total,

@@ -98,12 +98,30 @@ impl<R: MinRole> Auth<R> {
         }
     }
 
+    /// True for browser sessions and paired desktop/CLI device tokens.
+    pub fn is_interactive(&self) -> bool {
+        matches!(
+            (self.via, self.token_kind),
+            (Via::Session, _) | (Via::ApiToken, Some(TokenKind::Device))
+        )
+    }
+
+    /// Canonical spec revision origin derived from the authenticated principal.
+    pub fn spec_origin(&self) -> &'static str {
+        match (self.via, self.token_kind) {
+            (Via::Session, _) => "web",
+            (Via::ApiToken, Some(TokenKind::Device)) => "desktop",
+            (Via::ApiToken, _) => "api",
+        }
+    }
+
     /// Allows browser sessions and paired desktop/mobile device tokens, while
     /// still blocking non-interactive API/CI tokens (`kind = 'api'`).
     pub fn require_interactive(&self, msg: &'static str) -> ApiResult<()> {
-        match (self.via, self.token_kind) {
-            (Via::Session, _) | (Via::ApiToken, Some(TokenKind::Device)) => Ok(()),
-            _ => Err(ApiError::Forbidden(msg)),
+        if self.is_interactive() {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden(msg))
         }
     }
 

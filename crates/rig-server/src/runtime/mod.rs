@@ -369,9 +369,15 @@ pub trait Runtime: Send + Sync {
         Ok(())
     }
 
-    /// Look up the host port bound to `container_port/tcp` on `id` (preferring loopback `127.0.0.1`).
+    /// Look up the host port bound to `container_port/tcp` on `id` (preferring loopback `127.0.0.1`),
+    /// retrying briefly while a freshly started container finishes binding ports.
     async fn published_port(&self, _id: &str, _container_port: u16) -> Result<Option<u16>> {
         Ok(None)
+    }
+
+    /// Single-attempt lookup of the host port bound to `container_port/tcp` on `id` without retry sleeps.
+    async fn published_port_once(&self, id: &str, container_port: u16) -> Result<Option<u16>> {
+        self.published_port(id, container_port).await
     }
 
     /// Return a container's reachable bridge IP address (if attached to a bridge network).

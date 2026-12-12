@@ -90,6 +90,14 @@ async fn create_project(
     .bind(&project.created_at)
     .execute(&state.db)
     .await?;
+    let _ = crate::spec_service::record_mutation(
+        &state,
+        &project.id,
+        auth.spec_origin(),
+        Some(&auth.user_id),
+        "initial project revision",
+    )
+    .await;
     auth.audit(
         &state,
         "project.create",
@@ -162,6 +170,14 @@ async fn update_project(
         .execute(&state.db)
         .await?;
     if name != current.name {
+        let _ = crate::spec_service::record_mutation(
+            &state,
+            &id,
+            auth.spec_origin(),
+            Some(&auth.user_id),
+            &format!("rename project to {name}"),
+        )
+        .await;
         auth.audit(&state, "project.rename", Some(&id), Some(&name))
             .await?;
     }

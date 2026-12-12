@@ -311,6 +311,7 @@ async fn main() -> Result<()> {
                 dashboard_access: None,
                 internal_port: Some(cli.listen.port()),
                 access_log_addr: None,
+                wake_secret: None,
             })?),
             deploys: Arc::new(deploy::Deployer::new()?),
             access: access::DashboardAccess::default(),
@@ -345,6 +346,7 @@ async fn main() -> Result<()> {
     );
     let access_log_bound = activator::bind_access_log_listener().await;
     let access_log_addr = access_log_bound.as_ref().map(|(_, addr)| *addr);
+    let idle = Arc::new(activator::IdleTracker::default());
     let state = AppState {
         db,
         vault,
@@ -359,12 +361,13 @@ async fn main() -> Result<()> {
             dashboard_access: Some(dashboard_access.clone()),
             internal_port: Some(cli.listen.port()),
             access_log_addr,
+            wake_secret: Some(idle.wake_secret().to_string()),
         })?),
         deploys: Arc::new(deploy::Deployer::new()?),
         access: dashboard_access,
         caches: Arc::new(state::RuntimeCaches::default()),
         events: Arc::new(events::EventBus::new()),
-        idle: Arc::new(activator::IdleTracker::default()),
+        idle,
         config: Arc::new(Config {
             data_dir: cli.data_dir,
             secure_cookies: cli.secure_cookies,

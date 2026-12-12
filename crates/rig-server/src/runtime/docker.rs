@@ -397,38 +397,45 @@ impl Runtime for DockerRuntime {
         DockerRuntime::ensure_network(self, name).await
     }
 
-    async fn published_port(&self, id: &str, container_port: u16) -> Result<Option<u16>> {
+    async fn published_port_once(&self, id: &str, container_port: u16) -> Result<Option<u16>> {
         let port_key = format!("{container_port}/tcp");
+        let c = match self.api.inspect_container(id, None).await {
+            Ok(c) => c,
+            Err(e) if is_not_found(&e) => return Ok(None),
+            Err(e) => return Err(anyhow!(e).context("inspecting container")),
+        };
+        if let Some(bindings) = c
+            .network_settings
+            .as_ref()
+            .and_then(|n| n.ports.as_ref())
+            .and_then(|p| p.get(&port_key))
+            .and_then(|b| b.as_ref())
+        {
+            let loopback = bindings
+                .iter()
+                .filter(|b| {
+                    matches!(
+                        b.host_ip.as_deref(),
+                        Some("127.0.0.1") | Some("::1") | Some("localhost")
+                    )
+                })
+                .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
+                .filter(|p| *p != 0);
+            let any = bindings
+                .iter()
+                .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
+                .filter(|p| *p != 0);
+            if let Some(port) = loopback.or(any) {
+                return Ok(Some(port));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn published_port(&self, id: &str, container_port: u16) -> Result<Option<u16>> {
         for _ in 0..20 {
-            let c = match self.api.inspect_container(id, None).await {
-                Ok(c) => c,
-                Err(e) if is_not_found(&e) => return Ok(None),
-                Err(e) => return Err(anyhow!(e).context("inspecting container")),
-            };
-            if let Some(bindings) = c
-                .network_settings
-                .as_ref()
-                .and_then(|n| n.ports.as_ref())
-                .and_then(|p| p.get(&port_key))
-                .and_then(|b| b.as_ref())
-            {
-                let loopback = bindings
-                    .iter()
-                    .filter(|b| {
-                        matches!(
-                            b.host_ip.as_deref(),
-                            Some("127.0.0.1") | Some("::1") | Some("localhost")
-                        )
-                    })
-                    .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
-                    .filter(|p| *p != 0);
-                let any = bindings
-                    .iter()
-                    .find_map(|b| b.host_port.as_deref()?.parse::<u16>().ok())
-                    .filter(|p| *p != 0);
-                if let Some(port) = loopback.or(any) {
-                    return Ok(Some(port));
-                }
+            if let Some(port) = self.published_port_once(id, container_port).await? {
+                return Ok(Some(port));
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
@@ -1284,21 +1291,125 @@ impl Runtime for DockerRuntime {
             .list_containers(Some(opts))
             .await
             .context("listing containers from engine")?;
-        let mut out = Vec::new();
-        for summary in list {
-            let Some(id) = summary.id else { continue };
-            let labels = summary.labels.unwrap_or_default();
-            if labels.get("rig.managed").map(String::as_str) == Some("true") {
-                continue;
-            }
-            if let Some(inspected) = self.inspect_container_full(&id).await? {
-                out.push(inspected);
+
+        let candidate_ids: Vec<String> = list
+            .into_iter()
+            .filter_map(|summary| {
+                let id = summary.id?;
+                let labels = summary.labels.unwrap_or_default();
+                if labels.get("rig.managed").map(String::as_str) == Some("true")
+                    || labels.contains_key("rig.system")
+                {
+                    return None;
+                }
+                let is_rig_system_name = summary.names.unwrap_or_default().iter().any(|raw| {
+                    let n = raw.trim_start_matches('/');
+                    n == "rig-caddy"
+                        || n.starts_with("rig-caddy-")
+                        || n.starts_with("rig-buildkit")
+                });
+                if is_rig_system_name {
+                    return None;
+                }
+                Some(id)
+            })
+            .collect();
+
+        // Bound-parallelize container inspection (8 concurrent engine calls).
+        let mut containers: Vec<InspectedContainer> = futures_util::stream::iter(candidate_ids)
+            .map(|id| async move { self.inspect_container_raw(&id).await })
+            .buffer_unordered(8)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+
+        // Deduplicate image digest lookups across containers sharing the same image.
+        let unique_images: Vec<String> = containers
+            .iter()
+            .map(|c| c.image.clone())
+            .filter(|img| !img.is_empty())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+
+        let digest_pairs: Vec<(String, Option<String>)> =
+            futures_util::stream::iter(unique_images)
+                .map(|img| async move {
+                    let digest = self.lookup_image_digest(&img).await;
+                    (img, digest)
+                })
+                .buffer_unordered(8)
+                .collect()
+                .await;
+        let digest_map: HashMap<String, Option<String>> = digest_pairs.into_iter().collect();
+
+        for c in &mut containers {
+            if let Some(d) = digest_map.get(&c.image).cloned().flatten() {
+                c.image_digest = Some(d);
             }
         }
-        Ok(out)
+        Ok(containers)
     }
 
     async fn inspect_container_full(&self, id: &str) -> Result<Option<InspectedContainer>> {
+        let Some(mut inspected) = self.inspect_container_raw(id).await? else {
+            return Ok(None);
+        };
+        if !inspected.image.is_empty() {
+            inspected.image_digest = self.lookup_image_digest(&inspected.image).await;
+        }
+        Ok(Some(inspected))
+    }
+
+    async fn connect_network(&self, container_id: &str, network: &str) -> Result<()> {
+        if matches!(network, "bridge" | "host" | "none" | "default" | "podman") {
+            return Ok(());
+        }
+        let req = bollard::models::NetworkConnectRequest {
+            container: container_id.to_string(),
+            endpoint_config: None,
+        };
+        match self.api.connect_network(network, req).await {
+            Ok(()) => Ok(()),
+            // Ignore already-connected / not-found errors gracefully.
+            Err(e) if is_status(&e, 403) || is_status(&e, 404) || is_status(&e, 409) => Ok(()),
+            Err(e) => Err(anyhow!(e).context(format!("attaching container to network {network}"))),
+        }
+    }
+
+    async fn resize_shell(&self, shell_id: &str, cols: u16, rows: u16) -> Result<()> {
+        self.api
+            .resize_exec(
+                shell_id,
+                ResizeExecOptions {
+                    width: cols,
+                    height: rows,
+                },
+            )
+            .await
+            .context("resizing the shell")
+    }
+}
+
+impl DockerRuntime {
+    async fn lookup_image_digest(&self, image: &str) -> Option<String> {
+        match self.api.inspect_image(image).await {
+            Ok(img) => img.repo_digests.and_then(|mut d| {
+                if d.is_empty() {
+                    None
+                } else {
+                    Some(d.remove(0))
+                }
+            }),
+            Err(_) => None,
+        }
+    }
+
+    async fn inspect_container_raw(&self, id: &str) -> Result<Option<InspectedContainer>> {
         let c = match self.api.inspect_container(id, None).await {
             Ok(c) => c,
             Err(e) if is_not_found(&e) => return Ok(None),
@@ -1311,20 +1422,6 @@ impl Runtime for DockerRuntime {
             .or_else(|| c.image.clone())
             .unwrap_or_default();
         let image_id = c.image.clone();
-        let image_digest = if !image.is_empty() {
-            match self.api.inspect_image(&image).await {
-                Ok(img) => img.repo_digests.and_then(|mut d| {
-                    if d.is_empty() {
-                        None
-                    } else {
-                        Some(d.remove(0))
-                    }
-                }),
-                Err(_) => None,
-            }
-        } else {
-            None
-        };
         let name = c
             .name
             .unwrap_or_default()
@@ -1470,7 +1567,7 @@ impl Runtime for DockerRuntime {
             name,
             state,
             image,
-            image_digest,
+            image_digest: None,
             image_id,
             labels,
             env,
@@ -1486,37 +1583,6 @@ impl Runtime for DockerRuntime {
         }))
     }
 
-    async fn connect_network(&self, container_id: &str, network: &str) -> Result<()> {
-        if matches!(network, "bridge" | "host" | "none" | "default" | "podman") {
-            return Ok(());
-        }
-        let req = bollard::models::NetworkConnectRequest {
-            container: container_id.to_string(),
-            endpoint_config: None,
-        };
-        match self.api.connect_network(network, req).await {
-            Ok(()) => Ok(()),
-            // Ignore already-connected / not-found errors gracefully.
-            Err(e) if is_status(&e, 403) || is_status(&e, 404) || is_status(&e, 409) => Ok(()),
-            Err(e) => Err(anyhow!(e).context(format!("attaching container to network {network}"))),
-        }
-    }
-
-    async fn resize_shell(&self, shell_id: &str, cols: u16, rows: u16) -> Result<()> {
-        self.api
-            .resize_exec(
-                shell_id,
-                ResizeExecOptions {
-                    width: cols,
-                    height: rows,
-                },
-            )
-            .await
-            .context("resizing the shell")
-    }
-}
-
-impl DockerRuntime {
     async fn ensure_network(&self, name: &str) -> Result<()> {
         match self.api.inspect_network(name, None).await {
             Ok(_) => return Ok(()),

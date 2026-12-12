@@ -58,6 +58,8 @@ pub struct SnapshotManifest {
     #[serde(default)]
     pub projects: Vec<SnapshotProject>,
     #[serde(default)]
+    pub project_secrets: Vec<SnapshotProjectSecret>,
+    #[serde(default)]
     pub apps: Vec<SnapshotApp>,
     #[serde(default)]
     pub databases: Vec<SnapshotDatabase>,
@@ -92,6 +94,15 @@ pub struct SnapshotProject {
     pub name: String,
     pub slug: String,
     pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotProjectSecret {
+    pub project_slug: String,
+    pub path: String,
+    pub value: String,
+    pub version: i64,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -461,6 +472,38 @@ pub async fn export_snapshot(
         });
     }
 
+    // Project Vault secrets (decrypted for cross-server portability)
+    let project_secret_rows = sqlx::query(
+        "SELECT ps.project_id, ps.path, ps.value_enc, ps.version, ps.updated_at
+           FROM project_secrets ps
+           JOIN projects p ON p.id = ps.project_id
+          WHERE p.org_id = ?
+          ORDER BY p.slug, ps.path",
+    )
+    .bind(org_id)
+    .fetch_all(&state.db)
+    .await?;
+    let mut project_secrets = Vec::with_capacity(project_secret_rows.len());
+    for r in project_secret_rows {
+        let project_id: String = r.get("project_id");
+        let Some(project_slug) = project_slug_by_id.get(&project_id).cloned() else {
+            continue;
+        };
+        let path: String = r.get("path");
+        let enc: String = r.get("value_enc");
+        let value = state
+            .vault
+            .decrypt(&enc)
+            .with_context(|| format!("decrypting project vault secret {project_slug}/vault:{path}"))?;
+        project_secrets.push(SnapshotProjectSecret {
+            project_slug,
+            path,
+            value,
+            version: r.get("version"),
+            updated_at: r.get("updated_at"),
+        });
+    }
+
     // Apps + env vars + domains + volumes
     let app_rows = sqlx::query(
         "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
@@ -759,6 +802,7 @@ pub async fn export_snapshot(
         org,
         media: media_entries,
         projects,
+        project_secrets,
         apps,
         databases: dbs,
         alert_channels,
@@ -883,7 +927,31 @@ pub async fn inspect_snapshot(
     .fetch_all(&state.db)
     .await?;
 
+    let existing_secrets: Vec<(String, String)> = sqlx::query_as(
+        "SELECT p.slug, ps.path FROM project_secrets ps JOIN projects p ON p.id = ps.project_id WHERE p.org_id = ?",
+    )
+    .bind(org_id)
+    .fetch_all(&state.db)
+    .await?;
+
     let mut warnings = Vec::new();
+
+    let project_secret_count = manifest.project_secrets.len();
+    let mut project_secret_conflicts = 0usize;
+    for ps in &manifest.project_secrets {
+        if existing_secrets
+            .iter()
+            .any(|(slug, path)| slug == &ps.project_slug && path == &ps.path)
+        {
+            project_secret_conflicts += 1;
+        }
+    }
+    if project_secret_conflicts > 0 {
+        warnings.push(format!(
+            "{project_secret_conflicts} project vault secret{} already exist on target (skipped in Merge mode; overwritten in Replace mode).",
+            if project_secret_conflicts == 1 { "" } else { "s" }
+        ));
+    }
 
     let projects = manifest
         .projects
@@ -966,6 +1034,8 @@ pub async fn inspect_snapshot(
         has_github_app: manifest.github_app.is_some(),
         media_count: manifest.media.len(),
         alert_channel_count: manifest.alert_channels.len(),
+        project_secret_count,
+        project_secret_conflicts,
         projects,
         apps,
         databases,
@@ -1118,6 +1188,54 @@ pub async fn restore_snapshot(
         .await?;
         project_id_by_slug.insert(p.slug.clone(), pid);
         projects_created += 1;
+    }
+
+    // 3b. Project Vault secrets (restored BEFORE apps so `vault:` references resolve on deploy)
+    let mut project_secrets_restored = 0usize;
+    let mut project_secrets_skipped = 0usize;
+    for ps in &manifest.project_secrets {
+        let Some(project_id) = project_id_by_slug.get(&ps.project_slug).cloned() else {
+            warnings.push(format!(
+                "Skipped vault secret `{}/vault:{}`: project `{}` was not found",
+                ps.project_slug, ps.path, ps.project_slug
+            ));
+            project_secrets_skipped += 1;
+            continue;
+        };
+        let exists: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM project_secrets WHERE project_id = ? AND path = ?",
+        )
+        .bind(&project_id)
+        .bind(&ps.path)
+        .fetch_optional(&state.db)
+        .await?;
+        if exists.is_some() {
+            project_secrets_skipped += 1;
+            warnings.push(format!(
+                "Skipped existing vault secret `{}/vault:{}` (use Replace mode to overwrite)",
+                ps.project_slug, ps.path
+            ));
+            continue;
+        }
+        let enc = state.vault.encrypt(&ps.value)?;
+        let updated_at = if ps.updated_at.trim().is_empty() {
+            at.as_str()
+        } else {
+            ps.updated_at.as_str()
+        };
+        sqlx::query(
+            "INSERT INTO project_secrets (project_id, path, value_enc, version, created_by, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&project_id)
+        .bind(&ps.path)
+        .bind(&enc)
+        .bind(ps.version.max(1))
+        .bind(actor_user_id)
+        .bind(updated_at)
+        .execute(&state.db)
+        .await?;
+        project_secrets_restored += 1;
     }
 
     // 4. Databases (created BEFORE apps so databases start initializing right away)
@@ -1402,6 +1520,7 @@ pub async fn restore_snapshot(
                             image_ref: None,
                             image_id: None,
                             source_dir: None,
+                            commit_sha: None,
                             commit_msg: Some("Restored from server snapshot"),
                         },
                     )
@@ -1526,6 +1645,8 @@ pub async fn restore_snapshot(
         apps_skipped,
         apps_deployments_queued,
         env_vars_restored,
+        project_secrets_restored,
+        project_secrets_skipped,
         domains_restored,
         volumes_restored,
         databases_created,
@@ -1823,5 +1944,133 @@ mod tests {
             server_b.vault.decrypt(&restored_db_enc).unwrap(),
             "pg-pass-999"
         );
+    }
+
+    #[tokio::test]
+    async fn snapshot_round_trip_preserves_project_vault_secrets_and_detects_conflicts() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+        let server_a = test_server(dir_a.path(), "org-a", "Source Org").await;
+        let server_b = test_server(dir_b.path(), "org-b", "Target Org").await;
+
+        sqlx::query(
+            "INSERT INTO projects (id, org_id, name, slug, description)
+             VALUES ('p1', 'org-a', 'Billing', 'billing', 'Vault test')",
+        )
+        .execute(&server_a.db)
+        .await
+        .unwrap();
+
+        let vault_enc = server_a
+            .vault
+            .encrypt("synthetic-stripe-vault-value-99")
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO project_secrets (project_id, path, value_enc, version, created_by, updated_at)
+             VALUES ('p1', 'prod/stripe_key', ?, 3, 'u1', '2026-12-12T00:00:00Z')",
+        )
+        .bind(&vault_enc)
+        .execute(&server_a.db)
+        .await
+        .unwrap();
+
+        let exported = export_snapshot(
+            &server_a,
+            "org-a",
+            &SnapshotExportRequest {
+                include_database_dumps: false,
+                include_alerts: false,
+                include_github: false,
+                passphrase: Some("synthetic-passphrase".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+        // Inspect on empty target: 1 project vault secret, 0 conflicts.
+        let preview = inspect_snapshot(
+            &server_b,
+            "org-b",
+            &exported.archive_path,
+            Some("synthetic-passphrase"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(preview.project_secret_count, 1);
+        assert_eq!(preview.project_secret_conflicts, 0);
+
+        // Restore onto Server B (different master.key) and verify re-encryption & version.
+        let report = restore_snapshot(
+            &server_b,
+            "org-b",
+            "u1",
+            &exported.archive_path,
+            Some("synthetic-passphrase"),
+            &SnapshotRestoreOptions {
+                mode: SnapshotRestoreMode::Merge,
+                restore_branding: false,
+                restore_alerts: false,
+                restore_github: false,
+                start_databases: false,
+                deploy_running_apps: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.project_secrets_restored, 1);
+        assert_eq!(report.project_secrets_skipped, 0);
+
+        let (restored_enc, restored_ver): (String, i64) = sqlx::query_as(
+            "SELECT ps.value_enc, ps.version
+               FROM project_secrets ps
+               JOIN projects p ON p.id = ps.project_id
+              WHERE p.org_id = 'org-b' AND ps.path = 'prod/stripe_key'",
+        )
+        .fetch_one(&server_b.db)
+        .await
+        .unwrap();
+        assert_eq!(restored_ver, 3);
+        assert_eq!(
+            server_b.vault.decrypt(&restored_enc).unwrap(),
+            "synthetic-stripe-vault-value-99"
+        );
+
+        // Re-inspect & re-restore in Merge mode: surfaces conflict and skips existing secret.
+        let preview2 = inspect_snapshot(
+            &server_b,
+            "org-b",
+            &exported.archive_path,
+            Some("synthetic-passphrase"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(preview2.project_secret_count, 1);
+        assert_eq!(preview2.project_secret_conflicts, 1);
+        assert!(
+            preview2
+                .warnings
+                .iter()
+                .any(|w| w.contains("vault secret"))
+        );
+
+        let report2 = restore_snapshot(
+            &server_b,
+            "org-b",
+            "u1",
+            &exported.archive_path,
+            Some("synthetic-passphrase"),
+            &SnapshotRestoreOptions {
+                mode: SnapshotRestoreMode::Merge,
+                restore_branding: false,
+                restore_alerts: false,
+                restore_github: false,
+                start_databases: false,
+                deploy_running_apps: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(report2.project_secrets_restored, 0);
+        assert_eq!(report2.project_secrets_skipped, 1);
     }
 }

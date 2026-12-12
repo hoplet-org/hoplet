@@ -769,6 +769,15 @@ pub async fn list_service_containers(
     Ok(out)
 }
 
+/// Returns the service names from staged compose metadata if the stack has been deployed at least once.
+pub async fn known_services(state: &AppState, app_id: &str) -> Option<Vec<String>> {
+    let dir = app_compose_dir(&state.config.data_dir, app_id);
+    let bytes = tokio::fs::read(dir.join(SERVICES_META_FILENAME)).await.ok()?;
+    let meta: StagedComposeMeta = serde_json::from_slice(&bytes).ok()?;
+    let names: Vec<String> = meta.services.keys().cloned().collect();
+    (!names.is_empty()).then_some(names)
+}
+
 /// List all services in a Docker Compose app, merging staged compose metadata with live
 /// container health, ports, and resource usage.
 pub async fn list_services(

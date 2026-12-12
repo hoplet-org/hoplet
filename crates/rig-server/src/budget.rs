@@ -7,12 +7,17 @@ use rig_api::{BudgetItem, BudgetReport, BudgetSeverity, ProjectSpec, ServiceKind
 use rig_config::units::mb_to_bytes;
 use sqlx::Row;
 
-use crate::{deploy::DEFAULT_APP_MEMORY_MB, metrics::cached_system_snapshot, state::AppState};
+use crate::{
+    databases::DEFAULT_DATABASE_MEMORY_MB,
+    deploy::DEFAULT_APP_MEMORY_MB,
+    metrics::cached_system_snapshot,
+    state::AppState,
+};
 
 const MIB: u64 = 1024 * 1024;
 const MIN_SYSTEM_RESERVE_BYTES: u64 = 512 * MIB;
 const DEFAULT_RIG_OVERHEAD_BYTES: u64 = 64 * MIB;
-const DEFAULT_DB_MEMORY_BYTES: u64 = 256 * MIB;
+const DEFAULT_DB_MEMORY_BYTES: u64 = DEFAULT_DATABASE_MEMORY_MB as u64 * MIB;
 pub const DEFAULT_OVERCOMMIT_RATIO: f64 = 1.25;
 
 /// True when the host exposes a writable cgroup v2 `memory` controller.
@@ -106,11 +111,11 @@ pub async fn compute_budget(
     let mut items = Vec::new();
     let mut databases_bytes: u64 = 0;
 
-    // 1. Existing managed databases in other projects (or all projects if no proposal).
+    // 1. Existing running/active managed databases in other projects (or all projects if no proposal).
     let db_rows = sqlx::query(
-        "SELECT d.name, d.project_id, p.name AS project_name
+        "SELECT d.name, d.project_id, p.name AS project_name, d.memory_mb
            FROM databases d JOIN projects p ON p.id = d.project_id
-          WHERE d.org_id = ?",
+          WHERE d.org_id = ? AND d.status != 'stopped'",
     )
     .bind(org_id)
     .fetch_all(&state.db)
@@ -123,13 +128,20 @@ pub async fn compute_budget(
         }
         let name: String = r.get("name");
         let project_name: String = r.get("project_name");
-        databases_bytes = databases_bytes.saturating_add(DEFAULT_DB_MEMORY_BYTES);
+        let db_mem_bytes = r
+            .try_get::<Option<i64>, _>("memory_mb")
+            .ok()
+            .flatten()
+            .and_then(|v| u32::try_from(v).ok())
+            .map(mb_to_bytes)
+            .unwrap_or(DEFAULT_DB_MEMORY_BYTES);
+        databases_bytes = databases_bytes.saturating_add(db_mem_bytes);
         items.push(BudgetItem {
             kind: "database".into(),
             name,
             project_name: Some(project_name),
-            memory_high_bytes: DEFAULT_DB_MEMORY_BYTES,
-            memory_max_bytes: DEFAULT_DB_MEMORY_BYTES,
+            memory_high_bytes: db_mem_bytes,
+            memory_max_bytes: db_mem_bytes,
             sleeping: false,
         });
     }
@@ -241,12 +253,13 @@ pub async fn compute_budget(
         .saturating_sub(databases_bytes)
         .saturating_sub(server_overhead_bytes);
 
-    let overcommit_ratio = if available_bytes > 0 {
-        worst_case_max_bytes as f64 / available_bytes as f64
+    let (overcommit_ratio, zero_available_overflow) = if available_bytes > 0 {
+        (worst_case_max_bytes as f64 / available_bytes as f64, false)
     } else if worst_case_max_bytes > 0 {
-        f64::INFINITY
+        // Use a finite sentinel so JSON never serializes `f64::INFINITY` as `null`.
+        (99.99, true)
     } else {
-        0.0
+        (0.0, false)
     };
 
     let mut warnings = Vec::new();
@@ -263,7 +276,12 @@ pub async fn compute_budget(
             rig_config::format_bytes(available_bytes)
         ));
     }
-    if overcommit_ratio > DEFAULT_OVERCOMMIT_RATIO {
+    if zero_available_overflow {
+        errors.push(format!(
+            "no host RAM remains for services ({} requested) after system reserve, overhead, and databases",
+            rig_config::format_bytes(worst_case_max_bytes),
+        ));
+    } else if overcommit_ratio > DEFAULT_OVERCOMMIT_RATIO {
         errors.push(format!(
             "worst-case memory.max sum ({}) is {:.0}% of available RAM (overcommit limit: {:.0}%)",
             rig_config::format_bytes(worst_case_max_bytes),

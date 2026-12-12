@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use anyhow::{Result, anyhow};
 use rig_api::{
     Access, AddDomainRequest, AdoptEnvPreview, AdoptExecuteRequest, AdoptExecuteResult,
-    AdoptPreview, AdoptPreviewRequest, DiscoveredContainer, DiscoveredDomain, DiscoveredEnvVar,
-    DiscoveredMount, DiscoveredPort, TlsMode,
+    AdoptPreview, AdoptPreviewRequest, AdoptQuadletFile, DiscoveredContainer, DiscoveredDomain,
+    DiscoveredEnvVar, DiscoveredMount, DiscoveredPort, TlsMode,
 };
 use tokio::sync::mpsc;
 
@@ -58,6 +58,9 @@ pub async fn discover_containers(state: &AppState) -> Result<Vec<DiscoveredConta
 
 fn is_rig_internal(c: &InspectedContainer) -> bool {
     c.labels.get(LABEL_MANAGED).map(String::as_str) == Some("true")
+        || c.labels.contains_key("rig.system")
+        || c.name == "rig-caddy"
+        || c.name.starts_with("rig-caddy-")
         || c.name.starts_with("rig-buildkit")
 }
 
@@ -65,6 +68,7 @@ fn is_rig_internal(c: &InspectedContainer) -> bool {
 pub fn enrich_container(c: InspectedContainer) -> DiscoveredContainer {
     let (origin, stack, service) = detect_origin(&c.labels);
     let domains = extract_domains(&c.labels, &c.env);
+    let default_traefik_port = extract_default_traefik_port(&c.labels);
     let ports: Vec<DiscoveredPort> = c
         .ports
         .iter()
@@ -75,7 +79,7 @@ pub fn enrich_container(c: InspectedContainer) -> DiscoveredContainer {
             host_port: p.host_port,
         })
         .collect();
-    let detected_port = detect_primary_port(&ports, &domains, &c.env);
+    let detected_port = detect_primary_port(&ports, &domains, &c.env, default_traefik_port);
     let mounts: Vec<DiscoveredMount> = c
         .mounts
         .iter()
@@ -353,12 +357,32 @@ fn extract_health_path(labels: &HashMap<String, String>) -> Option<String> {
     None
 }
 
+fn extract_default_traefik_port(labels: &HashMap<String, String>) -> Option<u16> {
+    let mut keys: Vec<&String> = labels.keys().collect();
+    keys.sort();
+    for k in keys {
+        if let Some(rest) = k.strip_prefix("traefik.http.services.")
+            && let Some((_, suffix)) = rest.split_once('.')
+            && suffix == "loadbalancer.server.port"
+            && let Ok(port) = labels[k].trim().parse::<u16>()
+            && port > 0
+        {
+            return Some(port);
+        }
+    }
+    None
+}
+
 fn detect_primary_port(
     ports: &[DiscoveredPort],
     domains: &[DiscoveredDomain],
     env: &[(String, String)],
+    default_traefik_port: Option<u16>,
 ) -> Option<u16> {
     if let Some(p) = domains.iter().find_map(|d| d.service_port) {
+        return Some(p);
+    }
+    if let Some(p) = default_traefik_port {
         return Some(p);
     }
     if let Some(p) = ports
@@ -431,9 +455,10 @@ fn suggest_app_name(c: &DiscoveredContainer) -> String {
     }
 }
 
-/// Generate a `rig.toml` v2 preview for an adopted service via `rig-config`.
+/// Build a canonical `rig_api::ProjectSpec` for an adopted service, used by both
+/// `render_rig_toml` and `rig_config::export_quadlet`.
 #[allow(clippy::too_many_arguments)]
-pub fn render_rig_toml(
+pub fn build_adopt_spec(
     app_name: &str,
     project_name: Option<&str>,
     image: &str,
@@ -443,7 +468,21 @@ pub fn render_rig_toml(
     cpu_millis: Option<u32>,
     mounts: &[DiscoveredMount],
     domains: &[AddDomainRequest],
-) -> String {
+    env: &[(String, Option<String>, bool)],
+    command: Option<&[String]>,
+) -> rig_api::ProjectSpec {
+    let mut env_map = BTreeMap::new();
+    for (k, val_opt, is_secret) in env {
+        if *is_secret {
+            env_map.insert(k.clone(), format!("vault:{k}"));
+        } else if let Some(v) = val_opt {
+            env_map.insert(k.clone(), v.clone());
+        }
+    }
+    let start = command
+        .filter(|cmd| !cmd.is_empty())
+        .map(rig_config::shell_quote_args);
+
     let mut services = BTreeMap::new();
     services.insert(
         app_name.to_string(),
@@ -451,6 +490,7 @@ pub fn render_rig_toml(
             source: Some(rig_api::ServiceSourceSpec::Image {
                 image: image.to_string(),
             }),
+            start,
             port: Some(port),
             health: health_path.map(|p| rig_api::HealthSpec {
                 path: Some(p.to_string()),
@@ -469,10 +509,11 @@ pub fn render_rig_toml(
                 })
                 .collect(),
             domains: domains.iter().map(|d| d.host.clone()).collect(),
+            env: env_map,
             ..Default::default()
         },
     );
-    let spec = rig_api::ProjectSpec {
+    rig_api::ProjectSpec {
         version: 2,
         project: rig_api::ProjectMetaSpec {
             name: project_name.unwrap_or(app_name).to_string(),
@@ -481,91 +522,68 @@ pub fn render_rig_toml(
         },
         services,
         ..Default::default()
-    };
-    rig_config::render_v2(&spec)
+    }
 }
 
-/// Generate Podman Quadlet `.container` and `.network` unit file previews.
+/// Generate a `rig.toml` v2 preview for an adopted service via `rig-config`.
 #[allow(clippy::too_many_arguments)]
-pub fn render_quadlet_units(
-    app_name: &str,
-    network_name: &str,
-    image: &str,
-    port: u16,
-    health_path: Option<&str>,
-    memory_mb: Option<u32>,
-    cpu_millis: Option<u32>,
-    mounts: &[DiscoveredMount],
-    env_keys: &[AdoptEnvPreview],
-    command: Option<&[String]>,
-    restart_policy: Option<&str>,
-) -> (String, String) {
-    let slug = slugify(app_name);
-    let mut container = String::new();
-    container.push_str(&format!("# rig-{slug}.container (Podman Quadlet)\n"));
-    container.push_str("[Unit]\n");
-    container.push_str(&format!("Description=Rig managed service ({app_name})\n"));
-    container.push_str("After=network-online.target\n\n");
-    container.push_str("[Container]\n");
-    container.push_str(&format!("ContainerName=rig-{slug}\n"));
-    container.push_str(&format!("Image={image}\n"));
-    container.push_str(&format!("Network={network_name}.network\n"));
-    container.push_str(&format!("PublishPort=127.0.0.1::{port}\n"));
-    container.push_str("Label=rig.managed=true\n");
-    container.push_str(&format!("Label=rig.adopted={slug}\n"));
-    container.push_str("NoNewPrivileges=true\n");
-    container.push_str("DropCapability=NET_RAW\n");
-    container.push_str("PidsLimit=512\n");
-    if let Some(hp) = health_path {
-        container.push_str(&format!(
-            "HealthCmd=curl -fsS http://127.0.0.1:{port}{hp} || exit 1\n"
+pub fn render_rig_toml(
+    spec: &rig_api::ProjectSpec,
+    extra_networks: &[String],
+) -> String {
+    let mut rendered = rig_config::render_v2(spec);
+    if !extra_networks.is_empty() {
+        rendered.push_str(&format!(
+            "\n# Preserved external networks (attached automatically on deploy): {}\n",
+            extra_networks.join(", ")
         ));
-        container.push_str("HealthInterval=15s\n");
     }
-    for m in mounts {
-        let opt = if m.read_only { ":ro" } else { ":rw" };
-        container.push_str(&format!("Volume={}:{}{opt}\n", m.source, m.destination));
-    }
-    for e in env_keys {
-        if e.is_secret {
-            container.push_str(&format!(
-                "# Vault secret injected at runtime (never stored plaintext)\nSecret=rig-{slug}-{},type=env,target={}\n",
-                slugify(&e.key),
-                e.key
-            ));
-        } else {
-            container.push_str(&format!("Environment={}=<from-rig-state>\n", e.key));
-        }
-    }
-    if let Some(cmd) = command
-        && !cmd.is_empty()
+    rendered
+}
+
+/// Export Podman Quadlet units for an adopted service via the unified `rig_config::export_quadlet`.
+fn export_adopt_quadlets(
+    spec: &rig_api::ProjectSpec,
+    app_name: &str,
+) -> (String, String, Vec<AdoptQuadletFile>) {
+    let units = rig_config::export_quadlet(spec, Some(app_name));
+    let quadlet_container = units
+        .iter()
+        .find(|u| u.filename.ends_with(".container"))
+        .map(|u| u.content.clone())
+        .unwrap_or_default();
+    let quadlet_network = units
+        .iter()
+        .find(|u| u.filename.ends_with(".network"))
+        .map(|u| u.content.clone())
+        .unwrap_or_default();
+    let quadlet_files = units
+        .into_iter()
+        .map(|u| AdoptQuadletFile {
+            filename: u.filename,
+            content: u.content,
+        })
+        .collect();
+    (quadlet_container, quadlet_network, quadlet_files)
+}
+
+fn validate_adopt_memory_mb(mem: Option<u32>) -> ApiResult<Option<u32>> {
+    if let Some(mb) = mem
+        && !(64..=65_536).contains(&mb)
     {
-        container.push_str(&format!("Exec={}\n", cmd.join(" ")));
+        return Err(ApiError::validation(
+            "memory_mb must be between 64 and 65536 MB",
+        ));
     }
-    container.push_str("\n[Service]\n");
-    let restart = match restart_policy {
-        Some("no") => "no",
-        Some("on-failure") => "on-failure",
-        _ => "always",
-    };
-    container.push_str(&format!("Restart={restart}\n"));
-    container.push_str("TimeoutStartSec=90\n");
-    if let Some(mem) = memory_mb {
-        container.push_str(&format!("MemoryMax={mem}M\n"));
-    }
-    if let Some(cpu) = cpu_millis {
-        // systemd CPUQuota is percentage of one core (1000m = 100%).
-        let pct = (f64::from(cpu) / 10.0).round() as u32;
-        container.push_str(&format!("CPUQuota={pct}%\n"));
-    }
-    container.push_str("\n[Install]\n");
-    container.push_str("WantedBy=default.target\n");
+    Ok(mem)
+}
 
-    let network = format!(
-        "# {network_name}.network (Podman Quadlet)\n[Unit]\nDescription=Rig project network ({network_name})\n\n[Network]\nNetworkName={network_name}\nLabel=rig.managed=true\n"
-    );
-
-    (container, network)
+fn non_default_networks(networks: &[String]) -> Vec<String> {
+    networks
+        .iter()
+        .filter(|n| !matches!(n.as_str(), "bridge" | "host" | "none" | "default" | "podman"))
+        .cloned()
+        .collect()
 }
 
 /// Build a dry-run preview without modifying anything on disk, in SQLite, or in the engine.
@@ -582,10 +600,12 @@ pub async fn preview_adopt(
         .ok_or(ApiError::NotFound("container"))?;
     if is_rig_internal(&raw) {
         return Err(ApiError::validation(
-            "this container is already managed by Rig",
+            "this container is a Rig system or managed container and cannot be adopted",
         ));
     }
 
+    let raw_env = raw.env.clone();
+    let raw_networks = raw.networks.clone();
     let discovered = enrich_container(raw);
     let project_name = match &req.project_id {
         Some(pid) => sqlx::query_scalar::<_, String>(
@@ -613,6 +633,10 @@ pub async fn preview_adopt(
     if port == 0 {
         return Err(ApiError::validation("port must be between 1 and 65535"));
     }
+    let override_memory_mb = validate_adopt_memory_mb(req.memory_mb)?;
+    let effective_memory_mb = override_memory_mb
+        .or(discovered.memory_mb)
+        .unwrap_or(DEFAULT_APP_MEMORY_MB);
 
     let health_path = req
         .health_path
@@ -673,6 +697,17 @@ pub async fn preview_adopt(
             "Container has writable mounts: Rig will briefly stop the old container before starting the adopted one to prevent concurrent writes, and automatically restart the old container if health checks fail."
                 .into(),
         );
+        if !req.stop_old {
+            warnings.push(
+                "Cannot keep old container running (--keep-old) with writable mounts because two containers cannot safely write the same volume simultaneously; omit --keep-old to pause the old container safely with automatic rollback."
+                    .into(),
+            );
+        }
+    }
+    if override_memory_mb.is_none() && discovered.memory_mb.is_none() {
+        warnings.push(format!(
+            "Source container has no memory limit; Rig will apply a default {DEFAULT_APP_MEMORY_MB} MB cap unless overridden with --memory."
+        ));
     }
     let bind_count = discovered.mounts.iter().filter(|m| m.kind == "bind").count();
     if bind_count > 0 {
@@ -710,36 +745,31 @@ pub async fn preview_adopt(
         }
     }
 
-    let network_name = req
-        .project_id
-        .as_deref()
-        .map(deploy::project_network)
-        .unwrap_or_else(|| "rig-project".into());
-
-    let rig_toml = render_rig_toml(
+    let env_for_spec: Vec<(String, Option<String>, bool)> = raw_env
+        .iter()
+        .filter(|(k, _)| !is_standard_runtime_env(k))
+        .map(|(k, v)| {
+            let is_secret = secrets.contains(k);
+            (k.clone(), (!is_secret).then(|| v.clone()), is_secret)
+        })
+        .collect();
+    let extra_networks = non_default_networks(&raw_networks);
+    let spec = build_adopt_spec(
         &app_name,
         project_name.as_deref(),
         &image,
         port,
         health_path.as_deref(),
-        discovered.memory_mb,
+        Some(effective_memory_mb),
         discovered.cpu_millis,
         &discovered.mounts,
         &domains,
-    );
-    let (quadlet_container, quadlet_network) = render_quadlet_units(
-        &app_name,
-        &network_name,
-        &image,
-        port,
-        health_path.as_deref(),
-        discovered.memory_mb,
-        discovered.cpu_millis,
-        &discovered.mounts,
-        &env_keys,
+        &env_for_spec,
         discovered.command.as_deref(),
-        discovered.restart_policy.as_deref(),
     );
+    let rig_toml = render_rig_toml(&spec, &extra_networks);
+    let (quadlet_container, quadlet_network, quadlet_files) =
+        export_adopt_quadlets(&spec, &app_name);
 
     Ok(AdoptPreview {
         container: discovered.clone(),
@@ -749,7 +779,7 @@ pub async fn preview_adopt(
         image,
         port,
         health_path,
-        memory_mb: discovered.memory_mb,
+        memory_mb: Some(effective_memory_mb),
         cpu_millis: discovered.cpu_millis,
         mounts: discovered.mounts,
         domains,
@@ -757,6 +787,7 @@ pub async fn preview_adopt(
         rig_toml,
         quadlet_container,
         quadlet_network,
+        quadlet_files,
         cutover_strategy,
         warnings,
     })
@@ -777,7 +808,7 @@ pub async fn execute_adopt(
         .ok_or(ApiError::NotFound("container"))?;
     if is_rig_internal(&raw) {
         return Err(ApiError::validation(
-            "this container is already managed by Rig",
+            "this container is a Rig system or managed container and cannot be adopted",
         ));
     }
 
@@ -821,6 +852,16 @@ pub async fn execute_adopt(
     let port = req.port.or(discovered.detected_port).unwrap_or(80);
     if port == 0 {
         return Err(ApiError::validation("port must be between 1 and 65535"));
+    }
+    let override_memory_mb = validate_adopt_memory_mb(req.memory_mb)?;
+    let effective_memory_mb = override_memory_mb
+        .or(raw.memory_mb)
+        .unwrap_or(DEFAULT_APP_MEMORY_MB);
+    let has_writable_mounts = raw.mounts.iter().any(|m| !m.read_only);
+    if !req.stop_old && has_writable_mounts {
+        return Err(ApiError::validation(
+            "cannot use --keep-old with writable mounts because two containers cannot safely write the same volume simultaneously; omit --keep-old to pause the old container safely with automatic rollback",
+        ));
     }
     let health_path = req
         .health_path
@@ -914,12 +955,7 @@ pub async fn execute_adopt(
     }
 
     // Extra non-default networks from the old container so Compose sibling DNS keeps working.
-    let extra_networks: Vec<String> = raw
-        .networks
-        .iter()
-        .filter(|n| !matches!(n.as_str(), "bridge" | "host" | "none" | "default" | "podman"))
-        .cloned()
-        .collect();
+    let extra_networks = non_default_networks(&raw.networks);
 
     let app_id = new_id();
     let dep_id = new_id();
@@ -955,7 +991,7 @@ pub async fn execute_adopt(
             (LABEL_DEPLOYMENT.to_string(), dep_id.clone()),
             ("rig.adopted_from".to_string(), raw.name.clone()),
         ]),
-        memory_mb: Some(raw.memory_mb.unwrap_or(DEFAULT_APP_MEMORY_MB)),
+        memory_mb: Some(effective_memory_mb),
         cpu_millis: raw.cpu_millis,
         command: raw.command.clone(),
         entrypoint: raw.entrypoint.clone(),
@@ -968,7 +1004,6 @@ pub async fn execute_adopt(
 
     // ---- Cutover with automatic rollback
     let old_was_running = raw.state == "running";
-    let has_writable_mounts = raw.mounts.iter().any(|m| !m.read_only);
     let mut old_paused = false;
 
     if has_writable_mounts && old_was_running {
@@ -1067,7 +1102,7 @@ pub async fn execute_adopt(
         .bind(&slug)
         .bind(&image_ref)
         .bind(i64::from(port))
-        .bind(raw.memory_mb.map(i64::from))
+        .bind(Some(i64::from(effective_memory_mb)))
         .bind(raw.cpu_millis.map(i64::from))
         .bind(&health_path)
         .bind(raw.restart_policy.as_deref().unwrap_or("unless-stopped"))
@@ -1178,10 +1213,41 @@ pub async fn execute_adopt(
         return Err(e);
     }
 
-    // ---- Atomic Caddy proxy cutover
-    if let Err(e) = proxy::sync(state).await {
-        tracing::warn!(error = %format!("{e:#}"), "proxy sync warning after adopt");
+    // ---- Record declarative spec revision & broadcast live SSE update
+    if let Err(e) = crate::spec_service::record_mutation(
+        state,
+        &req.project_id,
+        "adopt",
+        Some(&auth.user_id),
+        &format!("adopt {app_name}"),
+    )
+    .await
+    {
+        tracing::warn!(error = %format!("{e:#}"), "failed to record spec revision after adopt");
     }
+    state.events.publish(
+        &auth.org_id,
+        "deploy.finished",
+        format!("Adopted {app_name}"),
+        Some(format!("Adopted from container {}", raw.name)),
+        Some(app_id.clone()),
+        Some(dep_id.clone()),
+        Some("running".into()),
+    );
+
+    // ---- Atomic Caddy proxy cutover
+    let mut post_warnings: Vec<String> = Vec::new();
+    let proxy_synced = match proxy::sync(state).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "proxy sync warning after adopt");
+            post_warnings.push(format!(
+                "Proxy routes were not updated ({e:#}). The adopted container is running on 127.0.0.1:{} and its domains will take effect once the proxy is reachable.",
+                started.host_port
+            ));
+            false
+        }
+    };
 
     // ---- Gracefully stop (and optionally remove) the old container
     let mut old_stopped = old_paused || !old_was_running;
@@ -1189,6 +1255,7 @@ pub async fn execute_adopt(
     if req.stop_old && !old_paused && old_was_running {
         if let Err(e) = state.runtime.stop(&raw.id, STOP_GRACE_SECS).await {
             tracing::warn!(container = %raw.id, error = %e, "failed to stop old container after adopt");
+            post_warnings.push(format!("Failed to stop old container {}: {e:#}", raw.name));
         } else {
             old_stopped = true;
         }
@@ -1196,6 +1263,7 @@ pub async fn execute_adopt(
     if req.remove_old {
         if let Err(e) = state.runtime.remove(&raw.id).await {
             tracing::warn!(container = %raw.id, error = %e, "failed to remove old container after adopt");
+            post_warnings.push(format!("Failed to remove old container {}: {e:#}", raw.name));
         } else {
             old_removed = true;
         }
@@ -1234,39 +1302,26 @@ pub async fn execute_adopt(
             ..Default::default()
         })
         .collect();
-    let env_preview: Vec<AdoptEnvPreview> = discovered
-        .env
+    let env_for_spec: Vec<(String, Option<String>, bool)> = live_env
         .iter()
-        .map(|e| AdoptEnvPreview {
-            key: e.key.clone(),
-            is_secret: secret_set.contains(&e.key),
-            secret_reason: e.secret_reason.clone(),
-        })
+        .map(|(k, v, is_secret)| (k.clone(), (!*is_secret).then(|| v.clone()), *is_secret))
         .collect();
-    let rig_toml = render_rig_toml(
+    let spec = build_adopt_spec(
         &app_name,
         Some(&project_name),
         &image_ref,
         port,
         health_path.as_deref(),
-        raw.memory_mb,
+        Some(effective_memory_mb),
         raw.cpu_millis,
         &discovered.mounts,
         &domains_req,
-    );
-    let (quadlet_container, quadlet_network) = render_quadlet_units(
-        &app_name,
-        &project_net,
-        &image_ref,
-        port,
-        health_path.as_deref(),
-        raw.memory_mb,
-        raw.cpu_millis,
-        &discovered.mounts,
-        &env_preview,
+        &env_for_spec,
         raw.command.as_deref(),
-        raw.restart_policy.as_deref(),
     );
+    let rig_toml = render_rig_toml(&spec, &extra_networks);
+    let (quadlet_container, quadlet_network, quadlet_files) =
+        export_adopt_quadlets(&spec, &app_name);
 
     Ok(AdoptExecuteResult {
         app,
@@ -1280,6 +1335,9 @@ pub async fn execute_adopt(
         rig_toml,
         quadlet_container,
         quadlet_network,
+        quadlet_files,
+        proxy_synced,
+        warnings: post_warnings,
     })
 }
 
@@ -1361,6 +1419,68 @@ mod tests {
     }
 
     #[test]
+    fn excludes_rig_system_proxy_containers_and_detects_routerless_traefik_port() {
+        let proxy = InspectedContainer {
+            id: "cid-proxy".into(),
+            name: "rig-caddy-dev".into(),
+            state: "running".into(),
+            image: "caddy:2".into(),
+            image_digest: None,
+            image_id: None,
+            labels: HashMap::from([("rig.system".into(), "proxy".into())]),
+            env: vec![],
+            ports: vec![],
+            mounts: vec![],
+            networks: vec![],
+            restart_policy: None,
+            memory_mb: None,
+            cpu_millis: None,
+            command: None,
+            entrypoint: None,
+            created_at: None,
+        };
+        assert!(is_rig_internal(&proxy));
+
+        let bare_caddy = InspectedContainer {
+            name: "rig-caddy".into(),
+            labels: HashMap::new(),
+            ..proxy.clone()
+        };
+        assert!(is_rig_internal(&bare_caddy));
+
+        let traefik_only_port = InspectedContainer {
+            id: "cid-app".into(),
+            name: "api".into(),
+            state: "running".into(),
+            image: "caddy:2-alpine".into(),
+            image_digest: None,
+            image_id: None,
+            labels: HashMap::from([(
+                "traefik.http.services.fail.loadbalancer.server.port".into(),
+                "8080".into(),
+            )]),
+            env: vec![],
+            ports: vec![crate::runtime::InspectedPort {
+                container_port: 80,
+                protocol: "tcp".into(),
+                host_ip: None,
+                host_port: None,
+            }],
+            mounts: vec![],
+            networks: vec![],
+            restart_policy: None,
+            memory_mb: None,
+            cpu_millis: None,
+            command: None,
+            entrypoint: None,
+            created_at: None,
+        };
+        assert!(!is_rig_internal(&traefik_only_port));
+        let enriched = enrich_container(traefik_only_port);
+        assert_eq!(enriched.detected_port, Some(8080));
+    }
+
+    #[test]
     fn quadlet_and_rig_toml_generation_is_well_formed() {
         let mounts = vec![DiscoveredMount {
             kind: "bind".into(),
@@ -1369,37 +1489,42 @@ mod tests {
             read_only: false,
         }];
         let envs = vec![
-            AdoptEnvPreview {
-                key: "DB_PASSWORD".into(),
-                is_secret: true,
-                secret_reason: Some("key contains PASSWORD".into()),
-            },
-            AdoptEnvPreview {
-                key: "RUST_LOG".into(),
-                is_secret: false,
-                secret_reason: None,
-            },
+            ("DB_PASSWORD".into(), None, true),
+            ("RUST_LOG".into(), Some("info".into()), false),
         ];
-        let (container, network) = render_quadlet_units(
-            "Billing API",
-            "rig-proj1",
+        let spec = build_adopt_spec(
+            "billing-api",
+            Some("Prod"),
             "ghcr.io/acme/billing@sha256:abc",
             8080,
             Some("/health"),
             Some(512),
             Some(1000),
             &mounts,
+            &[],
             &envs,
-            Some(&["./server".into(), "--prod".into()]),
-            Some("unless-stopped"),
+            Some(&["./server".into(), "--banner".into(), "hello world".into()]),
         );
+        let toml = render_rig_toml(&spec, &["coolify-net".into()]);
+        assert!(toml.contains("RUST_LOG = \"info\""));
+        assert!(toml.contains("DB_PASSWORD = \"vault:DB_PASSWORD\""));
+        assert!(toml.contains("start = \"./server --banner 'hello world'\""));
+        assert!(toml.contains("coolify-net"));
+
+        let (container, network, files) = export_adopt_quadlets(&spec, "billing-api");
+        assert!(files.iter().any(|f| f.filename == "rig-prod.network"));
+        assert!(files.iter().any(|f| f.filename == "rig-prod-billing-api.container"));
         assert!(container.contains("[Container]"));
         assert!(container.contains("Image=ghcr.io/acme/billing@sha256:abc"));
-        assert!(container.contains("Volume=/srv/data:/data:rw"));
-        assert!(container.contains("Secret=rig-billing-api-db-password,type=env,target=DB_PASSWORD"));
+        assert!(container.contains("Network=rig-prod.network"));
+        assert!(container.contains("Volume=/srv/data:/data"));
+        assert!(container.contains("Secret=rig-prod-db-password,type=env,target=DB_PASSWORD"));
+        assert!(container.contains("Environment=\"RUST_LOG=info\""));
+        assert!(!container.contains("<from-rig-state>"));
+        assert!(container.contains("Exec=./server --banner 'hello world'"));
         assert!(container.contains("MemoryMax=512M"));
         assert!(container.contains("CPUQuota=100%"));
         assert!(network.contains("[Network]"));
-        assert!(network.contains("NetworkName=rig-proj1"));
+        assert!(network.contains("NetworkName=rig-prod"));
     }
 }

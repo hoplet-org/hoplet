@@ -11,13 +11,32 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use rig_api::{Access, DashboardDomain, StaticRedirect, TlsMode};
 use serde_json::{Value, json};
 use sqlx::Row;
 
 use crate::{access, state::AppState};
+
+/// Returned when Caddy's admin API explicitly rejects a `/load` payload with a non-2xx HTTP status.
+#[derive(Debug)]
+pub struct ProxyRejected {
+    pub status: u16,
+    pub message: String,
+}
+
+impl std::fmt::Display for ProxyRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the proxy rejected the configuration ({}): {}",
+            self.status, self.message
+        )
+    }
+}
+
+impl std::error::Error for ProxyRejected {}
 
 /// Where Caddy routes traffic for one hostname.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +56,10 @@ pub enum RouteTarget {
     WakeActivator {
         app_id: String,
         activator_port: u16,
+        container_port: Option<u16>,
     },
+    /// Rig's own dashboard/API upstream (strips internal wake headers from external clients).
+    Dashboard(u16),
 }
 
 /// One hostname (and optional path prefix) routed to an app container, compose service, static release, or wake activator.
@@ -58,7 +80,7 @@ pub struct Route {
     pub internal_path: Option<String>,
     /// Optional rich target (defaults to `Upstream(upstream_port)` when `None`).
     pub target: Option<RouteTarget>,
-    /// True when this hostname belongs to an ephemeral preview (uses Caddy on-demand TLS).
+    /// Use Caddy's on-demand certificate issuance for an auto-TLS preview hostname.
     pub on_demand_tls: bool,
 }
 
@@ -77,6 +99,10 @@ pub trait Proxy: Send + Sync {
     ) -> Result<()>;
     /// The proxy's own (HTTP, HTTPS) ports, which domains may not claim.
     fn ports(&self) -> (u16, u16);
+    /// The proxy's admin API port, if known, which domains may not claim.
+    fn admin_port(&self) -> Option<u16> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +122,8 @@ pub struct CaddyOptions {
     pub internal_port: Option<u16>,
     /// Optional loopback TCP address for Caddy JSON access logs (scale-to-zero idle tracker).
     pub access_log_addr: Option<std::net::SocketAddr>,
+    /// Per-boot secret injected by Caddy on `/__rig/wake/*` routes so Rig verifies local wake calls.
+    pub wake_secret: Option<String>,
 }
 
 pub struct CaddyProxy {
@@ -127,6 +155,10 @@ impl Proxy for CaddyProxy {
         (self.opts.http_port, self.opts.https_port)
     }
 
+    fn admin_port(&self) -> Option<u16> {
+        self.opts.admin.port_or_known_default().or(Some(2019))
+    }
+
     async fn ready(&self) -> bool {
         let Ok(url) = self.endpoint("/config/") else {
             return false;
@@ -149,12 +181,13 @@ impl Proxy for CaddyProxy {
             .await
             .context("the proxy admin endpoint is not reachable")?;
         if !res.status().is_success() {
-            let status = res.status();
+            let status = res.status().as_u16();
             let body = res.text().await.unwrap_or_default();
-            bail!(
-                "the proxy rejected the configuration ({status}): {}",
-                body.trim()
-            );
+            return Err(ProxyRejected {
+                status,
+                message: body.trim().to_owned(),
+            }
+            .into());
         }
         Ok(())
     }
@@ -208,7 +241,7 @@ pub fn caddy_config_with_blocked(
                 path: "/".into(),
                 strip_path: false,
                 internal_path: None,
-                target: None,
+                target: Some(RouteTarget::Dashboard(port)),
                 on_demand_tls: false,
             }),
             None => fallback = Some(port),
@@ -235,7 +268,7 @@ pub fn caddy_config_with_blocked(
             None => ("rig_http".to_owned(), opts.http_port),
         };
         let entry = servers.entry(name).or_insert((port, secure, Vec::new()));
-        let handle = build_route_handlers(r);
+        let handle = build_route_handlers(r, opts);
         let path_patterns = path_matchers(&r.path);
         let ranges = access::ranges(r.access);
         if ranges.is_empty() {
@@ -297,6 +330,11 @@ pub fn caddy_config_with_blocked(
             "handle": [{
                 "handler": "reverse_proxy",
                 "upstreams": [{ "dial": format!("127.0.0.1:{port}") }],
+                "headers": {
+                    "request": {
+                        "delete": ["X-Rig-Wake-Secret", "X-Rig-Container-Port"],
+                    }
+                }
             }],
             "terminal": true,
         });
@@ -438,7 +476,7 @@ fn prepend_path_rewrites(r: &Route, mut handlers: Vec<Value>) -> Value {
     Value::Array(prefix_handlers)
 }
 
-fn build_route_handlers(r: &Route) -> Value {
+fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
     match r.target.as_ref() {
         Some(RouteTarget::StaticSite {
             root,
@@ -521,18 +559,44 @@ fn build_route_handlers(r: &Route) -> Value {
         Some(RouteTarget::WakeActivator {
             app_id,
             activator_port,
+            container_port,
         }) => {
-            json!([
-                {
-                    "handler": "rewrite",
-                    "uri": format!("/__rig/wake/{app_id}{{http.request.uri}}"),
-                },
-                {
-                    "handler": "reverse_proxy",
-                    "upstreams": [{ "dial": format!("127.0.0.1:{activator_port}") }],
-                }
-            ])
+            let mut set_headers = serde_json::Map::new();
+            if let Some(secret) = opts.wake_secret.as_deref() {
+                set_headers.insert("X-Rig-Wake-Secret".into(), json!([secret]));
+            }
+            if let Some(cport) = container_port {
+                set_headers.insert("X-Rig-Container-Port".into(), json!([cport.to_string()]));
+            }
+            let mut proxy_handler = json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": format!("127.0.0.1:{activator_port}") }],
+            });
+            if !set_headers.is_empty() {
+                proxy_handler["headers"] = json!({
+                    "request": { "set": set_headers }
+                });
+            }
+            prepend_path_rewrites(
+                r,
+                vec![
+                    json!({
+                        "handler": "rewrite",
+                        "uri": format!("/__rig/wake/{app_id}{{http.request.uri}}"),
+                    }),
+                    proxy_handler,
+                ],
+            )
         }
+        Some(RouteTarget::Dashboard(port)) => Value::Array(vec![json!({
+            "handler": "reverse_proxy",
+            "upstreams": [{ "dial": format!("127.0.0.1:{port}") }],
+            "headers": {
+                "request": {
+                    "delete": ["X-Rig-Wake-Secret", "X-Rig-Container-Port"],
+                }
+            }
+        })]),
         Some(RouteTarget::UpstreamAddr(addr)) => prepend_path_rewrites(
             r,
             vec![json!({
@@ -624,7 +688,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
     .await
     .context("reading routes")?;
 
-    let mut host_map = HashMap::new();
+    let mut host_map: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut routes: Vec<Route> = Vec::new();
     for r in &rows {
         let host: String = r.get("host");
@@ -657,8 +721,12 @@ pub async fn sync(state: &AppState) -> Result<()> {
         let service_kind: String = r.get("service_kind");
         let sleeping = r.get::<i64, _>("sleeping") != 0;
         let is_preview = r.get::<Option<String>, _>("parent_app_id").is_some();
+        let on_demand_tls = is_preview && tls == TlsMode::Auto;
 
-        host_map.insert(host.to_ascii_lowercase(), app_id.clone());
+        host_map
+            .entry(host.to_ascii_lowercase())
+            .or_default()
+            .push((path.clone(), app_id.clone()));
 
         if service_kind == "static" {
             let Some(root) = r.get::<Option<String>, _>("static_root") else {
@@ -683,7 +751,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
                     headers: cfg.headers,
                     redirects: cfg.redirects,
                 }),
-                on_demand_tls: is_preview,
+                on_demand_tls,
             });
             continue;
         }
@@ -701,8 +769,9 @@ pub async fn sync(state: &AppState) -> Result<()> {
                 target: Some(RouteTarget::WakeActivator {
                     app_id,
                     activator_port: state.config.listen_port,
+                    container_port: domain_cport,
                 }),
-                on_demand_tls: is_preview,
+                on_demand_tls,
             });
             continue;
         }
@@ -721,7 +790,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
                 r.get::<Option<String>, _>("container_id")
             };
             if let Some(cid) = target_cid {
-                if let Ok(Some(hp)) = state.runtime.published_port(&cid, target_port).await {
+                if let Ok(Some(hp)) = state.runtime.published_port_once(&cid, target_port).await {
                     routes.push(Route {
                         host,
                         tls,
@@ -732,7 +801,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
                         strip_path,
                         internal_path,
                         target: Some(RouteTarget::Upstream(hp)),
-                        on_demand_tls: is_preview,
+                        on_demand_tls,
                     });
                     continue;
                 }
@@ -747,7 +816,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
                         strip_path,
                         internal_path,
                         target: Some(RouteTarget::UpstreamAddr(format!("{ip}:{target_port}"))),
-                        on_demand_tls: is_preview,
+                        on_demand_tls,
                     });
                     continue;
                 }
@@ -774,7 +843,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
             strip_path,
             internal_path,
             target: Some(RouteTarget::Upstream(hp)),
-            on_demand_tls: is_preview,
+            on_demand_tls,
         });
     }
     state.idle.update_host_map(host_map);
@@ -802,7 +871,16 @@ pub async fn sync(state: &AppState) -> Result<()> {
             fresh
         }
     };
-    state.proxy.apply(&routes, dashboard.as_ref(), &blocked).await
+    match state.proxy.apply(&routes, dashboard.as_ref(), &blocked).await {
+        Ok(()) => {
+            state.caches.record_proxy_sync_ok();
+            Ok(())
+        }
+        Err(e) => {
+            state.caches.record_proxy_sync_err(format!("{e:#}"));
+            Err(e)
+        }
+    }
 }
 
 /// Keeps the proxy in step with the database: once at startup (Caddy may
@@ -842,6 +920,7 @@ mod tests {
             dashboard_access: None,
             internal_port: None,
             access_log_addr: None,
+            wake_secret: None,
         }
     }
 
@@ -988,6 +1067,47 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn preview_tls_policies_follow_each_domain_mode() {
+        let (_dir, state, proxy) = crate::state::test_support::test_state().await;
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, webhook_secret)
+               VALUES ('app', 'org', 'project', 'App', 'app', 'local', '');
+             INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, webhook_secret,
+                               parent_app_id, service_kind, status, static_root)
+               VALUES ('preview', 'org', 'project', 'App--pr-1', 'app--pr-1', 'local', '',
+                       'app', 'static', 'running', '/tmp');
+             INSERT INTO domains (id, org_id, app_id, host, tls_mode) VALUES
+               ('auto', 'org', 'preview', 'auto.example.test', 'auto'),
+               ('internal', 'org', 'preview', 'internal.example.test', 'internal'),
+               ('tailscale', 'org', 'preview', 'preview.example.ts.net', 'tailscale'),
+               ('off', 'org', 'preview', 'off.example.test', 'off');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sync(&state).await.unwrap();
+        let routes = proxy.0.lock().unwrap();
+        assert_eq!(routes.len(), 4);
+        for route in routes.iter() {
+            assert_eq!(route.on_demand_tls, route.tls == TlsMode::Auto);
+        }
+        let c = caddy_config(&opts(), &routes, None);
+        let policies = &c["apps"]["tls"]["automation"]["policies"];
+        assert_eq!(policies[0]["subjects"], json!(["internal.example.test"]));
+        assert_eq!(policies[0]["issuers"][0]["module"], "internal");
+        assert_eq!(policies[1]["subjects"], json!(["preview.example.ts.net"]));
+        assert_eq!(policies[1]["get_certificate"][0]["via"], "tailscale");
+        assert_eq!(policies[2]["subjects"], json!(["auto.example.test"]));
+        assert_eq!(policies[2]["on_demand"], true);
+        let servers = &c["apps"]["http"]["servers"];
+        assert_eq!(servers["rig_https"]["routes"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            servers["rig_http"]["routes"][0]["match"][0]["host"],
+            json!(["off.example.test"])
+        );
+    }
+
     #[test]
     fn restricted_and_tailscale_routes() {
         let lan = Route {
@@ -1077,5 +1197,127 @@ mod tests {
 
         assert!(https[2]["match"][0].get("path").is_none());
         assert_eq!(https[2]["handle"][0]["upstreams"][0]["dial"], "127.0.0.1:20001");
+    }
+
+    #[test]
+    fn wake_activator_preserves_path_rewrites_and_injects_secret_while_dashboard_strips_it() {
+        let o = CaddyOptions {
+            dashboard_port: Some(7460),
+            wake_secret: Some("boot-secret-xyz".into()),
+            ..opts()
+        };
+        let wake_route = Route {
+            path: "/api".into(),
+            strip_path: true,
+            internal_path: Some("/v1".into()),
+            target: Some(RouteTarget::WakeActivator {
+                app_id: "app-123".into(),
+                activator_port: 7460,
+                container_port: Some(8080),
+            }),
+            ..r("sleep.example.com", TlsMode::Auto, 7460)
+        };
+        let dash = DashboardDomain {
+            host: "dash.example.com".into(),
+            tls_mode: TlsMode::Auto,
+        };
+        let c = caddy_config(&o, &[wake_route], Some(&dash));
+        let https = c["apps"]["http"]["servers"]["rig_https"]["routes"]
+            .as_array()
+            .unwrap();
+        // Dashboard route deletes internal wake headers from external clients.
+        let dash_route = https
+            .iter()
+            .find(|r| r["match"][0]["host"] == json!(["dash.example.com"]))
+            .unwrap();
+        assert_eq!(
+            dash_route["handle"][0]["headers"]["request"]["delete"],
+            json!(["X-Rig-Wake-Secret", "X-Rig-Container-Port"])
+        );
+        // Sleeping route runs strip_path -> internal_path -> /__rig/wake rewrite -> reverse_proxy with secret header.
+        let sleep_route = https
+            .iter()
+            .find(|r| r["match"][0]["host"] == json!(["sleep.example.com"]))
+            .unwrap();
+        let handles = sleep_route["handle"].as_array().unwrap();
+        assert_eq!(handles.len(), 4);
+        assert_eq!(handles[0]["strip_path_prefix"], "/api");
+        assert_eq!(handles[1]["uri"], "/v1{http.request.uri}");
+        assert_eq!(handles[2]["uri"], "/__rig/wake/app-123{http.request.uri}");
+        assert_eq!(
+            handles[3]["headers"]["request"]["set"]["X-Rig-Wake-Secret"],
+            json!(["boot-secret-xyz"])
+        );
+        assert_eq!(
+            handles[3]["headers"]["request"]["set"]["X-Rig-Container-Port"],
+            json!(["8080"])
+        );
+    }
+
+    #[tokio::test]
+    async fn proxy_sync_tracks_sync_status_and_multi_path_host_map() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        struct ToggleProxy(Arc<AtomicBool>);
+        #[async_trait]
+        impl Proxy for ToggleProxy {
+            async fn ready(&self) -> bool {
+                true
+            }
+            async fn apply(
+                &self,
+                _: &[Route],
+                _: Option<&DashboardDomain>,
+                _: &[String],
+            ) -> Result<()> {
+                if self.0.load(Ordering::Relaxed) {
+                    Ok(())
+                } else {
+                    Err(ProxyRejected {
+                        status: 400,
+                        message: "bad caddy config".into(),
+                    }
+                    .into())
+                }
+            }
+            fn ports(&self) -> (u16, u16) {
+                (80, 443)
+            }
+        }
+
+        let (_dir, mut state, _) = crate::state::test_support::test_state().await;
+        let ok_flag = Arc::new(AtomicBool::new(false));
+        state.proxy = Arc::new(ToggleProxy(ok_flag.clone()));
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, status, service_kind, static_root, webhook_secret)
+             VALUES
+               ('app-root', 'org', 'project', 'Root', 'root', 'local', 'running', 'static', '/tmp', ''),
+               ('app-api', 'org', 'project', 'Api', 'api', 'local', 'running', 'static', '/tmp', '');
+             INSERT INTO domains (id, org_id, app_id, host, tls_mode, path) VALUES
+               ('d-root', 'org', 'app-root', 'shared.example.test', 'auto', '/'),
+               ('d-api', 'org', 'app-api', 'shared.example.test', 'auto', '/api');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        assert!(sync(&state).await.is_err());
+        let st = state.caches.proxy_sync_status();
+        assert_eq!(st.last_sync_ok, Some(false));
+        assert!(st.last_sync_error.as_deref().unwrap_or("").contains("bad caddy config"));
+
+        ok_flag.store(true, Ordering::Relaxed);
+        sync(&state).await.unwrap();
+        let st = state.caches.proxy_sync_status();
+        assert_eq!(st.last_sync_ok, Some(true));
+        assert!(st.last_sync_error.is_none());
+
+        // Multi-path idle tracking hits the most specific app on shared.example.test.
+        state.idle.record_host_hit("shared.example.test", "/api/v1/users?limit=10");
+        assert!(state.idle.idle_for("app-api").is_some());
+        assert!(state.idle.idle_for("app-root").is_none());
+
+        state.idle.record_host_hit("shared.example.test", "/dashboard");
+        assert!(state.idle.idle_for("app-root").is_some());
     }
 }

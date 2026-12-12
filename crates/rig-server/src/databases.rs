@@ -201,11 +201,12 @@ struct Row_ {
     db_name: String,
     username: String,
     password_enc: String,
+    memory_mb: Option<u32>,
 }
 
 async fn load(state: &AppState, id: &str) -> Result<Row_> {
     let r = sqlx::query(
-        "SELECT project_id, slug, engine, version, volume, db_name, username, password_enc
+        "SELECT project_id, slug, engine, version, volume, db_name, username, password_enc, memory_mb
            FROM databases WHERE id = ?",
     )
     .bind(id)
@@ -223,6 +224,11 @@ async fn load(state: &AppState, id: &str) -> Result<Row_> {
         db_name: r.get("db_name"),
         username: r.get("username"),
         password_enc: r.get("password_enc"),
+        memory_mb: r
+            .try_get::<Option<i64>, _>("memory_mb")
+            .ok()
+            .flatten()
+            .and_then(|v| u32::try_from(v).ok()),
     })
 }
 
@@ -286,7 +292,7 @@ async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
             (LABEL_MANAGED.to_string(), "true".to_string()),
             (LABEL_DATABASE.to_string(), id.to_string()),
         ]),
-        memory_mb: Some(DEFAULT_DATABASE_MEMORY_MB),
+        memory_mb: Some(row.memory_mb.unwrap_or(DEFAULT_DATABASE_MEMORY_MB)),
         cpu_millis: None,
         command: spec.command(),
         entrypoint: None,

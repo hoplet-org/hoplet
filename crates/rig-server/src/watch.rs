@@ -84,7 +84,7 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
         "SELECT a.id, a.org_id, a.name, a.memory_mb, a.restart_count,
                 d.id AS deployment_id, d.container_id, d.host_port
            FROM apps a JOIN deployments d ON d.id = a.current_deployment_id
-          WHERE a.status = 'running' AND d.container_id IS NOT NULL",
+          WHERE a.status = 'running' AND a.sleeping = 0 AND d.container_id IS NOT NULL",
     )
     .fetch_all(&state.db)
     .await?;
@@ -162,7 +162,7 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
                 // that swapped the container meanwhile is not overwritten.
                 sqlx::query(
                     "UPDATE apps SET restart_count = ?, last_crash_at = ?, last_crash_reason = ?
-                      WHERE id = ? AND status = 'running' AND restart_count = ?",
+                      WHERE id = ? AND status = 'running' AND sleeping = 0 AND restart_count = ?",
                 )
                 .bind(restarts)
                 .bind(now())
@@ -188,7 +188,7 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
                 sqlx::query(
                     "UPDATE apps SET status = 'failed', last_crash_at = ?, last_crash_reason = ?,
                             updated_at = ?
-                      WHERE id = ? AND status = 'running' AND restart_count = ?",
+                      WHERE id = ? AND status = 'running' AND sleeping = 0 AND restart_count = ?",
                 )
                 .bind(&ts)
                 .bind(&reason)
@@ -520,5 +520,133 @@ mod tests {
         let routes = applied_routes.lock().unwrap();
         assert_eq!(routes.len(), 1);
         assert_eq!(routes[0].upstream_port, 25111);
+    }
+
+    #[tokio::test]
+    async fn sleeping_app_is_not_marked_failed_by_watcher() {
+        struct ExitedRuntime;
+        #[async_trait::async_trait]
+        impl crate::runtime::Runtime for ExitedRuntime {
+            async fn info(&self) -> anyhow::Result<crate::runtime::EngineInfo> {
+                Ok(crate::runtime::EngineInfo {
+                    name: "docker".into(),
+                    version: "27.0".into(),
+                })
+            }
+            async fn pull(&self, _: &str, _: &crate::runtime::LogSink) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build(
+                &self,
+                _: crate::runtime::BuildSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build_plan(
+                &self,
+                _: crate::runtime::PlanSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn run(
+                &self,
+                _: &crate::runtime::ContainerSpec,
+            ) -> anyhow::Result<crate::runtime::Started> {
+                anyhow::bail!("unused")
+            }
+            async fn state(&self, _: &str) -> anyhow::Result<ContainerState> {
+                Ok(ContainerState::Exited(Some(0)))
+            }
+            async fn health(&self, _: &str) -> anyhow::Result<Option<Health>> {
+                Ok(Some(Health {
+                    state: ContainerState::Exited(Some(0)),
+                    restart_count: 0,
+                    oom_killed: false,
+                    exit_code: Some(0),
+                    host_port: None,
+                }))
+            }
+            async fn start(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn stop(&self, _: &str, _: u32) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn logs_with(
+                &self,
+                _: &str,
+                _: crate::runtime::LogOptions,
+            ) -> crate::runtime::LogStream {
+                Box::pin(futures_util::stream::empty())
+            }
+            async fn list_by_label(&self, _: &str, _: &str) -> anyhow::Result<Vec<String>> {
+                Ok(vec![])
+            }
+            async fn remove_volume(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove_network(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn shell(
+                &self,
+                _: &str,
+                _: u16,
+                _: u16,
+            ) -> anyhow::Result<crate::runtime::Shell> {
+                anyhow::bail!("unused")
+            }
+            async fn image_id(&self, _: &str) -> anyhow::Result<Option<String>> {
+                Ok(None)
+            }
+            async fn usage(&self, _: &str) -> anyhow::Result<Option<crate::runtime::Usage>> {
+                Ok(None)
+            }
+            async fn resize_shell(&self, _: &str, _: u16, _: u16) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn exec(
+                &self,
+                _: &str,
+                _: Vec<String>,
+                _: Vec<String>,
+                _: Option<crate::runtime::ByteReader>,
+                _: crate::runtime::ByteWriter,
+            ) -> anyhow::Result<crate::runtime::ExecOutcome> {
+                anyhow::bail!("unused")
+            }
+        }
+
+        let (_dir, mut state, _proxy) = crate::state::test_support::test_state().await;
+        state.runtime = std::sync::Arc::new(ExitedRuntime);
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, image, port, status, sleeping, current_deployment_id, webhook_secret)
+             VALUES ('app-sleep', 'org', 'project', 'Sleeper', 'sleeper', 'image', 'nginx:alpine', 80, 'running', 1, 'dep-sleep', 'sec');
+             INSERT INTO deployments (id, org_id, app_id, status, trigger, container_id, host_port)
+             VALUES ('dep-sleep', 'org', 'app-sleep', 'running', 'manual', 'cid-sleep', 21001);",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let mut down = HashSet::new();
+        check(&state, &mut down).await.unwrap();
+        check(&state, &mut down).await.unwrap();
+
+        let (status, sleeping, crash_at): (String, i64, Option<String>) = sqlx::query_as(
+            "SELECT status, sleeping, last_crash_at FROM apps WHERE id = 'app-sleep'",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(status, "running");
+        assert_eq!(sleeping, 1);
+        assert!(crash_at.is_none());
+        assert!(!down.contains("app-sleep"));
     }
 }
