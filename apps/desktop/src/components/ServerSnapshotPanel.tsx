@@ -699,9 +699,10 @@ export function ServerSnapshotPanel({
                 )}
               </div>
 
-              <dl className="grid grid-cols-5 divide-x divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card text-center text-[13px]">
+              <dl className="grid grid-cols-3 divide-x divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card text-center text-[13px] sm:grid-cols-6 sm:divide-y-0">
                 {[
                   { label: 'Projects', count: preview.projects.length },
+                  { label: 'Vault', count: preview.project_secret_count ?? 0 },
                   { label: 'Apps', count: preview.apps.length },
                   { label: 'Databases', count: preview.databases.length },
                   { label: 'Alerts', count: preview.alert_channel_count },
@@ -873,8 +874,9 @@ export function ServerSnapshotPanel({
                     {report.apps_created} apps ({report.apps_skipped} skipped,{' '}
                     {report.apps_deployments_queued} deploys queued), {report.databases_created}{' '}
                     databases ({report.database_dumps_scheduled} dumps restoring),{' '}
-                    {report.env_vars_restored} env vars re-encrypted, {report.domains_restored}{' '}
-                    domains, and {report.alerts_created} alerts.
+                    {report.env_vars_restored} env vars re-encrypted,{' '}
+                    {report.project_secrets_restored ?? 0} vault secrets re-encrypted,{' '}
+                    {report.domains_restored} domains, and {report.alerts_created} alerts.
                   </div>
                   {report.warnings.length > 0 && (
                     <ul className="list-disc pl-4 text-[12px]">

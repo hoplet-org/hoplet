@@ -232,11 +232,15 @@ export function SettingsView({
 
   const data = settingsQuery.data
   const ghApp = data?.github?.app ?? null
+  const myRole = data?.me?.role
+  const isAdmin = myRole === 'admin' || myRole === 'owner'
+  const isDeveloper = myRole === 'developer' || isAdmin
+  const isOwner = myRole === 'owner'
 
   const githubReposQuery = useQuery({
     queryKey: ['desktop', server.id, 'github-repos'],
     queryFn: () => desktopApi.listGithubRepos(server.id),
-    enabled: tab === 'github' && Boolean(ghApp),
+    enabled: tab === 'github' && Boolean(ghApp) && isDeveloper,
   })
 
   useEffect(() => {
@@ -248,10 +252,6 @@ export function SettingsView({
     const envMatch = ENV_COLORS.some((c) => c.value === data.me?.org.env_color)
     setEnvColor(envMatch && data.me.org.env_color ? data.me.org.env_color : 'emerald')
   }, [data?.me?.org, orgDirty])
-
-  const myRole = data?.me?.role
-  const isAdmin = !myRole || myRole === 'admin' || myRole === 'owner'
-  const isOwner = myRole === 'owner'
 
   const filteredAudit = useMemo(() => {
     const entries = data?.audit ?? []
@@ -400,9 +400,11 @@ export function SettingsView({
     settingsTabs.findIndex((t) => t.id === tab),
   )
 
-  const webhookFullUrl = data?.github?.webhook_url
-    ? `${server.url.replace(/\/$/, '')}${data.github.webhook_url}`
-    : null
+  const webhookFullUrl =
+    data?.github?.webhook_full_url ||
+    (data?.github?.webhook_url
+      ? `${server.url.replace(/\/$/, '')}${data.github.webhook_url}`
+      : null)
 
   return (
     <Page
@@ -679,14 +681,18 @@ export function SettingsView({
                   Default policy for <code className="font-mono text-[12.5px]">rig_apply_config</code>
                 </div>
                 <div className="mt-0.5 text-[12px] text-muted-foreground">
-                  Destructive rig.toml operations always require approval.
+                  {(mcpPolicyQuery.data?.mcp_apply ?? 'approval') === 'deny'
+                    ? 'All MCP and non-interactive config changes are blocked.'
+                    : 'Destructive rig.toml operations always require approval.'}
+                  {!isAdmin && ' · Admin role required to change.'}
                 </div>
               </div>
               <SegmentedControl<'allow' | 'approval' | 'deny'>
                 aria-label="MCP apply policy"
-                disabled={savingMcpPolicy}
+                disabled={savingMcpPolicy || !isAdmin}
                 value={mcpPolicyQuery.data?.mcp_apply ?? 'approval'}
                 onChange={async (mode) => {
+                  if (!isAdmin) return
                   setSavingMcpPolicy(true)
                   try {
                     await desktopApi.setMcpPolicy(server.id, mode)
@@ -871,21 +877,34 @@ export function SettingsView({
       {/* GITHUB INTEGRATION */}
       {tab === 'github' && (
         <div className="space-y-4">
-          {!ghApp ? (
-            <Panel
-              title="Connect GitHub App"
-              description="One private GitHub App shared across all projects on this server."
-            >
-              <GithubConnectPanel
-                serverId={server.id}
-                serverUrl={server.url}
-                onConnected={(status) => {
-                  qc.setQueryData(['desktop', server.id, 'github-status'], status)
-                  void settingsQuery.refetch()
-                  void qc.invalidateQueries({ queryKey: ['desktop', server.id, 'github-repos'] })
-                }}
-              />
+          {settingsQuery.isPending && !data ? (
+            <Panel flush>
+              <SkeletonRows rows={3} />
             </Panel>
+          ) : !ghApp ? (
+            isAdmin ? (
+              <Panel
+                title="Connect GitHub App"
+                description="One private GitHub App shared across all projects on this server."
+              >
+                <GithubConnectPanel
+                  serverId={server.id}
+                  serverUrl={server.url}
+                  onConnected={(status) => {
+                    qc.setQueryData(['desktop', server.id, 'github-status'], status)
+                    void settingsQuery.refetch()
+                    void qc.invalidateQueries({ queryKey: ['desktop', server.id, 'github-repos'] })
+                  }}
+                />
+              </Panel>
+            ) : (
+              <Panel>
+                <div className="flex items-center gap-2.5 text-[13.5px] text-muted-foreground">
+                  <GitBranch className="size-4 shrink-0 text-muted-foreground/80" />
+                  <span>No GitHub App connected. Ask an admin to connect one.</span>
+                </div>
+              </Panel>
+            )
           ) : (
             <>
               <Panel flush>
@@ -899,134 +918,140 @@ export function SettingsView({
                       Owned by {ghApp.owner} · connected {relativeTime(ghApp.created_at)}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="compact"
-                      trailingIcon={ExternalLink}
-                      onClick={() => void desktopApi.openExternalUrl(ghApp.install_url)}
-                    >
-                      Install on Repositories
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      size="compact"
-                      trailingIcon={ExternalLink}
-                      onClick={() => void desktopApi.openExternalUrl(ghApp.html_url)}
-                    >
-                      App Settings
-                    </Button>
-                  </div>
+                  {isAdmin && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="compact"
+                        trailingIcon={ExternalLink}
+                        onClick={() => void desktopApi.openExternalUrl(ghApp.install_url)}
+                      >
+                        Install on Repositories
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        trailingIcon={ExternalLink}
+                        onClick={() => void desktopApi.openExternalUrl(ghApp.html_url)}
+                      >
+                        App Settings
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </Panel>
 
-              <Panel
-                title={
-                  <span className="tabular-nums">
-                    Installed Repositories ({githubReposQuery.data?.length ?? 0})
-                  </span>
-                }
-                actions={
-                  <div className="flex items-center gap-2">
-                    <SearchInput
-                      value={ghRepoFilter}
-                      onChange={setGhRepoFilter}
-                      placeholder="Filter repos…"
-                      className="w-44"
-                    />
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      size="compact"
-                      leadingIcon={RefreshCw}
-                      loading={githubReposQuery.isFetching}
-                      onClick={() => void githubReposQuery.refetch()}
-                    >
-                      Refresh
-                    </Button>
-                  </div>
-                }
-                flush
-              >
-                {githubReposQuery.isPending ? (
-                  <SkeletonRows rows={4} />
-                ) : githubReposQuery.isError ? (
-                  <div className="p-4">
-                    <Banner status="error" contrast="high" size="compact">
-                      <BannerDescription>{String(githubReposQuery.error)}</BannerDescription>
-                    </Banner>
-                  </div>
-                ) : filteredGhRepos.length === 0 ? (
-                  <div className="p-6">
-                    <EmptyState
-                      icon={GitBranch}
-                      title={
-                        (githubReposQuery.data?.length ?? 0) === 0
-                          ? 'No repositories installed yet'
-                          : 'No matching repositories'
-                      }
-                      action={
-                        (githubReposQuery.data?.length ?? 0) === 0 ? (
+              {isDeveloper && (
+                <Panel
+                  title={
+                    <span className="tabular-nums">
+                      Installed Repositories ({githubReposQuery.data?.length ?? 0})
+                    </span>
+                  }
+                  actions={
+                    <div className="flex items-center gap-2">
+                      <SearchInput
+                        value={ghRepoFilter}
+                        onChange={setGhRepoFilter}
+                        placeholder="Filter repos…"
+                        className="w-44"
+                      />
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={RefreshCw}
+                        loading={githubReposQuery.isFetching}
+                        onClick={() => void githubReposQuery.refetch()}
+                      >
+                        Refresh
+                      </Button>
+                    </div>
+                  }
+                  flush
+                >
+                  {githubReposQuery.isPending ? (
+                    <SkeletonRows rows={4} />
+                  ) : githubReposQuery.isError ? (
+                    <div className="p-4">
+                      <Banner status="error" contrast="high" size="compact">
+                        <BannerDescription>{String(githubReposQuery.error)}</BannerDescription>
+                      </Banner>
+                    </div>
+                  ) : filteredGhRepos.length === 0 ? (
+                    <div className="p-6">
+                      <EmptyState
+                        icon={GitBranch}
+                        title={
+                          (githubReposQuery.data?.length ?? 0) === 0
+                            ? 'No repositories installed yet'
+                            : 'No matching repositories'
+                        }
+                        action={
+                          isAdmin && (githubReposQuery.data?.length ?? 0) === 0 ? (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              trailingIcon={ExternalLink}
+                              onClick={() => void desktopApi.openExternalUrl(ghApp.install_url)}
+                            >
+                              Choose Repositories on GitHub
+                            </Button>
+                          ) : undefined
+                        }
+                      >
+                        {(githubReposQuery.data?.length ?? 0) === 0
+                          ? isAdmin
+                            ? 'Install the App on the repositories you want to deploy, then click Refresh.'
+                            : 'Ask an admin to install the App on repositories.'
+                          : 'Try a different search term.'}
+                      </EmptyState>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-border/80 text-[13.5px]">
+                      {filteredGhRepos.map((repo) => (
+                        <div
+                          key={repo.full_name}
+                          className="flex items-center justify-between gap-3 px-4 py-2.5"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {repo.private ? (
+                              <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <Globe className="size-3.5 shrink-0 text-muted-foreground/70" />
+                            )}
+                            <span className="truncate font-medium text-foreground">
+                              {repo.full_name}
+                            </span>
+                            <Badge variant="solid" color="gray" size="compact" className="font-mono">
+                              {repo.default_branch}
+                            </Badge>
+                          </div>
                           <Button
                             type="button"
-                            variant="primary"
-                            trailingIcon={ExternalLink}
-                            onClick={() => void desktopApi.openExternalUrl(ghApp.install_url)}
+                            variant="ghost"
+                            size="icon-compact"
+                            title="Copy clone URL"
+                            aria-label={`Copy clone URL for ${repo.full_name}`}
+                            onClick={() => {
+                              void navigator.clipboard.writeText(repo.clone_url)
+                              toast.success(`Copied ${repo.clone_url}`)
+                            }}
                           >
-                            Choose Repositories on GitHub
+                            <Copy />
                           </Button>
-                        ) : undefined
-                      }
-                    >
-                      {(githubReposQuery.data?.length ?? 0) === 0
-                        ? 'Install the App on the repositories you want to deploy, then click Refresh.'
-                        : 'Try a different search term.'}
-                    </EmptyState>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-border/80 text-[13.5px]">
-                    {filteredGhRepos.map((repo) => (
-                      <div
-                        key={repo.full_name}
-                        className="flex items-center justify-between gap-3 px-4 py-2.5"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          {repo.private ? (
-                            <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                          ) : (
-                            <Globe className="size-3.5 shrink-0 text-muted-foreground/70" />
-                          )}
-                          <span className="truncate font-medium text-foreground">
-                            {repo.full_name}
-                          </span>
-                          <Badge variant="solid" color="gray" size="compact" className="font-mono">
-                            {repo.default_branch}
-                          </Badge>
                         </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          title="Copy clone URL"
-                          aria-label={`Copy clone URL for ${repo.full_name}`}
-                          onClick={() => {
-                            void navigator.clipboard.writeText(repo.clone_url)
-                            toast.success(`Copied ${repo.clone_url}`)
-                          }}
-                        >
-                          <Copy />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Panel>
+                      ))}
+                    </div>
+                  )}
+                </Panel>
+              )}
             </>
           )}
 
-          {data?.github && (
+          {ghApp && data?.github && (
             <Banner status="info" contrast="low">
               <BannerTitle>Webhooks &amp; Private Network Polling</BannerTitle>
               <BannerDescription>
@@ -1034,7 +1059,7 @@ export function SettingsView({
                   ? `Rig polls deploy-on-push branches every ${data.github.poll_interval}s when GitHub webhooks cannot reach this server.`
                   : 'Branch polling is disabled on this server (--poll-interval 0).'}
                 {webhookFullUrl && (
-                  <div className="mt-2">
+                  <div className="mt-2 min-w-0">
                     <CopyPill value={webhookFullUrl} label="Copy GitHub webhook URL" />
                   </div>
                 )}
@@ -1042,7 +1067,7 @@ export function SettingsView({
             </Banner>
           )}
 
-          {ghApp && (
+          {ghApp && isAdmin && (
             <Panel tone="danger" flush>
               <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                 <div className="min-w-0">

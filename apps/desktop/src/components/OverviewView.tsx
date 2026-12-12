@@ -182,12 +182,18 @@ export function OverviewView({
         </Banner>
       )}
 
-      {sys && (!sys.engine || !sys.proxy_ready) && (
-        <Banner role="alert" status="error" contrast="high">
+      {sys && (!sys.engine || !sys.proxy_ready || sys.proxy_sync_ok === false) && (
+        <Banner
+          role="alert"
+          status={!sys.engine || !sys.proxy_ready ? 'error' : 'warning'}
+          contrast="high"
+        >
           <BannerDescription>
             {!sys.engine
               ? 'Container engine unreachable. Check that Docker or Podman is running on this host.'
-              : 'Caddy proxy unreachable — domains are not routing until Caddy recovers.'}
+              : !sys.proxy_ready
+                ? 'Caddy proxy unreachable — domains are not routing until Caddy recovers.'
+                : `Caddy failed to apply the latest proxy config: ${sys.proxy_sync_error ?? 'unknown error'}`}
           </BannerDescription>
         </Banner>
       )}
@@ -220,8 +226,15 @@ export function OverviewView({
           <Health tone={sys?.engine ? 'ok' : 'fail'} label="Engine">
             {sys?.engine ? `${sys.engine} ${sys.engine_version ?? ''}`.trim() : 'Unreachable'}
           </Health>
-          <Health tone={sys?.proxy_ready ? 'ok' : 'fail'} label="Proxy">
-            {sys?.proxy_ready ? 'Caddy serving' : 'Offline'}
+          <Health
+            tone={!sys?.proxy_ready ? 'fail' : sys?.proxy_sync_ok === false ? 'warn' : 'ok'}
+            label="Proxy"
+          >
+            {!sys?.proxy_ready
+              ? 'Offline'
+              : sys?.proxy_sync_ok === false
+                ? 'Sync error'
+                : 'Caddy serving'}
           </Health>
           <Health tone={appsRunning > 0 ? 'ok' : 'idle'} label="Workloads">
             <span className="tabular-nums">
@@ -343,19 +356,22 @@ export function OverviewView({
                       {app.sleeping ? 'sleeping' : app.status}
                     </Status>
                   </button>
-                  {primaryDomain && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-compact"
-                      aria-label={`Open ${primaryDomain}`}
-                      title={`Open ${domainToUrl(primaryDomain)}`}
-                      onClick={() => void desktopApi.openExternalUrl(domainToUrl(primaryDomain))}
-                      className="shrink-0 text-muted-foreground hover:text-primary"
-                    >
-                      <ExternalLink />
-                    </Button>
-                  )}
+                  {primaryDomain && (() => {
+                    const openUrl = app.primary_url ?? domainToUrl(primaryDomain)
+                    return (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-compact"
+                        aria-label={`Open ${primaryDomain}`}
+                        title={`Open ${openUrl}`}
+                        onClick={() => void desktopApi.openExternalUrl(openUrl)}
+                        className="shrink-0 text-muted-foreground hover:text-primary"
+                      >
+                        <ExternalLink />
+                      </Button>
+                    )
+                  })()}
                   <button
                     type="button"
                     tabIndex={-1}

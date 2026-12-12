@@ -11,6 +11,10 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import type {
   AccessMode,
   AddDomainRequest,
+  AdoptExecuteRequest,
+  AdoptExecuteResult,
+  AdoptPreview,
+  AdoptPreviewRequest,
   AlertEvent,
   ApiToken,
   App,
@@ -34,6 +38,7 @@ import type {
   DesktopAppInfo,
   DetectReport,
   DeviceLoginResult,
+  DiscoveredContainer,
   DiscoveredRepo,
   Domain,
   DownloadedFile,
@@ -91,6 +96,7 @@ import type {
   SpecMergeRequest,
   SpecMergeResponse,
   SpecPlan,
+  SpecPlanOutcome,
   SpecPlanRequest,
   SpecRevisionDetail,
   SpecRevisionSummary,
@@ -601,6 +607,7 @@ export const desktopApi = {
     baseHash?: string | null
     projectId?: string | null
     serverUrl?: string | null
+    expectedRawSha256?: string | null
   }) =>
     invoke<LocalRigTomlState>('write_local_rig_toml', {
       dir: args.dir,
@@ -609,6 +616,7 @@ export const desktopApi = {
       baseHash: args.baseHash ?? null,
       projectId: args.projectId ?? null,
       serverUrl: args.serverUrl ?? null,
+      expectedRawSha256: args.expectedRawSha256 ?? null,
     }),
   patchLocalRigToml: (args: {
     dir: string
@@ -617,6 +625,7 @@ export const desktopApi = {
     baseHash?: string | null
     projectId?: string | null
     serverUrl?: string | null
+    expectedRawSha256?: string | null
   }) =>
     invoke<LocalRigTomlPatchResult>('patch_local_rig_toml', {
       dir: args.dir,
@@ -625,17 +634,22 @@ export const desktopApi = {
       baseHash: args.baseHash ?? null,
       projectId: args.projectId ?? null,
       serverUrl: args.serverUrl ?? null,
+      expectedRawSha256: args.expectedRawSha256 ?? null,
     }),
   startRigTomlWatch: (dir: string) => invoke<void>('start_rig_toml_watch', { dir }),
 
   getProjectSpec: (serverId: string, projectId: string) =>
     invoke<SpecHead>('get_project_spec', { serverId, projectId }),
-  listSpecRevisions: (serverId: string, projectId: string) =>
-    invoke<SpecRevisionSummary[]>('list_spec_revisions', { serverId, projectId }),
+  listSpecRevisions: (serverId: string, projectId: string, hash?: string | null) =>
+    invoke<SpecRevisionSummary[]>('list_spec_revisions', {
+      serverId,
+      projectId,
+      hash: hash ?? null,
+    }),
   getSpecRevision: (serverId: string, projectId: string, revision: number) =>
     invoke<SpecRevisionDetail>('get_spec_revision', { serverId, projectId, revision }),
   planProjectSpec: (serverId: string, projectId: string, req: SpecPlanRequest) =>
-    invoke<SpecPlan>('plan_project_spec', { serverId, projectId, req }),
+    invoke<SpecPlanOutcome>('plan_project_spec', { serverId, projectId, req }),
   mergeProjectSpec: (serverId: string, projectId: string, req: SpecMergeRequest) =>
     invoke<SpecMergeResponse>('merge_project_spec', { serverId, projectId, req }),
   applyProjectSpec: (serverId: string, projectId: string, req: SpecApplyRequest) =>
@@ -644,6 +658,18 @@ export const desktopApi = {
     invoke<SpecPlan[]>('list_spec_plans', { serverId, projectId }),
   approveSpecPlan: (serverId: string, projectId: string, planId: string) =>
     invoke<SpecPlan>('approve_spec_plan', { serverId, projectId, planId }),
+  approveAndApplySpecPlan: (
+    serverId: string,
+    projectId: string,
+    planId: string,
+    acknowledgeWarnings = false,
+  ) =>
+    invoke<SpecApplyOutcome>('approve_and_apply_spec_plan', {
+      serverId,
+      projectId,
+      planId,
+      acknowledgeWarnings,
+    }),
   rejectSpecPlan: (serverId: string, projectId: string, planId: string, reason?: string | null) =>
     invoke<SpecPlan>('reject_spec_plan', {
       serverId,
@@ -651,8 +677,18 @@ export const desktopApi = {
       planId,
       reason: reason ?? null,
     }),
-  getProjectDrift: (serverId: string, projectId: string) =>
-    invoke<DriftReport>('get_project_drift', { serverId, projectId }),
+  getProjectDrift: (
+    serverId: string,
+    projectId: string,
+    baseRevision?: number | null,
+    localDir?: string | null,
+  ) =>
+    invoke<DriftReport>('get_project_drift', {
+      serverId,
+      projectId,
+      baseRevision: baseRevision ?? null,
+      localDir: localDir ?? null,
+    }),
 
   getSystemBudget: (serverId: string) => invoke<BudgetReport>('get_system_budget', { serverId }),
   getMcpPolicy: (serverId: string) => invoke<McpPolicySetting>('get_mcp_policy', { serverId }),
@@ -682,4 +718,12 @@ export const desktopApi = {
   deleteAppPreview: (serverId: string, appId: string, name: string) =>
     invoke<void>('delete_app_preview', { serverId, appId, name }),
   wakeApp: (serverId: string, appId: string) => invoke<unknown>('wake_app', { serverId, appId }),
+
+  // ---- Container Adoption (`rig adopt`) ----
+  listAdoptableContainers: (serverId: string) =>
+    invoke<DiscoveredContainer[]>('list_adoptable_containers', { serverId }),
+  previewAdopt: (serverId: string, req: AdoptPreviewRequest) =>
+    invoke<AdoptPreview>('preview_adopt', { serverId, req }),
+  executeAdopt: (serverId: string, req: AdoptExecuteRequest) =>
+    invoke<AdoptExecuteResult>('execute_adopt', { serverId, req }),
 }

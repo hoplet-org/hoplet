@@ -67,12 +67,18 @@ export function formatElapsed(startIso?: string | null, endIso?: string | null):
   return formatDurationMs(end - start)
 }
 
-export function domainToUrl(host: string, tlsMode?: string, port?: number | null): string {
+export function domainToUrl(
+  host: string,
+  tlsMode?: string,
+  port?: number | null,
+  path?: string | null,
+): string {
   const clean = host.trim()
   if (/^https?:\/\//i.test(clean)) return clean
   const scheme = tlsMode === 'off' ? 'http' : 'https'
-  const suffix = port ? `:${port}` : ''
-  return `${scheme}://${clean}${suffix}`
+  const portSuffix = port ? `:${port}` : ''
+  const pathSuffix = path && path !== '/' ? (path.startsWith('/') ? path : `/${path}`) : ''
+  return `${scheme}://${clean}${portSuffix}${pathSuffix}`
 }
 
 export function formatLogTime(iso: string): string {

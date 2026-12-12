@@ -1,9 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, FolderGit2, GitBranch, Play, Plus, ScrollText, Trash2 } from 'lucide-react'
+import {
+  ExternalLink,
+  FolderGit2,
+  GitBranch,
+  Play,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Trash2,
+} from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
+import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import { Field, FieldLabel } from '@rig/ui/field'
@@ -16,7 +27,9 @@ import type { SourceKind } from '@/lib/types'
 interface PreviewsPanelProps {
   serverId: string
   appId: string
+  projectId?: string
   sourceKind: SourceKind
+  canDeploy: boolean
   onOpenLocalPreview?: () => void
   onInspectPreview?: (previewAppId: string) => void
 }
@@ -24,7 +37,9 @@ interface PreviewsPanelProps {
 export function PreviewsPanel({
   serverId,
   appId,
+  projectId,
   sourceKind,
+  canDeploy,
   onOpenLocalPreview,
   onInspectPreview,
 }: PreviewsPanelProps) {
@@ -32,18 +47,46 @@ export function PreviewsPanel({
   const [name, setName] = useState('')
   const [branch, setBranch] = useState('')
   const [creating, setCreating] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [busyAction, setBusyAction] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null)
 
   const previewsQuery = useQuery({
     queryKey: ['desktop', serverId, 'app-previews', appId],
     queryFn: () => desktopApi.listAppPreviews(serverId, appId),
+    refetchInterval: (query) => {
+      const list = query.state.data ?? []
+      const anyActive = list.some(
+        (p) => p.status === 'deploying' || p.status === 'queued' || p.status === 'building',
+      )
+      return anyActive ? 3_000 : false
+    },
+  })
+
+  const specQuery = useQuery({
+    queryKey: ['desktop', serverId, 'project-spec', projectId],
+    queryFn: () => desktopApi.getProjectSpec(serverId, projectId!),
+    enabled: Boolean(projectId),
+    retry: false,
+  })
+
+  const ghStatusQuery = useQuery({
+    queryKey: ['desktop', serverId, 'github-status'],
+    queryFn: () => desktopApi.getGithubStatus(serverId),
+    enabled: sourceKind === 'git',
+    retry: false,
   })
 
   const previews = previewsQuery.data ?? []
+  const previewsSpec = specQuery.data?.spec.previews ?? null
+  const missingPreviewDomain = Boolean(specQuery.data && !previewsSpec?.domain?.trim())
+  const autoPrPreviews = sourceKind === 'git' && Boolean(previewsSpec?.auto)
+  const ghApp = ghStatusQuery.data?.app ?? null
+  const missingPullRequestEvent =
+    autoPrPreviews && Boolean(ghApp) && !(ghApp?.events ?? []).includes('pull_request')
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
+    if (!canDeploy) return
     const clean = name.trim().toLowerCase()
     if (!clean) {
       toast.error('Preview name is required (e.g. pr-42)')
@@ -68,165 +111,265 @@ export function PreviewsPanel({
 
   return (
     <div className="space-y-4">
-      {sourceKind === 'local' ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4">
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-[13.5px] font-medium text-foreground">
-              Deploy a preview from your local folder
+      {missingPreviewDomain && (
+        <Banner status="info" contrast="low" size="compact">
+          <BannerDescription>
+            Configure{' '}
+            <code className="font-mono text-foreground">
+              [previews] domain = &quot;preview.example.com&quot;
+            </code>{' '}
+            in <code className="font-mono text-foreground">rig.toml</code> for automatic HTTPS
+            preview URLs.
+          </BannerDescription>
+        </Banner>
+      )}
+
+      {missingPullRequestEvent && (
+        <Banner status="warning" contrast="high" size="compact">
+          <BannerTitle>Missing pull_request webhook event</BannerTitle>
+          <BannerDescription>
+            The connected GitHub App is missing the <code className="font-mono">pull_request</code>{' '}
+            webhook event. Enable <span className="font-medium">Pull requests</span> in GitHub App
+            settings or reconnect the App.
+          </BannerDescription>
+        </Banner>
+      )}
+
+      {canDeploy &&
+        (sourceKind === 'local' ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4">
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-[13.5px] font-medium text-foreground">Local folder preview</div>
+              <div className="text-[12.5px] text-muted-foreground">
+                Isolated preview with auto-sleep and automatic TTL cleanup.
+              </div>
             </div>
-            <div className="text-[12.5px] text-muted-foreground">
-              Build locally or upload working-tree changes into an isolated preview environment
-              with auto-sleep and automatic TTL cleanup.
-            </div>
-          </div>
-          {onOpenLocalPreview && (
-            <Button
-              type="button"
-              variant="primary"
-              leadingIcon={FolderGit2}
-              onClick={onOpenLocalPreview}
-            >
-              Deploy Local Preview…
-            </Button>
-          )}
-        </div>
-      ) : (
-        <form
-          onSubmit={(e) => void handleCreate(e)}
-          className="space-y-3 rounded-xl border border-border/80 bg-card p-4"
-        >
-          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <Field>
-              <FieldLabel htmlFor="preview-name">Preview name</FieldLabel>
-              <Input
-                id="preview-name"
-                placeholder="pr-42"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="font-mono"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="preview-branch">Git branch (optional)</FieldLabel>
-              <Input
-                id="preview-branch"
-                placeholder="feat/checkout"
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-                className="font-mono"
-              />
-            </Field>
-            <Button type="submit" variant="primary" leadingIcon={Plus} loading={creating}>
-              Create preview
-            </Button>
-          </div>
-          {onOpenLocalPreview && (
-            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[12px] text-muted-foreground">
-              <span>Want to test uncommitted local edits without pushing a branch?</span>
+            {onOpenLocalPreview && (
               <Button
                 type="button"
-                variant="tertiary"
-                size="compact"
+                variant="primary"
                 leadingIcon={FolderGit2}
                 onClick={onOpenLocalPreview}
               >
-                Deploy from Local Folder…
+                Deploy Local Preview…
+              </Button>
+            )}
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => void handleCreate(e)}
+            className="space-y-3 rounded-xl border border-border/80 bg-card p-4"
+          >
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+              <Field>
+                <FieldLabel htmlFor="preview-name">Preview name</FieldLabel>
+                <Input
+                  id="preview-name"
+                  placeholder="pr-42"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="font-mono"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="preview-branch">Git branch (optional)</FieldLabel>
+                <Input
+                  id="preview-branch"
+                  placeholder="feat/checkout"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  className="font-mono"
+                />
+              </Field>
+              <Button type="submit" variant="primary" leadingIcon={Plus} loading={creating}>
+                Create preview
               </Button>
             </div>
-          )}
-        </form>
-      )}
-
-      {previewsQuery.isLoading ? (
-        <Panel flush>
-          <SkeletonRows rows={3} />
-        </Panel>
-      ) : previews.length === 0 ? (
-        <EmptyState icon={GitBranch} title="No active previews">
-          {sourceKind === 'local'
-            ? 'Deploy a local folder preview to test changes in an isolated environment before pushing to main.'
-            : 'Create an ephemeral preview environment from a branch or your local folder.'}
-        </EmptyState>
-      ) : (
-        <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
-          {previews.map((p) => (
-            <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[13.5px] font-medium text-foreground">
-                    {p.preview_name}
-                  </span>
-                  <Status tone={p.sleeping ? 'idle' : statusTone(p.status)}>
-                    {p.sleeping ? 'Sleeping' : p.status}
-                  </Status>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
-                  {p.url && (
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                      onClick={() => void desktopApi.openExternalUrl(p.url!)}
-                    >
-                      {p.url}
-                      <ExternalLink className="size-3" />
-                    </button>
-                  )}
-                  {p.expires_at && <span>Expires {relativeTime(p.expires_at)}</span>}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {onInspectPreview && (
-                  <Button
-                    type="button"
-                    variant="tertiary"
-                    size="compact"
-                    leadingIcon={ScrollText}
-                    onClick={() => onInspectPreview(p.id)}
-                  >
-                    Logs
-                  </Button>
-                )}
-                {p.sleeping && (
-                  <Button
-                    type="button"
-                    variant="tertiary"
-                    size="compact"
-                    leadingIcon={Play}
-                    loading={busyId === p.id}
-                    onClick={async () => {
-                      setBusyId(p.id)
-                      try {
-                        await desktopApi.wakeApp(serverId, p.id)
-                        toast.success(`Waking ${p.preview_name}`)
-                        await qc.invalidateQueries({
-                          queryKey: ['desktop', serverId, 'app-previews', appId],
-                        })
-                      } catch (err) {
-                        toast.error(String(err))
-                      } finally {
-                        setBusyId(null)
-                      }
-                    }}
-                  >
-                    Wake
-                  </Button>
-                )}
+            {onOpenLocalPreview && (
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[12px] text-muted-foreground">
+                <span>Test uncommitted local changes without pushing a branch.</span>
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon-compact"
-                  loading={busyId === p.id}
-                  aria-label={`Delete preview ${p.preview_name}`}
-                  onClick={() => setConfirmDelete({ id: p.id, name: p.preview_name })}
+                  variant="tertiary"
+                  size="compact"
+                  leadingIcon={FolderGit2}
+                  onClick={onOpenLocalPreview}
                 >
-                  <Trash2 className="size-3.5 text-fail" />
+                  Deploy from Local Folder…
                 </Button>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            )}
+          </form>
+        ))}
+
+      <Panel
+        title={
+          <span className="inline-flex items-center gap-2">
+            <span className="tabular-nums">Previews ({previews.length})</span>
+            {autoPrPreviews && (
+              <Badge variant="solid" color="emerald" size="compact">
+                Auto PR previews
+              </Badge>
+            )}
+          </span>
+        }
+        flush
+      >
+        {previewsQuery.isLoading ? (
+          <SkeletonRows rows={3} />
+        ) : previews.length === 0 ? (
+          <div className="p-6">
+            <EmptyState icon={GitBranch} title="No active previews">
+              {!canDeploy
+                ? 'No preview environments are running for this app.'
+                : sourceKind === 'local'
+                  ? 'Deploy a local folder preview to test changes before pushing.'
+                  : 'Create a preview from a branch or local folder.'}
+            </EmptyState>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/70">
+            {previews.map((p) => {
+              const rowBusy = busyAction?.startsWith(`${p.id}:`) ?? false
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-mono text-[13.5px] font-medium text-foreground">
+                        {p.preview_name}
+                      </span>
+                      <Status tone={p.sleeping ? 'idle' : statusTone(p.status)}>
+                        {p.sleeping ? 'Sleeping' : p.status}
+                      </Status>
+                      {p.git_branch && (
+                        <Badge
+                          variant="solid"
+                          color="gray"
+                          size="compact"
+                          className="max-w-48 truncate font-mono"
+                          title={p.git_branch}
+                        >
+                          {p.git_branch}
+                        </Badge>
+                      )}
+                      {p.pr_number != null && (
+                        <Badge
+                          variant="solid"
+                          color="blue"
+                          size="compact"
+                          className="font-mono tabular-nums"
+                        >
+                          PR #{p.pr_number}
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+                      {p.url && (
+                        <button
+                          type="button"
+                          title={p.url}
+                          className="inline-flex max-w-full min-w-0 items-center gap-1 font-mono text-primary hover:underline"
+                          onClick={() => void desktopApi.openExternalUrl(p.url!)}
+                        >
+                          <span className="min-w-0 truncate">{p.url}</span>
+                          <ExternalLink className="size-3 shrink-0" />
+                        </button>
+                      )}
+                      {p.expires_at && (
+                        <span className="shrink-0 tabular-nums">
+                          Expires {relativeTime(p.expires_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onInspectPreview && (
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={ScrollText}
+                        onClick={() => onInspectPreview(p.id)}
+                      >
+                        Logs
+                      </Button>
+                    )}
+                    {canDeploy && p.sleeping && (
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={Play}
+                        loading={busyAction === `${p.id}:wake`}
+                        disabled={rowBusy}
+                        onClick={async () => {
+                          setBusyAction(`${p.id}:wake`)
+                          try {
+                            await desktopApi.wakeApp(serverId, p.id)
+                            toast.success(`Waking ${p.preview_name}`)
+                            await qc.invalidateQueries({
+                              queryKey: ['desktop', serverId, 'app-previews', appId],
+                            })
+                          } catch (err) {
+                            toast.error(String(err))
+                          } finally {
+                            setBusyAction(null)
+                          }
+                        }}
+                      >
+                        Wake
+                      </Button>
+                    )}
+                    {canDeploy && sourceKind !== 'local' && (
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={RefreshCw}
+                        loading={busyAction === `${p.id}:deploy`}
+                        disabled={rowBusy}
+                        onClick={async () => {
+                          setBusyAction(`${p.id}:deploy`)
+                          try {
+                            await desktopApi.appAction(serverId, p.id, 'deploy')
+                            toast.success(`Redeploying ${p.preview_name}`)
+                            await qc.invalidateQueries({
+                              queryKey: ['desktop', serverId, 'app-previews', appId],
+                            })
+                          } catch (err) {
+                            toast.error(String(err))
+                          } finally {
+                            setBusyAction(null)
+                          }
+                        }}
+                      >
+                        Redeploy
+                      </Button>
+                    )}
+                    {canDeploy && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-compact"
+                        loading={busyAction === `${p.id}:delete`}
+                        disabled={rowBusy}
+                        aria-label={`Delete preview ${p.preview_name}`}
+                        onClick={() => setConfirmDelete({ id: p.id, name: p.preview_name })}
+                      >
+                        <Trash2 className="size-3.5 text-fail" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Panel>
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}
@@ -237,7 +380,7 @@ export function PreviewsPanel({
         tone="danger"
         onConfirm={async () => {
           if (!confirmDelete) return
-          setBusyId(confirmDelete.id)
+          setBusyAction(`${confirmDelete.id}:delete`)
           try {
             await desktopApi.deleteAppPreview(serverId, appId, confirmDelete.name)
             toast.success(`Deleted preview ${confirmDelete.name}`)
@@ -247,7 +390,7 @@ export function PreviewsPanel({
           } catch (err) {
             toast.error(String(err))
           } finally {
-            setBusyId(null)
+            setBusyAction(null)
           }
         }}
       />

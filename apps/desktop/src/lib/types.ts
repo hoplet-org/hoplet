@@ -8,6 +8,8 @@ export type ServerHealth =
   | 'tls_mismatch'
 export type ServerMode = 'full' | 'headless'
 export type AccessMode = 'public' | 'lan' | 'tailscale' | 'local'
+export type Access = AccessMode
+export type TlsMode = 'auto' | 'internal' | 'tailscale' | 'off'
 export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
 export type SourceKind = 'image' | 'git' | 'local'
 export type BuildType = 'auto' | 'dockerfile' | 'railpack' | 'spa' | 'compose'
@@ -29,6 +31,9 @@ export interface SystemInfo {
   engine?: string | null
   engine_version?: string | null
   proxy_ready: boolean
+  proxy_sync_ok?: boolean | null
+  proxy_sync_error?: string | null
+  proxy_sync_at?: string | null
   cpu_percent: number
   memory_used: number
   memory_total: number
@@ -128,6 +133,7 @@ export interface App {
   current_deployment_id?: string | null
   host_port?: number | null
   domains: string[]
+  primary_url?: string | null
   volumes: string[]
   last_crash?: AppCrash | null
   auto_deploy: boolean
@@ -179,6 +185,7 @@ export interface CreateAppRequest {
   build_env?: Record<string, string>
   runtime?: RuntimeOptionsSpec | null
   health_grace_secs?: number | null
+  auto_deploy?: boolean
 }
 
 export interface UpdateAppRequest {
@@ -359,6 +366,8 @@ export interface SnapshotInspectResult {
   has_github_app: boolean
   media_count: number
   alert_channel_count: number
+  project_secret_count?: number
+  project_secret_conflicts?: number
   projects: SnapshotProjectPreview[]
   apps: SnapshotAppPreview[]
   databases: SnapshotDatabasePreview[]
@@ -375,6 +384,8 @@ export interface SnapshotRestoreReport {
   apps_skipped: number
   apps_deployments_queued: number
   env_vars_restored: number
+  project_secrets_restored?: number
+  project_secrets_skipped?: number
   domains_restored: number
   volumes_restored: number
   databases_created: number
@@ -429,6 +440,7 @@ export interface Domain {
   internal_path?: string | null
   container_port?: number | null
   service_name?: string | null
+  proxy_warning?: string | null
   created_at: string
 }
 
@@ -608,12 +620,15 @@ export interface GithubAppInfo {
   owner: string
   install_url: string
   created_at: string
+  events?: string[]
 }
 
 export interface GithubStatus {
   app?: GithubAppInfo | null
   poll_interval: number
   webhook_url: string
+  github_web?: string | null
+  webhook_full_url?: string | null
 }
 
 export interface GithubRepo {
@@ -765,7 +780,7 @@ export interface LogQueryResult {
   lines: ParsedLogLine[]
 }
 
-export type EnvDiffKind = 'added' | 'changed' | 'secret_overwrite' | 'unchanged'
+export type EnvDiffKind = 'added' | 'changed' | 'secret_overwrite' | 'unchanged' | 'server_only'
 
 export interface EnvDiffItem {
   key: string
@@ -783,6 +798,7 @@ export interface EnvDiffPreview {
   changed: number
   secret_overwrites: number
   unchanged: number
+  server_only: number
   skipped_lines: number
 }
 
@@ -950,6 +966,7 @@ export type ServiceSourceSpec =
 
 export interface ServiceSpec {
   kind?: ServiceKind | null
+  build_type?: BuildType | null
   source?: ServiceSourceSpec | null
   from?: string | null
   framework?: string | null
@@ -957,6 +974,8 @@ export interface ServiceSpec {
   start?: string | null
   release?: string | null
   dockerfile?: string | null
+  compose_path?: string | null
+  compose_service?: string | null
   port?: number | null
   domains?: string[]
   memory?: MemorySpec | null
@@ -983,6 +1002,8 @@ export interface DatabaseSpec {
 
 export interface PreviewsSpec {
   domain: string
+  tls_mode?: TlsMode | null
+  access?: Access | null
   ttl_secs?: number | null
   sleep_after_secs?: number | null
   services?: string[]
@@ -1034,6 +1055,7 @@ export interface SpecRevisionSummary {
   hash: string
   origin: string
   author_id?: string | null
+  author_name?: string | null
   summary: string
   created_at: string
 }
@@ -1176,8 +1198,13 @@ export interface SpecApplyResult {
   failed_phase?: string | null
 }
 
+export type SpecPlanOutcome =
+  | { outcome: 'planned'; plan: SpecPlan }
+  | { outcome: 'conflict'; conflict: SpecConflict }
+
 export type SpecApplyOutcome =
   | { outcome: 'applied'; result: SpecApplyResult }
+  | { outcome: 'pending_approval'; result: SpecApplyResult }
   | { outcome: 'conflict'; conflict: SpecConflict }
 
 export interface RuntimeDriftItem {
@@ -1210,6 +1237,7 @@ export interface ProjectSecretMeta {
   updated_at: string
   referenced_by: string[]
   needs_restart: boolean
+  sealed?: boolean
 }
 
 export interface RevealedSecret {
@@ -1224,6 +1252,8 @@ export interface PreviewInfo {
   parent_app_name: string
   project_id: string
   preview_name: string
+  git_branch?: string | null
+  pr_number?: number | null
   status: string
   sleeping: boolean
   last_request_at?: string | null
@@ -1258,6 +1288,7 @@ export interface LocalRigTomlState {
   exists: boolean
   version?: number | null
   raw_text?: string | null
+  raw_sha256?: string | null
   spec?: ProjectSpec | null
   spec_hash?: string | null
   parse_error?: string | null
@@ -1271,4 +1302,133 @@ export interface LocalRigTomlPatchResult {
   next_text: string
   spec_hash: string
   changed: boolean
+}
+
+export interface DiscoveredPort {
+  container_port: number
+  protocol: string
+  host_ip?: string | null
+  host_port?: number | null
+}
+
+export interface DiscoveredMount {
+  kind: string
+  source: string
+  destination: string
+  read_only: boolean
+}
+
+export interface DiscoveredEnvVar {
+  key: string
+  preview_value?: string | null
+  is_secret_guess: boolean
+  secret_reason?: string | null
+}
+
+export interface DiscoveredDomain {
+  host: string
+  tls_mode: 'auto' | 'internal' | 'tailscale' | 'off'
+  source: string
+  service_port?: number | null
+}
+
+export interface DiscoveredContainer {
+  id: string
+  name: string
+  state: string
+  image: string
+  image_digest?: string | null
+  image_id?: string | null
+  origin: string
+  stack?: string | null
+  service?: string | null
+  ports: DiscoveredPort[]
+  detected_port?: number | null
+  mounts: DiscoveredMount[]
+  networks: string[]
+  env: DiscoveredEnvVar[]
+  domains: DiscoveredDomain[]
+  restart_policy?: string | null
+  memory_mb?: number | null
+  cpu_millis?: number | null
+  command?: string[] | null
+  entrypoint?: string[] | null
+  health_path?: string | null
+  created_at?: string | null
+}
+
+export interface AdoptPreviewRequest {
+  container_id: string
+  project_id?: string | null
+  app_name?: string | null
+  port?: number | null
+  memory_mb?: number | null
+  health_path?: string | null
+  domains?: AddDomainRequest[] | null
+  secret_keys?: string[] | null
+  plain_keys?: string[] | null
+  stop_old?: boolean
+}
+
+export interface AdoptEnvPreview {
+  key: string
+  is_secret: boolean
+  secret_reason?: string | null
+}
+
+export interface AdoptQuadletFile {
+  filename: string
+  content: string
+}
+
+export interface AdoptPreview {
+  container: DiscoveredContainer
+  app_name: string
+  project_id?: string | null
+  project_name?: string | null
+  image: string
+  port: number
+  health_path?: string | null
+  memory_mb?: number | null
+  cpu_millis?: number | null
+  mounts: DiscoveredMount[]
+  domains: AddDomainRequest[]
+  env_keys: AdoptEnvPreview[]
+  rig_toml: string
+  quadlet_container: string
+  quadlet_network: string
+  quadlet_files?: AdoptQuadletFile[]
+  cutover_strategy: string
+  warnings: string[]
+}
+
+export interface AdoptExecuteRequest {
+  container_id: string
+  project_id: string
+  app_name?: string | null
+  port?: number | null
+  memory_mb?: number | null
+  health_path?: string | null
+  domains?: AddDomainRequest[] | null
+  secret_keys?: string[] | null
+  plain_keys?: string[] | null
+  stop_old?: boolean
+  remove_old?: boolean
+}
+
+export interface AdoptExecuteResult {
+  app: App
+  deployment: Deployment
+  old_container_id: string
+  old_container_stopped: boolean
+  old_container_removed: boolean
+  domains_registered: string[]
+  volumes_preserved: DiscoveredMount[]
+  secrets_encrypted: number
+  rig_toml: string
+  quadlet_container: string
+  quadlet_network: string
+  quadlet_files?: AdoptQuadletFile[]
+  proxy_synced?: boolean
+  warnings?: string[]
 }

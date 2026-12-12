@@ -251,7 +251,7 @@ export function CommandPalette({
           onSelect: () => onNavigate('apps', app.id, 'env'),
         })
         if (app.domains[0]) {
-          const url = domainToUrl(app.domains[0])
+          const url = app.primary_url ?? domainToUrl(app.domains[0])
           out.push({
             value: `open-url-${app.id}`,
             group: 'App Shortcuts',

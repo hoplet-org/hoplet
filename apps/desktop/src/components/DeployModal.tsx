@@ -616,13 +616,8 @@ export function DeployModal({
             !isStatic && detectReport && detectReport.health.grace_secs > 0
               ? detectReport.health.grace_secs
               : undefined,
+          auto_deploy: sourceMode === 'github' ? autoDeploy : undefined,
         })
-
-        if (sourceMode === 'github' && autoDeploy) {
-          created = await desktopApi
-            .updateApp(serverId, created.id, { auto_deploy: true })
-            .catch(() => created!)
-        }
 
         setCreatedApp(created)
         void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', serverId] })

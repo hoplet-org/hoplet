@@ -16,6 +16,7 @@ import {
   HardDrive,
   KeyRound,
   Layers,
+  Lock,
   Pencil,
   Play,
   Plus,
@@ -44,6 +45,16 @@ import { DeleteProjectDialog, EditProjectDialog } from './ProjectDialogs'
 import { SearchInput } from './SearchInput'
 import { SkeletonRows } from './SkeletonRows'
 import { UsagePanel } from './UsagePanel'
+import {
+  ACCESS_KEYS,
+  ACCESS_LABEL,
+  normalizeSleepValue,
+  sleepOptionsFor,
+  TLS_KEYS,
+  TLS_LABEL,
+  type DomainAccessMode,
+  type DomainTlsMode,
+} from '@rig/ui/app/domain'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -59,9 +70,10 @@ import {
   ComboboxList,
 } from '@rig/ui/combobox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { Switch } from '@rig/ui/switch'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import {
   domainToUrl,
@@ -82,8 +94,10 @@ import type {
   BuildType,
   ComposeServiceStatus,
   Database,
+  GithubRepo,
   Project,
   Role,
+  SystemInfo,
 } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
@@ -110,6 +124,72 @@ function buildTypeLabel(bt?: BuildType) {
   }
 }
 
+function normalizeGitCloneUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase()
+}
+
+function parseGithubOwnerRepo(
+  rawUrl: string,
+  githubWeb?: string | null,
+  repos?: GithubRepo[],
+): { owner: string; repo: string } | null {
+  const raw = rawUrl.trim()
+  if (!raw) return null
+
+  if (repos && repos.length > 0) {
+    const normalized = normalizeGitCloneUrl(raw)
+    const matched = repos.find((r) => normalizeGitCloneUrl(r.clone_url) === normalized)
+    if (matched) {
+      const [owner, repo] = matched.full_name.split('/')
+      if (owner && repo) return { owner, repo }
+    }
+  }
+
+  const base = (githubWeb?.trim() || 'https://github.com').replace(/\/+$/, '')
+  let webAuthority = 'github.com'
+  let webHost = 'github.com'
+  try {
+    const parsed = new URL(base.includes('://') ? base : `https://${base}`)
+    webAuthority = parsed.host.toLowerCase()
+    webHost = parsed.hostname.toLowerCase()
+  } catch {
+    const stripped = base.replace(/^https?:\/\//i, '').split('/')[0]?.toLowerCase()
+    if (stripped) {
+      webAuthority = stripped
+      webHost = stripped.replace(/:\d+$/, '')
+    }
+  }
+
+  const trimmed = raw.replace(/\/+$/, '')
+  let rest: string | null = null
+  const httpMatch = /^https?:\/\/([^/]+)\/(.+)$/i.exec(trimmed)
+  if (httpMatch) {
+    const authority = httpMatch[1].replace(/^[^@]+@/, '').toLowerCase()
+    if (authority === webAuthority) rest = httpMatch[2]
+  } else {
+    const scpMatch = /^git@([^:]+):(.+)$/i.exec(trimmed)
+    if (scpMatch && scpMatch[1].toLowerCase() === webHost) {
+      rest = scpMatch[2]
+    } else {
+      const sshMatch = /^ssh:\/\/git@([^/]+)\/(.+)$/i.exec(trimmed)
+      if (sshMatch) {
+        const sshHost = sshMatch[1].replace(/:\d+$/, '').toLowerCase()
+        if (sshHost === webHost) rest = sshMatch[2]
+      }
+    }
+  }
+
+  if (!rest) return null
+  const cleaned = rest.replace(/\.git$/i, '')
+  const parts = cleaned.split('/')
+  if (parts.length !== 2) return null
+  const [owner, repo] = parts
+  const valid = /^[A-Za-z0-9_.-]+$/
+  if (!owner || !repo || owner.startsWith('.') || repo.startsWith('.')) return null
+  if (!valid.test(owner) || !valid.test(repo)) return null
+  return { owner, repo }
+}
+
 const TerminalTabs = lazy(() =>
   import('./TerminalTabs').then((m) => ({ default: m.TerminalTabs })),
 )
@@ -133,6 +213,7 @@ interface AppsViewProps {
   projects: Project[]
   apps: App[]
   databases: Database[]
+  system?: SystemInfo | null
   selectedAppId: string | null
   activeTab: AppDetailTab
   autoOpenTerminal?: boolean
@@ -143,14 +224,6 @@ interface AppsViewProps {
   onDeployNew: () => void
 }
 
-const SLEEP_OPTIONS = [
-  { value: '0', label: 'Never sleep' },
-  { value: '300', label: 'After 5m idle' },
-  { value: '900', label: 'After 15m idle' },
-  { value: '1800', label: 'After 30m idle' },
-  { value: '3600', label: 'After 1h idle' },
-]
-
 export function AppsView({
   serverId,
   serverUrl,
@@ -158,6 +231,7 @@ export function AppsView({
   projects,
   apps,
   databases,
+  system,
   selectedAppId,
   activeTab,
   autoOpenTerminal = false,
@@ -198,6 +272,9 @@ export function AppsView({
   const [showAdvancedDomain, setShowAdvancedDomain] = useState(false)
   const [newDomainTls, setNewDomainTls] = useState('auto')
   const [newDomainAccess, setNewDomainAccess] = useState('public')
+  const [newDomainError, setNewDomainError] = useState<string | null>(null)
+  const [lastDomainWarning, setLastDomainWarning] = useState<string | null>(null)
+  const domainDefaultsHydratedRef = useRef<string | null>(null)
   const [composeLogService, setComposeLogService] = useState<string>('all')
   const [composeTermService, setComposeTermService] = useState<string | null>(null)
   const [showComposeFile, setShowComposeFile] = useState(false)
@@ -236,6 +313,15 @@ export function AppsView({
     refetchInterval: activeTab === 'services' ? 5_000 : false,
   })
 
+  const serverSettingsQuery = useQuery({
+    queryKey: ['desktop', 'settings', serverId],
+    queryFn: () => desktopApi.getServerSettings(serverId),
+    enabled: Boolean(selectedAppId && activeTab === 'domains'),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const network = serverSettingsQuery.data?.network ?? null
+
   const composeFileQuery = useQuery({
     queryKey: ['desktop', serverId, 'app', selectedAppId, 'compose-file'],
     queryFn: () => desktopApi.getComposeFile(serverId, selectedAppId!),
@@ -262,7 +348,9 @@ export function AppsView({
   const [editVolumes, setEditVolumes] = useState<string[]>([])
   const [newVolumePath, setNewVolumePath] = useState('')
   const [editHealthPath, setEditHealthPath] = useState('')
-  const [editAutoDeploy, setEditAutoDeploy] = useState(false)
+  const [gitUrlInputMode, setGitUrlInputMode] = useState<'auto' | 'picker' | 'custom'>('auto')
+  const [autoDeployPending, setAutoDeployPending] = useState(false)
+  const [autoDeployOptimistic, setAutoDeployOptimistic] = useState<boolean | null>(null)
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [webhook, setWebhook] = useState<AppWebhook | null>(null)
@@ -270,11 +358,56 @@ export function AppsView({
   const [autoOpenTermSession, setAutoOpenTermSession] = useState(false)
   const hydratedAppIdRef = useRef<string | null>(null)
 
-  const parsedGithubRepo = useMemo(() => {
-    const raw = (editGitUrl || selectedApp?.git_url || '').trim()
-    const m = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(raw)
-    return m ? { owner: m[1], repo: m[2] } : null
-  }, [editGitUrl, selectedApp?.git_url])
+  const githubStatusQuery = useQuery({
+    queryKey: ['desktop', serverId, 'github-status'],
+    queryFn: () => desktopApi.getGithubStatus(serverId),
+    enabled: Boolean(
+      selectedAppId && activeTab === 'settings' && selectedApp?.source_kind === 'git',
+    ),
+    retry: false,
+  })
+
+  const ghAppConnected = Boolean(githubStatusQuery.data?.app)
+
+  const githubReposQuery = useQuery({
+    queryKey: ['desktop', serverId, 'github-repos'],
+    queryFn: () => desktopApi.listGithubRepos(serverId),
+    enabled: Boolean(
+      selectedAppId &&
+        activeTab === 'settings' &&
+        selectedApp?.source_kind === 'git' &&
+        canDeploy &&
+        ghAppConnected,
+    ),
+    retry: false,
+  })
+
+  const githubRepoItems = useMemo(
+    () =>
+      (githubReposQuery.data ?? []).map((r) => ({
+        value: r.full_name,
+        label: r.full_name,
+        repo: r,
+      })),
+    [githubReposQuery.data],
+  )
+
+  const matchedGithubRepo = useMemo(() => {
+    const raw = editGitUrl.trim()
+    if (!raw || !githubReposQuery.data?.length) return null
+    const target = normalizeGitCloneUrl(raw)
+    return githubReposQuery.data.find((r) => normalizeGitCloneUrl(r.clone_url) === target) ?? null
+  }, [editGitUrl, githubReposQuery.data])
+
+  const parsedGithubRepo = useMemo(
+    () =>
+      parseGithubOwnerRepo(
+        editGitUrl || selectedApp?.git_url || '',
+        githubStatusQuery.data?.github_web,
+        githubReposQuery.data,
+      ),
+    [editGitUrl, selectedApp?.git_url, githubStatusQuery.data?.github_web, githubReposQuery.data],
+  )
 
   const appBranchesQuery = useQuery({
     queryKey: ['desktop', serverId, 'app-gh-branches', parsedGithubRepo?.owner, parsedGithubRepo?.repo],
@@ -284,6 +417,8 @@ export function AppsView({
       selectedAppId &&
         activeTab === 'settings' &&
         selectedApp?.source_kind === 'git' &&
+        canDeploy &&
+        ghAppConnected &&
         parsedGithubRepo,
     ),
     retry: false,
@@ -303,6 +438,8 @@ export function AppsView({
     setInspectDeployId(null)
     setWebhook(null)
     setLocalDeployTarget('main')
+    setGitUrlInputMode('auto')
+    setAutoDeployOptimistic(null)
     setSettingsDirty(false)
     setComposeLogService('all')
     setComposeTermService(null)
@@ -314,25 +451,34 @@ export function AppsView({
     setNewDomainContainerPort('')
     setNewDomainService('')
     setNewDomainListenerPort('')
+    setNewDomainTls('auto')
+    setNewDomainAccess('public')
+    setNewDomainError(null)
+    setLastDomainWarning(null)
     setShowAdvancedDomain(false)
+    domainDefaultsHydratedRef.current = null
     hydratedAppIdRef.current = null
   }, [selectedAppId])
 
   useEffect(() => {
     if (!selectedApp) return
+    const key = isSelectedCompose
+      ? `${selectedApp.id}:compose:${(composeServicesQuery.data ?? []).map((s) => s.name).join(',')}`
+      : `${selectedApp.id}:single`
+    if (domainDefaultsHydratedRef.current === key) return
     if (isSelectedCompose) {
       const svcs = composeServicesQuery.data ?? []
-      if (!newDomainService && svcs.length > 0) {
+      if (svcs.length > 0) {
         const primary = svcs.find((s) => s.is_primary) ?? svcs[0]
         setNewDomainService(primary.name)
-        if (!newDomainContainerPort) {
-          setNewDomainContainerPort(String(primary.ports?.[0] ?? selectedApp.port))
-        }
+        setNewDomainContainerPort(String(primary.ports?.[0] ?? selectedApp.port))
+        domainDefaultsHydratedRef.current = key
       }
-    } else if (!newDomainContainerPort) {
+    } else {
       setNewDomainContainerPort(String(selectedApp.port))
+      domainDefaultsHydratedRef.current = key
     }
-  }, [composeServicesQuery.data, isSelectedCompose, newDomainContainerPort, newDomainService, selectedApp])
+  }, [composeServicesQuery.data, isSelectedCompose, selectedApp])
 
   useEffect(() => {
     if (autoOpenTerminal && activeTab === 'terminal') {
@@ -370,7 +516,7 @@ export function AppsView({
     setEditBuildCmd(app.build_cmd ?? '')
     setEditStartCmd(app.start_cmd ?? '')
     setEditReleaseCmd(app.release_cmd ?? '')
-    setEditSleepSecs(String(app.sleep_after_secs ?? 0))
+    setEditSleepSecs(normalizeSleepValue(app.sleep_after_secs))
     setEditPort(app.port)
     setEditMemoryMb(app.memory_mb ? String(app.memory_mb) : '')
     setEditCpuCores(
@@ -379,7 +525,7 @@ export function AppsView({
     setEditVolumes(app.volumes ?? [])
     setNewVolumePath('')
     setEditHealthPath(app.health_path ?? '')
-    setEditAutoDeploy(app.auto_deploy)
+    setGitUrlInputMode('auto')
     setSettingsDirty(false)
     hydratedAppIdRef.current = app.id
   }
@@ -476,15 +622,18 @@ export function AppsView({
     async function handleAddDomain(e: FormEvent) {
       e.preventDefault()
       if (!selectedAppId || !newDomainHost.trim()) return
+      setNewDomainError(null)
+      const isSpaTarget = selectedApp?.build_type === 'spa' || selectedApp?.service_kind === 'static'
       const cleanPath = newDomainPath.trim() || '/'
-      const parsedContainerPort = newDomainContainerPort.trim()
-        ? Number(newDomainContainerPort.trim())
-        : null
+      const parsedContainerPort =
+        !isSpaTarget && newDomainContainerPort.trim()
+          ? Number(newDomainContainerPort.trim())
+          : null
       const parsedListenerPort = newDomainListenerPort.trim()
         ? Number(newDomainListenerPort.trim())
         : null
       try {
-        await desktopApi.addDomain(serverId, selectedAppId, {
+        const created = await desktopApi.addDomain(serverId, selectedAppId, {
           host: newDomainHost.trim(),
           tls_mode: newDomainTls,
           access: newDomainAccess,
@@ -503,10 +652,15 @@ export function AppsView({
         setNewDomainStripPath(false)
         setNewDomainInternalPath('')
         setNewDomainListenerPort('')
+        setNewDomainError(null)
+        setLastDomainWarning(created.proxy_warning ?? null)
         toast.success('Domain added')
         void qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', selectedAppId] })
+        onRefreshServer()
       } catch (err) {
-        toast.error(String(err))
+        const msg = err instanceof Error ? err.message : String(err)
+        setNewDomainError(msg)
+        toast.error(msg)
       }
     }
 
@@ -590,7 +744,6 @@ export function AppsView({
           memory_mb: isSpa || isCompose ? undefined : memoryMb,
           cpu_millis: isSpa || isCompose ? undefined : cpuMillis,
           health_path: isSpa ? '' : editHealthPath.trim(),
-          auto_deploy: app.source_kind === 'git' ? editAutoDeploy : undefined,
           volumes: isSpa || isCompose ? undefined : editVolumes,
         })
         setSettingsDirty(false)
@@ -601,6 +754,23 @@ export function AppsView({
         toast.error(String(err))
       } finally {
         setSavingSettings(false)
+      }
+    }
+
+    async function handleToggleAutoDeploy(next: boolean) {
+      if (!selectedAppId || autoDeployPending) return
+      setAutoDeployPending(true)
+      setAutoDeployOptimistic(next)
+      try {
+        await desktopApi.updateApp(serverId, selectedAppId, { auto_deploy: next })
+        toast.success(next ? 'Deploy on push enabled' : 'Deploy on push disabled')
+        await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', selectedAppId] })
+        onRefreshServer()
+      } catch (err) {
+        toast.error(String(err))
+      } finally {
+        setAutoDeployPending(false)
+        setAutoDeployOptimistic(null)
       }
     }
 
@@ -705,9 +875,21 @@ export function AppsView({
 
     const primaryDomainObj = detail?.domains[0] ?? null
     const primaryDomainHost = primaryDomainObj?.host ?? app?.domains[0] ?? null
-    const primaryDomainUrl = primaryDomainHost
-      ? domainToUrl(primaryDomainHost, primaryDomainObj?.tls_mode, primaryDomainObj?.port)
-      : null
+    const primaryPathSuffix =
+      primaryDomainObj?.path && primaryDomainObj.path !== '/' ? primaryDomainObj.path : ''
+    const primaryDomainLabel = primaryDomainObj
+      ? `${primaryDomainObj.host}${primaryDomainObj.port ? `:${primaryDomainObj.port}` : ''}${primaryPathSuffix}`
+      : app?.primary_url
+        ? app.primary_url.replace(/^https?:\/\//i, '')
+        : primaryDomainHost
+    const primaryDomainUrl = primaryDomainObj
+      ? domainToUrl(
+          primaryDomainObj.host,
+          primaryDomainObj.tls_mode,
+          primaryDomainObj.port,
+          primaryDomainObj.path,
+        )
+      : app?.primary_url ?? (primaryDomainHost ? domainToUrl(primaryDomainHost) : null)
     const isDeploying = Boolean(
       app && (app.status === 'deploying' || app.status === 'building'),
     )
@@ -785,14 +967,14 @@ export function AppsView({
                       </>
                     )}
                   </span>
-                  {primaryDomainUrl && primaryDomainHost && (
+                  {primaryDomainUrl && primaryDomainLabel && (
                     <button
                       type="button"
                       onClick={() => void desktopApi.openExternalUrl(primaryDomainUrl)}
                       className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
                       title={`Open ${primaryDomainUrl}`}
                     >
-                      {primaryDomainHost}
+                      {primaryDomainLabel}
                       <ExternalLink className="size-3" />
                     </button>
                   )}
@@ -814,7 +996,7 @@ export function AppsView({
                   setBusyActionId(`${app.id}:wake`)
                   try {
                     await desktopApi.wakeApp(serverId, app.id)
-                    toast.success(`Waking ${app.name}`)
+                    toast.success(`Woke ${app.name}`)
                     await detailQuery.refetch()
                     onRefreshServer()
                   } catch (e) {
@@ -935,18 +1117,36 @@ export function AppsView({
 
         {app?.secrets_restart_needed && (
           <Banner status="warning" contrast="high" size="compact">
-            <BannerTitle>Restart needed to apply updated secrets</BannerTitle>
+            <BannerTitle>
+              {isSpaApp || app.status !== 'running'
+                ? 'Redeploy needed to apply updated environment'
+                : 'Restart needed to apply updated environment'}
+            </BannerTitle>
             <BannerDescription>
-              One or more vault secrets referenced by this app changed since the last start.
+              {app.source_kind === 'local' && (isSpaApp || app.status !== 'running')
+                ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with rig up to apply.'
+                : 'Environment variables or vault secrets changed since the last deploy.'}
             </BannerDescription>
-            <BannerActions>
-              <BannerAction
-                disabled={busyActionId !== null}
-                onClick={() => void runAction(app.id, app.name, 'restart')}
-              >
-                Restart Now
-              </BannerAction>
-            </BannerActions>
+            {canDeploy &&
+              !(app.source_kind === 'local' && (isSpaApp || app.status !== 'running')) && (
+                <BannerActions>
+                  {app.status === 'running' && !isSpaApp ? (
+                    <BannerAction
+                      disabled={busyActionId !== null}
+                      onClick={() => void runAction(app.id, app.name, 'restart')}
+                    >
+                      Restart Now
+                    </BannerAction>
+                  ) : (
+                    <BannerAction
+                      disabled={busyActionId !== null}
+                      onClick={() => void runAction(app.id, app.name, 'deploy')}
+                    >
+                      Redeploy
+                    </BannerAction>
+                  )}
+                </BannerActions>
+              )}
           </Banner>
         )}
 
@@ -1587,8 +1787,11 @@ export function AppsView({
                 </Banner>
               )}
               <EnvDiffPanel
+                key={`${serverId}:${selectedAppId}`}
                 serverId={serverId}
                 appId={selectedAppId}
+                appName={app?.slug}
+                canEdit={canDeploy}
                 env={detail?.env ?? []}
                 onApplied={() => void detailQuery.refetch()}
               />
@@ -1611,8 +1814,29 @@ export function AppsView({
             />
           )}
 
-          {activeTab === 'domains' && (
+          {activeTab === 'domains' && (() => {
+            const tailnetName = network?.tailscale?.dns_name ?? null
+            const tailscaleUnavailable = Boolean(network && !network.tailscale)
+            return (
             <div className="space-y-5">
+              {system && (!system.proxy_ready || system.proxy_sync_ok === false) && (
+                <Banner
+                  role="alert"
+                  status={!system.proxy_ready ? 'error' : 'warning'}
+                  contrast="high"
+                >
+                  <BannerDescription>
+                    {!system.proxy_ready
+                      ? 'Caddy is unreachable — domain changes are saved but not routed until Caddy recovers.'
+                      : `Caddy failed to apply the latest proxy config: ${system.proxy_sync_error ?? 'unknown error'}`}
+                  </BannerDescription>
+                </Banner>
+              )}
+              {lastDomainWarning && (
+                <Banner role="status" status="warning">
+                  <BannerDescription>{lastDomainWarning}</BannerDescription>
+                </Banner>
+              )}
               {canDeploy && (
               <Panel
                 title={isComposeApp ? 'Add Compose Route' : 'Add Domain'}
@@ -1627,6 +1851,7 @@ export function AppsView({
                             value={newDomainService}
                             onValueChange={(svcName) => {
                               setNewDomainService(svcName)
+                              if (newDomainError) setNewDomainError(null)
                               const found = composeServices.find((s) => s.name === svcName)
                               const ports = found?.ports ?? []
                               if (ports.length > 0) {
@@ -1653,7 +1878,10 @@ export function AppsView({
                             type="text"
                             required
                             value={newDomainService}
-                            onChange={(e) => setNewDomainService(e.target.value)}
+                            onChange={(e) => {
+                              setNewDomainService(e.target.value)
+                              if (newDomainError) setNewDomainError(null)
+                            }}
                             placeholder="e.g. web, api"
                             className="font-mono"
                           />
@@ -1661,45 +1889,92 @@ export function AppsView({
                       </Field>
                     )}
 
-                    <Field className={isComposeApp ? 'sm:col-span-4' : 'sm:col-span-5'}>
+                    <Field
+                      className={
+                        isComposeApp
+                          ? 'sm:col-span-4'
+                          : isSpaApp
+                            ? 'sm:col-span-8'
+                            : 'sm:col-span-5'
+                      }
+                    >
                       <FieldLabel htmlFor="desktop-domain-host">Host</FieldLabel>
                       <Input
                         id="desktop-domain-host"
                         type="text"
                         required
+                        aria-invalid={Boolean(newDomainError)}
                         value={newDomainHost}
-                        onChange={(e) => setNewDomainHost(e.target.value)}
+                        onChange={(e) => {
+                          setNewDomainHost(e.target.value)
+                          if (newDomainError) setNewDomainError(null)
+                        }}
                         placeholder="app.example.com"
                         className="font-mono"
                       />
+                      {newDomainError && <FieldError>{newDomainError}</FieldError>}
+                      {tailnetName && newDomainHost !== tailnetName && (
+                        <FieldDescription>
+                          <button
+                            type="button"
+                            className="font-medium text-foreground underline underline-offset-4"
+                            onClick={() => {
+                              setNewDomainHost(tailnetName)
+                              setNewDomainTls('tailscale')
+                              setNewDomainAccess('tailscale')
+                              setShowAdvancedDomain(true)
+                              setNewDomainError(null)
+                            }}
+                          >
+                            Use {tailnetName}
+                          </button>{' '}
+                          for Tailscale access.
+                        </FieldDescription>
+                      )}
                     </Field>
 
-                    <Field className={isComposeApp ? 'sm:col-span-2' : 'sm:col-span-4'}>
+                    <Field
+                      className={
+                        isComposeApp
+                          ? 'sm:col-span-2'
+                          : isSpaApp
+                            ? 'sm:col-span-4'
+                            : 'sm:col-span-4'
+                      }
+                    >
                       <FieldLabel htmlFor="desktop-domain-path">Path</FieldLabel>
                       <Input
                         id="desktop-domain-path"
                         type="text"
                         value={newDomainPath}
-                        onChange={(e) => setNewDomainPath(e.target.value)}
+                        onChange={(e) => {
+                          setNewDomainPath(e.target.value)
+                          if (newDomainError) setNewDomainError(null)
+                        }}
                         placeholder="/"
                         className="font-mono"
                       />
                     </Field>
 
-                    <Field className={isComposeApp ? 'sm:col-span-2' : 'sm:col-span-3'}>
-                      <FieldLabel htmlFor="desktop-domain-cport">Container Port</FieldLabel>
-                      <Input
-                        id="desktop-domain-cport"
-                        type="number"
-                        min={1}
-                        max={65535}
-                        required={isComposeApp}
-                        value={newDomainContainerPort}
-                        onChange={(e) => setNewDomainContainerPort(e.target.value)}
-                        placeholder={String(app?.port ?? 3000)}
-                        className="font-mono"
-                      />
-                    </Field>
+                    {!isSpaApp && (
+                      <Field className={isComposeApp ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                        <FieldLabel htmlFor="desktop-domain-cport">Container Port</FieldLabel>
+                        <Input
+                          id="desktop-domain-cport"
+                          type="number"
+                          min={1}
+                          max={65535}
+                          required={isComposeApp}
+                          value={newDomainContainerPort}
+                          onChange={(e) => {
+                            setNewDomainContainerPort(e.target.value)
+                            if (newDomainError) setNewDomainError(null)
+                          }}
+                          placeholder={String(app?.port ?? 3000)}
+                          className="font-mono"
+                        />
+                      </Field>
+                    )}
                   </div>
 
                   {isComposeApp && (() => {
@@ -1733,23 +2008,41 @@ export function AppsView({
                       value={newDomainTls}
                       onValueChange={(v) => {
                         setNewDomainTls(v)
+                        if (newDomainError) setNewDomainError(null)
                         if (v === 'tailscale') setShowAdvancedDomain(true)
                       }}
                     >
-                      <SelectTrigger className="w-[175px]" placeholder="TLS Mode" />
+                      <SelectTrigger className="w-[185px]" placeholder="TLS" />
                       <SelectContent>
-                        <SelectItem index={0} value="auto">TLS: Auto</SelectItem>
-                        <SelectItem index={1} value="internal">TLS: Internal CA</SelectItem>
-                        <SelectItem index={2} value="tailscale">TLS: Tailscale</SelectItem>
-                        <SelectItem index={3} value="off">TLS: Off</SelectItem>
+                        {TLS_KEYS.map((key, idx) => {
+                          const disabled = key === 'tailscale' && tailscaleUnavailable
+                          return (
+                            <SelectItem key={key} index={idx} value={key} disabled={disabled}>
+                              TLS: {TLS_LABEL[key]}
+                              {disabled ? ' (not running)' : ''}
+                            </SelectItem>
+                          )
+                        })}
                       </SelectContent>
                     </Select>
-                    <Select value={newDomainAccess} onValueChange={setNewDomainAccess}>
-                      <SelectTrigger className="w-[140px]" placeholder="Access" />
+                    <Select
+                      value={newDomainAccess}
+                      onValueChange={(v) => {
+                        setNewDomainAccess(v)
+                        if (newDomainError) setNewDomainError(null)
+                      }}
+                    >
+                      <SelectTrigger className="w-[165px]" placeholder="Reachable by" />
                       <SelectContent>
-                        <SelectItem index={0} value="public">Public</SelectItem>
-                        <SelectItem index={1} value="lan">LAN</SelectItem>
-                        <SelectItem index={2} value="tailscale">Tailscale</SelectItem>
+                        {ACCESS_KEYS.map((key, idx) => {
+                          const disabled = key === 'tailscale' && tailscaleUnavailable
+                          return (
+                            <SelectItem key={key} index={idx} value={key} disabled={disabled}>
+                              {ACCESS_LABEL[key]}
+                              {disabled ? ' (not running)' : ''}
+                            </SelectItem>
+                          )
+                        })}
                       </SelectContent>
                     </Select>
 
@@ -1858,10 +2151,16 @@ export function AppsView({
                                   <span className="text-primary">{pathSuffix}</span>
                                 ) : null}
                               </span>
-                              {targetLabel && (
-                                <Badge variant="solid" color="blue" size="compact">
-                                  → {targetLabel}
+                              {isSpaApp ? (
+                                <Badge variant="solid" color="gray" size="compact">
+                                  Static (Caddy)
                                 </Badge>
+                              ) : (
+                                targetLabel && (
+                                  <Badge variant="solid" color="blue" size="compact">
+                                    → {targetLabel}
+                                  </Badge>
+                                )
                               )}
                               {dom.strip_path && (
                                 <Badge variant="solid" color="purple" size="compact">
@@ -1871,7 +2170,8 @@ export function AppsView({
                               )}
                             </div>
                             <div className="mt-0.5 text-[12.5px] text-muted-foreground">
-                              TLS: {dom.tls_mode} · Access: {dom.access}
+                              {TLS_LABEL[dom.tls_mode as DomainTlsMode] ?? dom.tls_mode} ·{' '}
+                              {ACCESS_LABEL[dom.access as DomainAccessMode] ?? dom.access}
                               {dom.port ? ` · Listener :${dom.port}` : ''}
                             </div>
                           </div>
@@ -1937,17 +2237,24 @@ export function AppsView({
                 )}
               </Panel>
             </div>
-          )}
+            )
+          })()}
 
           {activeTab === 'previews' && selectedAppId && app && (
             <PreviewsPanel
               serverId={serverId}
               appId={selectedAppId}
+              projectId={app.project_id}
               sourceKind={app.source_kind}
-              onOpenLocalPreview={() => {
-                setLocalDeployTarget('preview')
-                onSelectTab('local-git')
-              }}
+              canDeploy={canDeploy}
+              onOpenLocalPreview={
+                canDeploy
+                  ? () => {
+                      setLocalDeployTarget('preview')
+                      onSelectTab('local-git')
+                    }
+                  : undefined
+              }
               onInspectPreview={(previewAppId) => {
                 onSelectApp(previewAppId)
                 onSelectTab('deployments')
@@ -2184,21 +2491,107 @@ export function AppsView({
                     </>
                   )}
 
-                  {app.source_kind === 'git' && (
+                  {app.source_kind === 'git' && (() => {
+                    const hasGithubRepoPicker =
+                      canDeploy && ghAppConnected && githubRepoItems.length > 0
+                    const showGithubRepoPicker =
+                      hasGithubRepoPicker &&
+                      (gitUrlInputMode === 'picker' ||
+                        (gitUrlInputMode === 'auto' &&
+                          (Boolean(matchedGithubRepo) || !editGitUrl.trim())))
+
+                    return (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                       <Field className="sm:col-span-2">
-                        <FieldLabel htmlFor="app-edit-git-url">Git Repository URL</FieldLabel>
-                        <Input
-                          id="app-edit-git-url"
-                          type="text"
-                          value={editGitUrl}
-                          onChange={(e) => setEditGitUrl(e.target.value)}
-                          className="font-mono"
-                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <FieldLabel htmlFor="app-edit-git-url" className="mb-0">
+                            {showGithubRepoPicker ? 'GitHub Repository' : 'Git Repository URL'}
+                          </FieldLabel>
+                          {hasGithubRepoPicker && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="compact"
+                              className="h-auto px-1.5 py-0.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+                              onClick={() =>
+                                setGitUrlInputMode(showGithubRepoPicker ? 'custom' : 'picker')
+                              }
+                            >
+                              {showGithubRepoPicker ? 'Use custom URL' : 'Pick from GitHub'}
+                            </Button>
+                          )}
+                        </div>
+                        {showGithubRepoPicker ? (
+                          <Combobox
+                            items={githubRepoItems}
+                            value={matchedGithubRepo?.full_name ?? ''}
+                            onValueChange={(v) => {
+                              const found =
+                                githubReposQuery.data?.find((r) => r.full_name === v) ?? null
+                              if (!found) return
+                              const changedRepo =
+                                normalizeGitCloneUrl(editGitUrl) !==
+                                normalizeGitCloneUrl(found.clone_url)
+                              setEditGitUrl(found.clone_url)
+                              if (changedRepo && found.default_branch) {
+                                setEditGitBranch(found.default_branch)
+                              }
+                              setSettingsDirty(true)
+                            }}
+                          >
+                            <ComboboxInput
+                              id="app-edit-git-url"
+                              placeholder={`Search ${githubRepoItems.length} repositories…`}
+                            />
+                            <ComboboxContent>
+                              <ComboboxEmpty>No repository matches.</ComboboxEmpty>
+                              <ComboboxList>
+                                {(item) => {
+                                  const r = (item as (typeof githubRepoItems)[number]).repo
+                                  const [owner, name] = r.full_name.split('/')
+                                  return (
+                                    <ComboboxItem key={r.full_name} value={r.full_name}>
+                                      <span className="flex w-full min-w-0 items-center gap-2">
+                                        <span className="min-w-0 flex-1 truncate">
+                                          <span className="text-muted-foreground">{owner}/</span>
+                                          <span className="font-medium text-foreground">
+                                            {name}
+                                          </span>
+                                        </span>
+                                        {r.private ? (
+                                          <Lock
+                                            className="size-3.5 shrink-0 text-muted-foreground"
+                                            aria-label="Private"
+                                          />
+                                        ) : (
+                                          <Globe
+                                            className="size-3.5 shrink-0 text-muted-foreground/70"
+                                            aria-label="Public"
+                                          />
+                                        )}
+                                      </span>
+                                    </ComboboxItem>
+                                  )
+                                }}
+                              </ComboboxList>
+                            </ComboboxContent>
+                          </Combobox>
+                        ) : (
+                          <Input
+                            id="app-edit-git-url"
+                            type="text"
+                            value={editGitUrl}
+                            onChange={(e) => {
+                              setEditGitUrl(e.target.value)
+                              setSettingsDirty(true)
+                            }}
+                            className="font-mono"
+                          />
+                        )}
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="app-edit-git-branch">Branch</FieldLabel>
-                        {appBranchesQuery.isSuccess && appBranchItems.length > 0 ? (
+                        {canDeploy && appBranchesQuery.isSuccess && appBranchItems.length > 0 ? (
                           <Combobox
                             items={appBranchItems}
                             value={
@@ -2247,13 +2640,17 @@ export function AppsView({
                             id="app-edit-git-branch"
                             type="text"
                             value={editGitBranch}
-                            onChange={(e) => setEditGitBranch(e.target.value)}
+                            onChange={(e) => {
+                              setEditGitBranch(e.target.value)
+                              setSettingsDirty(true)
+                            }}
                             className="font-mono"
                           />
                         )}
                       </Field>
                     </div>
-                  )}
+                    )
+                  })()}
 
                   {app.source_kind !== 'image' && (
                     <div className="space-y-4">
@@ -2458,20 +2855,20 @@ export function AppsView({
                     </div>
                   )}
 
-                  {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (
+                  {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (() => {
+                    const sleepChoices = sleepOptionsFor(editSleepSecs)
+                    return (
                   <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-surface/60 px-4 py-3">
                     <div>
                       <div className="text-[13px] font-medium text-foreground">
                         Scale-to-zero Idle Sleep
                       </div>
                       <div className="text-[12px] text-muted-foreground">
-                        Automatically pause container after inactivity; wakes on the next HTTP request.
+                        Stops container after inactivity; wakes on the next HTTP request.
                       </div>
                     </div>
                     <Select
-                      value={
-                        SLEEP_OPTIONS.some((o) => o.value === editSleepSecs) ? editSleepSecs : '0'
-                      }
+                      value={normalizeSleepValue(editSleepSecs)}
                       onValueChange={(v) => {
                         setEditSleepSecs(v)
                         setSettingsDirty(true)
@@ -2479,7 +2876,7 @@ export function AppsView({
                     >
                       <SelectTrigger className="w-40" placeholder="Never sleep" />
                       <SelectContent>
-                        {SLEEP_OPTIONS.map((o, idx) => (
+                        {sleepChoices.map((o, idx) => (
                           <SelectItem key={o.value} index={idx} value={o.value}>
                             {o.label}
                           </SelectItem>
@@ -2487,20 +2884,8 @@ export function AppsView({
                       </SelectContent>
                     </Select>
                   </div>
-                  )}
-
-                  {app.source_kind === 'git' && (
-                    <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-foreground select-none">
-                      <Checkbox
-                        checked={editAutoDeploy}
-                        onCheckedChange={(v) => {
-                          setEditAutoDeploy(Boolean(v))
-                          setSettingsDirty(true)
-                        }}
-                      />
-                      Auto-deploy on Git push webhook
-                    </label>
-                  )}
+                    )
+                  })()}
 
                   {canDeploy ? (
                     <div className="flex items-center justify-end gap-2 border-t border-border/80 pt-4">
@@ -2532,6 +2917,35 @@ export function AppsView({
                   </fieldset>
                 </form>
               </Panel>
+
+              {app.source_kind === 'git' && (
+                <Panel title="Deploy on push">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[13.5px] font-medium text-foreground">
+                        Auto-deploy commits on{' '}
+                        <code className="font-mono text-[12.5px]">
+                          {app.git_branch || 'default branch'}
+                        </code>
+                      </div>
+                      <div className="text-[12.5px] text-muted-foreground">
+                        {githubStatusQuery.data && githubStatusQuery.data.poll_interval === 0
+                          ? 'Triggers via GitHub App webhook (branch polling disabled).'
+                          : 'Triggers via GitHub App webhook, with branch polling fallback.'}
+                      </div>
+                    </div>
+                    <Switch
+                      size="compact"
+                      aria-label="Deploy on push"
+                      checked={autoDeployOptimistic ?? app.auto_deploy}
+                      disabled={!canDeploy || autoDeployPending}
+                      onToggle={() =>
+                        void handleToggleAutoDeploy(!(autoDeployOptimistic ?? app.auto_deploy))
+                      }
+                    />
+                  </div>
+                </Panel>
+              )}
 
               {/* Deploy Webhook (CI / Git Push Trigger) — only applies to Git and Docker Image apps */}
               {canDeploy && app.source_kind !== 'local' && (
@@ -2929,19 +3343,22 @@ export function AppsView({
                   </button>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    {primaryDomain && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="compact"
-                        trailingIcon={ExternalLink}
-                        title={`Open ${domainToUrl(primaryDomain)}`}
-                        onClick={() => void desktopApi.openExternalUrl(domainToUrl(primaryDomain))}
-                        className="max-w-[200px] font-mono text-[12px] text-ok hover:text-ok"
-                      >
-                        <span className="truncate">{primaryDomain}</span>
-                      </Button>
-                    )}
+                    {primaryDomain && (() => {
+                      const openUrl = app.primary_url ?? domainToUrl(primaryDomain)
+                      return (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="compact"
+                          trailingIcon={ExternalLink}
+                          title={`Open ${openUrl}`}
+                          onClick={() => void desktopApi.openExternalUrl(openUrl)}
+                          className="max-w-[200px] font-mono text-[12px] text-ok hover:text-ok"
+                        >
+                          <span className="truncate">{primaryDomain}</span>
+                        </Button>
+                      )
+                    })()}
                     {canDeploy && (
                       app.source_kind === 'local' ? (
                         <Button

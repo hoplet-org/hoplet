@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { AlertTriangle, Check, RefreshCw, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
+import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import { SkeletonRows } from './SkeletonRows'
-import { relativeTime } from '@/lib/format'
+import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { SpecPlan } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
@@ -15,12 +17,17 @@ import { cn } from '@rig/ui/lib/utils'
 interface ApprovalInboxProps {
   serverId: string
   projectId: string
+  role?: 'owner' | 'admin' | 'developer' | 'viewer' | string
   onApplied?: () => void
 }
 
-export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxProps) {
+export function ApprovalInbox({ serverId, projectId, role, onApplied }: ApprovalInboxProps) {
   const qc = useQueryClient()
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [ackWarningsByPlan, setAckWarningsByPlan] = useState<Record<string, boolean>>({})
+  const [confirmDestructivePlan, setConfirmDestructivePlan] = useState<SpecPlan | null>(null)
+
+  const canApprove = role === 'admin' || role === 'owner'
 
   const plansQuery = useQuery({
     queryKey: ['desktop', serverId, 'spec-plans', projectId],
@@ -29,19 +36,25 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
 
   const plans = plansQuery.data ?? []
 
-  async function handleApproveAndApply(plan: SpecPlan) {
+  async function executeApproveAndApply(plan: SpecPlan) {
     setBusyId(plan.id)
     try {
-      await desktopApi.approveSpecPlan(serverId, projectId, plan.id)
-      const outcome = await desktopApi.applyProjectSpec(serverId, projectId, {
-        plan_id: plan.id,
-        expected_head: plan.head_revision,
-        acknowledge_warnings: true,
-      })
+      const hasWarnings = plan.warnings.length > 0 || plan.budget.status === 'warning'
+      const outcome = await desktopApi.approveAndApplySpecPlan(
+        serverId,
+        projectId,
+        plan.id,
+        hasWarnings ? Boolean(ackWarningsByPlan[plan.id]) : false,
+      )
       if (outcome.outcome === 'applied') {
-        toast.success(`Approved and applied plan (rev ${outcome.result.revision ?? plan.target_revision})`)
+        toast.success(
+          `Approved and applied plan (rev ${outcome.result.revision ?? plan.target_revision})`,
+          outcome.result.message ? { description: outcome.result.message } : undefined,
+        )
+      } else if (outcome.outcome === 'pending_approval') {
+        toast.info('Plan is still awaiting approval.')
       } else {
-        toast.warning('Plan approved, but project spec changed concurrently — please re-plan.')
+        toast.warning('Project spec changed concurrently — please re-plan.')
       }
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', projectId] })
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'project-spec', projectId] })
@@ -51,6 +64,14 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
     } finally {
       setBusyId(null)
     }
+  }
+
+  function handleApproveClick(plan: SpecPlan) {
+    if (plan.destructive_ops.length > 0) {
+      setConfirmDestructivePlan(plan)
+      return
+    }
+    void executeApproveAndApply(plan)
   }
 
   async function handleReject(plan: SpecPlan) {
@@ -74,6 +95,28 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
     )
   }
 
+  if (plansQuery.isError) {
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title="Could not load pending plans"
+        action={
+          <Button
+            type="button"
+            variant="tertiary"
+            size="compact"
+            leadingIcon={RefreshCw}
+            onClick={() => void plansQuery.refetch()}
+          >
+            Try again
+          </Button>
+        }
+      >
+        {String(plansQuery.error)}
+      </EmptyState>
+    )
+  }
+
   if (plans.length === 0) {
     return (
       <EmptyState icon={ShieldCheck} title="No pending plans">
@@ -87,6 +130,11 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
       {plans.map((plan) => {
         const pending = plan.approval_status === 'pending'
         const hasDestructive = plan.destructive_ops.length > 0
+        const hasErrors = plan.errors.length > 0 || plan.budget.status === 'error'
+        const hasWarnings = plan.warnings.length > 0 || plan.budget.status === 'warning'
+        const warningsAcked = !hasWarnings || Boolean(ackWarningsByPlan[plan.id])
+        const expired = Boolean(plan.expires_at && new Date(plan.expires_at).getTime() <= Date.now())
+
         return (
           <div
             key={plan.id}
@@ -97,21 +145,23 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
                 <ShieldAlert
                   className={cn('size-4', pending ? 'text-warn' : 'text-muted-foreground')}
                 />
-                <span className="text-[13.5px] font-medium text-foreground">
+                <span className="text-[13.5px] font-medium text-foreground tabular-nums">
                   Plan {plan.id.slice(-8)} (rev {plan.base_revision} → {plan.target_revision})
                 </span>
                 <Badge
                   variant="solid"
                   color={
-                    plan.approval_status === 'pending'
-                      ? 'amber'
-                      : plan.approval_status === 'approved'
-                        ? 'emerald'
-                        : 'gray'
+                    expired
+                      ? 'red'
+                      : plan.approval_status === 'pending'
+                        ? 'amber'
+                        : plan.approval_status === 'approved'
+                          ? 'emerald'
+                          : 'gray'
                   }
                   size="compact"
                 >
-                  {plan.approval_status}
+                  {expired ? 'expired' : plan.approval_status}
                 </Badge>
                 <Badge variant="solid" color="gray" size="compact">
                   {plan.origin}
@@ -122,8 +172,70 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
                   </Badge>
                 )}
               </div>
-              <span className="text-[12px] text-muted-foreground">
+              <span className="text-[12px] text-muted-foreground tabular-nums">
                 {relativeTime(plan.created_at)}
+                {plan.expires_at ? ` · expires ${relativeTime(plan.expires_at)}` : ''}
+              </span>
+            </div>
+
+            {hasDestructive && (
+              <Banner status="error" contrast="low" size="compact">
+                <BannerTitle>Destructive operations ({plan.destructive_ops.length})</BannerTitle>
+                <BannerDescription>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                    {plan.destructive_ops.map((op, i) => (
+                      <li key={i}>{op}</li>
+                    ))}
+                  </ul>
+                </BannerDescription>
+              </Banner>
+            )}
+
+            {hasErrors && (
+              <Banner role="alert" status="error" contrast="high" size="compact">
+                <BannerTitle>Blocking errors ({plan.errors.length})</BannerTitle>
+                <BannerDescription>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                    {plan.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </BannerDescription>
+              </Banner>
+            )}
+
+            {hasWarnings && (
+              <Banner status="warning" contrast="low" size="compact">
+                <BannerTitle>Warnings ({plan.warnings.length})</BannerTitle>
+                <BannerDescription>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                    {plan.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </BannerDescription>
+              </Banner>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-surface/40 px-3 py-2 text-[12px] text-muted-foreground tabular-nums">
+              <span>
+                RAM guaranteed:{' '}
+                <strong className="font-mono font-medium text-foreground">
+                  {formatBytes(plan.budget.guaranteed_high_bytes)}
+                </strong>{' '}
+                / {formatBytes(plan.budget.available_bytes)}
+              </span>
+              <span>
+                Burst:{' '}
+                <strong className="font-mono font-medium text-foreground">
+                  {formatBytes(plan.budget.worst_case_max_bytes)}
+                </strong>
+              </span>
+              <span>
+                Overcommit:{' '}
+                <strong className="font-mono font-medium text-foreground">
+                  {(plan.budget.overcommit_ratio ?? 0).toFixed(2)}x
+                </strong>
               </span>
             </div>
 
@@ -161,32 +273,77 @@ export function ApprovalInbox({ serverId, projectId, onApplied }: ApprovalInboxP
             </div>
 
             {pending && (
-              <div className="flex items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  size="compact"
-                  leadingIcon={X}
-                  loading={busyId === plan.id}
-                  onClick={() => void handleReject(plan)}
-                >
-                  Reject
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="compact"
-                  leadingIcon={Check}
-                  loading={busyId === plan.id}
-                  onClick={() => void handleApproveAndApply(plan)}
-                >
-                  Approve & Apply
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {canApprove && hasWarnings ? (
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      className="size-3.5 rounded border-border accent-primary"
+                      checked={Boolean(ackWarningsByPlan[plan.id])}
+                      onChange={(e) =>
+                        setAckWarningsByPlan((prev) => ({
+                          ...prev,
+                          [plan.id]: e.target.checked,
+                        }))
+                      }
+                    />
+                    Acknowledge warnings
+                  </label>
+                ) : (
+                  <span className="text-[12px] text-muted-foreground">
+                    {!canApprove ? 'Admin role required to approve or reject.' : ''}
+                  </span>
+                )}
+                {canApprove && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="compact"
+                      leadingIcon={X}
+                      loading={busyId === plan.id}
+                      disabled={expired}
+                      onClick={() => void handleReject(plan)}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={hasDestructive ? 'destructive' : 'primary'}
+                      size="compact"
+                      leadingIcon={Check}
+                      loading={busyId === plan.id}
+                      disabled={expired || hasErrors || !warningsAcked}
+                      onClick={() => handleApproveClick(plan)}
+                    >
+                      Approve & Apply
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>
         )
       })}
+
+      <ConfirmDialog
+        open={Boolean(confirmDestructivePlan)}
+        onOpenChange={(open) => !open && setConfirmDestructivePlan(null)}
+        title="Approve destructive plan?"
+        description={
+          confirmDestructivePlan
+            ? `This will permanently apply: ${confirmDestructivePlan.destructive_ops.join(', ')}.`
+            : ''
+        }
+        confirmLabel="Approve & Apply"
+        tone="danger"
+        onConfirm={async () => {
+          if (!confirmDestructivePlan) return
+          const target = confirmDestructivePlan
+          setConfirmDestructivePlan(null)
+          await executeApproveAndApply(target)
+        }}
+      />
     </div>
   )
 }

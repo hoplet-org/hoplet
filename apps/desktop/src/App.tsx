@@ -213,6 +213,7 @@ export default function App() {
     activeMe?.role === 'developer' ||
     activeMe?.role === 'admin' ||
     activeMe?.role === 'owner'
+  const canAdopt = activeMe?.role === 'admin' || activeMe?.role === 'owner'
 
   const snapshotQuery = useQuery({
     queryKey: ['desktop', 'snapshot', activeServerId],
@@ -284,9 +285,60 @@ export default function App() {
             })
           } else if (event.kind === 'deploy.finished') {
             toast.success(`${server_name}: ${event.title}`)
+          } else if (event.kind === 'spec.approval_needed') {
+            toast.info(`${server_name}: ${event.title}`, {
+              description: event.detail ?? undefined,
+              action: {
+                label: 'Review',
+                onClick: () => {
+                  setTopologyTab('approvals')
+                  setSection('topology')
+                },
+              },
+            })
           }
         }
+        if (event.kind === 'spec.approval_needed' || event.kind === 'spec.applied') {
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'project-spec'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'spec-plans'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'spec-revisions'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'project-drift'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'system-budget'] })
+        }
+        if (event.kind === 'env.updated') {
+          if (event.app_id) {
+            void qc.invalidateQueries({
+              queryKey: ['desktop', server_id, 'app-detail', event.app_id],
+            })
+          } else {
+            void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'app-detail'] })
+          }
+          window.dispatchEvent(
+            new CustomEvent('rig:env-updated', {
+              detail: { serverId: server_id, appId: event.app_id ?? null },
+            }),
+          )
+        } else if (event.kind === 'secret.updated') {
+          const projectMatch = event.detail?.match(/^project:([^\s]+)/)
+          const projectId = projectMatch?.[1] ?? null
+          if (projectId) {
+            void qc.invalidateQueries({
+              queryKey: ['desktop', server_id, 'project-secrets', projectId],
+            })
+          } else {
+            void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'project-secrets'] })
+          }
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'app-detail'] })
+          window.dispatchEvent(
+            new CustomEvent('rig:secret-updated', {
+              detail: { serverId: server_id, projectId },
+            }),
+          )
+        }
         scheduleSnapshotInvalidate(server_id)
+        if (event.app_id) {
+          void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'app', event.app_id] })
+        }
       })
       .then((fn) => {
         unlistenEvent = fn
@@ -1144,6 +1196,7 @@ export default function App() {
                   key={activeServer.id}
                   serverId={activeServer.id}
                   serverUrl={activeServer.url}
+                  role={activeMe?.role}
                   projects={snapshotQuery.data?.projects ?? []}
                   apps={snapshotQuery.data?.apps ?? []}
                   initialTab={topologyTab}
@@ -1165,6 +1218,7 @@ export default function App() {
                   projects={snapshotQuery.data?.projects ?? []}
                   apps={snapshotQuery.data?.apps ?? []}
                   databases={snapshotQuery.data?.databases ?? []}
+                  system={snapshotQuery.data?.system ?? null}
                   selectedAppId={selectedAppId}
                   activeTab={appTab}
                   autoOpenTerminal={autoOpenTerminal}
@@ -1180,6 +1234,8 @@ export default function App() {
                   key={activeServer.id}
                   serverId={activeServer.id}
                   projects={snapshotQuery.data?.projects ?? []}
+                  canDeploy={canDeploy}
+                  canAdopt={canAdopt}
                   onDeployed={(app) => {
                     void snapshotQuery.refetch()
                     setSelectedAppId(app.id)

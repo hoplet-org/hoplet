@@ -40,16 +40,20 @@ export function ConflictResolverModal({
   onClose,
   onResolved,
 }: ConflictResolverModalProps) {
-  const [choices, setChoices] = useState<Record<string, 'local' | 'remote'>>({})
+  const [choices, setChoices] = useState<Record<string, 'local' | 'remote' | 'custom'>>({})
+  const [customValues, setCustomValues] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (!conflict) return
-    const init: Record<string, 'local' | 'remote'> = {}
+    const init: Record<string, 'local' | 'remote' | 'custom'> = {}
+    const initCustom: Record<string, string> = {}
     for (const c of conflict.conflicts) {
       init[c.path] = 'local'
+      initCustom[c.path] = formatVal(c.local ?? c.remote ?? c.base)
     }
     setChoices(init)
+    setCustomValues(initCustom)
   }, [conflict])
 
   if (!conflict || !oursSpec) return null
@@ -58,11 +62,31 @@ export function ConflictResolverModal({
     if (!conflict || !oursSpec) return
     setBusy(true)
     try {
+      const fields: Record<string, 'local' | 'remote'> = {}
+      const overrides: Record<string, unknown> = {}
+      for (const c of conflict.conflicts) {
+        const pick = choices[c.path] ?? 'local'
+        if (pick === 'custom') {
+          const raw = (customValues[c.path] ?? '').trim()
+          if (raw === '' || raw === '(unset)') {
+            overrides[c.path] = null
+          } else {
+            try {
+              overrides[c.path] = JSON.parse(raw)
+            } catch {
+              overrides[c.path] = raw
+            }
+          }
+        } else {
+          fields[c.path] = pick
+        }
+      }
       const merged = await desktopApi.mergeProjectSpec(serverId, projectId, {
         base_revision: conflict.base_revision,
         spec: oursSpec,
         strategy: 'per_field',
-        fields: choices,
+        fields: Object.keys(fields).length > 0 ? fields : null,
+        overrides: Object.keys(overrides).length > 0 ? overrides : null,
       })
       toast.success('Merged conflict resolution')
       onResolved(merged)
@@ -173,6 +197,7 @@ export function ConflictResolverModal({
                       <button
                         key={col.key}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() => setChoices((prev) => ({ ...prev, [item.path]: col.key }))}
                         className={cn(
                           'flex flex-col items-start rounded-md border p-2.5 text-left transition-colors',
@@ -191,6 +216,35 @@ export function ConflictResolverModal({
                       </button>
                     )
                   })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant={pick === 'custom' ? 'primary' : 'tertiary'}
+                    size="compact"
+                    aria-pressed={pick === 'custom'}
+                    onClick={() =>
+                      setChoices((prev) => ({
+                        ...prev,
+                        [item.path]: prev[item.path] === 'custom' ? 'local' : 'custom',
+                      }))
+                    }
+                  >
+                    Custom value
+                  </Button>
+                  {pick === 'custom' && (
+                    <input
+                      type="text"
+                      aria-label={`Custom value for ${item.path}`}
+                      value={customValues[item.path] ?? ''}
+                      onChange={(e) =>
+                        setCustomValues((prev) => ({ ...prev, [item.path]: e.target.value }))
+                      }
+                      placeholder='JSON or string value (leave blank to unset)'
+                      className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-[12px] text-foreground focus:border-primary focus:outline-none"
+                    />
+                  )}
                 </div>
               </div>
             )

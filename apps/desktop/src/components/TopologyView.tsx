@@ -5,8 +5,8 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
-  Check,
   Copy,
+  Database,
   FileCode2,
   FolderOpen,
   GitBranch,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { normalizeSleepValue, sleepOptionsFor } from '@rig/ui/app/domain'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -59,6 +60,7 @@ export type TopologyTab = 'services' | 'toml' | 'revisions' | 'secrets' | 'appro
 interface TopologyViewProps {
   serverId: string
   serverUrl: string
+  role?: 'owner' | 'admin' | 'developer' | 'viewer' | string
   projects: Project[]
   apps: App[]
   initialTab?: TopologyTab
@@ -66,21 +68,35 @@ interface TopologyViewProps {
   onRefreshServer: () => void
 }
 
-const SLEEP_OPTIONS = [
-  { value: '0', label: 'Never sleep' },
-  { value: '300', label: 'After 5m idle' },
-  { value: '900', label: 'After 15m idle' },
-  { value: '1800', label: 'After 30m idle' },
-  { value: '3600', label: 'After 1h idle' },
-]
-
 function linkedFolderKey(serverId: string, projectId: string) {
   return `rig.desktop.linkedDir.${serverId}.${projectId}`
+}
+
+function formatDriftKind(kind: string): string {
+  switch (kind) {
+    case 'container_missing':
+      return 'Container missing'
+    case 'container_stopped':
+      return 'Container stopped'
+    case 'port_mismatch':
+      return 'Port mismatch'
+    case 'static_missing':
+      return 'Static release missing'
+    case 'secrets_rotated':
+      return 'Secrets rotated (restart needed)'
+    case 'config_restart_needed':
+      return 'Config changed (restart needed)'
+    case 'runtime_unavailable':
+      return 'Container engine unreachable'
+    default:
+      return kind.replace(/_/g, ' ')
+  }
 }
 
 export function TopologyView({
   serverId,
   serverUrl,
+  role,
   projects,
   apps,
   initialTab = 'services',
@@ -102,6 +118,9 @@ export function TopologyView({
   const [memoryDraft, setMemoryDraft] = useState<Record<string, number>>({})
   const [inspectRev, setInspectRev] = useState<number | null>(null)
   const [confirmRevertRev, setConfirmRevertRev] = useState<number | null>(null)
+  const [ackPlanWarnings, setAckPlanWarnings] = useState(false)
+
+  const canEdit = role === 'developer' || role === 'admin' || role === 'owner'
 
   useEffect(() => {
     setTab(initialTab)
@@ -186,8 +205,21 @@ export function TopologyView({
   })
 
   const driftQuery = useQuery({
-    queryKey: ['desktop', serverId, 'project-drift', selectedProjectId],
-    queryFn: () => desktopApi.getProjectDrift(serverId, selectedProjectId),
+    queryKey: [
+      'desktop',
+      serverId,
+      'project-drift',
+      selectedProjectId,
+      localTomlQuery.data?.sync_state?.base_revision ?? null,
+      linkedDir || null,
+    ],
+    queryFn: () =>
+      desktopApi.getProjectDrift(
+        serverId,
+        selectedProjectId,
+        localTomlQuery.data?.sync_state?.base_revision ?? null,
+        linkedDir || null,
+      ),
     enabled: Boolean(selectedProjectId) && tab === 'drift',
   })
 
@@ -273,17 +305,53 @@ export function TopologyView({
     onRefreshServer()
   }
 
+  async function resolveLocalBaseRevision(): Promise<number> {
+    if (localToml?.sync_state?.base_revision && localToml.sync_state.base_revision > 0) {
+      return localToml.sync_state.base_revision
+    }
+    if (localToml?.spec_hash && selectedProjectId) {
+      try {
+        const matched = await desktopApi.listSpecRevisions(
+          serverId,
+          selectedProjectId,
+          localToml.spec_hash,
+        )
+        if (matched.length > 0) {
+          return matched[0].revision
+        }
+      } catch {
+        // Fall through to 0 (fresh clone) so server performs 3-way conflict check.
+      }
+    }
+    return 0
+  }
+
+  function notifyPendingApproval() {
+    toast.info('Plan submitted for admin approval', {
+      action: {
+        label: 'Open Approvals',
+        onClick: () => setTab('approvals'),
+      },
+    })
+  }
+
   async function handlePlanFromLocal() {
-    if (!selectedProjectId || !localToml?.spec) return
+    if (!selectedProjectId || !localToml?.spec || !canEdit) return
     setBusyKey('plan')
     try {
-      const plan = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
+      const baseRevision = await resolveLocalBaseRevision()
+      const planOutcome = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
         spec: localToml.spec,
         toml: localToml.raw_text ?? null,
-        base_revision: localToml.sync_state?.base_revision || head?.revision || 0,
+        base_revision: baseRevision,
         origin: 'desktop',
       })
-      setPlanPreview(plan)
+      if (planOutcome.outcome === 'conflict') {
+        setConflictState({ conflict: planOutcome.conflict, ours: localToml.spec })
+        return
+      }
+      setAckPlanWarnings(false)
+      setPlanPreview(planOutcome.plan)
     } catch (e) {
       toast.error(String(e))
     } finally {
@@ -292,18 +360,25 @@ export function TopologyView({
   }
 
   async function handleApplyPlan(plan: SpecPlan) {
+    if (!canEdit) return
     setBusyKey('apply-plan')
     try {
+      const hasWarnings = plan.warnings.length > 0 || plan.budget.status === 'warning'
       const outcome = await desktopApi.applyProjectSpec(serverId, selectedProjectId, {
         plan_id: plan.id,
         expected_head: plan.head_revision,
-        acknowledge_warnings: true,
+        acknowledge_warnings: hasWarnings ? ackPlanWarnings : false,
       })
       setPlanPreview(null)
       if (outcome.outcome === 'conflict') {
         if (localToml?.spec) {
           setConflictState({ conflict: outcome.conflict, ours: localToml.spec })
         }
+        return
+      }
+      if (outcome.outcome === 'pending_approval') {
+        notifyPendingApproval()
+        await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', selectedProjectId] })
         return
       }
       if (linkedDir && localToml?.raw_text && outcome.result.revision != null) {
@@ -314,10 +389,12 @@ export function TopologyView({
           baseHash: outcome.result.spec_hash ?? plan.spec_hash,
           projectId: selectedProjectId,
           serverUrl,
+          expectedRawSha256: localToml.raw_sha256 ?? null,
         })
       }
       toast.success(
         `Applied rev ${outcome.result.revision ?? plan.target_revision} (${plan.changes.length} change(s))`,
+        outcome.result.message ? { description: outcome.result.message } : undefined,
       )
       await refreshAll()
     } catch (e) {
@@ -344,6 +421,7 @@ export function TopologyView({
         baseHash: head.hash,
         projectId: selectedProjectId,
         serverUrl,
+        expectedRawSha256: localToml?.raw_sha256 ?? null,
       })
       toast.success(`Pulled rev ${head.revision} into rig.toml`, {
         action: prev
@@ -362,11 +440,12 @@ export function TopologyView({
   }
 
   async function handleOpenConflict() {
-    if (!selectedProjectId || !localToml?.spec || !head) return
+    if (!selectedProjectId || !localToml?.spec || !head || !canEdit) return
     setBusyKey('conflict')
     try {
+      const baseRevision = await resolveLocalBaseRevision()
       const res = await desktopApi.mergeProjectSpec(serverId, selectedProjectId, {
-        base_revision: localToml.sync_state?.base_revision || 0,
+        base_revision: baseRevision,
         spec: localToml.spec,
       })
       if (res.status === 'merged' && res.merged_spec) {
@@ -386,18 +465,33 @@ export function TopologyView({
 
   async function handleResolvedMerge(merged: SpecMergeResponse) {
     setConflictState(null)
-    if (!merged.merged_spec) return
+    if (!merged.merged_spec || !canEdit) return
     try {
-      const plan = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
+      const planOutcome = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
         spec: merged.merged_spec,
         base_revision: merged.head_revision,
         origin: 'desktop',
       })
+      if (planOutcome.outcome === 'conflict') {
+        setConflictState({ conflict: planOutcome.conflict, ours: merged.merged_spec })
+        return
+      }
+      const plan = planOutcome.plan
+      if (plan.errors.length > 0 || plan.warnings.length > 0 || plan.budget.status !== 'ok') {
+        setAckPlanWarnings(false)
+        setPlanPreview(plan)
+        return
+      }
       const outcome = await desktopApi.applyProjectSpec(serverId, selectedProjectId, {
         plan_id: plan.id,
         expected_head: plan.head_revision,
-        acknowledge_warnings: true,
+        acknowledge_warnings: false,
       })
+      if (outcome.outcome === 'pending_approval') {
+        notifyPendingApproval()
+        await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', selectedProjectId] })
+        return
+      }
       if (outcome.outcome === 'applied') {
         const fresh = await desktopApi.getProjectSpec(serverId, selectedProjectId)
         if (linkedDir && fresh.source_text) {
@@ -408,9 +502,13 @@ export function TopologyView({
             baseHash: fresh.hash,
             projectId: selectedProjectId,
             serverUrl,
+            expectedRawSha256: localToml?.raw_sha256 ?? null,
           })
         }
-        toast.success(`Resolved & applied rev ${fresh.revision}`)
+        toast.success(
+          `Resolved & applied rev ${fresh.revision}`,
+          outcome.result.message ? { description: outcome.result.message } : undefined,
+        )
         await refreshAll()
       } else {
         setConflictState({ conflict: outcome.conflict, ours: merged.merged_spec })
@@ -425,24 +523,39 @@ export function TopologyView({
     mutate: (next: ProjectSpec) => void,
     summary: string,
   ) {
-    if (!head || !selectedProjectId) return
+    if (!head || !selectedProjectId || !canEdit) return
     setBusyKey(`svc:${serviceName}`)
     try {
       const nextSpec: ProjectSpec = JSON.parse(JSON.stringify(head.spec))
       mutate(nextSpec)
-      const plan = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
+      const planOutcome = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
         spec: nextSpec,
         base_revision: head.revision,
         origin: 'desktop',
       })
+      if (planOutcome.outcome === 'conflict') {
+        setConflictState({ conflict: planOutcome.conflict, ours: nextSpec })
+        return
+      }
+      const plan = planOutcome.plan
       if (plan.changes.length === 0) return
+      if (plan.errors.length > 0 || plan.warnings.length > 0 || plan.budget.status !== 'ok') {
+        setAckPlanWarnings(false)
+        setPlanPreview(plan)
+        return
+      }
       const outcome = await desktopApi.applyProjectSpec(serverId, selectedProjectId, {
         plan_id: plan.id,
         expected_head: plan.head_revision,
-        acknowledge_warnings: true,
+        acknowledge_warnings: false,
       })
       if (outcome.outcome === 'conflict') {
         setConflictState({ conflict: outcome.conflict, ours: nextSpec })
+        return
+      }
+      if (outcome.outcome === 'pending_approval') {
+        notifyPendingApproval()
+        await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', selectedProjectId] })
         return
       }
       // Auto-patch linked local rig.toml preserving comments & style!
@@ -455,8 +568,10 @@ export function TopologyView({
             baseHash: outcome.result.spec_hash ?? plan.spec_hash,
             projectId: selectedProjectId,
             serverUrl,
+            expectedRawSha256: localToml.raw_sha256 ?? null,
           })
           toast.success(`${summary} · Patched rig.toml`, {
+            description: outcome.result.message ?? undefined,
             action: patched.changed
               ? {
                   label: 'View diff',
@@ -466,10 +581,16 @@ export function TopologyView({
               : undefined,
           })
         } catch {
-          toast.success(`${summary} (rev ${outcome.result.revision})`)
+          toast.success(
+            `${summary} (rev ${outcome.result.revision})`,
+            outcome.result.message ? { description: outcome.result.message } : undefined,
+          )
         }
       } else {
-        toast.success(`${summary} (rev ${outcome.result.revision ?? plan.target_revision})`)
+        toast.success(
+          `${summary} (rev ${outcome.result.revision ?? plan.target_revision})`,
+          outcome.result.message ? { description: outcome.result.message } : undefined,
+        )
       }
       setMemoryDraft((prev) => {
         if (!(serviceName in prev)) return prev
@@ -492,6 +613,7 @@ export function TopologyView({
 
   const selectedProjectName = projects.find((p) => p.id === selectedProjectId)?.name
   const serviceEntries = Object.entries(head?.spec?.services ?? {})
+  const databaseEntries = Object.entries(head?.spec?.databases ?? {})
 
   return (
     <Page
@@ -607,7 +729,7 @@ export function TopologyView({
             </div>
 
             <div className="flex items-center gap-2">
-              {syncStatus.state === 'push' && (
+              {syncStatus.state === 'push' && canEdit && (
                 <Button
                   type="button"
                   variant="primary"
@@ -631,7 +753,7 @@ export function TopologyView({
                   Pull to rig.toml
                 </Button>
               )}
-              {syncStatus.state === 'conflict' && (
+              {syncStatus.state === 'conflict' && canEdit && (
                 <Button
                   type="button"
                   variant="primary"
@@ -722,17 +844,19 @@ export function TopologyView({
               topoTabs.findIndex((t) => t.id === tab),
             )
             return (
-              <Tabs
-                selectedIndex={activeIdx}
-                onSelect={(idx) => {
-                  const next = topoTabs[idx]
-                  if (next) setTab(next.id)
-                }}
-              >
-                {topoTabs.map((t, idx) => (
-                  <TabsItem key={t.id} index={idx} label={t.label} icon={t.icon} />
-                ))}
-              </Tabs>
+              <div className="overflow-x-auto">
+                <Tabs
+                  selectedIndex={activeIdx}
+                  onSelect={(idx) => {
+                    const next = topoTabs[idx]
+                    if (next) setTab(next.id)
+                  }}
+                >
+                  {topoTabs.map((t, idx) => (
+                    <TabsItem key={t.id} index={idx} label={t.label} icon={t.icon} />
+                  ))}
+                </Tabs>
+              </div>
             )
           })()}
 
@@ -830,186 +954,245 @@ export function TopologyView({
             </Panel>
           )}
 
-          {/* Services List (uniform rows — no orphan half-width cards for odd counts) */}
+          {/* Services & Databases Lists */}
           {tab === 'services' && head && (
-            serviceEntries.length === 0 ? (
-              <EmptyState icon={Layers} title="No services declared">
-                Deploy an app into this project or push a rig.toml spec.
-              </EmptyState>
-            ) : (
-              <Panel flush>
-                <div className="divide-y divide-border/80">
-                  {serviceEntries.map(([svcName, svc]) => {
-                    const liveApp = projectAppsBySlug.get(svcName)
-                    const isStatic = svc.kind === 'static' || Boolean(svc.static_site)
-                    const currentMaxMb = Math.round(
-                      (svc.memory?.max_bytes ?? 512 * 1024 * 1024) / (1024 * 1024),
-                    )
-                    const draftMb = memoryDraft[svcName] ?? currentMaxMb
-                    const sleepVal = String(svc.sleep_after_secs ?? 0)
-                    return (
-                      <div key={svcName} className="space-y-3 px-5 py-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                className="text-[14.5px] font-semibold text-foreground transition-colors hover:text-primary"
-                                onClick={() => liveApp && onOpenApp(liveApp.id)}
-                              >
-                                {svcName}
-                              </button>
-                              <Badge variant="solid" color={isStatic ? 'blue' : 'gray'} size="compact">
-                                {isStatic ? 'static · 0 MB' : svc.kind ?? 'server'}
+            <div className="space-y-4">
+              {serviceEntries.length === 0 && databaseEntries.length === 0 ? (
+                <EmptyState icon={Layers} title="No services or databases declared">
+                  Deploy an app into this project or push a rig.toml spec.
+                </EmptyState>
+              ) : (
+                <>
+                  {serviceEntries.length > 0 && (
+                    <Panel flush>
+                      <div className="divide-y divide-border/80">
+                        {serviceEntries.map(([svcName, svc]) => {
+                          const liveApp = projectAppsBySlug.get(svcName)
+                          const isStatic = svc.kind === 'static' || Boolean(svc.static_site)
+                          const isCompose =
+                            liveApp?.build_type === 'compose' ||
+                            svc.build_type === 'compose' ||
+                            Boolean(svc.compose_path)
+                          const currentMaxMb = Math.round(
+                            (svc.memory?.max_bytes ?? 512 * 1024 * 1024) / (1024 * 1024),
+                          )
+                          const draftMb = memoryDraft[svcName] ?? currentMaxMb
+                          const sleepVal = normalizeSleepValue(svc.sleep_after_secs)
+                          const sleepChoices = sleepOptionsFor(sleepVal)
+                          return (
+                            <div key={svcName} className="space-y-3 px-5 py-4">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {liveApp ? (
+                                      <button
+                                        type="button"
+                                        className="text-[14.5px] font-semibold text-foreground transition-colors hover:text-primary"
+                                        onClick={() => onOpenApp(liveApp.id)}
+                                      >
+                                        {svcName}
+                                      </button>
+                                    ) : (
+                                      <span className="text-[14.5px] font-semibold text-foreground">
+                                        {svcName}
+                                      </span>
+                                    )}
+                                    <Badge variant="solid" color={isStatic ? 'blue' : 'gray'} size="compact">
+                                      {isStatic ? 'static · 0 MB' : svc.kind ?? 'server'}
+                                    </Badge>
+                                    {svc.framework && (
+                                      <Badge variant="solid" color="purple" size="compact">
+                                        {svc.framework}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted-foreground tabular-nums">
+                                    {svc.port && !isStatic && <span>:{svc.port}</span>}
+                                    {(svc.domains ?? []).map((d) => (
+                                      <span key={d} className="text-primary">
+                                        {d}
+                                      </span>
+                                    ))}
+                                    {liveApp?.last_request_at && (
+                                      <span className="font-sans">
+                                        · last request {relativeTime(liveApp.last_request_at)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {liveApp && (
+                                    <Status
+                                      tone={statusTone(liveApp.sleeping ? 'stopped' : liveApp.status)}
+                                    >
+                                      {liveApp.sleeping ? 'sleeping' : liveApp.status}
+                                    </Status>
+                                  )}
+                                  {liveApp?.sleeping && canEdit && (
+                                    <Button
+                                      type="button"
+                                      variant="tertiary"
+                                      size="compact"
+                                      leadingIcon={Play}
+                                      loading={busyKey === `wake:${liveApp.id}`}
+                                      onClick={async () => {
+                                        setBusyKey(`wake:${liveApp.id}`)
+                                        try {
+                                          await desktopApi.wakeApp(serverId, liveApp.id)
+                                          toast.success(`Woke ${svcName}`)
+                                          await refreshAll()
+                                        } catch (e) {
+                                          toast.error(String(e))
+                                        } finally {
+                                          setBusyKey(null)
+                                        }
+                                      }}
+                                    >
+                                      Wake
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {!isStatic && (
+                                <div className="grid grid-cols-1 gap-4 border-t border-border/60 pt-3 md:grid-cols-[1fr_auto] md:items-center">
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between text-[12px]">
+                                      <span className="text-muted-foreground">Memory limit</span>
+                                      <span className="font-mono font-medium tabular-nums">
+                                        {draftMb} MB
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <input
+                                        type="range"
+                                        aria-label={`Memory limit for ${svcName} in MB`}
+                                        min={128}
+                                        max={maxSliderMb}
+                                        step={64}
+                                        disabled={!canEdit}
+                                        value={Math.min(maxSliderMb, Math.max(128, draftMb))}
+                                        onChange={(e) =>
+                                          setMemoryDraft((prev) => ({
+                                            ...prev,
+                                            [svcName]: Number(e.target.value),
+                                          }))
+                                        }
+                                        className="h-1.5 flex-1 accent-primary disabled:opacity-50"
+                                      />
+                                      {canEdit && draftMb !== currentMaxMb && (
+                                        <Button
+                                          type="button"
+                                          variant="primary"
+                                          size="compact"
+                                          loading={busyKey === `svc:${svcName}`}
+                                          onClick={() =>
+                                            void applyServiceMutation(
+                                              svcName,
+                                              (next) => {
+                                                const target = next.services[svcName]
+                                                if (target) {
+                                                  const maxBytes = draftMb * 1024 * 1024
+                                                  target.memory = {
+                                                    high_bytes: Math.round(maxBytes * 0.75),
+                                                    max_bytes: maxBytes,
+                                                  }
+                                                }
+                                              },
+                                              `Set ${svcName} memory to ${draftMb}M`,
+                                            )
+                                          }
+                                        >
+                                          Apply
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {!isCompose && (
+                                    <div className="flex items-center justify-between gap-3 border-t border-border/40 pt-2.5 md:justify-end md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                                      <div className="text-right">
+                                        <div className="text-[12px] text-muted-foreground">Idle sleep</div>
+                                        {canEdit && (
+                                          <div className="text-[10.5px] text-muted-foreground/75">
+                                            Saves immediately
+                                          </div>
+                                        )}
+                                      </div>
+                                      <Select
+                                        value={sleepVal}
+                                        disabled={!canEdit}
+                                        onValueChange={(v) => {
+                                          if (!canEdit) return
+                                          const secs = Number(v)
+                                          void applyServiceMutation(
+                                            svcName,
+                                            (next) => {
+                                              const target = next.services[svcName]
+                                              if (target) {
+                                                target.sleep_after_secs = secs > 0 ? secs : null
+                                              }
+                                            },
+                                            secs > 0
+                                              ? `Enable ${svcName} sleep after ${secs}s`
+                                              : `Disable ${svcName} idle sleep`,
+                                          )
+                                        }}
+                                      >
+                                        <SelectTrigger placeholder="Never sleep" className="w-40" />
+                                        <SelectContent>
+                                          {sleepChoices.map((o, idx) => (
+                                            <SelectItem key={o.value} value={o.value} index={idx}>
+                                              {o.label}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </Panel>
+                  )}
+
+                  {databaseEntries.length > 0 && (
+                    <Panel title={`Databases (${databaseEntries.length})`} flush>
+                      <div className="divide-y divide-border/80">
+                        {databaseEntries.map(([dbName, db]) => (
+                          <div
+                            key={dbName}
+                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                          >
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                              <Database className="size-4 text-muted-foreground" />
+                              <span className="text-[14px] font-semibold text-foreground">
+                                {dbName}
+                              </span>
+                              <Badge variant="solid" color="gray" size="compact">
+                                {db.engine}
+                                {db.version ? ` ${db.version}` : ''}
                               </Badge>
-                              {svc.framework && (
-                                <Badge variant="solid" color="purple" size="compact">
-                                  {svc.framework}
+                              {db.backups && (
+                                <Badge variant="solid" color="blue" size="compact">
+                                  backups: {db.backups.schedule} (keep {db.backups.keep})
                                 </Badge>
                               )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted-foreground tabular-nums">
-                              {svc.port && !isStatic && <span>:{svc.port}</span>}
-                              {(svc.domains ?? []).map((d) => (
-                                <span key={d} className="text-primary">
-                                  {d}
-                                </span>
-                              ))}
-                              {liveApp?.last_request_at && (
-                                <span className="font-sans">
-                                  · last request {relativeTime(liveApp.last_request_at)}
-                                </span>
-                              )}
-                            </div>
+                            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+                              {formatBytes(db.memory?.max_bytes ?? 1024 * 1024 * 1024)} limit
+                            </span>
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            {liveApp && (
-                              <Status
-                                tone={statusTone(liveApp.sleeping ? 'stopped' : liveApp.status)}
-                              >
-                                {liveApp.sleeping ? 'sleeping' : liveApp.status}
-                              </Status>
-                            )}
-                            {liveApp?.sleeping && (
-                              <Button
-                                type="button"
-                                variant="tertiary"
-                                size="compact"
-                                leadingIcon={Play}
-                                loading={busyKey === `wake:${liveApp.id}`}
-                                onClick={async () => {
-                                  setBusyKey(`wake:${liveApp.id}`)
-                                  try {
-                                    await desktopApi.wakeApp(serverId, liveApp.id)
-                                    toast.success(`Waking ${svcName}`)
-                                    await refreshAll()
-                                  } catch (e) {
-                                    toast.error(String(e))
-                                  } finally {
-                                    setBusyKey(null)
-                                  }
-                                }}
-                              >
-                                Wake
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-
-                        {!isStatic && (
-                          <div className="grid grid-cols-1 gap-4 border-t border-border/60 pt-3 md:grid-cols-[1fr_auto] md:items-center">
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between text-[12px]">
-                                <span className="text-muted-foreground">Memory limit</span>
-                                <span className="font-mono font-medium tabular-nums">
-                                  {draftMb} MiB
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2.5">
-                                <input
-                                  type="range"
-                                  aria-label={`Memory limit for ${svcName} in MiB`}
-                                  min={128}
-                                  max={maxSliderMb}
-                                  step={64}
-                                  value={Math.min(maxSliderMb, Math.max(128, draftMb))}
-                                  onChange={(e) =>
-                                    setMemoryDraft((prev) => ({
-                                      ...prev,
-                                      [svcName]: Number(e.target.value),
-                                    }))
-                                  }
-                                  className="h-1.5 flex-1 accent-primary"
-                                />
-                                {draftMb !== currentMaxMb && (
-                                  <Button
-                                    type="button"
-                                    variant="primary"
-                                    size="compact"
-                                    loading={busyKey === `svc:${svcName}`}
-                                    onClick={() =>
-                                      void applyServiceMutation(
-                                        svcName,
-                                        (next) => {
-                                          const target = next.services[svcName]
-                                          if (target) {
-                                            const maxBytes = draftMb * 1024 * 1024
-                                            target.memory = {
-                                              high_bytes: Math.round(maxBytes * 0.75),
-                                              max_bytes: maxBytes,
-                                            }
-                                          }
-                                        },
-                                        `Set ${svcName} memory to ${draftMb}M`,
-                                      )
-                                    }
-                                  >
-                                    Apply
-                                  </Button>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-3 md:justify-end">
-                              <span className="text-[12px] text-muted-foreground">Idle sleep</span>
-                              <Select
-                                value={
-                                  SLEEP_OPTIONS.some((o) => o.value === sleepVal) ? sleepVal : '0'
-                                }
-                                onValueChange={(v) => {
-                                  const secs = Number(v)
-                                  void applyServiceMutation(
-                                    svcName,
-                                    (next) => {
-                                      const target = next.services[svcName]
-                                      if (target) {
-                                        target.sleep_after_secs = secs > 0 ? secs : null
-                                      }
-                                    },
-                                    secs > 0
-                                      ? `Enable ${svcName} sleep after ${secs}s`
-                                      : `Disable ${svcName} idle sleep`,
-                                  )
-                                }}
-                              >
-                                <SelectTrigger placeholder="Never sleep" className="w-40" />
-                                <SelectContent>
-                                  {SLEEP_OPTIONS.map((o, idx) => (
-                                    <SelectItem key={o.value} value={o.value} index={idx}>
-                                      {o.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </div>
-                        )}
+                        ))}
                       </div>
-                    )
-                  })}
-                </div>
-              </Panel>
-            )
+                    </Panel>
+                  )}
+                </>
+              )}
+            </div>
           )}
 
           {/* Rendered Server / Local rig.toml */}
@@ -1066,6 +1249,26 @@ export function TopologyView({
             <Panel flush>
               {revisionsQuery.isPending ? (
                 <SkeletonRows rows={4} />
+              ) : revisionsQuery.isError ? (
+                <div className="p-4">
+                  <EmptyState
+                    icon={AlertTriangle}
+                    title="Could not load revision history"
+                    action={
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={RefreshCw}
+                        onClick={() => void revisionsQuery.refetch()}
+                      >
+                        Try again
+                      </Button>
+                    }
+                  >
+                    {String(revisionsQuery.error)}
+                  </EmptyState>
+                </div>
               ) : (revisionsQuery.data ?? []).length === 0 ? (
                 <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
                   No revisions recorded yet.
@@ -1088,7 +1291,7 @@ export function TopologyView({
                           <span className="truncate text-[13px] text-foreground">{rev.summary}</span>
                         </div>
                         <div className="text-[12px] text-muted-foreground tabular-nums">
-                          {rev.author_id ?? 'system'} · {relativeTime(rev.created_at)} ·{' '}
+                          {rev.author_name ?? rev.author_id ?? 'system'} · {relativeTime(rev.created_at)} ·{' '}
                           <code className="font-mono">{rev.hash.slice(0, 12)}</code>
                         </div>
                       </div>
@@ -1101,7 +1304,7 @@ export function TopologyView({
                         >
                           Inspect
                         </Button>
-                        {head && rev.revision !== head.revision && (
+                        {canEdit && head && rev.revision !== head.revision && (
                           <Button
                             type="button"
                             variant="tertiary"
@@ -1123,7 +1326,13 @@ export function TopologyView({
 
           {/* Project Vault Secrets */}
           {tab === 'secrets' && (
-            <SecretsPanel serverId={serverId} projectId={selectedProjectId} />
+            <SecretsPanel
+              key={`${serverId}:${selectedProjectId}`}
+              serverId={serverId}
+              projectId={selectedProjectId}
+              canEdit={canEdit}
+              canReveal={role === 'admin' || role === 'owner'}
+            />
           )}
 
           {/* Pending MCP Approvals */}
@@ -1131,43 +1340,191 @@ export function TopologyView({
             <ApprovalInbox
               serverId={serverId}
               projectId={selectedProjectId}
+              role={role}
               onApplied={() => void refreshAll()}
             />
           )}
 
-          {/* Runtime Drift */}
+          {/* Runtime, Local & Remote Drift */}
           {tab === 'drift' && (
             <div className="space-y-3">
               {driftQuery.isLoading ? (
                 <Panel flush>
                   <SkeletonRows rows={3} />
                 </Panel>
+              ) : driftQuery.isError ? (
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="Could not check drift"
+                  action={
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="compact"
+                      leadingIcon={RefreshCw}
+                      onClick={() => void driftQuery.refetch()}
+                    >
+                      Try again
+                    </Button>
+                  }
+                >
+                  {String(driftQuery.error)}
+                </EmptyState>
               ) : driftQuery.data?.in_sync ? (
                 <Banner status="success">
-                  <BannerTitle className="flex items-center gap-1.5">
-                    <Check className="size-4" />
-                    Runtime matches rev {driftQuery.data.head_revision}
-                  </BannerTitle>
+                  <BannerTitle>Runtime matches rev {driftQuery.data.head_revision}</BannerTitle>
                   <BannerDescription>
-                    No configuration drift detected between rig.toml spec and running containers.
+                    No local, remote, or runtime drift detected against the active project spec.
                   </BannerDescription>
                 </Banner>
               ) : (
-                <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
-                  {(driftQuery.data?.runtime_drift ?? []).map((item, idx) => (
-                    <div key={`${item.service}-${item.kind}-${idx}`} className="px-4 py-3 text-[13px]">
-                      <div className="flex flex-wrap items-center gap-2 font-mono">
-                        <GitBranch className="size-3.5 text-warn" />
-                        <span className="font-semibold">{item.service}</span>
-                        <span className="text-muted-foreground">{item.kind}</span>
+                <>
+                  {(driftQuery.data?.local_drift.length ?? 0) > 0 && (
+                    <Panel
+                      title={`Local rig.toml drift (${driftQuery.data?.local_drift.length ?? 0})`}
+                      actions={
+                        canEdit ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="compact"
+                            leadingIcon={ArrowUpFromLine}
+                            loading={busyKey === 'plan'}
+                            onClick={() => void handlePlanFromLocal()}
+                          >
+                            Plan & Apply
+                          </Button>
+                        ) : undefined
+                      }
+                      flush
+                    >
+                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-[12px]">
+                        {(driftQuery.data?.local_drift ?? []).map((c, idx) => (
+                          <div key={`local-${c.path}-${idx}`} className="py-1.5">
+                            <span className="font-semibold">
+                              {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'} {c.path}
+                            </span>
+                            {c.old !== undefined && c.old !== null && (
+                              <span className="ml-2 text-muted-foreground line-through">
+                                {JSON.stringify(c.old)}
+                              </span>
+                            )}
+                            {c.new !== undefined && c.new !== null && (
+                              <span className="ml-2">→ {JSON.stringify(c.new)}</span>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                      <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-                        expected <span className="text-ok">{item.expected}</span> · actual{' '}
-                        <span className="text-fail">{item.actual}</span>
+                    </Panel>
+                  )}
+
+                  {(driftQuery.data?.remote_drift.length ?? 0) > 0 && (
+                    <Panel
+                      title={`Server changes since rev ${driftQuery.data?.base_revision ?? 0} (${driftQuery.data?.remote_drift.length ?? 0})`}
+                      actions={
+                        linkedDir ? (
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="compact"
+                            leadingIcon={ArrowDownToLine}
+                            loading={busyKey === 'pull'}
+                            onClick={() => void handlePullToLocal()}
+                          >
+                            Pull to rig.toml
+                          </Button>
+                        ) : undefined
+                      }
+                      flush
+                    >
+                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-[12px]">
+                        {(driftQuery.data?.remote_drift ?? []).map((c, idx) => (
+                          <div key={`remote-${c.path}-${idx}`} className="py-1.5">
+                            <span className="font-semibold">
+                              {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'} {c.path}
+                            </span>
+                            {c.old !== undefined && c.old !== null && (
+                              <span className="ml-2 text-muted-foreground line-through">
+                                {JSON.stringify(c.old)}
+                              </span>
+                            )}
+                            {c.new !== undefined && c.new !== null && (
+                              <span className="ml-2">→ {JSON.stringify(c.new)}</span>
+                            )}
+                          </div>
+                        ))}
                       </div>
+                    </Panel>
+                  )}
+
+                  {(driftQuery.data?.runtime_drift.length ?? 0) > 0 && (
+                    <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
+                      {(driftQuery.data?.runtime_drift ?? []).map((item, idx) => {
+                        const liveApp = projectAppsBySlug.get(item.service)
+                        const canRestart =
+                          canEdit &&
+                          Boolean(liveApp) &&
+                          item.kind !== 'static_missing' &&
+                          item.kind !== 'runtime_unavailable'
+                        return (
+                          <div
+                            key={`${item.service}-${item.kind}-${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <GitBranch className="size-3.5 text-warn" />
+                                <span className="font-mono font-semibold">{item.service}</span>
+                                <Badge variant="solid" color="amber" size="compact">
+                                  {formatDriftKind(item.kind)}
+                                </Badge>
+                              </div>
+                              <div className="mt-1 font-mono text-[12px] text-muted-foreground">
+                                expected <span className="text-ok">{item.expected}</span> · actual{' '}
+                                <span className="text-fail">{item.actual}</span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {canRestart && liveApp && (
+                                <Button
+                                  type="button"
+                                  variant="tertiary"
+                                  size="compact"
+                                  leadingIcon={RotateCcw}
+                                  loading={busyKey === `restart:${liveApp.id}`}
+                                  onClick={async () => {
+                                    setBusyKey(`restart:${liveApp.id}`)
+                                    try {
+                                      await desktopApi.appAction(serverId, liveApp.id, 'restart')
+                                      toast.success(`Restarted ${item.service}`)
+                                      await refreshAll()
+                                    } catch (e) {
+                                      toast.error(String(e))
+                                    } finally {
+                                      setBusyKey(null)
+                                    }
+                                  }}
+                                >
+                                  Restart
+                                </Button>
+                              )}
+                              {liveApp && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="compact"
+                                  onClick={() => onOpenApp(liveApp.id)}
+                                >
+                                  Open app
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1259,19 +1616,41 @@ export function TopologyView({
               )}
             </div>
           </div>
-          <DialogFooter>
-            <Button type="button" variant="tertiary" onClick={() => setPlanPreview(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant={planPreview?.destructive_ops.length ? 'destructive' : 'primary'}
-              loading={busyKey === 'apply-plan'}
-              disabled={Boolean(planPreview && planPreview.errors.length > 0)}
-              onClick={() => planPreview && void handleApplyPlan(planPreview)}
-            >
-              {planPreview?.requires_approval ? 'Submit for approval' : 'Apply plan'}
-            </Button>
+          <DialogFooter className="flex-wrap items-center justify-between gap-2">
+            {planPreview &&
+            (planPreview.warnings.length > 0 || planPreview.budget.status === 'warning') ? (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="size-3.5 rounded border-border accent-primary"
+                  checked={ackPlanWarnings}
+                  onChange={(e) => setAckPlanWarnings(e.target.checked)}
+                />
+                Acknowledge warnings
+              </label>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="tertiary" onClick={() => setPlanPreview(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant={planPreview?.destructive_ops.length ? 'destructive' : 'primary'}
+                loading={busyKey === 'apply-plan'}
+                disabled={Boolean(
+                  planPreview &&
+                    (planPreview.errors.length > 0 ||
+                      planPreview.budget.status === 'error' ||
+                      ((planPreview.warnings.length > 0 || planPreview.budget.status === 'warning') &&
+                        !ackPlanWarnings)),
+                )}
+                onClick={() => planPreview && void handleApplyPlan(planPreview)}
+              >
+                {planPreview?.requires_approval ? 'Submit for approval' : 'Apply plan'}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1341,25 +1720,41 @@ export function TopologyView({
         confirmLabel={`Revert to rev ${confirmRevertRev ?? ''}`}
         tone="warning"
         onConfirm={async () => {
-          if (confirmRevertRev === null || !head) return
+          if (confirmRevertRev === null || !head || !canEdit) return
           const targetRev = confirmRevertRev
           setBusyKey(`revert:${targetRev}`)
           try {
             const detail = await desktopApi.getSpecRevision(serverId, selectedProjectId, targetRev)
-            const plan = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
+            const planOutcome = await desktopApi.planProjectSpec(serverId, selectedProjectId, {
               spec: detail.spec,
               toml: detail.source_text ?? null,
               base_revision: head.revision,
               origin: 'desktop',
             })
+            if (planOutcome.outcome === 'conflict') {
+              setConflictState({ conflict: planOutcome.conflict, ours: detail.spec })
+              return
+            }
+            const plan = planOutcome.plan
+            if (plan.errors.length > 0 || plan.warnings.length > 0 || plan.budget.status !== 'ok') {
+              setAckPlanWarnings(false)
+              setPlanPreview(plan)
+              return
+            }
             const outcome = await desktopApi.applyProjectSpec(serverId, selectedProjectId, {
               plan_id: plan.id,
               expected_head: plan.head_revision,
-              acknowledge_warnings: true,
+              acknowledge_warnings: false,
             })
-            if (outcome.outcome === 'applied') {
+            if (outcome.outcome === 'pending_approval') {
+              notifyPendingApproval()
+              await qc.invalidateQueries({
+                queryKey: ['desktop', serverId, 'spec-plans', selectedProjectId],
+              })
+            } else if (outcome.outcome === 'applied') {
               toast.success(
                 `Reverted to rev ${targetRev} (now rev ${outcome.result.revision ?? plan.target_revision})`,
+                outcome.result.message ? { description: outcome.result.message } : undefined,
               )
               await refreshAll()
             } else {
