@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rig_api::{DetectReport, ProjectSpec, SpecChange};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
 
@@ -20,6 +21,12 @@ pub struct LocalSyncState {
     pub base_revision: i64,
     #[serde(default)]
     pub base_hash: String,
+    /// Per-service source hashes written by `rig up` / CLI — preserved across Desktop writes.
+    #[serde(default)]
+    pub services: BTreeMap<String, String>,
+    /// Preserve any additional CLI/future fields stored in `.rig/state.json`.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +36,7 @@ pub struct LocalRigTomlState {
     pub exists: bool,
     pub version: Option<u32>,
     pub raw_text: Option<String>,
+    pub raw_sha256: Option<String>,
     pub spec: Option<ProjectSpec>,
     pub spec_hash: Option<String>,
     pub parse_error: Option<String>,
@@ -113,6 +121,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
             exists: false,
             version: None,
             raw_text: None,
+            raw_sha256: None,
             spec: None,
             spec_hash: None,
             parse_error: None,
@@ -121,6 +130,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
         });
     }
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let raw_sha256 = Some(sha256_hex(&raw));
     match rig_config::parse_toml(&raw) {
         Ok(parsed) => {
             let hash = rig_config::spec_hash(&parsed.spec);
@@ -134,6 +144,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
                 exists: true,
                 version: Some(parsed.spec.version),
                 raw_text: Some(raw),
+                raw_sha256,
                 spec: Some(parsed.spec),
                 spec_hash: Some(hash),
                 parse_error: None,
@@ -147,6 +158,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
             exists: true,
             version: None,
             raw_text: Some(raw),
+            raw_sha256,
             spec: None,
             spec_hash: None,
             parse_error: Some(e.to_string()),
@@ -163,12 +175,14 @@ pub fn write_local_toml(
     base_hash: Option<String>,
     project_id: Option<String>,
     server_url: Option<String>,
+    expected_raw_sha256: Option<&str>,
 ) -> Result<LocalRigTomlState, String> {
     let dir = Path::new(dir_str);
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {dir_str}"));
     }
     let path = dir.join("rig.toml");
+    check_expected_file_hash(&path, expected_raw_sha256)?;
     atomic_write(&path, content)?;
     ensure_rig_gitignored(dir);
     if let (Some(rev), Some(hash)) = (base_revision, base_hash) {
@@ -193,9 +207,11 @@ pub fn patch_local_toml(
     base_hash: Option<String>,
     project_id: Option<String>,
     server_url: Option<String>,
+    expected_raw_sha256: Option<&str>,
 ) -> Result<LocalRigTomlPatchResult, String> {
     let dir = Path::new(dir_str);
     let path = dir.join("rig.toml");
+    check_expected_file_hash(&path, expected_raw_sha256)?;
     let previous_text = if path.is_file() {
         std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?
     } else {
@@ -210,6 +226,9 @@ pub fn patch_local_toml(
     };
     let changed = next_text != previous_text;
     if changed {
+        // Re-verify disk hash immediately before atomic rename to guard against concurrent writes.
+        let before_write_hash = sha256_hex(&previous_text);
+        check_expected_file_hash(&path, Some(&before_write_hash))?;
         atomic_write(&path, &next_text)?;
         ensure_rig_gitignored(dir);
     }
@@ -234,6 +253,30 @@ pub fn patch_local_toml(
         spec_hash: hash,
         changed,
     })
+}
+
+fn sha256_hex(content: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(content.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+fn check_expected_file_hash(path: &Path, expected_sha256: Option<&str>) -> Result<(), String> {
+    let Some(expected) = expected_sha256.filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    if !path.is_file() {
+        return Ok(());
+    }
+    let current = std::fs::read_to_string(path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    if sha256_hex(&current) != expected {
+        return Err(
+            "rig.toml was modified on disk by another editor or CLI process; reload before writing"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
@@ -275,4 +318,71 @@ fn ensure_rig_gitignored(dir: &Path) {
     }
     next.push_str(".rig/\n");
     let _ = std::fs::write(&gi, next);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_cli_services_and_rejects_stale_disk_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let toml_path = dir.path().join("rig.toml");
+        let initial = "version = 2\n[project]\nname = \"demo\"\n[services.web]\nimage = \"nginx:alpine\"\nport = 80\n";
+        std::fs::write(&toml_path, initial).unwrap();
+
+        let rig_dir = dir.path().join(".rig");
+        std::fs::create_dir_all(&rig_dir).unwrap();
+        std::fs::write(
+            rig_dir.join("state.json"),
+            r#"{"server":"https://rig.test","project_id":"p1","base_revision":1,"base_hash":"h1","services":{"web":"sha256:abc"},"custom_flag":true}"#,
+        )
+        .unwrap();
+
+        let state = read_local_toml(dir.path().to_str().unwrap()).unwrap();
+        let orig_sha = state.raw_sha256.clone().unwrap();
+
+        // Simulate external concurrent edit before patch_local_toml.
+        std::fs::write(&toml_path, initial.replace("port = 80", "port = 8080")).unwrap();
+        let err = patch_local_toml(
+            dir.path().to_str().unwrap(),
+            &[SpecChange {
+                path: "services.web.port".into(),
+                op: "change".into(),
+                old: Some(serde_json::json!(80)),
+                new: Some(serde_json::json!(9090)),
+            }],
+            Some(2),
+            None,
+            Some("p1".into()),
+            Some("https://rig.test".into()),
+            Some(&orig_sha),
+        )
+        .unwrap_err();
+        assert!(err.contains("modified on disk"), "unexpected error: {err}");
+
+        // With fresh hash, patch succeeds and preserves CLI `services` + `custom_flag`.
+        let fresh_state = read_local_toml(dir.path().to_str().unwrap()).unwrap();
+        let res = patch_local_toml(
+            dir.path().to_str().unwrap(),
+            &[SpecChange {
+                path: "services.web.port".into(),
+                op: "change".into(),
+                old: Some(serde_json::json!(8080)),
+                new: Some(serde_json::json!(9090)),
+            }],
+            Some(2),
+            None,
+            Some("p1".into()),
+            Some("https://rig.test".into()),
+            fresh_state.raw_sha256.as_deref(),
+        )
+        .unwrap();
+        assert!(res.changed);
+        let saved_raw = std::fs::read_to_string(rig_dir.join("state.json")).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&saved_raw).unwrap();
+        assert_eq!(saved["services"]["web"], "sha256:abc");
+        assert_eq!(saved["custom_flag"], true);
+        assert_eq!(saved["base_revision"], 2);
+    }
 }

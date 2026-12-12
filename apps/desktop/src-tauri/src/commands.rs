@@ -10,12 +10,14 @@ use std::time::Instant;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use rig_api::{
-    AddDomainRequest, AddMemberRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook,
+    AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
+    AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook,
     AuditEntry, Backup, BudgetReport, ChangePasswordRequest, ComposeFileView,
     ComposeServiceStatus, CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
     CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, Database,
-    DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport, DeviceLoginRequest, Domain,
+    DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport, DeviceLoginRequest,
+    DiscoveredContainer, Domain,
     DriftReport, EnvVar, ExchangePairingRequest, GithubBranch, GithubRepo, GithubStatus, LogLine,
     McpPolicySetting, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
     Organization, PairingCode, PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta,
@@ -2737,8 +2739,16 @@ pub async fn snooze_backup_reminder(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum SpecPlanOutcome {
+    Planned { plan: SpecPlan },
+    Conflict { conflict: SpecConflict },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum SpecApplyOutcome {
     Applied { result: SpecApplyResult },
+    PendingApproval { result: SpecApplyResult },
     Conflict { conflict: SpecConflict },
 }
 
@@ -2764,6 +2774,7 @@ pub async fn write_local_rig_toml(
     base_hash: Option<String>,
     project_id: Option<String>,
     server_url: Option<String>,
+    expected_raw_sha256: Option<String>,
 ) -> Result<LocalRigTomlState, String> {
     tokio::task::spawn_blocking(move || {
         write_local_toml(
@@ -2773,6 +2784,7 @@ pub async fn write_local_rig_toml(
             base_hash,
             project_id,
             server_url,
+            expected_raw_sha256.as_deref(),
         )
     })
     .await
@@ -2787,6 +2799,7 @@ pub async fn patch_local_rig_toml(
     base_hash: Option<String>,
     project_id: Option<String>,
     server_url: Option<String>,
+    expected_raw_sha256: Option<String>,
 ) -> Result<LocalRigTomlPatchResult, String> {
     tokio::task::spawn_blocking(move || {
         patch_local_toml(
@@ -2796,6 +2809,7 @@ pub async fn patch_local_rig_toml(
             base_hash,
             project_id,
             server_url,
+            expected_raw_sha256.as_deref(),
         )
     })
     .await
@@ -2834,10 +2848,11 @@ pub async fn list_spec_revisions(
     state: State<'_, DesktopState>,
     server_id: String,
     project_id: String,
+    hash: Option<String>,
 ) -> Result<Vec<SpecRevisionSummary>, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
-        .list_spec_revisions(&project_id, None, None)
+        .list_spec_revisions(&project_id, None, hash.as_deref())
         .await
         .map_err(|e| e.to_string())
 }
@@ -2862,12 +2877,15 @@ pub async fn plan_project_spec(
     server_id: String,
     project_id: String,
     req: SpecPlanRequest,
-) -> Result<SpecPlan, String> {
+) -> Result<SpecPlanOutcome, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    client
-        .plan_project_spec(&project_id, &req)
-        .await
-        .map_err(|e| e.to_string())
+    match client.plan_project_spec(&project_id, &req).await {
+        Ok(plan) => Ok(SpecPlanOutcome::Planned { plan }),
+        Err(ClientError::SpecConflict(conflict)) => Ok(SpecPlanOutcome::Conflict {
+            conflict: *conflict,
+        }),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[tauri::command]
@@ -2893,6 +2911,9 @@ pub async fn apply_project_spec(
 ) -> Result<SpecApplyOutcome, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     match client.apply_project_spec(&project_id, &req).await {
+        Ok(result) if result.status == "pending_approval" => {
+            Ok(SpecApplyOutcome::PendingApproval { result })
+        }
         Ok(result) => Ok(SpecApplyOutcome::Applied { result }),
         Err(ClientError::SpecConflict(conflict)) => Ok(SpecApplyOutcome::Conflict {
             conflict: *conflict,
@@ -2929,6 +2950,30 @@ pub async fn approve_spec_plan(
 }
 
 #[tauri::command]
+pub async fn approve_and_apply_spec_plan(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    project_id: String,
+    plan_id: String,
+    acknowledge_warnings: Option<bool>,
+) -> Result<SpecApplyOutcome, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    match client
+        .approve_and_apply_spec_plan(&project_id, &plan_id, acknowledge_warnings.unwrap_or(false))
+        .await
+    {
+        Ok(result) if result.status == "pending_approval" => {
+            Ok(SpecApplyOutcome::PendingApproval { result })
+        }
+        Ok(result) => Ok(SpecApplyOutcome::Applied { result }),
+        Err(ClientError::SpecConflict(conflict)) => Ok(SpecApplyOutcome::Conflict {
+            conflict: *conflict,
+        }),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
 pub async fn reject_spec_plan(
     state: State<'_, DesktopState>,
     server_id: String,
@@ -2948,12 +2993,30 @@ pub async fn get_project_drift(
     state: State<'_, DesktopState>,
     server_id: String,
     project_id: String,
+    base_revision: Option<i64>,
+    local_dir: Option<String>,
 ) -> Result<DriftReport, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    client
-        .get_project_drift(&project_id, None)
+    let mut report = client
+        .get_project_drift(&project_id, base_revision)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let Some(dir) = local_dir.filter(|s| !s.trim().is_empty()) {
+        let local_state = tokio::task::spawn_blocking(move || read_local_toml(&dir))
+            .await
+            .map_err(|e| e.to_string())??;
+        if let Some(local_spec) = local_state.spec {
+            let head = client
+                .get_project_spec(&project_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            report.local_drift = rig_config::diff(&head.spec, &local_spec);
+            report.in_sync = report.local_drift.is_empty()
+                && report.remote_drift.is_empty()
+                && report.runtime_drift.is_empty();
+        }
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -3030,6 +3093,13 @@ pub async fn list_project_secrets(
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PutProjectSecretResponse {
+    #[serde(flatten)]
+    pub meta: ProjectSecretMeta,
+    pub sealed: bool,
+}
+
 #[tauri::command]
 pub async fn put_project_secret(
     state: State<'_, DesktopState>,
@@ -3037,12 +3107,13 @@ pub async fn put_project_secret(
     project_id: String,
     name: String,
     value: String,
-) -> Result<ProjectSecretMeta, String> {
+) -> Result<PutProjectSecretResponse, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    client
-        .put_project_secret(&project_id, &name, &value)
+    let (meta, sealed) = client
+        .put_project_secret_with_seal_info(&project_id, &name, &value)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(PutProjectSecretResponse { meta, sealed })
 }
 
 #[tauri::command]
@@ -3122,4 +3193,38 @@ pub async fn wake_app(
 ) -> Result<serde_json::Value, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client.wake_app(&app_id).await.map_err(|e| e.to_string())
+}
+
+// -------------------------------------------- adopt existing containers (`rig adopt`)
+
+#[tauri::command]
+pub async fn list_adoptable_containers(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<DiscoveredContainer>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_adoptable_containers()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_adopt(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    req: AdoptPreviewRequest,
+) -> Result<AdoptPreview, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.preview_adopt(&req).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn execute_adopt(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    req: AdoptExecuteRequest,
+) -> Result<AdoptExecuteResult, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.execute_adopt(&req).await.map_err(|e| e.to_string())
 }

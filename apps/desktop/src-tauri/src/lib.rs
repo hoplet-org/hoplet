@@ -319,6 +319,7 @@ pub fn run() {
             commands::apply_project_spec,
             commands::list_spec_plans,
             commands::approve_spec_plan,
+            commands::approve_and_apply_spec_plan,
             commands::reject_spec_plan,
             commands::get_project_drift,
             commands::get_system_budget,
@@ -334,6 +335,9 @@ pub fn run() {
             commands::create_app_preview,
             commands::delete_app_preview,
             commands::wake_app,
+            commands::list_adoptable_containers,
+            commands::preview_adopt,
+            commands::execute_adopt,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rig Desktop");

@@ -1,10 +1,11 @@
 //! Local `.env` parser and diff engine for drag-and-drop import (§9.2).
 //!
-//! Runs completely locally in Rust. Existing secret values are NEVER returned
-//! by the Rig server, so diffs mark overwriting an existing secret explicitly
-//! while keeping secret values masked in previews.
+//! Runs completely locally in Rust using the shared quote-aware multiline `.env`
+//! parser in `rig-config`. Existing secret values are NEVER returned by the Rig
+//! server, so diffs mark overwriting an existing secret explicitly while keeping
+//! secret values masked in previews.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 
 use rig_api::{BulkSetEnvRequest, EnvVar, SetEnvVarRequest};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ pub enum EnvDiffKind {
     Changed,
     SecretOverwrite,
     Unchanged,
+    ServerOnly,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,11 +46,15 @@ pub struct EnvDiffPreview {
     pub changed: usize,
     pub secret_overwrites: usize,
     pub unchanged: usize,
+    pub server_only: usize,
     pub skipped_lines: usize,
 }
 
-/// Heuristic matching `rig-server`'s secret classifier for newly added keys.
-pub fn looks_like_secret(key: &str) -> bool {
+/// Heuristic matching `rig-config`'s secret classifier for newly added or updated keys.
+pub fn looks_like_secret(key: &str, value: &str) -> bool {
+    if rig_config::classify_secret_env(key, value).is_some() {
+        return true;
+    }
     let upper = key.to_ascii_uppercase();
     [
         "SECRET",
@@ -70,48 +76,14 @@ pub fn looks_like_secret(key: &str) -> bool {
     .any(|kw| upper.contains(kw))
 }
 
-fn is_valid_env_key(key: &str) -> bool {
-    let mut chars = key.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// Parses `.env` content (supports comments, `export KEY=VAL`, single/double
-/// quotes, `\n`/`\r`/`\t` escapes inside double quotes, and inline `#` comments
-/// on unquoted values). Duplicate keys keep the last occurrence.
+/// Parses `.env` content using the shared quote-aware multiline parser in `rig-config`.
+/// Duplicate keys keep the last occurrence.
 pub fn parse_dotenv(content: &str) -> (Vec<ParsedEnvEntry>, usize) {
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let mut skipped = 0usize;
-
-    for raw_line in content.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let body = trimmed
-            .strip_prefix("export ")
-            .map(str::trim_start)
-            .unwrap_or(trimmed);
-        let Some((raw_key, raw_val)) = body.split_once('=') else {
-            skipped += 1;
-            continue;
-        };
-        let key = raw_key.trim();
-        if !is_valid_env_key(key) {
-            skipped += 1;
-            continue;
-        }
-        let val = parse_value(raw_val.trim());
-        map.insert(key.to_owned(), val);
-    }
-
-    let entries = map
+    let (raw_entries, skipped) = rig_config::parse_dotenv_lenient(content);
+    let entries = raw_entries
         .into_iter()
         .map(|(key, value)| {
-            let is_secret = looks_like_secret(&key);
+            let is_secret = looks_like_secret(&key, &value);
             ParsedEnvEntry {
                 key,
                 value,
@@ -120,41 +92,6 @@ pub fn parse_dotenv(content: &str) -> (Vec<ParsedEnvEntry>, usize) {
         })
         .collect();
     (entries, skipped)
-}
-
-fn parse_value(raw: &str) -> String {
-    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-        let inner = &raw[1..raw.len() - 1];
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                match chars.next() {
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => out.push('\\'),
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        return out;
-    }
-    if raw.len() >= 2 && raw.starts_with('\'') && raw.ends_with('\'') {
-        return raw[1..raw.len() - 1].to_owned();
-    }
-    // Strip trailing inline comment preceded by whitespace for unquoted values.
-    if let Some(pos) = raw.find(" #") {
-        return raw[..pos].trim_end().to_owned();
-    }
-    raw.to_owned()
 }
 
 pub fn mask_preview(value: &str) -> String {
@@ -168,12 +105,14 @@ pub fn mask_preview(value: &str) -> String {
 pub fn diff_env(content: &str, current: &[EnvVar]) -> EnvDiffPreview {
     let (entries, skipped_lines) = parse_dotenv(content);
     let existing: HashMap<&str, &EnvVar> = current.iter().map(|e| (e.key.as_str(), e)).collect();
+    let incoming_keys: HashSet<String> = entries.iter().map(|e| e.key.clone()).collect();
 
-    let mut items = Vec::with_capacity(entries.len());
+    let mut items = Vec::with_capacity(entries.len() + current.len());
     let mut added = 0;
     let mut changed = 0;
     let mut secret_overwrites = 0;
     let mut unchanged = 0;
+    let mut server_only = 0;
 
     for entry in entries {
         match existing.get(entry.key.as_str()) {
@@ -223,18 +162,49 @@ pub fn diff_env(content: &str, current: &[EnvVar]) -> EnvDiffPreview {
                     });
                 } else {
                     changed += 1;
+                    let preview = if entry.is_secret {
+                        mask_preview(&entry.value)
+                    } else {
+                        entry.value.clone()
+                    };
                     items.push(EnvDiffItem {
                         key: entry.key,
                         kind: EnvDiffKind::Changed,
                         current_value: cur.value.clone(),
                         current_is_secret: false,
-                        incoming_preview: entry.value.clone(),
-                        incoming_is_secret: false,
+                        incoming_preview: preview,
+                        incoming_is_secret: entry.is_secret,
                         incoming_value: entry.value,
                     });
                 }
             }
         }
+    }
+
+    let mut remote_only_vars: Vec<&EnvVar> = current
+        .iter()
+        .filter(|cur| !incoming_keys.contains(&cur.key))
+        .collect();
+    remote_only_vars.sort_by(|a, b| a.key.cmp(&b.key));
+    for cur in remote_only_vars {
+        server_only += 1;
+        items.push(EnvDiffItem {
+            key: cur.key.clone(),
+            kind: EnvDiffKind::ServerOnly,
+            current_value: if cur.is_secret {
+                None
+            } else {
+                cur.value.clone()
+            },
+            current_is_secret: cur.is_secret,
+            incoming_preview: if cur.is_secret {
+                "•••••••• (server only)".into()
+            } else {
+                cur.value.clone().unwrap_or_default()
+            },
+            incoming_is_secret: cur.is_secret,
+            incoming_value: String::new(),
+        });
     }
 
     EnvDiffPreview {
@@ -243,17 +213,18 @@ pub fn diff_env(content: &str, current: &[EnvVar]) -> EnvDiffPreview {
         changed,
         secret_overwrites,
         unchanged,
+        server_only,
         skipped_lines,
     }
 }
 
-/// Converts selected diff items into a single `BulkSetEnvRequest` (skipping unchanged).
+/// Converts selected diff items into a single `BulkSetEnvRequest` (skipping unchanged and server-only).
 pub fn to_bulk_request(items: &[EnvDiffItem]) -> BulkSetEnvRequest {
     BulkSetEnvRequest {
         replace: false,
         vars: items
             .iter()
-            .filter(|i| i.kind != EnvDiffKind::Unchanged)
+            .filter(|i| !matches!(i.kind, EnvDiffKind::Unchanged | EnvDiffKind::ServerOnly))
             .map(|i| SetEnvVarRequest {
                 key: i.key.clone(),
                 value: i.incoming_value.clone(),
@@ -272,8 +243,12 @@ mod tests {
         let dotenv = r#"
 # comment
 export PORT=8080 # inline comment
-APP_NAME="My Cool App"
+APP_NAME="My Cool App" # trailing comment after quotes
 API_SECRET='top-secret-123'
+PLAIN_TO_SECRET="sk_live_synthetic_999999"
+PEM_KEY="-----BEGIN KEY-----
+LINE1
+-----END KEY-----" # pem comment
 NEW_FLAG=true
 INVALID LINE
 "#;
@@ -296,21 +271,51 @@ INVALID LINE
                 is_secret: true,
                 updated_at: "2026-11-24T00:00:00Z".into(),
             },
+            EnvVar {
+                key: "PLAIN_TO_SECRET".into(),
+                value: Some("placeholder".into()),
+                is_secret: false,
+                updated_at: "2026-11-24T00:00:00Z".into(),
+            },
+            EnvVar {
+                key: "REMOTE_ONLY".into(),
+                value: Some("server-val".into()),
+                is_secret: false,
+                updated_at: "2026-11-24T00:00:00Z".into(),
+            },
         ];
 
         let diff = diff_env(dotenv, &current);
         assert_eq!(diff.unchanged, 1);
-        assert_eq!(diff.changed, 1);
+        assert_eq!(diff.changed, 2);
         assert_eq!(diff.secret_overwrites, 1);
-        assert_eq!(diff.added, 1);
+        assert_eq!(diff.added, 2);
+        assert_eq!(diff.server_only, 1);
         assert_eq!(diff.skipped_lines, 1);
+
+        let app_name = diff.items.iter().find(|i| i.key == "APP_NAME").unwrap();
+        assert_eq!(app_name.incoming_value, "My Cool App");
+
+        let pem = diff.items.iter().find(|i| i.key == "PEM_KEY").unwrap();
+        assert_eq!(pem.incoming_value, "-----BEGIN KEY-----\nLINE1\n-----END KEY-----");
+        assert!(pem.incoming_is_secret);
+
+        let promoted = diff.items.iter().find(|i| i.key == "PLAIN_TO_SECRET").unwrap();
+        assert_eq!(promoted.kind, EnvDiffKind::Changed);
+        assert!(promoted.incoming_is_secret);
+        assert_eq!(promoted.incoming_preview, "••••••••");
 
         let sec = diff.items.iter().find(|i| i.key == "API_SECRET").unwrap();
         assert_eq!(sec.kind, EnvDiffKind::SecretOverwrite);
         assert_eq!(sec.incoming_preview, "••••••••");
         assert!(sec.incoming_is_secret);
 
+        let remote = diff.items.iter().find(|i| i.key == "REMOTE_ONLY").unwrap();
+        assert_eq!(remote.kind, EnvDiffKind::ServerOnly);
+
         let bulk = to_bulk_request(&diff.items);
-        assert_eq!(bulk.vars.len(), 3);
+        // Added (2) + Changed (2) + SecretOverwrite (1) = 5; excludes Unchanged and ServerOnly
+        assert_eq!(bulk.vars.len(), 5);
+        assert!(bulk.vars.iter().all(|v| v.key != "REMOTE_ONLY"));
     }
 }

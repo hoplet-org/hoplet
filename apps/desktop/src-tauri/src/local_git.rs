@@ -1898,20 +1898,86 @@ where
     })
 }
 
-/// Extracts `(owner, repo)` from a GitHub HTTPS or SSH URL (`github.com`).
-pub(crate) fn parse_github_owner_repo(raw: &str) -> Option<(String, String)> {
+fn strip_port(authority: &str) -> &str {
+    if let Some(rest) = authority.strip_prefix('[') {
+        if let Some(end) = rest.find(']') {
+            return &authority[..=end + 1];
+        }
+        return authority;
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => authority,
+    }
+}
+
+fn extract_web_authority_and_host(github_web: &str) -> Option<(String, String)> {
+    let trimmed = github_web.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let after_scheme = if lower.starts_with("https://") {
+        &trimmed[8..]
+    } else if lower.starts_with("http://") {
+        &trimmed[7..]
+    } else {
+        trimmed
+    };
+    let authority = after_scheme.split('/').next()?.trim().to_ascii_lowercase();
+    if authority.is_empty() {
+        return None;
+    }
+    let hostname = strip_port(&authority).to_string();
+    if hostname.is_empty() {
+        return None;
+    }
+    Some((authority, hostname))
+}
+
+/// Extracts `(owner, repo)` from a GitHub HTTPS or SSH URL matching `github_web`
+/// (e.g. `https://github.com` or a GitHub Enterprise Server URL such as
+/// `https://github.enterprise.internal`).
+pub(crate) fn parse_github_owner_repo_for_web(
+    raw: &str,
+    github_web: &str,
+) -> Option<(String, String)> {
+    let (web_authority, web_host) = extract_web_authority_and_host(github_web)?;
     let trimmed = raw.trim().trim_end_matches('/');
-    let rest = if let Some(r) = trimmed.strip_prefix("https://github.com/") {
-        r
-    } else if let Some(r) = trimmed.strip_prefix("http://github.com/") {
-        r
-    } else if let Some(r) = trimmed.strip_prefix("git@github.com:") {
-        r
-    } else if let Some(r) = trimmed.strip_prefix("ssh://git@github.com/") {
-        r
+    let lower = trimmed.to_ascii_lowercase();
+
+    let rest = if lower.starts_with("https://") || lower.starts_with("http://") {
+        let scheme_len = if lower.starts_with("https://") { 8 } else { 7 };
+        let after_scheme = &trimmed[scheme_len..];
+        let (url_authority, path) = after_scheme.split_once('/')?;
+        let url_authority = url_authority
+            .rsplit_once('@')
+            .map(|(_, host)| host)
+            .unwrap_or(url_authority)
+            .to_ascii_lowercase();
+        if url_authority != web_authority {
+            return None;
+        }
+        path
+    } else if lower.starts_with("git@") {
+        let after_user = &trimmed[4..];
+        let (ssh_host, path) = after_user.split_once(':')?;
+        if ssh_host.to_ascii_lowercase() != web_host {
+            return None;
+        }
+        path
+    } else if lower.starts_with("ssh://git@") {
+        let after_user = &trimmed[10..];
+        let (ssh_authority, path) = after_user.split_once('/')?;
+        let ssh_host = strip_port(&ssh_authority.to_ascii_lowercase()).to_string();
+        if ssh_host != web_host {
+            return None;
+        }
+        path
     } else {
         return None;
     };
+
     let rest = rest
         .strip_suffix(".git")
         .or_else(|| rest.strip_suffix(".GIT"))
@@ -1924,6 +1990,12 @@ pub(crate) fn parse_github_owner_repo(raw: &str) -> Option<(String, String)> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     };
     (ok(owner) && ok(repo)).then(|| (owner.to_string(), repo.to_string()))
+}
+
+/// Extracts `(owner, repo)` from a GitHub HTTPS or SSH URL (`github.com`).
+#[allow(dead_code)]
+pub(crate) fn parse_github_owner_repo(raw: &str) -> Option<(String, String)> {
+    parse_github_owner_repo_for_web(raw, "https://github.com")
 }
 
 /// Builds a connected Git repository locally on this workstation and deploys the
@@ -1960,22 +2032,31 @@ where
     let tmp_clone = tempfile::tempdir().context("creating temporary directory for git clone")?;
     let clone_dest = tmp_clone.path().join("repo");
 
-    // For connected GitHub repos, ask Rig Server for a short-lived read-only clone token
-    // (silently falls back to unauthenticated / local git credentials for public or non-GitHub repos).
+    // For connected GitHub repos (including GitHub Enterprise / custom `--github-web`),
+    // ask Rig Server for a short-lived read-only clone token (silently falls back to
+    // unauthenticated / local git credentials for public or non-GitHub repos).
     let mut clone_url = raw_url.to_string();
     let mut auth_header: Option<(String, String)> = None;
-    if let Some((owner, repo)) = parse_github_owner_repo(raw_url)
+    let github_web = client
+        .github_status()
+        .await
+        .ok()
+        .and_then(|s| s.github_web)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "https://github.com".to_string());
+    if let Some((owner, repo)) = parse_github_owner_repo_for_web(raw_url, &github_web)
         && let Ok(tok) = client.github_clone_token(&owner, &repo).await
     {
         clone_url = tok.clone_url;
         let basic = BASE64.encode(format!("x-access-token:{}", tok.token));
+        let fallback_prefix = format!("{}/", github_web.trim().trim_end_matches('/'));
         let host_prefix = clone_url
             .find("://")
             .and_then(|idx| {
                 let after = &clone_url[idx + 3..];
                 after.find('/').map(|slash| &clone_url[..idx + 3 + slash + 1])
             })
-            .unwrap_or("https://github.com/");
+            .unwrap_or(fallback_prefix.as_str());
         auth_header = Some((
             format!("http.{host_prefix}.extraheader"),
             format!("AUTHORIZATION: basic {basic}"),
@@ -2182,7 +2263,64 @@ mod tests {
             Some(("acme".into(), "portfolio".into()))
         );
         assert_eq!(
+            parse_github_owner_repo("ssh://git@github.com/acme/portfolio.git"),
+            Some(("acme".into(), "portfolio".into()))
+        );
+        assert_eq!(
             parse_github_owner_repo("https://gitlab.com/acme/portfolio.git"),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_custom_github_web_enterprise_hosts() {
+        let ghe = "https://github.enterprise.internal/";
+        assert_eq!(
+            parse_github_owner_repo_for_web("https://github.enterprise.internal/acme/api.git", ghe),
+            Some(("acme".into(), "api".into()))
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web("http://github.enterprise.internal/acme/api/", ghe),
+            Some(("acme".into(), "api".into()))
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web("git@github.enterprise.internal:acme/api.git", ghe),
+            Some(("acme".into(), "api".into()))
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web(
+                "ssh://git@github.enterprise.internal/acme/api.git",
+                ghe
+            ),
+            Some(("acme".into(), "api".into()))
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web(
+                "ssh://git@github.enterprise.internal:2222/acme/api.git",
+                ghe
+            ),
+            Some(("acme".into(), "api".into()))
+        );
+        // Custom port & trailing slash on --github-web
+        let ghe_port = "https://ghe.corp.local:8443/";
+        assert_eq!(
+            parse_github_owner_repo_for_web("https://ghe.corp.local:8443/team/web.git", ghe_port),
+            Some(("team".into(), "web".into()))
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web("git@ghe.corp.local:team/web.git", ghe_port),
+            Some(("team".into(), "web".into()))
+        );
+        // Mismatched hosts are rejected
+        assert_eq!(
+            parse_github_owner_repo_for_web("https://github.com/acme/api.git", ghe),
+            None
+        );
+        assert_eq!(
+            parse_github_owner_repo_for_web(
+                "https://evil.github.enterprise.internal/acme/api.git",
+                ghe
+            ),
             None
         );
     }
