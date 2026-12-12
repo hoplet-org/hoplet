@@ -1,62 +1,51 @@
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronRight, MemoryStick, Monitor, Terminal, Workflow } from 'lucide-react';
 import { site } from '@/lib/site';
-import { CopyCommand } from '@/components/site/copy-command';
-import { CornerFrame } from '@/components/site/corner-frame';
-import { DashboardMock } from './dashboard-mock';
+import { ProductGallery } from './product-gallery';
+import { ServerStack } from './server-stack';
+
+const highlights = [
+  { icon: Monitor, label: 'Rig Desktop', detail: 'All servers in one app', href: '#desktop' },
+  { icon: Terminal, label: 'CLI', detail: 'Deploy a local folder', href: '/docs/cli/' },
+  { icon: Workflow, label: 'MCP server', detail: 'Agents can check logs', href: '/docs/mcp/' },
+  { icon: MemoryStick, label: '16.9 MiB RAM', detail: 'rig-server at idle', href: '#memory' },
+];
 
 export function Hero() {
   return (
-    <section aria-labelledby="hero-title" className="relative overflow-hidden">
-      {/* one soft porcelain light on the basalt desk */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[720px] bg-[radial-gradient(60%_55%_at_70%_20%,rgb(237_241_246/0.07),transparent_70%)]"
-      />
-      <div className="relative mx-auto w-full max-w-[1200px] px-5 pt-20 pb-24 sm:px-8 sm:pt-28 lg:pt-32">
-        <div className="flex max-w-[760px] flex-col items-start gap-7">
-          <p className="hero-in flex items-center gap-2.5 font-mono text-[12px] tracking-wide text-mist-400 [animation-delay:0ms]">
-            <span className="rounded border border-basalt-600 px-1.5 py-0.5 tabular-nums">v{site.version}</span>
-            Self-hosted deploys for your own Linux servers
-          </p>
-          <h1
-            id="hero-title"
-            className="hero-in font-display text-[clamp(2.9rem,7.4vw,5.75rem)] leading-[0.96] font-semibold tracking-[-0.03em] text-balance text-porcelain [animation-delay:60ms]"
-          >
-            Handle your services from&nbsp;here.
-          </h1>
-          <p className="hero-in max-w-[56ch] text-[18px] leading-[1.6] text-pretty text-mist-300 [animation-delay:120ms]">
-            Rig deploys your apps and databases, puts them behind HTTPS, and keeps every server you own in one
-            dashboard, on the web or on your desktop. It runs as a single binary, so the server&rsquo;s memory stays
-            with your apps.
-          </p>
-          <div className="hero-in flex w-full max-w-[640px] flex-col gap-3 [animation-delay:180ms]">
-            <CopyCommand command={site.installCommand} />
-            <p className="text-[13px] text-mist-400">
-              Run it once on the server. That&rsquo;s the last time you need the terminal.
-            </p>
-          </div>
-          <div className="hero-in flex flex-wrap items-center gap-x-6 gap-y-3 text-[15px] [animation-delay:220ms]">
-            <Link
-              href="/docs/quickstart/"
-              className="group inline-flex items-center gap-1.5 font-medium text-porcelain underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft"
-            >
-              Quickstart
-              <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+    <>
+      <section aria-labelledby="hero-title" className="launch">
+        <div className="launch-inner">
+          <div className="launch-copy">
+            <Link href="/changelog/" className="release hero-in">
+              <span /> Rig v{site.version} <ChevronRight size={14} />
             </Link>
-            <a
-              href={site.repository}
-              className="text-mist-400 underline-offset-4 hover:text-porcelain hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft"
-            >
-              Source on GitHub
-            </a>
+            <h1 id="hero-title" className="hero-in font-display">
+              Deploy to<br /> your own<br /> Linux box.
+            </h1>
+            <p className="hero-in">
+              Run apps and databases on a VPS or a machine at home. Push to Git or run <code>rig up</code> to deploy straight from your laptop.
+            </p>
+            <div className="launch-actions hero-in">
+              <Link href="/docs/installation/">Install Rig <ArrowRight size={18} /></Link>
+              <Link href="/docs/"><BookOpen size={17} /> Read the docs</Link>
+            </div>
           </div>
+          <ServerStack />
         </div>
-
-        <CornerFrame className="hero-in mt-20 [animation-delay:300ms]" size={18} offset={10} bracketClassName="border-mist-400/50">
-          <DashboardMock />
-        </CornerFrame>
+      </section>
+      <nav className="highlights" aria-label="Rig highlights">
+        {highlights.map(({ icon: Icon, label, detail, href }) => (
+          <Link key={href} href={href}>
+            <Icon size={19} aria-hidden />
+            <span>{label}</span>
+            <small>{detail}</small>
+          </Link>
+        ))}
+      </nav>
+      <div className="console-preview mx-auto max-w-[1200px] px-5 sm:px-8">
+        <ProductGallery />
       </div>
-    </section>
+    </>
   );
 }

@@ -1,9 +1,10 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { site } from '@/lib/site';
 
 export const dynamic = 'force-static';
-export const alt = 'Rig: handle your services from here';
+export const alt = site.title;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -35,10 +36,10 @@ export default function OpengraphImage() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div style={{ fontSize: 96, fontWeight: 600, lineHeight: 0.98, letterSpacing: '-0.03em', maxWidth: 980 }}>
-            Handle your services from here.
+            {site.tagline}
           </div>
           <div style={{ fontSize: 30, color: '#b4bccb', fontWeight: 600 }}>
-            Self-hosted deploys for your own Linux servers.
+            Connect a Git repository or run rig up from your laptop.
           </div>
         </div>
         <div style={{ display: 'flex', height: 6, width: 120, background: '#c45d86' }} />

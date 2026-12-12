@@ -41,16 +41,16 @@ export default function ChangelogPage() {
   const releases = loadChangelog();
   return (
     <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-8 sm:py-28">
-      <header className="flex max-w-[720px] flex-col gap-5">
+      <header className="hero-in flex max-w-[720px] flex-col gap-5">
         <h1 className="font-display text-[clamp(2.5rem,6vw,4rem)] leading-[1] font-semibold tracking-[-0.025em] text-porcelain">
           Changelog
         </h1>
         <p className="text-[17px] leading-relaxed text-mist-300">
-          Every release, what it added and what it can&rsquo;t do yet. The same notes live in{' '}
+          Release notes come from{' '}
           <a href={`${site.repository}/blob/main/CHANGELOG.md`} className="text-porcelain underline underline-offset-4 hover:text-mulberry-soft">
             CHANGELOG.md
           </a>
-          .
+          {' '}in the repository.
         </p>
       </header>
 

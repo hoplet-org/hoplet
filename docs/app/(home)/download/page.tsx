@@ -48,21 +48,23 @@ const linkCls =
 export default function DownloadPage() {
   return (
     <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-8 sm:py-28">
-      <header className="flex max-w-[720px] flex-col gap-5">
+      <header className="hero-in flex max-w-[720px] flex-col gap-5">
         <h1 className="font-display text-[clamp(2.5rem,6vw,4rem)] leading-[1] font-semibold tracking-[-0.025em] text-porcelain">
           Get Rig
         </h1>
         <p className="text-[17px] leading-relaxed text-mist-300">
-          Rig lives on your server. Install it there first, then manage it from the browser, the CLI, or the desktop
-          app.
+          Start by installing <code className="font-mono text-[0.9em] text-porcelain">rig-server</code> on the Linux
+          machine that will host your containers. Once it is up, you can run everything from its embedded dashboard,
+          the <code className="font-mono text-[0.9em] text-porcelain">rig</code> CLI, or Rig Desktop.
         </p>
       </header>
 
       <div className="mt-16">
         <Block id="server" title="Server" status={`v${site.version}`}>
           <p className="text-[16px] leading-relaxed text-mist-300">
-            The installer downloads the release, checks its SHA-256 checksum, and starts a short setup wizard. When it
-            finishes, it prints a one-time link to create the owner account in your browser.
+            Run the installer over SSH. It downloads the release tarball, verifies its SHA-256 checksum, sets up
+            rootless Podman or Docker with Caddy, and prints a 30-minute one-time setup token so you can claim the
+            server in your browser.
           </p>
           <CopyCommand command={site.installCommand} />
           <dl className="grid gap-px overflow-hidden rounded-lg border border-basalt-700 bg-basalt-700 text-[14px]">
@@ -81,13 +83,16 @@ export default function DownloadPage() {
 
         <Block id="cli" title="CLI" status="optional">
           <p className="text-[16px] leading-relaxed text-mist-300">
-            The <code className="font-mono text-[0.9em] text-porcelain">rig</code> binary ships in the same release
-            bundle as the server. To build it on your own machine, use Cargo from a checkout of the repository.
+            The installer already puts <code className="font-mono text-[0.9em] text-porcelain">rig</code> on your server
+            at <code className="font-mono text-[0.9em] text-porcelain">/usr/local/bin/rig</code>. To deploy from your
+            laptop or run <code className="font-mono text-[0.9em] text-porcelain">rig up</code> on local folders,
+            install it from a checkout with Cargo.
           </p>
           <CopyCommand command="cargo install --path crates/rig-cli" label="Copy CLI install command" />
           <p className="text-[14px] leading-relaxed text-mist-400">
-            Then sign in with <code className="font-mono text-porcelain">rig login https://your-server</code>. The same
-            binary runs the MCP server for coding agents with{' '}
+            Point it at your server with{' '}
+            <code className="font-mono text-porcelain">rig login https://your-server</code>. The same binary also starts
+            the stdio MCP server for coding agents when you run{' '}
             <code className="font-mono text-porcelain">rig mcp</code>.
           </p>
           <Link href="/docs/cli/" className={linkCls}>
@@ -98,8 +103,8 @@ export default function DownloadPage() {
 
         <Block id="desktop" title="Desktop" status="build from source">
           <p className="text-[16px] leading-relaxed text-mist-300">
-            Rig Desktop manages every server you pair with it from one window, on Linux, macOS and Windows. Signed
-            installers aren&rsquo;t published yet. Until they are, build it from the repository.
+            Rig Desktop runs on Linux, macOS and Windows. Signed installers aren’t available yet. To build it locally,
+            run this command from the root of the Rig repository.
           </p>
           <CopyCommand command="pnpm --dir apps/desktop tauri:build" label="Copy desktop build command" />
           <a href={site.repository} className={linkCls}>

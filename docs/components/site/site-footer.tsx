@@ -39,7 +39,7 @@ export function SiteFooter() {
             <RigWordmark className="text-[17px]" />
           </Link>
           <p className="max-w-[30ch] text-[14px] leading-relaxed text-mist-400">
-            Self-hosted deploys for your own Linux servers.
+            Deploy apps and run databases on your own Linux server.
           </p>
         </div>
         {columns.map((c) => (

@@ -1,181 +1,407 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { useId, useState, type KeyboardEvent } from 'react';
+import Link from 'next/link';
+import { ArrowRight, Check, Copy, FileCode, Terminal, Workflow } from 'lucide-react';
 import { Lede, Section, SectionTitle } from './section';
 import { cn } from '@/lib/cn';
 
-type Way = {
-  id: string;
-  label: string;
-  who: string;
-  body: string;
-  file: string;
-  lines: { t: string; tone?: 'dim' | 'key' | 'str' | 'ok' | 'accent' }[];
+type Tone = 'cmd' | 'key' | 'str' | 'dim' | 'ok';
+
+type CodeLine = {
+  t: string;
+  tone?: Tone;
 };
 
-const ways: Way[] = [
+type CodeTab = {
+  id: string;
+  label: string;
+  copy?: string;
+  copyLabel?: string;
+  lines: CodeLine[];
+};
+
+const toneClass: Record<Tone, string> = {
+  cmd: 'text-white',
+  key: 'text-porcelain',
+  str: 'text-mist-300',
+  dim: 'text-mist-400',
+  ok: 'text-sage',
+};
+
+const cliTabs: CodeTab[] = [
   {
-    id: 'cli',
-    label: 'CLI',
-    who: 'From your laptop or CI',
-    body: 'Sign in once and every server becomes a context you can switch to. Deploy a folder, tail logs, open a shell, roll back.',
-    file: 'terminal',
+    id: 'deploy',
+    label: 'rig up',
+    copy: 'rig up --node prod --wait-healthy',
+    copyLabel: 'Copy deploy commands',
     lines: [
-      { t: '$ rig context use prod', tone: 'dim' },
-      { t: '$ rig up --node prod' },
-      { t: '  building image locally', tone: 'dim' },
+      { t: '$ rig up --node prod --wait-healthy', tone: 'cmd' },
+      { t: '  building image locally (docker buildx)', tone: 'dim' },
       { t: '  uploading 2 changed layers', tone: 'dim' },
-      { t: '  health check passed on :3000', tone: 'dim' },
-      { t: '✓ web is live at https://acme.com', tone: 'ok' },
-      { t: '  The previous release is kept for rollback.', tone: 'dim' },
+      { t: '  health check passed on :3000 (/health)', tone: 'dim' },
+      { t: '✓ web live at https://acme.com', tone: 'ok' },
+      { t: '  previous release kept for rig rollback', tone: 'dim' },
     ],
   },
   {
-    id: 'toml',
-    label: 'rig.toml',
-    who: 'In your repository',
-    body: 'Describe a whole project in one file. Rig shows a plan before it changes anything, and tells you when the server has drifted from it.',
-    file: 'rig.toml',
+    id: 'debug',
+    label: 'logs & exec',
+    copy: 'rig logs acme/web --since 15m --grep error',
+    copyLabel: 'Copy logs command',
     lines: [
-      { t: '[project]', tone: 'key' },
-      { t: 'name = "acme"', tone: 'str' },
-      { t: 'server = "prod"', tone: 'str' },
+      { t: '$ rig logs acme/web --since 15m --grep error', tone: 'cmd' },
+      { t: '14:02:11 stderr  error: pool timeout on db:5432', tone: 'str' },
       { t: '' },
-      { t: '[services.web]', tone: 'key' },
-      { t: 'source = "./apps/web"', tone: 'str' },
-      { t: 'domains = ["acme.com"]', tone: 'str' },
-      { t: 'health = { path = "/api/health" }', tone: 'str' },
+      { t: '$ rig exec acme/web', tone: 'cmd' },
+      { t: 'root@api-91caec40:/app# uptime', tone: 'dim' },
       { t: '' },
-      { t: '[databases.db]', tone: 'key' },
-      { t: 'engine = "postgres"', tone: 'str' },
-      { t: 'backups = { schedule = "daily", keep = 7 }', tone: 'str' },
+      { t: '$ rig rollback acme/web', tone: 'cmd' },
+      { t: '✓ rolled back to deployment 7b03e112', tone: 'ok' },
     ],
   },
   {
-    id: 'mcp',
-    label: 'MCP',
-    who: 'From your coding agent',
-    body: 'rig mcp gives Claude, Cursor and other agents the same tools you have. Turn on approvals and their plans wait for you before they run.',
-    file: 'approval inbox',
+    id: 'ci',
+    label: 'CI / JSON',
+    copy: 'rig deploy acme/web --wait-healthy --timeout 10m',
+    copyLabel: 'Copy CI deploy command',
     lines: [
-      { t: 'Claude wants to add a Postgres database to shop.', tone: 'accent' },
-      { t: 'Review the plan before it runs.', tone: 'dim' },
+      { t: '# Set RIG_URL and RIG_TOKEN in CI', tone: 'dim' },
+      { t: '$ rig deploy acme/web --wait-healthy --timeout 10m', tone: 'cmd' },
+      { t: '✓ deployment 91caec40 running (exit 0)', tone: 'ok' },
       { t: '' },
-      { t: '+ databases.db  postgres 16, 512M', tone: 'ok' },
-      { t: '~ services.api  DATABASE_URL → ${databases.db.url}', tone: 'key' },
-      { t: '' },
-      { t: 'RAM after apply: 1.21 of 2 GB', tone: 'dim' },
-      { t: '[ Approve ]   [ Reject ]', tone: 'str' },
+      { t: '$ rig apps ls --project acme --json', tone: 'cmd' },
+      { t: '[{"name":"web","status":"running"}]', tone: 'str' },
     ],
   },
 ];
 
-const toneClass: Record<string, string> = {
-  dim: 'text-mist-400',
-  key: 'text-indigo-soft',
-  str: 'text-porcelain',
-  ok: 'text-sage',
-  accent: 'text-mulberry-soft',
-};
+const mcpTabs: CodeTab[] = [
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    copy: 'claude mcp add rig -- rig mcp',
+    copyLabel: 'Copy Claude Code MCP command',
+    lines: [
+      { t: '$ claude mcp add rig -- rig mcp', tone: 'cmd' },
+      { t: '' },
+      { t: 'You: Why is the web app timing out?', tone: 'key' },
+      { t: '  app_logs  { "app": "acme/web", "tail": 100 }', tone: 'dim' },
+      { t: '  error: pool timeout on db:5432', tone: 'str' },
+      { t: '' },
+      { t: 'Agent: The app timed out waiting for a', tone: 'key' },
+      { t: 'database connection. I’ll check Postgres next.', tone: 'key' },
+    ],
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor / JSON',
+    copy: '{\n  "mcpServers": {\n    "rig": {\n      "command": "rig",\n      "args": ["mcp"]\n    }\n  }\n}',
+    copyLabel: 'Copy MCP JSON config',
+    lines: [
+      { t: '{', tone: 'str' },
+      { t: '  "mcpServers": {', tone: 'key' },
+      { t: '    "rig": {', tone: 'key' },
+      { t: '      "command": "rig",', tone: 'cmd' },
+      { t: '      "args": ["mcp"]', tone: 'cmd' },
+      { t: '    }', tone: 'str' },
+      { t: '  }', tone: 'str' },
+      { t: '}', tone: 'str' },
+    ],
+  },
+  {
+    id: 'guardrails',
+    label: 'Guardrails',
+    lines: [
+      { t: 'Read logs without granting deploy access', tone: 'cmd' },
+      { t: '  Use a Viewer token for troubleshooting.', tone: 'dim' },
+      { t: '' },
+      { t: 'Review configuration changes', tone: 'cmd' },
+      { t: '  Enable approval for MCP plans.', tone: 'dim' },
+      { t: '  The agent proposes a change with rig_plan_config.', tone: 'str' },
+      { t: '  You review it before Rig applies it.', tone: 'str' },
+    ],
+  },
+];
 
-export function WaysIn() {
-  const [active, setActive] = useState(ways[0].id);
-  const reduce = useReducedMotion();
+const exampleConfig = `version = 2
+
+[project]
+name = "acme"
+server = "prod"
+
+[services.web]
+source = "./apps/web"
+memory = { high = "256M", max = "512M" }
+
+[services.web.env]
+DATABASE_URL = "\${databases.db.url}"
+STRIPE_KEY = "vault:STRIPE_KEY"
+
+[databases.db]
+engine = "postgres"
+version = "16"
+memory = "512M"`;
+
+const tomlTabs: CodeTab[] = [
+  {
+    id: 'file',
+    label: 'rig.toml',
+    copy: exampleConfig,
+    copyLabel: 'Copy rig.toml example',
+    lines: exampleConfig.split('\n').map(t => ({ t, tone: t.startsWith('[') ? 'cmd' : 'str' })),
+  },
+  {
+    id: 'plan',
+    label: 'rig plan',
+    copy: 'rig plan',
+    copyLabel: 'Copy rig plan command',
+    lines: [
+      { t: '$ rig plan', tone: 'cmd' },
+      { t: 'project acme · rev 4 → proposed', tone: 'dim' },
+      { t: '' },
+      { t: '  + databases.db   postgres 16 (512M)', tone: 'ok' },
+      { t: '  ~ services.web   memory.max 256M → 512M', tone: 'key' },
+      { t: '  ~ services.web   env.STRIPE_KEY → vault:STRIPE_KEY', tone: 'key' },
+      { t: '' },
+      { t: 'RAM budget: 1.21 GiB / 2.00 GiB (within limit)', tone: 'str' },
+      { t: 'run `rig apply` to reconcile', tone: 'dim' },
+    ],
+  },
+];
+
+const tomlCommands = [
+  { cmd: 'rig init', note: 'Detect framework and generate rig.toml' },
+  { cmd: 'rig plan', note: 'Check changes, memory use and conflicts' },
+  { cmd: 'rig apply', note: 'Apply the proposed changes' },
+  { cmd: 'rig drift', note: 'Check for changes made outside rig.toml' },
+];
+
+function CodePanel({
+  tabs,
+  ariaLabel,
+  minHeight = 'min-h-[228px]',
+}: {
+  tabs: CodeTab[];
+  ariaLabel: string;
+  minHeight?: string;
+}) {
+  const [active, setActive] = useState(tabs[0].id);
+  const [copied, setCopied] = useState(false);
   const base = useId();
-  const way = ways.find((w) => w.id === active) ?? ways[0];
+  const current = tabs.find((t) => t.id === active) ?? tabs[0];
 
-  function onKey(e: React.KeyboardEvent<HTMLDivElement>) {
-    const i = ways.findIndex((w) => w.id === active);
+  function onTabKey(e: KeyboardEvent<HTMLDivElement>) {
+    const idx = tabs.findIndex((t) => t.id === active);
     let next = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % ways.length;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + ways.length) % ways.length;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+    if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
     if (e.key === 'Home') next = 0;
-    if (e.key === 'End') next = ways.length - 1;
+    if (e.key === 'End') next = tabs.length - 1;
     if (next < 0) return;
     e.preventDefault();
-    setActive(ways[next].id);
-    document.getElementById(`${base}-tab-${ways[next].id}`)?.focus();
+    setActive(tabs[next].id);
+    setCopied(false);
+    document.getElementById(`${base}-tab-${tabs[next].id}`)?.focus();
+  }
+
+  async function copySnippet() {
+    if (!current.copy) return;
+    try {
+      await navigator.clipboard.writeText(current.copy);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in restricted contexts.
+    }
   }
 
   return (
-    <Section labelledBy="ways-title" className="py-28 sm:py-36">
-      <div className="flex flex-col gap-5">
-        <SectionTitle id="ways-title">The dashboard is home. The terminal is still welcome.</SectionTitle>
-        <Lede>
-          Everything you can do in the web or desktop app, you can do from the command line, a config file in your repo,
-          or an AI agent. Same server, same permissions, same audit log.
-        </Lede>
-      </div>
-
-      <div className="mt-14 grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-14">
-        <div role="tablist" aria-label="Ways to use Rig" aria-orientation="vertical" onKeyDown={onKey} className="flex flex-col">
-          {ways.map((w) => {
-            const selected = w.id === active;
+    <div className="min-w-0 overflow-hidden rounded-lg border border-basalt-700 bg-basalt-950">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-basalt-700 bg-basalt-900/80 px-2.5 py-2">
+        <div
+          role="tablist"
+          aria-label={ariaLabel}
+          onKeyDown={onTabKey}
+          className="flex flex-wrap items-center gap-1"
+        >
+          {tabs.map((tab) => {
+            const selected = tab.id === current.id;
             return (
               <button
-                key={w.id}
-                id={`${base}-tab-${w.id}`}
+                key={tab.id}
+                id={`${base}-tab-${tab.id}`}
                 role="tab"
                 type="button"
                 aria-selected={selected}
                 aria-controls={`${base}-panel`}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => setActive(w.id)}
+                onClick={() => {
+                  setActive(tab.id);
+                  setCopied(false);
+                }}
                 className={cn(
-                  'group relative flex flex-col gap-1.5 border-t border-basalt-700 py-6 pl-5 text-left transition-colors duration-150 last:border-b focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-mulberry-soft',
-                  selected ? 'text-porcelain' : 'text-mist-400 hover:text-porcelain',
+                  'rounded-md border px-2.5 py-1 font-mono text-[12px] leading-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-porcelain',
+                  selected
+                    ? 'border-basalt-600 bg-basalt-800 text-white'
+                    : 'border-transparent text-mist-400 hover:text-porcelain',
                 )}
               >
-                {selected && (
-                  <motion.span
-                    layoutId={reduce ? undefined : 'ways-rail'}
-                    aria-hidden
-                    className="absolute top-6 bottom-6 left-0 w-[2px] bg-mulberry"
-                    transition={{ duration: 0.18, ease: [0.25, 1, 0.5, 1] }}
-                  />
-                )}
-                <span className="flex items-baseline gap-3">
-                  <span className="font-display text-[22px] font-semibold tracking-[-0.01em]">{w.label}</span>
-                  <span className="text-[13px] text-mist-400">{w.who}</span>
-                </span>
-                <span className={cn('max-w-[48ch] text-[15px] leading-relaxed', selected ? 'text-mist-300' : 'text-mist-400')}>
-                  {w.body}
-                </span>
+                {tab.label}
               </button>
             );
           })}
         </div>
 
-        <div
-          id={`${base}-panel`}
-          role="tabpanel"
-          aria-labelledby={`${base}-tab-${way.id}`}
-          className="min-w-0 overflow-hidden rounded-xl border border-basalt-700 bg-basalt-950"
-        >
-          <div className="flex items-center gap-2 border-b border-basalt-700 px-4 py-3">
-            <span aria-hidden className="size-2.5 rounded-full bg-basalt-600" />
-            <span aria-hidden className="size-2.5 rounded-full bg-basalt-600" />
-            <span aria-hidden className="size-2.5 rounded-full bg-basalt-600" />
-            <span className="ml-2 font-mono text-[12px] text-mist-400">{way.file}</span>
-          </div>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.pre
-              key={way.id}
-              initial={reduce ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduce ? undefined : { opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.25, 1, 0.5, 1] }}
-              className="min-h-[300px] overflow-x-auto px-5 py-5 font-mono text-[13px] leading-[1.75]"
+        <div className="flex items-center gap-2.5 pl-1">
+          {current.copy && (
+            <button
+              type="button"
+              onClick={copySnippet}
+              aria-label={current.copyLabel ?? `Copy ${current.label}`}
+              className="inline-flex items-center gap-1 rounded-md border border-basalt-700 bg-basalt-950 px-2 py-1 font-mono text-[11px] text-mist-300 transition-colors duration-150 hover:border-basalt-600 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-porcelain"
             >
-              {way.lines.map((l, i) => (
-                <span key={i} className={cn('block whitespace-pre', toneClass[l.tone ?? 'str'])}>
-                  {l.t || ' '}
-                </span>
-              ))}
-            </motion.pre>
-          </AnimatePresence>
+              {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+          )}
         </div>
+      </div>
+
+      <div
+        id={`${base}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${base}-tab-${current.id}`}
+        className="min-w-0"
+      >
+        <pre
+          className={cn(
+            minHeight,
+            'overflow-x-auto px-4 py-4 font-mono text-[12.5px] leading-[1.7] sm:px-5 sm:text-[13px]',
+          )}
+        >
+          {current.lines.map((line, i) => (
+            <span key={i} className={cn('block whitespace-pre', toneClass[line.tone ?? 'str'])}>
+              {line.t || ' '}
+            </span>
+          ))}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+const docLinkCls =
+  'group inline-flex items-center gap-1.5 font-mono text-[12.5px] text-porcelain transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-porcelain';
+
+export function WaysIn() {
+  return (
+    <Section labelledBy="ways-title">
+      <div className="flex flex-col gap-4">
+        <SectionTitle id="ways-title">From your terminal or your coding agent</SectionTitle>
+        <Lede>Deploy with <code>rig up</code> or connect your agent with <code>rig mcp</code>.</Lede>
+      </div>
+
+      <div className="mt-12 overflow-hidden rounded-xl border border-basalt-700 bg-basalt-900">
+        <div className="grid grid-cols-1 divide-y divide-basalt-700 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          <article className="flex min-w-0 flex-col justify-between gap-6 p-5 sm:p-7">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Terminal size={17} strokeWidth={1.7} aria-hidden className="shrink-0 text-porcelain" />
+                  <h3 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-white">
+                    rig CLI
+                  </h3>
+                </div>
+                <span className="rounded border border-basalt-700 bg-basalt-950 px-2 py-0.5 font-mono text-[11px] text-mist-300">
+                  terminal &amp; CI
+                </span>
+              </div>
+              <p className="text-[15px] leading-relaxed text-mist-300">
+                Deploy a local folder with <code>rig up</code>. If the release fails, check the logs or open a shell in the container.
+              </p>
+              <CodePanel tabs={cliTabs} ariaLabel="CLI examples" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-basalt-700 pt-4">
+              <Link href="/docs/cli/" className={docLinkCls}>
+                CLI reference
+                <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
+          </article>
+
+          <article className="flex min-w-0 flex-col justify-between gap-6 p-5 sm:p-7">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Workflow size={17} strokeWidth={1.7} aria-hidden className="shrink-0 text-porcelain" />
+                  <h3 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-white">
+                    Built-in MCP server
+                  </h3>
+                </div>
+                <span className="rounded border border-basalt-700 bg-basalt-950 px-2 py-0.5 font-mono text-[11px] text-mist-300">
+                  rig mcp · 47 tools
+                </span>
+              </div>
+              <p className="text-[15px] leading-relaxed text-mist-300">
+                Ask Claude Code or Cursor to investigate a failed deploy. Your agent can read logs and propose changes for you to approve.
+              </p>
+              <CodePanel tabs={mcpTabs} ariaLabel="MCP server examples" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-basalt-700 pt-4">
+              <Link href="/docs/mcp/client-setup/" className={docLinkCls}>
+                MCP setup
+                <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
+          </article>
+        </div>
+
+        <article className="grid grid-cols-1 divide-y divide-basalt-700 border-t border-basalt-700 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:divide-x lg:divide-y-0">
+          <div className="flex min-w-0 flex-col justify-between gap-6 p-5 sm:p-7">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <FileCode size={17} strokeWidth={1.7} aria-hidden className="shrink-0 text-porcelain" />
+                  <h3 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] text-white">
+                    rig.toml
+                  </h3>
+                </div>
+                <span className="rounded border border-basalt-700 bg-basalt-950 px-2 py-0.5 font-mono text-[11px] text-mist-300">
+                  declarative spec
+                </span>
+              </div>
+              <p className="text-[15px] leading-relaxed text-mist-300">
+                Commit your service settings and database references alongside your code. The API key stays in Rig’s vault.
+              </p>
+
+              <dl className="divide-y divide-basalt-700 border-y border-basalt-700">
+                {tomlCommands.map(({ cmd, note }) => (
+                  <div
+                    key={cmd}
+                    className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[108px_minmax(0,1fr)] sm:items-baseline sm:gap-3"
+                  >
+                    <dt className="font-mono text-[12.5px] text-white">{cmd}</dt>
+                    <dd className="text-[13.5px] leading-snug text-mist-300">{note}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <Link href="/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2" className={docLinkCls}>
+                rig.toml docs
+                <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="min-w-0 bg-basalt-900/40 p-5 sm:p-7">
+            <CodePanel tabs={tomlTabs} ariaLabel="rig.toml examples" minHeight="min-h-[300px]" />
+          </div>
+        </article>
       </div>
     </Section>
   );

@@ -37,16 +37,16 @@ export function SiteHeader() {
       className={cn(
         'sticky top-0 z-50 border-b transition-[background-color,border-color] duration-200',
         scrolled || open
-          ? 'border-basalt-700/80 bg-basalt-900/85 backdrop-blur-md'
-          : 'border-transparent bg-transparent',
+          ? 'border-basalt-700/80 bg-black/85 backdrop-blur-md'
+          : 'border-white/10 bg-black',
       )}
     >
-      <nav aria-label="Main" className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-5 sm:px-8">
+      <nav aria-label="Main" className="mx-auto flex h-19 max-w-[1200px] items-center justify-between px-5 sm:px-8">
         <Link href="/" aria-label="Rig home" className="rounded-sm text-porcelain focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft">
-          <RigWordmark className="text-[17px]" />
+          <RigWordmark className="text-[22px]" />
         </Link>
 
-        <div className="hidden items-center gap-1 md:flex">
+        <div className="hidden items-center gap-3 md:flex">
           {links.map((l) => (
             <Link
               key={l.href}
@@ -58,7 +58,7 @@ export function SiteHeader() {
           ))}
           <a
             href={site.repository}
-            className="ml-2 inline-flex items-center gap-2 rounded-md border border-basalt-600 px-3 py-1.5 text-[14px] text-porcelain transition-colors duration-150 hover:border-mist-400/60 hover:bg-basalt-800 focus-visible:outline-2 focus-visible:outline-mulberry-soft"
+            className="ml-2 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/5 px-4 py-2 text-[14px] text-porcelain transition-colors duration-150 hover:border-mist-400/60 hover:bg-basalt-800 focus-visible:outline-2 focus-visible:outline-mulberry-soft"
           >
             <GitHubIcon className="size-4" />
             GitHub

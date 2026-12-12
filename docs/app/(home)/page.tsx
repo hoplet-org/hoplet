@@ -38,10 +38,10 @@ export default function HomePage() {
       />
       <Hero />
       <Servers />
-      <Sources />
-      <Light />
-      <Handled />
       <WaysIn />
+      <Light />
+      <Sources />
+      <Handled />
       <Yours />
       <Closing />
     </>

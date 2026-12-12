@@ -13,7 +13,7 @@ export function Section({
   labelledBy?: string;
 }) {
   return (
-    <section id={id} aria-labelledby={labelledBy} className={cn('mx-auto w-full max-w-[1200px] px-5 sm:px-8', className)}>
+    <section id={id} aria-labelledby={labelledBy} className={cn('mx-auto w-full max-w-[1200px] px-5 py-[clamp(60px,7vw,104px)] sm:px-8', className)}>
       {children}
     </section>
   );

@@ -1,10 +1,10 @@
 export const site = {
   name: 'Rig',
   version: '0.1.0',
-  title: 'Rig: handle your services from here',
-  tagline: 'Handle your services from here.',
+  title: 'Rig | Deploy apps and databases on your own Linux server',
+  tagline: 'Deploy apps on your own Linux server.',
   description:
-    'Rig is a self-hosted deploy platform for your own Linux servers. Deploy apps and databases, attach domains with automatic HTTPS, and manage every server from one dashboard on the web or desktop. One Rust binary, SQLite and Caddy.',
+    'Deploy from Git or run rig up from a folder on your laptop. Rig runs on your Linux server and handles HTTPS and keeps database backups encrypted on disk.',
   url: 'https://rig.sh',
   repo: 'ksaurav24/rig',
   repository: 'https://github.com/ksaurav24/rig',

@@ -1,89 +1,34 @@
-import { Lede, Section, SectionTitle } from './section';
+import { site } from '@/lib/site';
+import { Binary, Database, Globe } from 'lucide-react';
+import { Section, SectionTitle } from './section';
 
 const parts = [
-  { name: 'rig-server', note: 'One Rust binary: API, dashboard, builds, scheduler.' },
-  { name: 'SQLite', note: 'In the same process. No database server to feed.' },
-  { name: 'Caddy', note: 'Domains and HTTPS certificates, renewed for you.' },
+  { name: 'rig-server', icon: Binary, note: 'One Rust binary serves the dashboard and API. On a small VPS, you can build images on your laptop to leave more memory for your apps.' },
+  { name: 'SQLite', icon: Database, note: 'Rig keeps project settings and deployment history in a local SQLite file. You don’t need a separate database to run Rig.' },
+  { name: 'Caddy', icon: Globe, note: 'When you add a domain, Rig updates the routes in Caddy. You can leave the Caddyfile alone.' },
 ];
 
 export function Light() {
   return (
-    <div className="border-y border-basalt-700 bg-basalt-950">
-      <Section labelledBy="light-title" className="py-28 sm:py-36">
-        <div className="grid gap-14 lg:grid-cols-2 lg:items-center lg:gap-20">
-          {/* the frame: Rig is the hairline, your apps fill the box */}
-          <figure className="order-2 lg:order-1">
-            <div className="relative aspect-[5/4] w-full max-w-[520px]">
-              <svg viewBox="0 0 500 400" className="absolute inset-0 size-full" aria-hidden>
-                <path d="M1 1H120M1 1V120" className="stroke-porcelain" strokeWidth="2" fill="none" />
-                <path d="M499 1H380M499 1V120" className="stroke-basalt-600" strokeWidth="1" fill="none" />
-                <path d="M1 399H120M1 399V280" className="stroke-basalt-600" strokeWidth="1" fill="none" />
-                <path d="M499 399H380M499 399V280" className="stroke-basalt-600" strokeWidth="1" fill="none" />
-              </svg>
-              <div className="absolute inset-[14px] grid grid-cols-6 grid-rows-[auto_1fr_1fr] gap-[6px]">
-                <div className="col-span-6 flex h-6 items-center rounded-[3px] bg-mulberry px-2.5 font-mono text-[11px] font-medium text-basalt-950">
-                  Rig
-                </div>
-                <Block className="col-span-3 row-span-1" label="web" />
-                <Block className="col-span-3 row-span-1" label="api" />
-                <Block className="col-span-2" label="db" tone="indigo" />
-                <Block className="col-span-2" label="worker" />
-                <Block className="col-span-2" label="your next app" dashed />
-              </div>
-            </div>
-            <figcaption className="mt-5 max-w-[46ch] text-[13px] leading-relaxed text-mist-400">
-              Illustrative. The band at the top is Rig. Everything under it is left for your apps.
-            </figcaption>
-          </figure>
-
-          <div className="order-1 flex flex-col gap-6 lg:order-2">
-            <SectionTitle id="light-title">Small on purpose, so a 1 GB server still has room for your work.</SectionTitle>
-            <Lede>
-              Rig doesn’t bring its own Postgres, Redis or Node runtime. The whole control plane is three pieces, and
-              local builds can run on your laptop instead of the server.
-            </Lede>
-            <dl className="mt-2 divide-y divide-basalt-700 border-y border-basalt-700">
-              {parts.map((p) => (
-                <div key={p.name} className="grid grid-cols-[120px_1fr] gap-4 py-4">
-                  <dt className="font-mono text-[13px] text-porcelain">{p.name}</dt>
-                  <dd className="text-[15px] leading-relaxed text-mist-300">{p.note}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="text-[14px] text-mist-400">
-              Runs with rootless Podman or Docker. Needs 1 GB of RAM and 10 GB of disk.
-            </p>
+    <Section id="memory" labelledBy="light-title" className="pt-0 pb-0 scroll-mt-24">
+      <SectionTitle id="light-title">How much RAM does Rig use?</SectionTitle>
+      <div className="mt-8 flex flex-wrap items-center gap-x-14 gap-y-4">
+        <p className="font-display text-6xl font-semibold tracking-tight tabular-nums">16.9 MiB</p>
+        <p className="max-w-[58ch] leading-relaxed text-mist-300">
+          That’s the resident memory of <code>rig-server</code> at idle after a fresh start in our{' '}
+          <a className="text-porcelain underline underline-offset-4" href={`${site.repository}/blob/main/docs/performance-optimization-2026-11-24.md`}>Linux benchmark</a>.
+          Caddy, the container engine and your workloads use additional memory.
+        </p>
+      </div>
+      <div className="mt-10 grid gap-8 sm:grid-cols-3">
+        {parts.map(({ name, icon: Icon, note }) => (
+          <div key={name} className="group border-t border-basalt-700 pt-6 transition-colors hover:border-mulberry">
+            <Icon aria-hidden className="mb-5 text-mist-300 transition-transform group-hover:-translate-y-1" />
+            <h3 className="font-display text-2xl font-semibold">{name}</h3>
+            <p className="mt-2 text-[15px] leading-relaxed text-mist-300">{note}</p>
           </div>
-        </div>
-      </Section>
-    </div>
-  );
-}
-
-function Block({
-  className,
-  label,
-  tone,
-  dashed,
-}: {
-  className?: string;
-  label: string;
-  tone?: 'indigo';
-  dashed?: boolean;
-}) {
-  return (
-    <div
-      className={[
-        'flex items-end rounded-[4px] p-3 font-mono text-[12px]',
-        dashed
-          ? 'border border-dashed border-basalt-600 text-mist-400'
-          : tone === 'indigo'
-            ? 'bg-indigo/25 text-indigo-soft'
-            : 'bg-basalt-800 text-mist-300',
-        className,
-      ].join(' ')}
-    >
-      {label}
-    </div>
+        ))}
+      </div>
+    </Section>
   );
 }
