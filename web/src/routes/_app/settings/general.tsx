@@ -12,6 +12,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { hasRole } from '@/lib/nav'
 import {
   ACCENT_PRESETS,
   ENV_COLORS,
@@ -30,6 +31,7 @@ export const Route = createFileRoute('/_app/settings/general')({
 function GeneralSettingsPage() {
   const queryClient = useQueryClient()
   const { data: me } = useQuery(meQuery)
+  const isAdmin = me ? hasRole(me.role, 'admin') : false
   const mcpPolicy = useQuery(mcpPolicyQuery)
   const updateMcpPolicy = useMutation({
     mutationFn: (mcp_apply: 'allow' | 'approval' | 'deny') =>
@@ -283,20 +285,15 @@ function GeneralSettingsPage() {
         </p>
       </Panel>
 
-      <Panel
-        title="MCP agent config policy"
-        description={
-          <>
-            Controls whether AI coding agents using <code className="font-mono">rig_apply_config</code> can apply{' '}
-            <code className="font-mono">rig.toml</code> changes directly or require approval.
-          </>
-        }
-      >
+      <Panel title="MCP agent config policy">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] text-muted-foreground">
-            Destructive operations always require approval regardless of this setting.
+            {(mcpPolicy.data?.mcp_apply ?? 'approval') === 'deny'
+              ? 'All MCP and non-interactive config changes are blocked.'
+              : 'Destructive operations always require human approval.'}
+            {!isAdmin ? ' Admin role required to change.' : ''}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" role="group" aria-label="MCP apply policy">
             {(['allow', 'approval', 'deny'] as const).map((mode) => {
               const active = (mcpPolicy.data?.mcp_apply ?? 'approval') === mode
               return (
@@ -304,8 +301,9 @@ function GeneralSettingsPage() {
                   key={mode}
                   type="button"
                   size="sm"
+                  aria-pressed={active}
                   variant={active ? 'default' : 'outline'}
-                  disabled={updateMcpPolicy.isPending}
+                  disabled={!isAdmin || updateMcpPolicy.isPending}
                   onClick={() => updateMcpPolicy.mutate(mode)}
                 >
                   {mode === 'allow'

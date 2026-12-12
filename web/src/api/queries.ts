@@ -100,19 +100,20 @@ export const projectSecretsQuery = (id: string) =>
     queryFn: () => unwrap(api.GET('/api/v1/projects/{id}/secrets', { params: { path: { id } } })),
   })
 
+/** Statuses that change on their own, so lists showing them poll. */
+const isBusy = (status: string) => status === 'deploying' || status === 'queued' || status === 'building'
+
 export const appPreviewsQuery = (id: string) =>
   queryOptions({
     queryKey: ['apps', id, 'previews'],
     queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/previews', { params: { path: { id } } })),
+    refetchInterval: (q) => (q.state.data?.some((p) => isBusy(p.status)) ? 2_000 : false),
   })
 
 export const projectsQuery = queryOptions({
   queryKey: ['projects'],
   queryFn: () => unwrap(api.GET('/api/v1/projects')),
 })
-
-/** Statuses that change on their own, so lists showing them poll. */
-const isBusy = (status: string) => status === 'deploying' || status === 'queued' || status === 'building'
 
 export const appsQuery = queryOptions({
   queryKey: ['apps'],

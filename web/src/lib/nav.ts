@@ -49,7 +49,7 @@ export const SETTINGS_NAV: NavGroup = {
     { title: 'General', to: '/settings/general', icon: SlidersHorizontal, minRole: 'admin', keywords: 'organization branding logo name accent environment workspace' },
     { title: 'Team', to: '/settings/team', icon: Users, minRole: 'admin', keywords: 'members users roles invite people' },
     { title: 'Network', to: '/settings/network', icon: Network, keywords: 'lan tailscale tailnet access firewall ip' },
-    { title: 'GitHub', to: '/settings/github', icon: GitBranch, minRole: 'admin', keywords: 'git push deploy app repository webhook' },
+    { title: 'GitHub', to: '/settings/github', icon: GitBranch, minRole: 'developer', keywords: 'git push deploy app repository webhook' },
     { title: 'Alerts', to: '/settings/alerts', icon: Bell, minRole: 'admin', keywords: 'notifications webhook slack discord' },
     { title: 'Audit log', to: '/settings/audit', icon: ScrollText, minRole: 'admin', keywords: 'activity history' },
   ],

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap } from '@/api/client'
 import { Page, Panel } from '@rig/ui/app/page'
-import { ErrorState } from '@/components/app/state'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -44,25 +44,35 @@ function Callback() {
     complete.mutate({ code, state })
   }, [code, state, complete])
 
+  const errorMessage =
+    !code || !state
+      ? 'GitHub did not send back a code. Start again from Settings → GitHub.'
+      : complete.isError
+        ? complete.error instanceof Error
+          ? complete.error.message
+          : 'Could not complete GitHub App setup.'
+        : null
+
   return (
     <Page title="Connecting GitHub">
-      <Panel>
-        {!code || !state ? (
-          <ErrorState error={new Error('GitHub did not send back a code. Start again from Settings → GitHub.')} />
-        ) : complete.isError ? (
-          <ErrorState error={complete.error} />
-        ) : (
+      {errorMessage ? (
+        <Banner status="error" contrast="high">
+          <BannerTitle>Could not connect GitHub App</BannerTitle>
+          <BannerDescription>{errorMessage}</BannerDescription>
+          <BannerActions>
+            <Button nativeButton={false} render={<Link to="/settings/github" />}>
+              Back to GitHub settings
+            </Button>
+          </BannerActions>
+        </Banner>
+      ) : (
+        <Panel>
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
             <Spinner />
-            Saving the App's keys…
+            Saving the App&apos;s keys…
           </div>
-        )}
-        {(complete.isError || !code || !state) && (
-          <Button variant="outline" className="mt-4" nativeButton={false} render={<Link to="/settings/github" />}>
-            Back to GitHub settings
-          </Button>
-        )}
-      </Panel>
+        </Panel>
+      )}
     </Page>
   )
 }

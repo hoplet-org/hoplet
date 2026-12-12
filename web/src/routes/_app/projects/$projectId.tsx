@@ -65,7 +65,24 @@ import { ConnectionDialog } from '@/routes/_app/databases/index'
 type App = Schemas['App']
 type Db = Schemas['Database']
 
+type ProjectSectionTab = 'services' | 'toml' | 'revisions' | 'secrets' | 'approvals' | 'drift'
+
+const VALID_PROJECT_TABS: readonly ProjectSectionTab[] = [
+  'services',
+  'toml',
+  'revisions',
+  'secrets',
+  'approvals',
+  'drift',
+]
+
 export const Route = createFileRoute('/_app/projects/$projectId')({
+  validateSearch: (search: Record<string, unknown>): { tab?: ProjectSectionTab } => {
+    const raw = typeof search.tab === 'string' ? search.tab : undefined
+    return raw && (VALID_PROJECT_TABS as readonly string[]).includes(raw)
+      ? { tab: raw as ProjectSectionTab }
+      : {}
+  },
   loader: async ({ context, params }) => {
     void context.queryClient.prefetchQuery(appsQuery)
     void context.queryClient.prefetchQuery(databasesQuery)
@@ -99,6 +116,7 @@ export const Route = createFileRoute('/_app/projects/$projectId')({
 
 function ProjectPage() {
   const { projectId } = Route.useParams()
+  const { tab: searchTab } = Route.useSearch()
   const navigate = useNavigate()
   const projects = useQuery(projectsQuery)
   const apps = useQuery(appsQuery)
@@ -114,9 +132,15 @@ function ProjectPage() {
   const [editing, setEditing] = useState(false)
   const [connectingDb, setConnectingDb] = useState<Db | null>(null)
   const [backingUpDb, setBackingUpDb] = useState<Db | null>(null)
-  const [sectionTab, setSectionTab] = useState<
-    'services' | 'toml' | 'revisions' | 'secrets' | 'approvals' | 'drift'
-  >('services')
+  const sectionTab: ProjectSectionTab = searchTab ?? 'services'
+  const setSectionTab = (next: ProjectSectionTab) => {
+    void navigate({
+      to: '/projects/$projectId',
+      params: { projectId },
+      search: next === 'services' ? {} : { tab: next },
+      replace: true,
+    })
+  }
   const specHead = useQuery(projectSpecQuery(projectId))
   const specPlans = useQuery(projectPlansQuery(projectId))
   const pendingPlansCount = (specPlans.data ?? []).filter((p) => p.approval_status === 'pending').length
@@ -266,11 +290,11 @@ function ProjectPage() {
       ) : sectionTab === 'revisions' ? (
         <ProjectRevisionsTab projectId={project.id} canEdit={canEdit} />
       ) : sectionTab === 'secrets' ? (
-        <ProjectSecretsTab projectId={project.id} canEdit={canEdit} canReveal={canDelete} />
+        <ProjectSecretsTab key={project.id} projectId={project.id} canEdit={canEdit} canReveal={canDelete} />
       ) : sectionTab === 'approvals' ? (
-        <ProjectApprovalsTab projectId={project.id} canApprove={canEdit} />
+        <ProjectApprovalsTab projectId={project.id} canApprove={canDelete} />
       ) : sectionTab === 'drift' ? (
-        <ProjectDriftTab projectId={project.id} />
+        <ProjectDriftTab projectId={project.id} canEdit={canEdit} apps={projectApps} />
       ) : pending ? (
         <Panel flush>
           {Array.from({ length: 3 }, (_, i) => (
@@ -429,7 +453,9 @@ function ServiceIcon({ children, className }: { children: React.ReactNode; class
 }
 
 function AppRow({ app }: { app: App }) {
-  const look = APP_STATUS[app.status]
+  const look = app.sleeping
+    ? { tone: 'idle' as const, label: 'Sleeping' }
+    : APP_STATUS[app.status]
   const Source = app.source_kind === 'git' ? GitBranch : Package
   const source =
     app.source_kind === 'git'

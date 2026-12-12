@@ -7,10 +7,12 @@ import { appQuery, githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { BranchField, GithubSource } from '@/components/app/new-app-dialog'
 import { Panel } from '@rig/ui/app/page'
+import { normalizeSleepValue, sleepOptionsFor } from '@rig/ui/app/domain'
 import { ErrorState } from '@/components/app/state'
 import { Checkbox } from '@rig/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Switch } from '@rig/ui/switch'
 import {
   AlertDialog,
@@ -83,6 +85,7 @@ function AppSettings() {
     current.health_path,
     current.memory_mb,
     current.cpu_millis,
+    current.sleep_after_secs,
     current.volumes,
   ])
 
@@ -137,6 +140,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
   const [dirty, setDirty] = useState(false)
   const [buildType, setBuildType] = useState<BuildType>(app.build_type ?? 'auto')
   const [spaFallback, setSpaFallback] = useState<boolean>(app.static_site?.spa ?? true)
+  const [sleepSecs, setSleepSecs] = useState<string>(normalizeSleepValue(app.sleep_after_secs))
 
   const save = useMutation({
     mutationFn: (body: Schemas['UpdateAppRequest']) =>
@@ -162,6 +166,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
       health_path: isSpa ? '' : text('health_path'),
       memory_mb: isSpa ? undefined : Math.round(Number(text('memory_mb') || 0)),
       cpu_millis: isSpa ? undefined : Math.round(Number(text('cpu') || 0) * 1000),
+      sleep_after_secs: isSpa || isCompose ? undefined : Number(sleepSecs) || 0,
       volumes: isSpa || isCompose ? undefined : text('volumes').split(/[\s,]+/).filter(Boolean),
     }
     if (app.source_kind === 'image') {
@@ -264,7 +269,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
               </>
             ) : (
               <>
-                {app.source_kind === 'git' ? <SourceField app={app} onDirty={() => setDirty(true)} /> : null}
+                {app.source_kind === 'git' ? <SourceField app={app} canEdit={canEdit} onDirty={() => setDirty(true)} /> : null}
 
                 <Field>
                   <FieldLabel>Build type</FieldLabel>
@@ -568,6 +573,30 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                         Comma-separated absolute mount paths preserved across deploys. Apps with persistent paths stop briefly during swaps.
                       </FieldDescription>
                     </Field>
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3.5 py-3">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-foreground">Idle sleep</div>
+                        <div className="text-[12px] text-muted-foreground">
+                          Stops container after inactivity; wakes on the next HTTP request.
+                        </div>
+                      </div>
+                      <Select
+                        value={sleepSecs}
+                        onValueChange={(v) => {
+                          setSleepSecs(v)
+                          setDirty(true)
+                        }}
+                      >
+                        <SelectTrigger aria-label="Idle sleep" className="w-40" />
+                        <SelectContent>
+                          {sleepOptionsFor(sleepSecs).map((opt, idx) => (
+                            <SelectItem key={opt.value} index={idx} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </>
                 ) : null}
               </>
@@ -775,15 +804,15 @@ function WebhookPanel({ app }: { app: Schemas['App'] }) {
   )
 }
 
-function SourceField({ app, onDirty }: { app: App; onDirty: () => void }) {
+function SourceField({ app, canEdit, onDirty }: { app: App; canEdit: boolean; onDirty: () => void }) {
   const status = useQuery(githubQuery)
-  const repos = useQuery({ ...githubReposQuery, enabled: Boolean(status.data?.app) })
+  const repos = useQuery({ ...githubReposQuery, enabled: canEdit && Boolean(status.data?.app) })
   const [url, setUrl] = useState(app.git_url ?? '')
   const [branch, setBranch] = useState(app.git_branch ?? '')
   const [typed, setTyped] = useState(false)
   const norm = (u: string) => u.trim().replace(/\.git$/, '').toLowerCase()
   const match = repos.data?.find((r) => norm(r.clone_url) === norm(url)) ?? null
-  const picker = !typed && Boolean(status.data?.app) && repos.isSuccess && (match !== null || !url.trim())
+  const picker = canEdit && !typed && Boolean(status.data?.app) && repos.isSuccess && (match !== null || !url.trim())
 
   if (picker) {
     return (

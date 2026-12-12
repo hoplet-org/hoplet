@@ -1,13 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ArrowUpRight, HardDrive, KeyRound, Search } from 'lucide-react'
-import { useDeferredValue, useMemo, useState, type FormEvent } from 'react'
+import { ArrowUpRight, Box, HardDrive, KeyRound, Search } from 'lucide-react'
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, projectsQuery } from '@/api/queries'
-import { Page } from '@rig/ui/app/page'
+import { AdoptContainerDialog } from '@/components/app/adopt-container-dialog'
 import { EmptyState } from '@/components/app/state'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  CATALOG,
+  CATALOG_CATEGORIES,
+  catalogGridColsClass,
+  catalogMonogram,
+  generateSecret,
+  type CatalogCategory,
+  type CatalogTemplate,
+} from '@/lib/catalog'
+import { hasRole } from '@/lib/nav'
+import { Page } from '@rig/ui/app/page'
 import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Card, CardGroup } from '@rig/ui/card'
 import {
   Dialog,
@@ -19,13 +33,11 @@ import {
 } from '@rig/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { InputCopy } from '@rig/ui/input-copy'
+import { PasswordInput } from '@rig/ui/password-input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { Tooltip } from '@rig/ui/tooltip'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { CATALOG, CATALOG_CATEGORIES, type CatalogCategory, type CatalogTemplate } from '@/lib/catalog'
-import { hasRole } from '@/lib/nav'
 
 const CATEGORIES = ['all', ...CATALOG_CATEGORIES] as const
 
@@ -41,18 +53,36 @@ export const Route = createFileRoute('/_app/catalog')({
 
 function CatalogPage() {
   const { data: me } = useQuery(meQuery)
+  const { project: presetProject } = Route.useSearch()
   const canDeploy = me ? hasRole(me.role, 'developer') : false
+  const canAdopt = me ? hasRole(me.role, 'admin') : false
   const [category, setCategory] = useState<CatalogCategory | 'all'>('all')
   const [query, setQuery] = useState('')
   const needle = useDeferredValue(query.trim().toLowerCase())
   const [picked, setPicked] = useState<CatalogTemplate | null>(null)
+  const [adoptOpen, setAdoptOpen] = useState(false)
+
+  const categoryCounts = useMemo(
+    () =>
+      CATEGORIES.map((c) => ({
+        id: c,
+        label:
+          c === 'all'
+            ? `All (${CATALOG.length})`
+            : `${c} (${CATALOG.filter((t) => t.category === c).length})`,
+      })),
+    [],
+  )
 
   const shown = useMemo(
     () =>
       CATALOG.filter(
         (t) =>
           (category === 'all' || t.category === category) &&
-          (!needle || `${t.name} ${t.description} ${t.category}`.toLowerCase().includes(needle)),
+          (!needle ||
+            `${t.name} ${t.description} ${t.category} ${t.image}`
+              .toLowerCase()
+              .includes(needle)),
       ),
     [category, needle],
   )
@@ -60,18 +90,33 @@ function CatalogPage() {
   const catIndex = CATEGORIES.indexOf(category)
 
   return (
-    <Page title="Catalog">
+    <Page
+      title="Catalog"
+      actions={
+        canAdopt ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAdoptOpen(true)}
+          >
+            <Box className="size-3.5" />
+            Adopt container
+          </Button>
+        ) : undefined
+      }
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <Tabs
             size="compact"
             selectedIndex={catIndex}
-            onSelect={(i) => setCategory(CATEGORIES[i])}
+            onSelect={(i) => setCategory(CATEGORIES[i] ?? 'all')}
             aria-label="Category"
             className="w-fit border border-border/80 bg-card/70"
           >
-            {CATEGORIES.map((c, i) => (
-              <TabsItem key={c} index={i} label={c === 'all' ? 'All' : c} />
+            {categoryCounts.map((c, i) => (
+              <TabsItem key={c.id} index={i} label={c.label} />
             ))}
           </Tabs>
         </div>
@@ -82,7 +127,7 @@ function CatalogPage() {
             size="compact"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search apps"
+            placeholder="Search apps or images"
             aria-label="Search apps"
             className="pl-8"
           />
@@ -90,7 +135,28 @@ function CatalogPage() {
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState icon={Search} title="No apps match">
+        <EmptyState
+          icon={Search}
+          title="No apps match"
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCategory('all')
+                  setQuery('')
+                }}
+              >
+                Clear filters
+              </Button>
+              <Button nativeButton={false} render={<Link to="/projects" />} size="sm" variant="ghost">
+                Go to projects
+              </Button>
+            </div>
+          }
+        >
           Try another search term, or deploy any image directly from a project.
         </EmptyState>
       ) : (
@@ -98,15 +164,28 @@ function CatalogPage() {
           columns={3}
           border="outlined"
           separated
-          className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+          className={catalogGridColsClass(shown.length)}
         >
           {shown.map((t, index) => (
-            <TemplateCard key={t.id} index={index} template={t} canDeploy={canDeploy} onDeploy={() => setPicked(t)} />
+            <TemplateCard
+              key={t.id}
+              index={index}
+              template={t}
+              canDeploy={canDeploy}
+              onDeploy={() => setPicked(t)}
+            />
           ))}
         </CardGroup>
       )}
 
       <DeployDialog template={picked} onClose={() => setPicked(null)} />
+      {canAdopt ? (
+        <AdoptContainerDialog
+          open={adoptOpen}
+          onOpenChange={setAdoptOpen}
+          defaultProjectId={presetProject}
+        />
+      ) : null}
     </Page>
   )
 }
@@ -117,7 +196,7 @@ function Monogram({ name }: { name: string }) {
       aria-hidden
       className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/80 bg-surface font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
     >
-      {name.slice(0, 2)}
+      {catalogMonogram(name)}
     </span>
   )
 }
@@ -158,7 +237,7 @@ function TemplateCard({
         <p className="text-[13px] leading-relaxed text-muted-foreground">{t.description}</p>
       </div>
 
-      <footer className="flex flex-col gap-2.5 pt-2 border-t border-border/60">
+      <footer className="flex flex-col gap-2.5 border-t border-border/60 pt-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground" title={t.image}>
             {t.image}
@@ -175,53 +254,60 @@ function TemplateCard({
             </Button>
           ) : null}
         </div>
-        {(t.volumes.length > 0 || secrets > 0) ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {t.volumes.length > 0 ? (
-              <Tooltip content="Persistent storage volume configured automatically">
-                <Badge
-                  variant="solid"
-                  color="gray"
-                  size="compact"
-                  icon={HardDrive}
-                  className="relative z-10 font-normal text-muted-foreground"
-                >
-                  Storage
-                </Badge>
-              </Tooltip>
-            ) : null}
-            {secrets > 0 ? (
-              <Tooltip content="Secrets generated automatically on deploy">
-                <Badge
-                  variant="solid"
-                  color="gray"
-                  size="compact"
-                  icon={KeyRound}
-                  className="relative z-10 font-normal text-muted-foreground"
-                >
-                  Auto-secrets
-                </Badge>
-              </Tooltip>
-            ) : null}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge
+            variant="solid"
+            color="gray"
+            size="compact"
+            className="relative z-10 font-mono font-normal tabular-nums text-muted-foreground"
+          >
+            {t.memoryMb} MB
+          </Badge>
+          {t.volumes.length > 0 ? (
+            <Tooltip content={`Persistent storage: ${t.volumes.join(', ')}`}>
+              <Badge
+                variant="solid"
+                color="gray"
+                size="compact"
+                icon={HardDrive}
+                className="relative z-10 font-normal text-muted-foreground"
+              >
+                {t.volumes.length === 1 ? '1 volume' : `${t.volumes.length} volumes`}
+              </Badge>
+            </Tooltip>
+          ) : (
+            <Badge
+              variant="solid"
+              color="gray"
+              size="compact"
+              className="relative z-10 font-normal text-muted-foreground"
+            >
+              Stateless
+            </Badge>
+          )}
+          {secrets > 0 ? (
+            <Tooltip content="Secrets generated automatically on deploy">
+              <Badge
+                variant="solid"
+                color="gray"
+                size="compact"
+                icon={KeyRound}
+                className="relative z-10 font-normal text-muted-foreground"
+              >
+                Auto-secrets
+              </Badge>
+            </Tooltip>
+          ) : null}
+        </div>
       </footer>
     </Card>
   )
 }
 
-/** 32 URL-safe characters from the browser's CSPRNG. */
-function generatePassword(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(24))
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-}
-
 function DeployDialog({ template, onClose }: { template: CatalogTemplate | null; onClose: () => void }) {
   return (
     <Dialog open={template !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="lg">
+      <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
         {template ? <DeployForm key={template.id} template={template} onClose={onClose} /> : null}
       </DialogContent>
     </Dialog>
@@ -231,111 +317,292 @@ function DeployDialog({ template, onClose }: { template: CatalogTemplate | null;
 function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClose: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { data: projects, isPending } = useQuery(projectsQuery)
+  const { data: projects = [] } = useQuery(projectsQuery)
   const { project: preset } = Route.useSearch()
-  const [projectId, setProjectId] = useState<string | undefined>(() => preset)
-  const project =
-    (projectId && projects?.some((p) => p.id === projectId) ? projectId : undefined) ?? projects?.[0]?.id
-  const asked = t.variables.filter((v) => v.required && v.value === undefined && !v.generate)
+
+  const initialProject =
+    (preset && projects.some((p) => p.id === preset) ? preset : undefined) ??
+    projects[0]?.id ??
+    '__new__'
+  const [projectId, setProjectId] = useState<string>(initialProject)
+  const [newProjectName, setNewProjectName] = useState('Apps')
+  const [appName, setAppName] = useState(t.id)
+  const [memoryMb, setMemoryMb] = useState(t.memoryMb)
+  const [varValues, setVarValues] = useState<Record<string, string>>(() => {
+    const defaults: Record<string, string> = {}
+    for (const v of t.variables) {
+      if (v.value !== undefined) defaults[v.key] = v.value
+    }
+    return defaults
+  })
+  const [error, setError] = useState<string | null>(null)
+  const [createdResult, setCreatedResult] = useState<{
+    app: Schemas['App']
+    deployed: boolean
+    generatedSecrets: { key: string; value: string; description?: string }[]
+  } | null>(null)
+
+  useEffect(() => {
+    if (projectId === '__new__' && projects.length > 0 && preset) {
+      if (projects.some((p) => p.id === preset)) setProjectId(preset)
+    }
+  }, [preset, projectId, projects])
 
   const deploy = useMutation({
-    mutationFn: async (body: Schemas['CreateAppRequest']) => {
-      const app = await unwrap(api.POST('/api/v1/apps', { body }))
-      const deployed = await unwrap(api.POST('/api/v1/apps/{id}/deploy', { params: { path: { id: app.id } } })).then(
+    mutationFn: async () => {
+      let targetProjectId = projectId
+      if (targetProjectId === '__new__') {
+        const createdProj = await unwrap(
+          api.POST('/api/v1/projects', {
+            body: { name: newProjectName.trim() || 'Apps', description: '' },
+          }),
+        )
+        targetProjectId = createdProj.id
+      }
+
+      const generatedSecrets: { key: string; value: string; description?: string }[] = []
+      const env = t.variables.flatMap((v) => {
+        const hasKey = Object.prototype.hasOwnProperty.call(varValues, v.key)
+        const raw = hasKey ? (varValues[v.key] ?? '').trim() : (v.value ?? '').trim()
+        if (v.generate === 'password' && !raw) {
+          const val = generateSecret(32)
+          generatedSecrets.push({ key: v.key, value: val, description: v.description })
+          return [{ key: v.key, value: val, is_secret: true }]
+        }
+        return raw ? [{ key: v.key, value: raw, is_secret: Boolean(v.secret || v.generate) }] : []
+      })
+
+      const app = await unwrap(
+        api.POST('/api/v1/apps', {
+          body: {
+            project_id: targetProjectId,
+            name: appName.trim(),
+            source_kind: 'image',
+            image: t.image,
+            port: t.port,
+            memory_mb: Number(memoryMb) || t.memoryMb,
+            health_path: t.healthPath,
+            volumes: [...t.volumes],
+            env,
+          },
+        }),
+      )
+      const deployed = await unwrap(
+        api.POST('/api/v1/apps/{id}/deploy', { params: { path: { id: app.id } } }),
+      ).then(
         () => true,
         () => false,
       )
-      return { app, deployed }
+      return { app, deployed, generatedSecrets }
     },
-    onSuccess: async ({ app, deployed }) => {
-      onClose()
-      if (deployed) toast.success(`${app.name} created. Deploying now`)
-      else toast.warning(`${app.name} created, but the first deploy did not start. Use Redeploy to try again.`)
+    onSuccess: async (result) => {
       void queryClient.invalidateQueries({ queryKey: ['apps'] })
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
-      await navigate({ to: deployed ? '/apps/$appId/deployments' : '/apps/$appId', params: { appId: app.id } })
+      if (result.deployed) toast.success(`${result.app.name} created. Deploying now`)
+      else toast.warning(`${result.app.name} created, but the first deploy did not start. Use Redeploy to try again.`)
+
+      if (result.generatedSecrets.length > 0) {
+        setCreatedResult(result)
+        return
+      }
+      onClose()
+      await navigate({
+        to: result.deployed ? '/apps/$appId/deployments' : '/apps/$appId',
+        params: { appId: result.app.id },
+      })
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : String(err))
     },
   })
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!project) return
-    const form = new FormData(e.currentTarget)
-    const env = t.variables.flatMap((v) => {
-      const value = v.generate ? generatePassword() : (v.value ?? String(form.get(`var-${v.key}`) ?? '').trim())
-      return value ? [{ key: v.key, value, is_secret: Boolean(v.secret || v.generate) }] : []
-    })
-    deploy.mutate({
-      project_id: project,
-      name: String(form.get('name') ?? '').trim(),
-      source_kind: 'image',
-      image: t.image,
-      port: t.port,
-      memory_mb: t.memoryMb,
-      health_path: t.healthPath,
-      volumes: [...t.volumes],
-      env,
-    })
+    if (!appName.trim()) return
+    setError(null)
+    deploy.mutate()
   }
 
-  if (!isPending && !projects?.length) {
+  // Post-create one-time secret copy callout
+  if (createdResult) {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Deploy {t.name}</DialogTitle>
-          <DialogDescription>Apps live in a project. Create one first, then come back here.</DialogDescription>
+          <DialogTitle>{createdResult.app.name} created</DialogTitle>
+          <DialogDescription>
+            Save these generated credentials now. They are stored encrypted under Environment.
+          </DialogDescription>
         </DialogHeader>
+        <div className="space-y-3">
+          {createdResult.generatedSecrets.map((s) => (
+            <div key={s.key} className="space-y-1">
+              <InputCopy label={s.key} value={s.value} variant="button" />
+              {s.description ? (
+                <p className="text-[12px] text-muted-foreground">{s.description}</p>
+              ) : null}
+            </div>
+          ))}
+        </div>
         <DialogFooter>
-          <Button nativeButton={false} render={<Link to="/projects" />} onClick={onClose}>
-            Go to projects
+          <Button
+            type="button"
+            onClick={async () => {
+              onClose()
+              await navigate({
+                to: createdResult.deployed ? '/apps/$appId/deployments' : '/apps/$appId',
+                params: { appId: createdResult.app.id },
+              })
+            }}
+          >
+            Continue to {createdResult.app.name}
           </Button>
         </DialogFooter>
       </>
     )
   }
 
-  const generated = t.variables.filter((v) => v.generate)
   return (
     <form onSubmit={submit} className="contents">
       <DialogHeader>
         <DialogTitle>Deploy {t.name}</DialogTitle>
         <DialogDescription>
-          Runs <span className="font-mono text-foreground">{t.image}</span> · {t.memoryMb} MB RAM.
+          Runs <span className="font-mono text-foreground">{t.image}</span> · port{' '}
+          <span className="font-mono tabular-nums text-foreground">{t.port}</span>.
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
+        {error ? (
+          <Banner role="alert" status="error" contrast="high" size="compact">
+            <BannerDescription>{error}</BannerDescription>
+          </Banner>
+        ) : null}
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor="cat-name">Name</FieldLabel>
-            <Input id="cat-name" name="name" required maxLength={64} defaultValue={t.id} autoComplete="off" autoFocus />
-          </Field>
-          <Field>
             <FieldLabel htmlFor="cat-project">Project</FieldLabel>
-            <Select value={project ?? ''} onValueChange={(v) => setProjectId(v)}>
+            <Select value={projectId} onValueChange={setProjectId}>
               <SelectTrigger id="cat-project" className="w-full" />
               <SelectContent>
-                {(projects ?? []).map((p, i) => (
+                {projects.map((p, i) => (
                   <SelectItem key={p.id} index={i} value={p.id}>
                     {p.name}
                   </SelectItem>
                 ))}
+                <SelectItem index={projects.length} value="__new__">
+                  + Create new project…
+                </SelectItem>
               </SelectContent>
             </Select>
           </Field>
-        </div>
-        {asked.map((v) => (
-          <Field key={v.key}>
-            <FieldLabel htmlFor={`var-${v.key}`}>{v.key}</FieldLabel>
+          <Field>
+            <FieldLabel htmlFor="cat-name">Name</FieldLabel>
             <Input
-              id={`var-${v.key}`}
-              name={`var-${v.key}`}
+              id="cat-name"
+              name="name"
               required
+              maxLength={64}
+              value={appName}
+              onChange={(e) => setAppName(e.target.value)}
               autoComplete="off"
-              type={v.secret ? 'password' : 'text'}
+              autoFocus
+              className="font-mono"
             />
-            {v.description ? <FieldDescription>{v.description}</FieldDescription> : null}
           </Field>
-        ))}
+        </div>
+
+        {projectId === '__new__' ? (
+          <Field>
+            <FieldLabel htmlFor="cat-new-project">New Project Name</FieldLabel>
+            <Input
+              id="cat-new-project"
+              required
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder="Apps, Homelab…"
+            />
+          </Field>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="cat-image">Container Image</FieldLabel>
+            <Input
+              id="cat-image"
+              readOnly
+              value={t.image}
+              className="bg-surface/60 font-mono text-muted-foreground"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="cat-memory">Memory Limit (MB)</FieldLabel>
+            <Input
+              id="cat-memory"
+              type="number"
+              min={64}
+              max={65536}
+              step={64}
+              value={memoryMb}
+              onChange={(e) => setMemoryMb(Number(e.target.value))}
+              className="font-mono tabular-nums"
+            />
+          </Field>
+        </div>
+
+        {t.variables.length > 0 ? (
+          <div className="space-y-3 rounded-lg border border-border/80 bg-surface/60 p-3.5">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+              <KeyRound className="size-3.5 text-primary" />
+              Environment &amp; Secrets
+            </div>
+            {t.variables.map((v) => {
+              const isSecret = Boolean(v.secret || v.generate)
+              const val = varValues[v.key] ?? ''
+              return (
+                <Field key={v.key}>
+                  <FieldLabel htmlFor={`var-${v.key}`} className="font-mono text-[12px]">
+                    {v.key}
+                    {v.generate === 'password' ? (
+                      <span className="ml-2 font-sans text-[11px] font-normal text-muted-foreground">
+                        (leave blank to auto-generate)
+                      </span>
+                    ) : null}
+                  </FieldLabel>
+                  {isSecret ? (
+                    <PasswordInput
+                      id={`var-${v.key}`}
+                      name={`var-${v.key}`}
+                      required={Boolean(v.required && !v.generate)}
+                      autoComplete="new-password"
+                      value={val}
+                      onChange={(e) =>
+                        setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
+                      }
+                      placeholder={
+                        v.generate === 'password' ? 'Auto-generated 32-char secret' : v.value ?? ''
+                      }
+                      className="font-mono"
+                    />
+                  ) : (
+                    <Input
+                      id={`var-${v.key}`}
+                      name={`var-${v.key}`}
+                      required={Boolean(v.required && !v.generate)}
+                      autoComplete="off"
+                      value={val}
+                      onChange={(e) =>
+                        setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
+                      }
+                      placeholder={v.value ?? ''}
+                      className="font-mono"
+                    />
+                  )}
+                  {v.description ? <FieldDescription>{v.description}</FieldDescription> : null}
+                </Field>
+              )
+            })}
+          </div>
+        ) : null}
+
         <dl className="grid gap-2 rounded-lg border border-border/80 bg-surface/60 p-3 text-[12.5px]">
           <div className="flex gap-2">
             <dt className="w-24 shrink-0 text-muted-foreground">Storage</dt>
@@ -343,22 +610,13 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
               {t.volumes.length ? t.volumes.join(', ') : 'Stateless'}
             </dd>
           </div>
-          {generated.length ? (
-            <div className="flex gap-2">
-              <dt className="w-24 shrink-0 text-muted-foreground">Secrets</dt>
-              <dd className="min-w-0">
-                <span className="font-mono text-xs">{generated.map((v) => v.key).join(', ')}</span>
-                <span className="block text-muted-foreground">Generated &amp; encrypted; reveal under Environment.</span>
-              </dd>
-            </div>
-          ) : null}
         </dl>
       </FieldGroup>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={deploy.isPending || !project}>
+        <Button type="submit" disabled={deploy.isPending || !appName.trim()}>
           {deploy.isPending ? <Spinner /> : null}
           Deploy
         </Button>

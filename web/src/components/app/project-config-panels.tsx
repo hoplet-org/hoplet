@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   Activity,
   Check,
@@ -18,9 +19,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
+import { SECRET_UPDATED_EVENT } from '@/hooks/use-server-events'
 import {
   projectDriftQuery,
   projectPlansQuery,
@@ -55,8 +57,29 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { timeAgo } from '@/lib/format'
+import { bytes, timeAgo } from '@/lib/format'
 import { cn } from '@rig/ui/lib/utils'
+
+function formatDriftKind(kind: string): string {
+  switch (kind) {
+    case 'container_missing':
+      return 'Container missing'
+    case 'container_stopped':
+      return 'Container stopped'
+    case 'port_mismatch':
+      return 'Port mismatch'
+    case 'static_missing':
+      return 'Static release missing'
+    case 'secrets_rotated':
+      return 'Secrets rotated (restart needed)'
+    case 'config_restart_needed':
+      return 'Config changed (restart needed)'
+    case 'runtime_unavailable':
+      return 'Container engine unreachable'
+    default:
+      return kind.replace(/_/g, ' ')
+  }
+}
 
 export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; projectSlug: string }) {
   const head = useQuery(projectSpecQuery(projectId))
@@ -77,7 +100,7 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
   return (
     <Panel
       title={`rig.toml · rev ${head.data.revision}`}
-      description="Live project configuration rendered as rig.toml."
+      description={`Hash ${head.data.hash.slice(0, 12)}`}
       actions={
         <div className="flex items-center gap-2">
           <Button
@@ -143,20 +166,30 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
           },
         }),
       )
+      if ((plan.errors ?? []).length > 0 || plan.budget.status === 'error') {
+        throw new Error((plan.errors ?? []).join('; ') || 'Revert plan has blocking budget errors')
+      }
       return unwrap(
         api.POST('/api/v1/projects/{id}/spec/apply', {
           params: { path: { id: projectId } },
           body: {
             plan_id: plan.id,
             expected_head: headRev,
-            acknowledge_warnings: true,
+            acknowledge_warnings: false,
           },
         }),
       )
     },
-    meta: { success: 'Reverted project spec' },
-    onSuccess: () => {
+    onSuccess: (res) => {
       setRevertRev(null)
+      if (res.status === 'pending_approval') {
+        toast.info('Revert plan submitted for admin approval')
+      } else {
+        toast.success(
+          `Reverted project spec (rev ${res.revision ?? ''})`.trim(),
+          res.message ? { description: res.message } : undefined,
+        )
+      }
       void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'spec'] })
       void queryClient.invalidateQueries({ queryKey: ['apps'] })
     },
@@ -168,7 +201,7 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
   const items = revisions.data ?? []
   return (
     <>
-      <Panel title="Revision history" description="Every change from Web, Desktop, CLI, or MCP creates an immutable revision." flush>
+      <Panel title="Revision history" flush>
         {items.length === 0 ? (
           <div className="p-6">
             <EmptyState icon={History} title="No revisions recorded yet">
@@ -181,14 +214,14 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
               <li key={rev.revision} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[13px] font-semibold">rev {rev.revision}</span>
+                    <span className="font-mono text-[13px] font-semibold tabular-nums">rev {rev.revision}</span>
                     <Badge variant="solid" color="gray" size="compact">
                       {rev.origin}
                     </Badge>
                     <span className="text-[13px] text-foreground">{rev.summary}</span>
                   </div>
-                  <div className="text-[12px] text-muted-foreground">
-                    {rev.author_id ?? 'system'} · {timeAgo(rev.created_at)} ·{' '}
+                  <div className="text-[12px] text-muted-foreground tabular-nums">
+                    {rev.author_name ?? rev.author_id ?? 'system'} · {timeAgo(rev.created_at)} ·{' '}
                     <code className="font-mono">{rev.hash.slice(0, 12)}</code>
                   </div>
                 </div>
@@ -270,6 +303,26 @@ export function ProjectSecretsTab({
   const [value, setValue] = useState('')
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const scopeRef = useRef(projectId)
+
+  useEffect(() => {
+    scopeRef.current = projectId
+    setRevealed({})
+    setName('')
+    setValue('')
+    setDeleteTarget(null)
+  }, [projectId])
+
+  useEffect(() => {
+    const onSecretUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ projectId: string | null }>).detail
+      if (!detail?.projectId || detail.projectId === projectId) {
+        setRevealed({})
+      }
+    }
+    window.addEventListener(SECRET_UPDATED_EVENT, onSecretUpdated)
+    return () => window.removeEventListener(SECRET_UPDATED_EVENT, onSecretUpdated)
+  }, [projectId])
 
   const put = useMutation({
     mutationFn: () =>
@@ -316,14 +369,17 @@ export function ProjectSecretsTab({
       })
       return
     }
+    const reqProjectId = projectId
     try {
       const res = await unwrap(
         api.POST('/api/v1/projects/{id}/secrets/reveal/{*path}', {
-          params: { path: { id: projectId, path: secretPath } },
+          params: { path: { id: reqProjectId, path: secretPath } },
         }),
       )
+      if (scopeRef.current !== reqProjectId) return
       setRevealed((prev) => ({ ...prev, [secretPath]: res.value }))
     } catch (e) {
+      if (scopeRef.current !== reqProjectId) return
       toast.error(e instanceof Error ? e.message : String(e))
     }
   }
@@ -339,7 +395,7 @@ export function ProjectSecretsTab({
       {canEdit ? (
         <Panel
           title="Set or rotate vault secret"
-          description='Reference vault secrets in rig.toml as "vault:SECRET_NAME" without ever committing plaintext.'
+          description='Reference as "vault:prod/stripe_key". Paths are case-sensitive.'
         >
           <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
             <Field>
@@ -348,8 +404,11 @@ export function ProjectSecretsTab({
                 id="web-vault-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="STRIPE_SECRET_KEY"
+                placeholder="prod/stripe_key"
                 className="font-mono"
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
                 required
               />
             </Field>
@@ -386,7 +445,7 @@ export function ProjectSecretsTab({
         ) : (secrets.data ?? []).length === 0 ? (
           <div className="p-6">
             <EmptyState icon={KeyRound} title="No project vault secrets yet">
-              Add secrets above and reference them in rig.toml via <code className="font-mono">vault:KEY</code>.
+              Add secrets above and reference them via <code className="font-mono">vault:prod/stripe_key</code>.
             </EmptyState>
           </div>
         ) : (
@@ -424,6 +483,7 @@ export function ProjectSecretsTab({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          aria-label={`Copy value of ${sec.path}`}
                           onClick={() => {
                             void navigator.clipboard.writeText(plain)
                             toast.success(`Copied ${sec.path}`)
@@ -493,25 +553,28 @@ export function ProjectSecretsTab({
 export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: string; canApprove: boolean }) {
   const queryClient = useQueryClient()
   const plans = useQuery(projectPlansQuery(projectId))
+  const [ackWarningsByPlan, setAckWarningsByPlan] = useState<Record<string, boolean>>({})
+  const [confirmDestructive, setConfirmDestructive] = useState<Schemas['SpecPlan'] | null>(null)
 
   const approve = useMutation({
     mutationFn: async (plan: Schemas['SpecPlan']) => {
-      await unwrap(
-        api.POST('/api/v1/projects/{id}/spec/plans/{pid}/approve', {
-          params: { path: { id: projectId, pid: plan.id } },
-        }),
-      )
+      const hasWarnings = (plan.warnings ?? []).length > 0 || plan.budget.status === 'warning'
       return unwrap(
-        api.POST('/api/v1/projects/{id}/spec/apply', {
-          params: { path: { id: projectId } },
-          body: { plan_id: plan.id, expected_head: plan.head_revision, acknowledge_warnings: true },
+        api.POST('/api/v1/projects/{id}/spec/plans/{pid}/approve-and-apply', {
+          params: { path: { id: projectId, pid: plan.id } },
+          body: { acknowledge_warnings: hasWarnings ? Boolean(ackWarningsByPlan[plan.id]) : false },
         }),
       )
     },
-    meta: { success: 'Plan approved and applied' },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      setConfirmDestructive(null)
+      toast.success(
+        `Plan approved and applied (rev ${res.revision ?? ''})`.trim(),
+        res.message ? { description: res.message } : undefined,
+      )
       void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'spec'] })
       void queryClient.invalidateQueries({ queryKey: ['apps'] })
+      void queryClient.invalidateQueries({ queryKey: ['databases'] })
     },
   })
 
@@ -542,20 +605,36 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
     <div className="space-y-3">
       {items.map((plan) => {
         const pending = plan.approval_status === 'pending'
-        const destructive = (plan.destructive_ops ?? []).length > 0
+        const destructiveOps = plan.destructive_ops ?? []
+        const destructive = destructiveOps.length > 0
+        const planErrors = plan.errors ?? []
+        const planWarnings = plan.warnings ?? []
+        const hasErrors = planErrors.length > 0 || plan.budget.status === 'error'
+        const hasWarnings = planWarnings.length > 0 || plan.budget.status === 'warning'
+        const warningsAcked = !hasWarnings || Boolean(ackWarningsByPlan[plan.id])
+        const expired = Boolean(plan.expires_at && new Date(plan.expires_at).getTime() <= Date.now())
+
         return (
           <Panel
             key={plan.id}
             title={
-              <span className="inline-flex flex-wrap items-center gap-2">
+              <span className="inline-flex flex-wrap items-center gap-2 tabular-nums">
                 <ShieldAlert className={cn('size-4', pending ? 'text-warn' : 'text-muted-foreground')} />
                 <span>Plan {plan.id.slice(-8)} (rev {plan.base_revision} → {plan.target_revision})</span>
                 <Badge
                   variant="solid"
-                  color={pending ? 'amber' : plan.approval_status === 'approved' ? 'emerald' : 'gray'}
+                  color={
+                    expired
+                      ? 'red'
+                      : pending
+                        ? 'amber'
+                        : plan.approval_status === 'approved'
+                          ? 'emerald'
+                          : 'gray'
+                  }
                   size="compact"
                 >
-                  {plan.approval_status}
+                  {expired ? 'expired' : plan.approval_status}
                 </Badge>
                 <Badge variant="solid" color="gray" size="compact">
                   {plan.origin}
@@ -567,65 +646,204 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                 ) : null}
               </span>
             }
-            description={timeAgo(plan.created_at)}
+            description={`${timeAgo(plan.created_at)}${plan.expires_at ? ` · expires ${timeAgo(plan.expires_at)}` : ''}`}
           >
             <div className="space-y-3">
+              {destructive ? (
+                <Banner status="error" contrast="low" size="compact">
+                  <BannerTitle>Destructive operations ({destructiveOps.length})</BannerTitle>
+                  <BannerDescription>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                      {destructiveOps.map((op, i) => (
+                        <li key={i}>{op}</li>
+                      ))}
+                    </ul>
+                  </BannerDescription>
+                </Banner>
+              ) : null}
+
+              {hasErrors ? (
+                <Banner role="alert" status="error" contrast="high" size="compact">
+                  <BannerTitle>Blocking errors ({planErrors.length})</BannerTitle>
+                  <BannerDescription>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                      {planErrors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  </BannerDescription>
+                </Banner>
+              ) : null}
+
+              {hasWarnings ? (
+                <Banner status="warning" contrast="low" size="compact">
+                  <BannerTitle>Warnings ({planWarnings.length})</BannerTitle>
+                  <BannerDescription>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                      {planWarnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </BannerDescription>
+                </Banner>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-surface/40 px-3 py-2 text-[12px] text-muted-foreground tabular-nums">
+                <span>
+                  RAM guaranteed:{' '}
+                  <strong className="font-mono font-medium text-foreground">
+                    {bytes(plan.budget.guaranteed_high_bytes)}
+                  </strong>{' '}
+                  / {bytes(plan.budget.available_bytes)}
+                </span>
+                <span>
+                  Burst:{' '}
+                  <strong className="font-mono font-medium text-foreground">
+                    {bytes(plan.budget.worst_case_max_bytes)}
+                  </strong>
+                </span>
+                <span>
+                  Overcommit:{' '}
+                  <strong className="font-mono font-medium text-foreground">
+                    {(plan.budget.overcommit_ratio ?? 0).toFixed(2)}x
+                  </strong>
+                </span>
+              </div>
+
               <div className="rounded-lg border border-border/70 bg-surface/60 p-3 font-mono text-[12px] space-y-1">
                 {(plan.changes ?? []).map((c, idx) => (
                   <div
                     key={`${c.path}-${idx}`}
                     className={cn(
+                      'flex flex-wrap items-baseline gap-2',
                       c.op === 'add' ? 'text-ok' : c.op === 'remove' ? 'text-fail' : 'text-foreground',
                     )}
                   >
-                    {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'} {c.path}{' '}
-                    {c.new !== undefined ? `→ ${JSON.stringify(c.new)}` : ''}
+                    <span className="w-3 shrink-0 font-bold">
+                      {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'}
+                    </span>
+                    <span className="font-medium">{c.path}</span>
+                    {c.old !== undefined && c.old !== null ? (
+                      <span className="text-muted-foreground line-through">
+                        {JSON.stringify(c.old)}
+                      </span>
+                    ) : null}
+                    {c.new !== undefined && c.new !== null ? (
+                      <span>→ {JSON.stringify(c.new)}</span>
+                    ) : null}
                   </div>
                 ))}
               </div>
-              {pending && canApprove ? (
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={reject.isPending || approve.isPending}
-                    onClick={() => reject.mutate(plan.id)}
-                  >
-                    <X data-icon="inline-start" />
-                    Reject
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={approve.isPending || reject.isPending}
-                    onClick={() => approve.mutate(plan)}
-                  >
-                    <Check data-icon="inline-start" />
-                    Approve & Apply
-                  </Button>
+              {pending ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {canApprove && hasWarnings ? (
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        className="size-3.5 rounded border-border accent-primary"
+                        checked={Boolean(ackWarningsByPlan[plan.id])}
+                        onChange={(e) =>
+                          setAckWarningsByPlan((prev) => ({
+                            ...prev,
+                            [plan.id]: e.target.checked,
+                          }))
+                        }
+                      />
+                      Acknowledge warnings
+                    </label>
+                  ) : (
+                    <span className="text-[12px] text-muted-foreground">
+                      {!canApprove ? 'Admin role required to approve or reject.' : ''}
+                    </span>
+                  )}
+                  {canApprove ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={expired || reject.isPending || approve.isPending}
+                        onClick={() => reject.mutate(plan.id)}
+                      >
+                        <X data-icon="inline-start" />
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={destructive ? 'destructive' : 'default'}
+                        size="sm"
+                        disabled={expired || hasErrors || !warningsAcked || approve.isPending || reject.isPending}
+                        onClick={() => (destructive ? setConfirmDestructive(plan) : approve.mutate(plan))}
+                      >
+                        <Check data-icon="inline-start" />
+                        Approve & Apply
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           </Panel>
         )
       })}
+
+      <AlertDialog
+        open={confirmDestructive !== null}
+        onOpenChange={(open) => !open && setConfirmDestructive(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Approve destructive plan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDestructive
+                ? `This will permanently apply: ${(confirmDestructive.destructive_ops ?? []).join(', ')}.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={approve.isPending}
+              onClick={() => confirmDestructive && approve.mutate(confirmDestructive)}
+            >
+              Approve & Apply
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
 
-export function ProjectDriftTab({ projectId }: { projectId: string }) {
+export function ProjectDriftTab({
+  projectId,
+  canEdit = false,
+  apps = [],
+}: {
+  projectId: string
+  canEdit?: boolean
+  apps?: Schemas['App'][]
+}) {
+  const queryClient = useQueryClient()
   const drift = useQuery(projectDriftQuery(projectId))
+  const restartApp = useMutation({
+    mutationFn: (appId: string) =>
+      unwrap(api.POST('/api/v1/apps/{id}/restart', { params: { path: { id: appId } } })),
+    meta: { success: 'Restart queued' },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'drift'] })
+      void queryClient.invalidateQueries({ queryKey: ['apps'] })
+    },
+  })
+
   if (drift.isPending) return <Skeleton className="h-32 w-full" />
   if (drift.isError) return <ErrorState error={drift.error} onRetry={() => void drift.refetch()} />
 
   if (drift.data.in_sync) {
     return (
       <Banner status="success">
-        <BannerTitle className="flex items-center gap-1.5">
-          <Check className="size-4" />
-          Runtime matches rev {drift.data.head_revision}
-        </BannerTitle>
+        <BannerTitle>Runtime matches rev {drift.data.head_revision}</BannerTitle>
         <BannerDescription>
           No configuration drift detected between rig.toml spec and live containers.
         </BannerDescription>
@@ -636,19 +854,58 @@ export function ProjectDriftTab({ projectId }: { projectId: string }) {
   return (
     <Panel title="Runtime drift" description={`Head rev ${drift.data.head_revision}`} flush>
       <ul className="divide-y divide-border/80">
-        {(drift.data.runtime_drift ?? []).map((item, idx) => (
-          <li key={`${item.service}-${item.kind}-${idx}`} className="px-4 py-3 text-[13px]">
-            <div className="flex items-center gap-2 font-mono">
-              <GitBranch className="size-3.5 text-warn" />
-              <span className="font-semibold">{item.service}</span>
-              <span className="text-muted-foreground">{item.kind}</span>
-            </div>
-            <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-              expected <span className="text-ok">{item.expected}</span> · actual{' '}
-              <span className="text-fail">{item.actual}</span>
-            </div>
-          </li>
-        ))}
+        {(drift.data.runtime_drift ?? []).map((item, idx) => {
+          const liveApp = apps.find((a) => a.name === item.service || a.slug === item.service)
+          const canRestart =
+            canEdit &&
+            Boolean(liveApp) &&
+            item.kind !== 'static_missing' &&
+            item.kind !== 'runtime_unavailable'
+          return (
+            <li
+              key={`${item.service}-${item.kind}-${idx}`}
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <GitBranch className="size-3.5 text-warn" />
+                  <span className="font-mono font-semibold">{item.service}</span>
+                  <Badge variant="solid" color="amber" size="compact">
+                    {formatDriftKind(item.kind)}
+                  </Badge>
+                </div>
+                <div className="mt-1 font-mono text-[12px] text-muted-foreground">
+                  expected <span className="text-ok">{item.expected}</span> · actual{' '}
+                  <span className="text-fail">{item.actual}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {canRestart && liveApp ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={restartApp.isPending}
+                    onClick={() => restartApp.mutate(liveApp.id)}
+                  >
+                    <RotateCcw data-icon="inline-start" />
+                    Restart
+                  </Button>
+                ) : null}
+                {liveApp ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    nativeButton={false}
+                    render={<Link to="/apps/$appId" params={{ appId: liveApp.id }} />}
+                  >
+                    Open app
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </Panel>
   )

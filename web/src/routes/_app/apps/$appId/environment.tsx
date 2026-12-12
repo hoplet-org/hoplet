@@ -1,28 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  Download,
+  Eye,
+  EyeOff,
+  FileUp,
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
 
 import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, envQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
-import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Switch } from '@rig/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Textarea } from '@rig/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,7 +34,27 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { ENV_UPDATED_EVENT } from '@/hooks/use-server-events'
+import { diffDotenv, formatDotenv, maskEnvPreview, type DotenvDiffPreview } from '@/lib/dotenv'
 import { hasRole } from '@/lib/nav'
+import { Panel } from '@rig/ui/app/page'
+import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Checkbox } from '@rig/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@rig/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
+import { Input } from '@rig/ui/input'
+import { PasswordInput } from '@rig/ui/password-input'
+import { Switch } from '@rig/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
+import { Textarea } from '@rig/ui/textarea'
 
 type EnvVar = Schemas['EnvVar']
 type DialogTarget = EnvVar | 'new' | null
@@ -57,8 +75,29 @@ function AppEnvironment() {
   const isCompose = app?.build_type === 'compose'
 
   const [target, setTarget] = useState<DialogTarget>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const [deleting, setDeleting] = useState<EnvVar | null>(null)
   const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const scopeRef = useRef(appId)
+
+  useEffect(() => {
+    scopeRef.current = appId
+    setRevealed({})
+    setTarget(null)
+    setDeleting(null)
+    setImportOpen(false)
+  }, [appId])
+
+  useEffect(() => {
+    const onEnvUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ appId: string; key: string | null }>).detail
+      if (!detail || detail.appId === appId) {
+        setRevealed({})
+      }
+    }
+    window.addEventListener(ENV_UPDATED_EVENT, onEnvUpdated)
+    return () => window.removeEventListener(ENV_UPDATED_EVENT, onEnvUpdated)
+  }, [appId])
 
   const forget = (key: string) =>
     setRevealed((prev) => {
@@ -67,18 +106,52 @@ function AppEnvironment() {
     })
 
   const reveal = useMutation({
-    mutationFn: (key: string) =>
-      unwrap(api.POST('/api/v1/apps/{id}/env/{key}/reveal', { params: { path: { id: appId, key } } })),
-    onSuccess: (data) => setRevealed((prev) => ({ ...prev, [data.key]: data.value })),
+    mutationFn: ({ reqAppId, key }: { reqAppId: string; key: string }) =>
+      unwrap(api.POST('/api/v1/apps/{id}/env/{key}/reveal', { params: { path: { id: reqAppId, key } } })),
+    onSuccess: (data, variables) => {
+      if (scopeRef.current !== variables.reqAppId) return
+      setRevealed((prev) => ({ ...prev, [data.key]: data.value }))
+    },
   })
-  const revealing = reveal.isPending ? reveal.variables : undefined
+  const revealing = reveal.isPending ? reveal.variables?.key : undefined
 
-  const addButton = canEdit ? (
-    <Button onClick={() => setTarget('new')}>
-      <Plus data-icon="inline-start" />
-      Add variable
-    </Button>
-  ) : undefined
+  function handleExportDotenv() {
+    if (!vars.data?.length) return
+    const content = formatDotenv(vars.data, revealed)
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${app?.slug ?? 'app'}.env`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    toast.success('Exported .env (unrevealed secrets masked)')
+  }
+
+  const actionsBar = (
+    <div className="flex flex-wrap items-center gap-2">
+      {vars.data?.length ? (
+        <Button variant="outline" onClick={handleExportDotenv}>
+          <Download data-icon="inline-start" />
+          Export .env
+        </Button>
+      ) : null}
+      {canEdit ? (
+        <>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileUp data-icon="inline-start" />
+            Import .env
+          </Button>
+          <Button onClick={() => setTarget('new')}>
+            <Plus data-icon="inline-start" />
+            Add variable
+          </Button>
+        </>
+      ) : null}
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -86,18 +159,20 @@ function AppEnvironment() {
         <Banner status="info" size="compact">
           <BannerTitle>Docker Compose environment (.env)</BannerTitle>
           <BannerDescription>
-            Variables defined here are written to the stack&apos;s <code className="font-mono">.env</code> file for{' '}
+            Written to the stack&apos;s <code className="font-mono">.env</code> file for{' '}
             <code className="font-mono">{'${VAR}'}</code> substitution across{' '}
-            <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code>, and injected into the
-            primary service.
+            <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code> and injected into the primary
+            service.
           </BannerDescription>
         </Banner>
       ) : null}
 
       {vars.data?.length ? (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <p className="text-[13px] text-muted-foreground">Applied on the next deploy.</p>
-          {addButton}
+          <p className="text-[13px] text-muted-foreground tabular-nums">
+            {vars.data.length} variable{vars.data.length === 1 ? '' : 's'} · Applied on next deploy or restart.
+          </p>
+          {actionsBar}
         </div>
       ) : null}
 
@@ -112,90 +187,180 @@ function AppEnvironment() {
       ) : vars.isError ? (
         <ErrorState error={vars.error} onRetry={() => void vars.refetch()} />
       ) : vars.data.length === 0 ? (
-        <EmptyState icon={KeyRound} title="No variables yet" action={addButton}>
-          Environment variables are passed to the container at runtime. Mark passwords and tokens as secret.
+        <EmptyState icon={KeyRound} title="No variables yet" action={canEdit ? actionsBar : undefined}>
+          Add variables or import a <code className="font-mono">.env</code> file.
         </EmptyState>
       ) : (
         <Panel flush>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-4">Key</TableHead>
-                <TableHead>Value</TableHead>
-                <TableHead className="w-36 pr-4" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {vars.data.map((v, index) => {
-                const shown: string | undefined = v.is_secret ? revealed[v.key] : (v.value ?? '')
-                const isRevealed = v.is_secret && revealed[v.key] !== undefined
-                return (
-                  <TableRow key={v.key} index={index}>
-                    <TableCell className="pl-4">
-                      <div className="flex items-center gap-2">
-                        <code className="block max-w-60 truncate text-[13px] font-medium text-foreground" title={v.key}>
-                          {v.key}
-                        </code>
-                        {v.is_secret ? (
-                          <Badge variant="solid" color="gray" size="compact" icon={Lock} className="text-muted-foreground">
-                            Secret
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <code
-                        className="block max-w-xs truncate text-[13px] text-muted-foreground sm:max-w-md"
-                        title={shown}
-                      >
-                        {shown ?? MASK}
+          {/* Mobile stacked layout (< sm) so row actions stay visible without horizontal scroll */}
+          <ul className="divide-y divide-border/80 sm:hidden">
+            {vars.data.map((v) => {
+              const shown: string | undefined = v.is_secret ? revealed[v.key] : (v.value ?? '')
+              const isRevealed = v.is_secret && revealed[v.key] !== undefined
+              return (
+                <li key={v.key} className="flex flex-col gap-1.5 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <code className="truncate text-[13px] font-medium text-foreground" title={v.key}>
+                        {v.key}
                       </code>
-                    </TableCell>
-                    <TableCell className="pr-4">
-                      <div className="flex items-center justify-end gap-0.5">
-                        {v.is_secret && canEdit ? (
+                      {v.is_secret ? (
+                        <Badge
+                          variant="solid"
+                          color="gray"
+                          size="compact"
+                          icon={Lock}
+                          className="shrink-0 text-muted-foreground"
+                        >
+                          Secret
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {v.is_secret && canEdit ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
+                          disabled={revealing === v.key}
+                          onClick={() =>
+                            isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
+                          }
+                        >
+                          {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
+                        </Button>
+                      ) : null}
+                      {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
+                      {canEdit ? (
+                        <>
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
-                            disabled={revealing === v.key}
-                            onClick={() => (isRevealed ? forget(v.key) : reveal.mutate(v.key))}
+                            aria-label={`Edit ${v.key}`}
+                            onClick={() => setTarget(v)}
                           >
-                            {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
+                            <Pencil />
                           </Button>
-                        ) : null}
-                        {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
-                        {canEdit ? (
-                          <>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${v.key}`}
+                            onClick={() => setDeleting(v)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  <code className="block truncate text-[12.5px] text-muted-foreground" title={shown}>
+                    {shown ?? MASK}
+                  </code>
+                </li>
+              )
+            })}
+          </ul>
+
+          {/* Desktop table (>= sm) */}
+          <div className="hidden sm:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Key</TableHead>
+                  <TableHead>Value</TableHead>
+                  <TableHead className="w-36 pr-4" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {vars.data.map((v, index) => {
+                  const shown: string | undefined = v.is_secret ? revealed[v.key] : (v.value ?? '')
+                  const isRevealed = v.is_secret && revealed[v.key] !== undefined
+                  return (
+                    <TableRow key={v.key} index={index}>
+                      <TableCell className="pl-4">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <code
+                            className="block max-w-60 truncate text-[13px] font-medium text-foreground"
+                            title={v.key}
+                          >
+                            {v.key}
+                          </code>
+                          {v.is_secret ? (
+                            <Badge
+                              variant="solid"
+                              color="gray"
+                              size="compact"
+                              icon={Lock}
+                              className="shrink-0 text-muted-foreground"
+                            >
+                              Secret
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <code
+                          className="block max-w-xs truncate text-[13px] text-muted-foreground md:max-w-md"
+                          title={shown}
+                        >
+                          {shown ?? MASK}
+                        </code>
+                      </TableCell>
+                      <TableCell className="pr-4">
+                        <div className="flex items-center justify-end gap-0.5">
+                          {v.is_secret && canEdit ? (
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={`Edit ${v.key}`}
-                              onClick={() => setTarget(v)}
+                              aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
+                              disabled={revealing === v.key}
+                              onClick={() =>
+                                isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
+                              }
                             >
-                              <Pencil />
+                              {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Delete ${v.key}`}
-                              onClick={() => setDeleting(v)}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                          ) : null}
+                          {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
+                          {canEdit ? (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Edit ${v.key}`}
+                                onClick={() => setTarget(v)}
+                              >
+                                <Pencil />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Delete ${v.key}`}
+                                onClick={() => setDeleting(v)}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </Panel>
       )}
 
       <VariableDialog appId={appId} target={target} onClose={() => setTarget(null)} onSaved={forget} />
+      <BulkImportDialog
+        appId={appId}
+        open={importOpen}
+        currentVars={vars.data ?? []}
+        onClose={() => setImportOpen(false)}
+        onImported={() => setRevealed({})}
+      />
       <DeleteVariableDialog appId={appId} variable={deleting} onClose={() => setDeleting(null)} onDeleted={forget} />
     </div>
   )
@@ -242,6 +407,10 @@ function VariableForm({
 }) {
   const queryClient = useQueryClient()
   const [secret, setSecret] = useState(existing?.is_secret ?? true)
+  const [value, setValue] = useState(existing && !existing.is_secret ? (existing.value ?? '') : '')
+  const [multiline, setMultiline] = useState(
+    Boolean(existing && !existing.is_secret && (existing.value ?? '').includes('\n')),
+  )
   const editing = existing !== null
 
   const save = useMutation({
@@ -260,7 +429,7 @@ function VariableForm({
     const form = new FormData(e.currentTarget)
     save.mutate({
       key: editing ? existing.key : String(form.get('key') ?? '').trim(),
-      value: String(form.get('value') ?? ''),
+      value,
       is_secret: secret,
     })
   }
@@ -272,7 +441,7 @@ function VariableForm({
         <DialogDescription>
           {editing && existing.is_secret
             ? 'Enter a new value to replace the stored secret.'
-            : 'Redeploy to apply changes to the running container.'}
+            : 'Applies on the next deploy or restart.'}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
@@ -299,25 +468,66 @@ function VariableForm({
           ) : null}
         </Field>
         <Field>
-          <FieldLabel htmlFor="env-value">Value</FieldLabel>
-          <Textarea
-            id="env-value"
-            name="value"
-            className="font-mono"
-            rows={3}
-            required={secret}
-            defaultValue={existing && !existing.is_secret ? (existing.value ?? '') : ''}
-            placeholder={editing && existing.is_secret ? 'Enter a new value' : undefined}
-            autoFocus={editing}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="env-value">Value</FieldLabel>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => setMultiline((m) => !m)}
+            >
+              {multiline ? 'Single line' : 'Multiline'}
+            </Button>
+          </div>
+          {multiline ? (
+            <Textarea
+              id="env-value"
+              name="value"
+              className="font-mono"
+              rows={4}
+              required={secret}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={editing && existing.is_secret ? 'Enter a new value to replace' : undefined}
+              autoFocus={editing}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          ) : secret ? (
+            <PasswordInput
+              id="env-value"
+              name="value"
+              className="font-mono"
+              required
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={editing && existing.is_secret ? 'Enter a new value to replace' : undefined}
+              autoFocus={editing}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          ) : (
+            <Input
+              id="env-value"
+              name="value"
+              className="font-mono"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              autoFocus={editing}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          )}
         </Field>
         <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5">
           <div>
             <div className="text-[13px] font-medium">Secret</div>
-            <div className="text-[12px] text-muted-foreground">Masked in UI and encrypted at rest</div>
+            <div className="text-[12px] text-muted-foreground">
+              Hidden in UI; all variables are encrypted at rest
+            </div>
           </div>
           <Switch
             id="env-secret"
@@ -337,6 +547,284 @@ function VariableForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+function BulkImportDialog({
+  appId,
+  open,
+  currentVars,
+  onClose,
+  onImported,
+}: {
+  appId: string
+  open: boolean
+  currentVars: EnvVar[]
+  onClose: () => void
+  onImported: () => void
+}) {
+  const queryClient = useQueryClient()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [rawText, setRawText] = useState('')
+  const [preview, setPreview] = useState<DotenvDiffPreview | null>(null)
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [secretOverrides, setSecretOverrides] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    if (!open) {
+      setRawText('')
+      setPreview(null)
+      setSelectedKeys(new Set())
+      setSecretOverrides({})
+    }
+  }, [open])
+
+  function buildPreview(content: string) {
+    const next = diffDotenv(content, currentVars)
+    setPreview(next)
+    // Pre-select only added and changed plaintext rows; require explicit opt-in for secret overwrites.
+    setSelectedKeys(
+      new Set(
+        next.items
+          .filter((i) => i.kind === 'added' || i.kind === 'changed')
+          .map((i) => i.key),
+      ),
+    )
+    setSecretOverrides({})
+  }
+
+  const bulkSave = useMutation({
+    mutationFn: (vars: Schemas['SetEnvVarRequest'][]) =>
+      unwrap(
+        api.PUT('/api/v1/apps/{id}/env/bulk', {
+          params: { path: { id: appId } },
+          body: { vars, replace: false },
+        }),
+      ),
+    meta: { success: 'Variables imported' },
+    onSuccess: async () => {
+      onImported()
+      onClose()
+      await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
+    },
+  })
+
+  function handleApply() {
+    if (!preview) return
+    const chosen = preview.items.filter(
+      (i) =>
+        selectedKeys.has(i.key) &&
+        i.kind !== 'unchanged' &&
+        i.kind !== 'server_only',
+    )
+    if (chosen.length === 0) return
+    bulkSave.mutate(
+      chosen.map((item) => ({
+        key: item.key,
+        value: item.incomingValue,
+        is_secret:
+          item.currentIsSecret ||
+          (secretOverrides[item.key] ?? item.incomingIsSecret),
+      })),
+    )
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent size="lg" className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Import .env</DialogTitle>
+          <DialogDescription>
+            Existing secrets stay masked and require explicit opt-in before overwriting.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!preview ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] text-muted-foreground">
+                Paste `.env` content or upload a file.
+              </span>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".env,.env.*,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) {
+                    void file.text().then((text) => {
+                      setRawText(text)
+                      buildPreview(text)
+                    })
+                  }
+                  e.target.value = ''
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Upload data-icon="inline-start" />
+                Choose file
+              </Button>
+            </div>
+            <Textarea
+              rows={8}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder={'DATABASE_URL=postgres://...\nNODE_ENV=production'}
+              className="font-mono text-[12.5px]"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-[12px] tabular-nums">
+              <Badge variant="solid" color="emerald" size="compact" className="font-mono">
+                +{preview.added} added
+              </Badge>
+              <Badge variant="solid" color="blue" size="compact" className="font-mono">
+                ~{preview.changed} changed
+              </Badge>
+              {preview.secretOverwrites > 0 ? (
+                <Badge variant="solid" color="amber" size="compact" icon={ShieldAlert} className="font-mono">
+                  {preview.secretOverwrites} secret overwrite{preview.secretOverwrites === 1 ? '' : 's'}
+                </Badge>
+              ) : null}
+              {preview.serverOnly > 0 ? (
+                <Badge variant="solid" color="gray" size="compact" className="font-mono">
+                  {preview.serverOnly} server-only
+                </Badge>
+              ) : null}
+              {preview.skippedLines > 0 ? (
+                <Badge variant="solid" color="amber" size="compact" icon={AlertTriangle} className="font-mono">
+                  {preview.skippedLines} skipped line{preview.skippedLines === 1 ? '' : 's'}
+                </Badge>
+              ) : null}
+              <span className="font-mono text-muted-foreground">{preview.unchanged} unchanged</span>
+            </div>
+
+            <div className="max-h-72 divide-y divide-border/80 overflow-y-auto rounded-lg border border-border/80 font-mono text-[12.5px]">
+              {preview.items.map((item) => {
+                const selectable = item.kind !== 'unchanged' && item.kind !== 'server_only'
+                const checked = selectedKeys.has(item.key)
+                const effectiveSecret =
+                  item.currentIsSecret || (secretOverrides[item.key] ?? item.incomingIsSecret)
+                return (
+                  <div
+                    key={item.key}
+                    className={`flex items-center gap-2.5 px-3 py-2 ${selectable ? '' : 'opacity-60'}`}
+                  >
+                    <Checkbox
+                      disabled={!selectable}
+                      checked={checked}
+                      aria-label={`Select ${item.key}`}
+                      onCheckedChange={(v) => {
+                        const next = new Set(selectedKeys)
+                        if (v) next.add(item.key)
+                        else next.delete(item.key)
+                        setSelectedKeys(next)
+                      }}
+                    />
+                    <Badge
+                      variant="solid"
+                      size="compact"
+                      color={
+                        item.kind === 'added'
+                          ? 'emerald'
+                          : item.kind === 'changed'
+                            ? 'blue'
+                            : item.kind === 'secret_overwrite'
+                              ? 'amber'
+                              : 'gray'
+                      }
+                      className="w-24 shrink-0 justify-center uppercase"
+                    >
+                      {item.kind === 'secret_overwrite'
+                        ? 'secret'
+                        : item.kind === 'server_only'
+                          ? 'remote'
+                          : item.kind}
+                    </Badge>
+                    <span className="w-40 shrink-0 truncate font-medium text-foreground" title={item.key}>
+                      {item.key}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                      {item.kind === 'changed' && item.currentValue !== null && item.currentValue !== undefined ? (
+                        <>
+                          <span className="text-fail line-through">{item.currentValue}</span>
+                          <span className="mx-1.5">→</span>
+                        </>
+                      ) : null}
+                      <span>
+                        {item.kind === 'server_only'
+                          ? item.incomingPreview
+                          : effectiveSecret
+                            ? maskEnvPreview(item.incomingValue)
+                            : item.incomingValue}
+                      </span>
+                    </span>
+                    {selectable && !item.currentIsSecret ? (
+                      <Button
+                        type="button"
+                        variant={effectiveSecret ? 'secondary' : 'ghost'}
+                        size="xs"
+                        aria-label={`Toggle secret for ${item.key}`}
+                        onClick={() =>
+                          setSecretOverrides((prev) => ({
+                            ...prev,
+                            [item.key]: !effectiveSecret,
+                          }))
+                        }
+                      >
+                        <Lock className="size-3" />
+                        {effectiveSecret ? 'Secret' : 'Plain'}
+                      </Button>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          {preview ? (
+            <>
+              <Button type="button" variant="outline" onClick={() => setPreview(null)}>
+                Back
+              </Button>
+              <Button
+                type="button"
+                disabled={selectedKeys.size === 0 || bulkSave.isPending}
+                onClick={handleApply}
+              >
+                {bulkSave.isPending ? <Spinner data-icon="inline-start" /> : null}
+                Apply {selectedKeys.size} change{selectedKeys.size === 1 ? '' : 's'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={!rawText.trim()}
+                onClick={() => buildPreview(rawText)}
+              >
+                Preview diff
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

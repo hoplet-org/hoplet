@@ -1699,6 +1699,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/spec/plans/{pid}/approve-and-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["approve_and_apply_spec_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/spec/plans/{pid}/reject": {
         parameters: {
             query?: never;
@@ -2043,6 +2059,8 @@ export interface components {
             container_id: string;
             domains?: components["schemas"]["AddDomainRequest"][] | null;
             health_path?: string | null;
+            /** Format: int32 */
+            memory_mb?: number | null;
             plain_keys?: string[] | null;
             /** Format: int32 */
             port?: number | null;
@@ -2061,11 +2079,14 @@ export interface components {
             old_container_id: string;
             old_container_removed: boolean;
             old_container_stopped: boolean;
+            proxy_synced?: boolean;
             quadlet_container: string;
+            quadlet_files?: components["schemas"]["AdoptQuadletFile"][];
             quadlet_network: string;
             rig_toml: string;
             secrets_encrypted: number;
             volumes_preserved: components["schemas"]["DiscoveredMount"][];
+            warnings?: string[];
         };
         /** @description Dry-run preview of adopting an external container into Rig. */
         AdoptPreview: {
@@ -2088,6 +2109,7 @@ export interface components {
             project_name?: string | null;
             /** @description Preview of the generated Podman Quadlet `.container` unit. */
             quadlet_container: string;
+            quadlet_files?: components["schemas"]["AdoptQuadletFile"][];
             /** @description Preview of the generated Podman Quadlet `.network` unit. */
             quadlet_network: string;
             /** @description Preview of the generated `rig.toml`. */
@@ -2101,6 +2123,8 @@ export interface components {
             /** @description Optional explicit domains to attach instead of the auto-detected ones. */
             domains?: components["schemas"]["AddDomainRequest"][] | null;
             health_path?: string | null;
+            /** Format: int32 */
+            memory_mb?: number | null;
             /** @description Force these env keys to be stored as non-secret (still encrypted at rest, shown unmasked). */
             plain_keys?: string[] | null;
             /** Format: int32 */
@@ -2108,6 +2132,12 @@ export interface components {
             project_id?: string | null;
             /** @description Force these env keys to be encrypted as secrets in Rig's vault. */
             secret_keys?: string[] | null;
+            stop_old?: boolean;
+        };
+        /** @description One generated Podman Quadlet unit file (`.container`, `.network`, or `.volume`). */
+        AdoptQuadletFile: {
+            content: string;
+            filename: string;
         };
         /** @description A URL Rig posts alerts to. The URL itself is never returned, only its host. */
         AlertChannel: {
@@ -2160,6 +2190,7 @@ export interface components {
             current_deployment_id?: string | null;
             dockerfile_path: string;
             domains: string[];
+            primary_url?: string | null;
             framework?: string | null;
             from_service?: string | null;
             git_branch?: string | null;
@@ -2420,6 +2451,7 @@ export interface components {
             role: components["schemas"]["Role"];
         };
         CreateAppRequest: {
+            auto_deploy?: boolean | null;
             build_cmd?: string | null;
             build_env?: {
                 [key: string]: string;
@@ -2762,6 +2794,8 @@ export interface components {
             port?: number | null;
             /** @description For Docker Compose apps: which service in the stack this domain routes to. */
             service_name?: string | null;
+            /** @description Optional non-fatal proxy or routing notice. */
+            proxy_warning?: string | null;
             /** @description Strip the matched `path` prefix before forwarding to the upstream container. */
             strip_path?: boolean;
             tls_mode: components["schemas"]["TlsMode"];
@@ -2811,6 +2845,7 @@ export interface components {
         };
         GithubAppInfo: {
             created_at: string;
+            events?: string[];
             html_url: string;
             /** @description Install the App on repositories here. */
             install_url: string;
@@ -2869,12 +2904,14 @@ export interface components {
         /** @description The organization's GitHub App, when one is connected. */
         GithubStatus: {
             app?: components["schemas"]["GithubAppInfo"] | null;
+            github_web?: string | null;
             /**
              * Format: int64
              * @description Seconds between branch polls for auto-deploy apps; 0 when polling is off.
              */
             poll_interval: number;
-            /** @description Where GitHub sends push events for this organization. */
+            webhook_full_url?: string | null;
+            /** @description Webhook path for this organization. */
             webhook_url: string;
         };
         HealthDefaults: {
@@ -3061,12 +3098,15 @@ export interface components {
             created_at: string;
             domains?: string[];
             expires_at?: string | null;
+            git_branch?: string | null;
             id: string;
             last_request_at?: string | null;
             /** Format: int32 */
             memory_mb?: number | null;
             parent_app_id: string;
             parent_app_name: string;
+            /** Format: int64 */
+            pr_number?: number | null;
             preview_name: string;
             project_id: string;
             /** Format: int64 */
@@ -3077,6 +3117,7 @@ export interface components {
             url?: string | null;
         };
         PreviewsSpec: {
+            access?: components["schemas"]["Access"] | null;
             auto?: boolean;
             domain: string;
             env?: {
@@ -3086,6 +3127,7 @@ export interface components {
             services?: string[];
             /** Format: int64 */
             sleep_after_secs?: number | null;
+            tls_mode?: components["schemas"]["TlsMode"] | null;
             /** Format: int64 */
             ttl_secs?: number | null;
         };
@@ -3441,6 +3483,7 @@ export interface components {
         };
         SpecRevisionSummary: {
             author_id?: string | null;
+            author_name?: string | null;
             created_at: string;
             hash: string;
             id: string;
@@ -3493,6 +3536,9 @@ export interface components {
              *     run and stay reachable on their loopback ports.
              */
             proxy_ready: boolean;
+            proxy_sync_at?: string | null;
+            proxy_sync_error?: string | null;
+            proxy_sync_ok?: boolean | null;
             version: string;
         };
         TailscaleInfo: {
@@ -7569,6 +7615,58 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approve_and_apply_spec_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    acknowledge_warnings?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecApplyResult"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

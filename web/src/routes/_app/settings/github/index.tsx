@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ExternalLink, GitBranch, Lock, Trash2 } from 'lucide-react'
+import { ExternalLink, GitBranch, Lock, RefreshCw, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
@@ -9,8 +9,9 @@ import { CopyButton } from '@/components/app/copy-button'
 import { Page, Panel } from '@rig/ui/app/page'
 import { BrandMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState } from '@/components/app/state'
+import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Field, FieldLabel } from '@rig/ui/field'
+import { Field, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { InputCopy } from '@rig/ui/input-copy'
 import {
@@ -28,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
+import { cn } from '@rig/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/settings/github/')({
   staticData: { crumb: 'GitHub' },
@@ -35,16 +37,34 @@ export const Route = createFileRoute('/_app/settings/github/')({
   component: GithubPage,
 })
 
+function isPrivateOrLoopbackUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) {
+      return true
+    }
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) {
+      return true
+    }
+    const match = /^172\.(\d+)\./.exec(host)
+    if (match) {
+      const octet = Number(match[1])
+      if (octet >= 16 && octet <= 31) return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 function GithubPage() {
   const status = useQuery(githubQuery)
   const me = useQuery(meQuery)
-  const admin = me.data ? hasRole(me.data.role, 'admin') : false
+  const isAdmin = me.data ? hasRole(me.data.role, 'admin') : false
+  const isDeveloper = me.data ? hasRole(me.data.role, 'developer') : false
 
   return (
-    <Page
-      title="GitHub"
-      description="Clone private repositories and deploy automatically on push."
-    >
+    <Page title="GitHub">
       {status.isPending ? (
         <Panel>
           <Skeleton className="h-24" />
@@ -52,19 +72,19 @@ function GithubPage() {
       ) : status.isError ? (
         <ErrorState error={status.error} onRetry={() => status.refetch()} />
       ) : status.data.app ? (
-        <Connected status={status.data} admin={admin} />
+        <Connected status={status.data} isAdmin={isAdmin} isDeveloper={isDeveloper} />
       ) : (
-        <Connect admin={admin} />
+        <Connect isAdmin={isAdmin} />
       )}
-      {status.data && <Polling status={status.data} />}
     </Page>
   )
 }
 
 type GithubStatus = Schemas['GithubStatus']
 
-function Connect({ admin }: { admin: boolean }) {
+function Connect({ isAdmin }: { isAdmin: boolean }) {
   const [organization, setOrganization] = useState('')
+  const [orgError, setOrgError] = useState<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
   const manifestInput = useRef<HTMLInputElement>(null)
 
@@ -75,13 +95,26 @@ function Connect({ admin }: { admin: boolean }) {
           body: { organization: organization.trim() || null },
         }),
       ),
+    meta: { quietError: true },
+    onMutate: () => setOrgError(null),
     onSuccess: (m) => {
       if (!form.current || !manifestInput.current) return
       form.current.action = m.post_url
       manifestInput.current.value = m.manifest
       form.current.submit()
     },
+    onError: (err) => {
+      setOrgError(err instanceof Error ? err.message : 'Could not start GitHub App setup.')
+    },
   })
+
+  if (!isAdmin) {
+    return (
+      <EmptyState icon={GitBranch} title="No GitHub App connected">
+        Ask an admin to connect a GitHub App.
+      </EmptyState>
+    )
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -89,13 +122,13 @@ function Connect({ admin }: { admin: boolean }) {
   }
 
   return (
-    <Panel title="Connect GitHub App" description="One GitHub App shared across all projects.">
+    <Panel title="Connect GitHub App">
       <div className="space-y-5">
         <ol className="grid gap-4 text-[13px] md:grid-cols-3">
           {[
-            ['Create the App', 'Registers a private GitHub App with read-only code and push webhook permissions.'],
+            ['Create the App', 'Registers a private GitHub App with read-only code and webhook permissions.'],
             ['Install it', 'Pick which repositories or organizations the App can access.'],
-            ['Deploy on push', 'New apps list those repos and redeploy automatically on push.'],
+            ['Deploy on push', 'Apps list those repos and redeploy automatically on push.'],
           ].map(([title, body], i) => (
             <li key={title} className="flex gap-3 rounded-lg border border-border/70 bg-surface/40 p-3.5">
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-mono text-[12px] text-muted-foreground tabular-nums">
@@ -108,28 +141,27 @@ function Connect({ admin }: { admin: boolean }) {
             </li>
           ))}
         </ol>
-        {admin ? (
-          <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border/80 pt-4 sm:flex-row sm:items-end">
-            <Field className="min-w-0 flex-1">
-              <FieldLabel htmlFor="gh-org">Organization (optional)</FieldLabel>
-              <Input
-                id="gh-org"
-                value={organization}
-                onChange={(e) => setOrganization(e.target.value)}
-                placeholder="Personal account if empty"
-                autoComplete="off"
-              />
-            </Field>
-            <Button type="submit" loading={start.isPending} className="shrink-0">
-              <BrandMark name="github" data-icon="inline-start" />
-              Create GitHub App
-            </Button>
-          </form>
-        ) : (
-          <p className="border-t border-border/80 pt-4 text-[13px] text-muted-foreground">
-            Only an admin can connect GitHub. Public repositories still work via Git URL.
-          </p>
-        )}
+        <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border/80 pt-4 sm:flex-row sm:items-start">
+          <Field className="min-w-0 flex-1" data-invalid={Boolean(orgError)}>
+            <FieldLabel htmlFor="gh-org">Organization (optional)</FieldLabel>
+            <Input
+              id="gh-org"
+              value={organization}
+              onChange={(e) => {
+                setOrganization(e.target.value)
+                if (orgError) setOrgError(null)
+              }}
+              aria-invalid={Boolean(orgError)}
+              placeholder="Personal account if empty"
+              autoComplete="off"
+            />
+            <FieldError>{orgError}</FieldError>
+          </Field>
+          <Button type="submit" loading={start.isPending} className="shrink-0 sm:mt-[22px]">
+            <BrandMark name="github" data-icon="inline-start" />
+            Create GitHub App
+          </Button>
+        </form>
       </div>
       <form ref={form} method="post" className="hidden" aria-hidden>
         <input ref={manifestInput} type="hidden" name="manifest" />
@@ -138,11 +170,20 @@ function Connect({ admin }: { admin: boolean }) {
   )
 }
 
-function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) {
+function Connected({
+  status,
+  isAdmin,
+  isDeveloper,
+}: {
+  status: GithubStatus
+  isAdmin: boolean
+  isDeveloper: boolean
+}) {
   const app = status.app!
   const qc = useQueryClient()
   const [confirm, setConfirm] = useState(false)
-  const repos = useQuery({ ...githubReposQuery, enabled: admin })
+  const [filter, setFilter] = useState('')
+  const repos = useQuery({ ...githubReposQuery, enabled: isDeveloper && Boolean(status.app) })
 
   const disconnect = useMutation({
     mutationFn: () => unwrap(api.DELETE('/api/v1/github')),
@@ -155,24 +196,38 @@ function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) 
     },
   })
 
+  const allRepos = repos.data ?? []
+  const needle = filter.trim().toLowerCase()
+  const filteredRepos = needle
+    ? allRepos.filter((r) => r.full_name.toLowerCase().includes(needle))
+    : allRepos
+
   return (
     <>
       <Panel
         title={app.name}
         description={`Owned by ${app.owner} · connected ${timeAgo(app.created_at)}`}
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" nativeButton={false} render={<a href={app.install_url} target="_blank" rel="noreferrer" />}>
-              Install on repositories
-              <ExternalLink data-icon="inline-end" />
-            </Button>
-            {admin && (
-              <Button variant="ghost" onClick={() => setConfirm(true)} aria-label="Disconnect GitHub">
-                <Trash2 data-icon="inline-start" />
-                Disconnect
+          isAdmin ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<a href={app.install_url} target="_blank" rel="noreferrer" />}
+              >
+                Install on repositories
+                <ExternalLink data-icon="inline-end" />
               </Button>
-            )}
-          </div>
+              <Button
+                variant="ghost"
+                nativeButton={false}
+                render={<a href={app.html_url} target="_blank" rel="noreferrer" />}
+              >
+                App settings
+                <ExternalLink data-icon="inline-end" />
+              </Button>
+            </div>
+          ) : undefined
         }
       >
         <p className="text-[13px] text-muted-foreground">
@@ -181,8 +236,50 @@ function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) 
         </p>
       </Panel>
 
-      {admin && (
-        <Panel title="Repositories" flush>
+      <Polling status={status} />
+
+      {isDeveloper ? (
+        <Panel
+          title={
+            <>
+              Repositories
+              {repos.isSuccess ? (
+                <Badge color="gray" size="compact" className="font-mono tabular-nums">
+                  {needle ? `${filteredRepos.length}/${allRepos.length}` : allRepos.length}
+                </Badge>
+              ) : null}
+            </>
+          }
+          actions={
+            <div className="flex items-center gap-2">
+              {repos.isSuccess && allRepos.length > 0 ? (
+                <Input
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder="Filter repositories…"
+                  aria-label="Filter repositories"
+                  size="compact"
+                  className="w-44 sm:w-56"
+                />
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void repos.refetch()}
+                disabled={repos.isFetching}
+              >
+                <RefreshCw
+                  className={cn('size-3.5', repos.isFetching && 'animate-spin')}
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+                Refresh
+              </Button>
+            </div>
+          }
+          flush
+        >
           {repos.isPending ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-8" />
@@ -192,13 +289,26 @@ function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) 
             <div className="p-4">
               <ErrorState error={repos.error} onRetry={() => repos.refetch()} />
             </div>
-          ) : repos.data.length === 0 ? (
-            <EmptyState icon={GitBranch} title="No repositories installed">
-              Install the App on the repositories you want to deploy.
-            </EmptyState>
+          ) : allRepos.length === 0 ? (
+            <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
+              <GitBranch className="size-5 text-muted-foreground" aria-hidden="true" />
+              <p className="text-[14px] font-medium text-foreground">No repositories installed</p>
+              <p className="text-[13px] text-muted-foreground">
+                Install the App on the repositories you want to deploy.
+              </p>
+            </div>
+          ) : filteredRepos.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <p className="text-[13px] text-muted-foreground">
+                No repositories match &ldquo;{filter.trim()}&rdquo;.
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setFilter('')}>
+                Clear filter
+              </Button>
+            </div>
           ) : (
             <ul className="divide-y divide-border/80">
-              {repos.data.map((r) => (
+              {filteredRepos.map((r) => (
                 <li key={r.full_name} className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13px]">
                   <span className="min-w-0 flex-1 truncate font-medium text-foreground">{r.full_name}</span>
                   {r.private && <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-label="Private" />}
@@ -209,7 +319,21 @@ function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) 
             </ul>
           )}
         </Panel>
-      )}
+      ) : null}
+
+      {isAdmin ? (
+        <Panel title="Danger zone" tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <p className="max-w-[55ch] text-[13px] text-muted-foreground">
+              Removes the App&apos;s keys from Rig. Private repositories stop cloning and push deploys stop.
+            </p>
+            <Button variant="destructive" onClick={() => setConfirm(true)}>
+              <Trash2 data-icon="inline-start" />
+              Disconnect
+            </Button>
+          </div>
+        </Panel>
+      ) : null}
 
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
@@ -233,20 +357,31 @@ function Connected({ status, admin }: { status: GithubStatus; admin: boolean }) 
 }
 
 function Polling({ status }: { status: GithubStatus }) {
-  const webhook = typeof window === 'undefined' ? status.webhook_url : window.location.origin + status.webhook_url
+  const webhook =
+    status.webhook_full_url ??
+    ((typeof window === 'undefined' ? '' : window.location.origin) + status.webhook_url)
+  const unreachable = isPrivateOrLoopbackUrl(webhook)
   return (
     <Banner status="info" contrast="low">
-      <BannerTitle>Private network fallback</BannerTitle>
+      <BannerTitle>Webhook &amp; polling</BannerTitle>
       <BannerDescription>
-        {status.poll_interval > 0
-          ? `Rig polls deploy-on-push branches every ${status.poll_interval}s when GitHub webhooks cannot reach this server.`
-          : 'Branch polling is disabled on this server (--poll-interval 0).'}
-      </BannerDescription>
-      {status.app ? (
-        <div className="mt-2.5 max-w-lg">
+        <p>
+          {status.poll_interval > 0
+            ? `Polls deploy-on-push branches every ${status.poll_interval}s when GitHub webhooks cannot reach this server.`
+            : 'Branch polling is disabled (--poll-interval 0).'}
+        </p>
+        {unreachable ? (
+          <p className="mt-1 text-muted-foreground">
+            {status.poll_interval > 0
+              ? 'GitHub webhooks cannot reach this private or loopback origin; polling fallback handles deploys.'
+              : 'GitHub webhooks cannot reach this private or loopback origin, and polling is disabled (--poll-interval 0).'}
+          </p>
+        ) : null}
+        <div className="mt-2.5 w-full min-w-0 max-w-lg space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Webhook URL</span>
           <InputCopy value={webhook} size="compact" />
         </div>
-      ) : null}
+      </BannerDescription>
     </Banner>
   )
 }

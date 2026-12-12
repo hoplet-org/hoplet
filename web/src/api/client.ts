@@ -1,5 +1,23 @@
-import createClient, { type Middleware } from 'openapi-fetch'
+import createClient, { defaultPathSerializer, type Middleware } from 'openapi-fetch'
 import type { components, paths } from './schema'
+
+/**
+ * Custom OpenAPI path serializer that also expands Axum 0.8 `{*name}` catch-all
+ * wildcards (e.g. `/api/v1/projects/{id}/secrets/{*path}`), encoding each `/`
+ * segment individually so nested paths like `prod/stripe_key` serialize cleanly.
+ */
+export function serializeRigPath(pathname: string, pathParams: Record<string, unknown>): string {
+  const expanded = pathname.replace(/\{\*([^}]+)\}/g, (match, name: string) => {
+    const raw = pathParams[name]
+    if (raw === undefined || raw === null) return match
+    const cleaned = String(raw).trim().replace(/^\/+|\/+$/g, '')
+    return cleaned
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/')
+  })
+  return defaultPathSerializer(expanded, pathParams)
+}
 
 export type Schemas = components['schemas']
 
@@ -43,7 +61,11 @@ const csrf: Middleware = {
   },
 }
 
-export const api = createClient<paths>({ baseUrl: '/', credentials: 'same-origin' })
+export const api = createClient<paths>({
+  baseUrl: '/',
+  credentials: 'same-origin',
+  pathSerializer: serializeRigPath,
+})
 api.use(csrf)
 
 type Result<T> = { data?: T; error?: unknown; response: Response }

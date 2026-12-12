@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
 import { usePreferences } from '@/lib/preferences'
+import { useServerEvents } from '@/hooks/use-server-events'
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -75,6 +76,7 @@ function AppLayout() {
     logoUrl: me.org.logo_url,
     accentColor: me.org.accent_color,
   })
+  useServerEvents(!me.must_change_password)
 
   // Apply preferred default home once per browser tab session when opening `/`,
   // while still letting the user click Overview in the sidebar anytime.

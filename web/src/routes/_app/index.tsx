@@ -33,7 +33,8 @@ function Overview() {
   const apps = useQuery(appsQuery)
   const databases = useQuery(databasesQuery)
 
-  const sorted = [...(apps.data ?? [])].sort(
+  const primaryApps = (apps.data ?? []).filter((a) => !a.parent_app_id)
+  const sorted = [...primaryApps].sort(
     (a, b) => ORDER[a.status] - ORDER[b.status] || b.updated_at.localeCompare(a.updated_at),
   )
   const shown = sorted.slice(0, 8)
@@ -76,8 +77,15 @@ function Overview() {
                 <Health tone={s.engine ? 'ok' : 'fail'} label="Engine">
                   {s.engine ? `${s.engine} ${s.engine_version ?? ''}` : 'Unreachable'}
                 </Health>
-                <Health tone={s.proxy_ready ? 'ok' : 'fail'} label="Proxy">
-                  {s.proxy_ready ? 'Caddy serving' : 'Caddy unreachable'}
+                <Health
+                  tone={!s.proxy_ready ? 'fail' : s.proxy_sync_ok === false ? 'warn' : 'ok'}
+                  label="Proxy"
+                >
+                  {!s.proxy_ready
+                    ? 'Caddy unreachable'
+                    : s.proxy_sync_ok === false
+                      ? 'Caddy sync error'
+                      : 'Caddy serving'}
                 </Health>
               </>
             ) : (
@@ -90,12 +98,18 @@ function Overview() {
         </dl>
       )}
 
-      {s && (!s.engine || !s.proxy_ready) ? (
-        <Banner role="alert" status="error" contrast="high">
+      {s && (!s.engine || !s.proxy_ready || s.proxy_sync_ok === false) ? (
+        <Banner
+          role="alert"
+          status={!s.engine || !s.proxy_ready ? 'error' : 'warning'}
+          contrast="high"
+        >
           <BannerDescription>
             {!s.engine
               ? 'Rig cannot reach the container engine, so nothing can be deployed. Check that Docker or Podman is running and that Rig may use its socket.'
-              : 'Rig cannot reach Caddy, so domains are not being routed. Apps keep running; start Caddy and routes restore on the next deploy.'}
+              : !s.proxy_ready
+                ? 'Rig cannot reach Caddy, so domains are not being routed. Apps keep running; start Caddy and routes restore on the next deploy.'
+                : `Caddy rejected or failed the latest proxy sync: ${s.proxy_sync_error ?? 'unknown error'}`}
           </BannerDescription>
         </Banner>
       ) : null}
@@ -127,7 +141,7 @@ function Overview() {
         title="Apps"
         description={
           apps.data
-            ? `${apps.data.filter((a) => a.status === 'running').length}/${apps.data.length} running` +
+            ? `${primaryApps.filter((a) => a.status === 'running').length}/${primaryApps.length} running` +
               (databases.data?.length ? ` · ${dbRunning}/${databases.data.length} databases` : '')
             : undefined
         }
@@ -161,7 +175,9 @@ function Overview() {
         ) : (
           <ul className="divide-y divide-border/80">
             {shown.map((app) => {
-              const look = APP_STATUS[app.status]
+              const look = app.sleeping
+                ? { tone: 'idle' as const, label: 'Sleeping' }
+                : APP_STATUS[app.status]
               return (
                 <li key={app.id}>
                   <Link

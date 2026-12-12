@@ -8,6 +8,7 @@ import { appQuery, deploymentsQuery, domainsQuery, meQuery } from '@/api/queries
 import { CopyButton } from '@/components/app/copy-button'
 import { ErrorState, Status } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import {
   AlertDialog,
@@ -111,7 +112,7 @@ function AppLayout() {
 
   const wake = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/wake', { params: { path: { id: appId } } })),
-    meta: { success: 'Waking app' },
+    meta: { success: 'App awake' },
     onSuccess: refresh,
   })
 
@@ -128,8 +129,15 @@ function AppLayout() {
   const status = APP_STATUS[app.status]
   const busy = app.status === 'deploying'
   const firstDomain = domains?.[0]
-  const url = firstDomain ? firstDomain.host : app.domains[0]
-  const urlHref = firstDomain ? domainHref(firstDomain) : url ? `https://${url}` : null
+  const firstPathSuffix = firstDomain?.path && firstDomain.path !== '/' ? firstDomain.path : ''
+  const url = firstDomain
+    ? `${firstDomain.host}${firstDomain.port ? `:${firstDomain.port}` : ''}${firstPathSuffix}`
+    : app.primary_url
+      ? app.primary_url.replace(/^https?:\/\//i, '')
+      : app.domains[0]
+  const urlHref = firstDomain
+    ? domainHref(firstDomain)
+    : app.primary_url ?? (url ? `https://${url}` : null)
   const SourceIcon = app.source_kind === 'git' ? GitBranch : Package
   const basePath = `/apps/${appId}`
   const isCompose = app.build_type === 'compose'
@@ -216,7 +224,7 @@ function AppLayout() {
                 Wake
               </Button>
             ) : null}
-            {app.status === 'running' && !isSpa ? (
+            {app.status === 'running' && !isSpa && !app.sleeping ? (
               <Button
                 variant="outline"
                 onClick={() => restart.mutate()}
@@ -288,6 +296,40 @@ function AppLayout() {
           </div>
         ) : null}
       </header>
+
+      {app.secrets_restart_needed ? (
+        <Banner status="warning" contrast="high" size="compact">
+          <BannerTitle>
+            {isSpa || app.status !== 'running'
+              ? 'Redeploy needed to apply updated environment'
+              : 'Restart needed to apply updated environment'}
+          </BannerTitle>
+          <BannerDescription>
+            {isLocal && (isSpa || app.status !== 'running')
+              ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with rig up to apply.'
+              : 'Environment variables or vault secrets changed since the last deploy.'}
+          </BannerDescription>
+          {canDeploy && !(isLocal && (isSpa || app.status !== 'running')) ? (
+            <BannerActions>
+              {app.status === 'running' && !isSpa ? (
+                <BannerAction
+                  disabled={busy || restart.isPending}
+                  onClick={() => restart.mutate()}
+                >
+                  Restart now
+                </BannerAction>
+              ) : (
+                <BannerAction
+                  disabled={busy || deploy.isPending}
+                  onClick={() => deploy.mutate()}
+                >
+                  Redeploy
+                </BannerAction>
+              )}
+            </BannerActions>
+          ) : null}
+        </Banner>
+      ) : null}
 
       <div className="relative -mx-4 md:mx-0">
         <div className="overflow-x-auto px-4 md:px-0">

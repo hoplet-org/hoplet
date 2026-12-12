@@ -7,7 +7,7 @@ import { api, ApiError, unwrap, type Schemas } from '@/api/client'
 import { githubBranchesQuery, githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { BrandMark } from '@/components/app/service-icons'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@rig/ui/accordion'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Checkbox } from '@rig/ui/checkbox'
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@rig/ui/combobox'
 import {
@@ -91,12 +91,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
 
   const create = useMutation({
     mutationFn: async (body: Schemas['CreateAppRequest']) => {
-      let app = await unwrap(api.POST('/api/v1/apps', { body }))
-      if (provider === 'github' && autoDeploy) {
-        app = await unwrap(
-          api.PATCH('/api/v1/apps/{id}', { params: { path: { id: app.id } }, body: { auto_deploy: true } }),
-        ).catch(() => app)
-      }
+      const app = await unwrap(api.POST('/api/v1/apps', { body }))
       if (!deployNow) return { app, deployed: null }
       const deployed = await unwrap(api.POST('/api/v1/apps/{id}/deploy', { params: { path: { id: app.id } } })).then(
         () => true,
@@ -147,6 +142,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
       create.mutate({
         ...common,
         source_kind: 'git',
+        auto_deploy: provider === 'github' ? autoDeploy : undefined,
         build_type: buildType,
         git_url: url,
         git_branch: branch.trim() || null,
@@ -925,7 +921,7 @@ function Notice({
     <Banner status={tone === 'fail' ? 'error' : 'default'} contrast={tone === 'fail' ? 'high' : 'low'}>
       <BannerTitle>{title}</BannerTitle>
       {children ? <BannerDescription>{children}</BannerDescription> : null}
-      {action ? <div className="mt-2">{action}</div> : null}
+      {action ? <BannerActions>{action}</BannerActions> : null}
     </Banner>
   )
 }

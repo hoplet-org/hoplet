@@ -4,10 +4,12 @@ import { ChevronDown, ChevronRight, ExternalLink, Globe, Plus, Trash2 } from 'lu
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
-import { appQuery, composeServicesQuery, domainsQuery, meQuery, networkQuery } from '@/api/queries'
+import { appQuery, composeServicesQuery, domainsQuery, meQuery, networkQuery, systemQuery } from '@/api/queries'
+import { ACCESS_KEYS, ACCESS_LABEL, TLS_HINT, TLS_KEYS, TLS_LABEL } from '@rig/ui/app/domain'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription } from '@rig/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -16,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Switch } from '@rig/ui/switch'
@@ -43,30 +45,6 @@ type TlsMode = Schemas['TlsMode']
 type Access = Schemas['Access']
 type ComposeServiceStatus = Schemas['ComposeServiceStatus']
 
-const TLS_LABEL: Record<TlsMode, string> = {
-  auto: 'Automatic',
-  internal: 'Private CA',
-  tailscale: 'Tailscale',
-  off: 'Off',
-}
-
-const TLS_HINT: Record<TlsMode, string> = {
-  auto: 'Public certificate via Let’s Encrypt. Point DNS at this server first.',
-  internal: 'Signed by Rig’s built-in CA for private networks.',
-  tailscale: 'Trusted HTTPS certificate for this machine’s .ts.net name.',
-  off: 'Plain HTTP without TLS.',
-}
-
-const ACCESS_LABEL: Record<Access, string> = {
-  public: 'Anyone',
-  lan: 'Local network',
-  tailscale: 'Tailnet',
-  local: 'Loopback only',
-}
-
-const TLS_KEYS = Object.keys(TLS_LABEL) as TlsMode[]
-const ACCESS_KEYS = Object.keys(ACCESS_LABEL) as Access[]
-
 function domainUrl(d: Pick<Domain, 'host' | 'tls_mode' | 'port' | 'path'>) {
   const pathSuffix = d.path && d.path !== '/' ? d.path : ''
   return `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}${pathSuffix}`
@@ -86,7 +64,9 @@ function AppDomains() {
   const search = Route.useSearch()
   const { data: app } = useQuery(appQuery(appId))
   const domains = useQuery(domainsQuery(appId))
+  const { data: sys } = useQuery(systemQuery)
   const isCompose = app?.build_type === 'compose'
+  const isSpa = app?.build_type === 'spa' || app?.service_kind === 'static'
   const composeServices = useQuery({
     ...composeServicesQuery(appId),
     enabled: Boolean(isCompose),
@@ -96,6 +76,7 @@ function AppDomains() {
 
   const [adding, setAdding] = useState(Boolean(search.service))
   const [removing, setRemoving] = useState<Domain | null>(null)
+  const [proxyWarning, setProxyWarning] = useState<string | null>(null)
 
   useEffect(() => {
     if (search.service && canEdit) {
@@ -112,13 +93,27 @@ function AppDomains() {
 
   return (
     <div className="flex flex-col gap-4">
+      {sys && (!sys.proxy_ready || sys.proxy_sync_ok === false) ? (
+        <Banner role="alert" status={!sys.proxy_ready ? 'error' : 'warning'} contrast="high">
+          <BannerDescription>
+            {!sys.proxy_ready
+              ? 'Caddy is unreachable — domain changes are saved but not routed until Caddy recovers.'
+              : `Caddy failed to apply the latest proxy config: ${sys.proxy_sync_error ?? 'unknown error'}`}
+          </BannerDescription>
+        </Banner>
+      ) : null}
+
+      {proxyWarning ? (
+        <Banner role="status" status="warning">
+          <BannerDescription>{proxyWarning}</BannerDescription>
+        </Banner>
+      ) : null}
+
       {domains.data?.length ? (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-[13px] text-muted-foreground">
-            {isCompose
-              ? 'Route hostnames and path prefixes to individual services and ports in your compose stack.'
-              : 'Route hostnames and path prefixes to your app container.'}
-          </p>
+          <span className="text-[13px] text-muted-foreground tabular-nums">
+            {domains.data.length} {domains.data.length === 1 ? 'route' : 'routes'}
+          </span>
           {addButton}
         </div>
       ) : null}
@@ -141,83 +136,91 @@ function AppDomains() {
         </EmptyState>
       ) : (
         <Panel flush>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-4">Domain & Path</TableHead>
-                <TableHead>Target</TableHead>
-                <TableHead>TLS</TableHead>
-                <TableHead className="hidden md:table-cell">Reachable by</TableHead>
-                <TableHead className="hidden sm:table-cell">Added</TableHead>
-                <TableHead className="w-10 pr-4" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {domains.data.map((d, index) => {
-                const pathSuffix = d.path && d.path !== '/' ? d.path : ''
-                const targetPort = d.container_port ?? app?.port
-                const targetSvc = d.service_name || (isCompose ? app?.compose_service : null)
-                return (
-                  <TableRow key={d.id} index={index}>
-                    <TableCell className="pl-4">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <a
-                          href={domainUrl(d)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex max-w-80 items-center gap-1.5 font-mono text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
-                        >
-                          <span className="truncate">
-                            {d.host}
-                            {d.port ? <span className="text-muted-foreground">:{d.port}</span> : null}
-                            {pathSuffix ? <span className="text-primary">{pathSuffix}</span> : null}
-                          </span>
-                          <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-                        </a>
-                        {d.strip_path ? (
-                          <Badge variant="solid" color="purple" size="compact">
-                            Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
-                          </Badge>
-                        ) : d.internal_path ? (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Domain & Path</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>TLS</TableHead>
+                  <TableHead className="hidden md:table-cell">Reachable by</TableHead>
+                  <TableHead className="hidden sm:table-cell">Added</TableHead>
+                  <TableHead className="w-10 pr-4" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {domains.data.map((d, index) => {
+                  const pathSuffix = d.path && d.path !== '/' ? d.path : ''
+                  const targetPort = d.container_port ?? app?.port
+                  const targetSvc = d.service_name || (isCompose ? app?.compose_service : null)
+                  return (
+                    <TableRow key={d.id} index={index}>
+                      <TableCell className="pl-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={domainUrl(d)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex max-w-80 items-center gap-1.5 font-mono text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
+                          >
+                            <span className="truncate">
+                              {d.host}
+                              {d.port ? <span className="text-muted-foreground">:{d.port}</span> : null}
+                              {pathSuffix ? <span className="text-primary">{pathSuffix}</span> : null}
+                            </span>
+                            <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                          </a>
+                          {d.strip_path ? (
+                            <Badge variant="solid" color="purple" size="compact">
+                              Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
+                            </Badge>
+                          ) : d.internal_path ? (
+                            <Badge variant="solid" color="gray" size="compact">
+                              → {d.internal_path}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {isSpa ? (
                           <Badge variant="solid" color="gray" size="compact">
-                            → {d.internal_path}
+                            Static (Caddy)
                           </Badge>
+                        ) : (
+                          <Badge variant="solid" color="blue" size="compact">
+                            {targetSvc ? `${targetSvc}:${targetPort ?? ''}` : `:${targetPort ?? ''}`}
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="solid" color={d.tls_mode === 'off' ? 'gray' : 'emerald'} size="compact">
+                          {TLS_LABEL[d.tls_mode]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        {ACCESS_LABEL[d.access]}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground sm:table-cell">
+                        {timeAgo(d.created_at)}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        {canEdit ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Remove ${d.host}${pathSuffix}`}
+                            onClick={() => setRemoving(d)}
+                          >
+                            <Trash2 />
+                          </Button>
                         ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="solid" color="blue" size="compact">
-                        {targetSvc ? `${targetSvc}:${targetPort ?? ''}` : `:${targetPort ?? ''}`}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="solid" color={d.tls_mode === 'off' ? 'gray' : 'emerald'} size="compact">
-                        {TLS_LABEL[d.tls_mode]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
-                      {ACCESS_LABEL[d.access]}
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground sm:table-cell">
-                      {timeAgo(d.created_at)}
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      {canEdit ? (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Remove ${d.host}${pathSuffix}`}
-                          onClick={() => setRemoving(d)}
-                        >
-                          <Trash2 />
-                        </Button>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </Panel>
       )}
 
@@ -229,6 +232,7 @@ function AppDomains() {
         initialPort={search.port}
         open={adding}
         onOpenChange={setAdding}
+        onProxyWarning={setProxyWarning}
       />
       <RemoveDomainDialog appId={appId} domain={removing} onClose={() => setRemoving(null)} />
     </div>
@@ -243,6 +247,7 @@ function AddDomainDialog({
   initialPort,
   open,
   onOpenChange,
+  onProxyWarning,
 }: {
   appId: string
   app: Schemas['App'] | undefined
@@ -251,6 +256,7 @@ function AddDomainDialog({
   initialPort?: number
   open: boolean
   onOpenChange: (open: boolean) => void
+  onProxyWarning: (warning: string | null) => void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -263,6 +269,7 @@ function AddDomainDialog({
             initialService={initialService}
             initialPort={initialPort}
             onClose={() => onOpenChange(false)}
+            onProxyWarning={onProxyWarning}
           />
         ) : null}
       </DialogContent>
@@ -277,6 +284,7 @@ function AddDomainForm({
   initialService,
   initialPort,
   onClose,
+  onProxyWarning,
 }: {
   appId: string
   app: Schemas['App'] | undefined
@@ -284,9 +292,11 @@ function AddDomainForm({
   initialService?: string
   initialPort?: number
   onClose: () => void
+  onProxyWarning: (warning: string | null) => void
 }) {
   const queryClient = useQueryClient()
   const isCompose = app?.build_type === 'compose'
+  const isSpa = app?.build_type === 'spa' || app?.service_kind === 'static'
   const defaultSvc =
     initialService ||
     services.find((s) => s.is_primary)?.name ||
@@ -306,8 +316,10 @@ function AddDomainForm({
   const [containerPort, setContainerPort] = useState(defaultPort)
   const [listenerPort, setListenerPort] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const network = useQuery(networkQuery)
   const tailnetName = network.data?.tailscale?.dns_name ?? null
+  const tailscaleUnavailable = network.isSuccess && !network.data?.tailscale
 
   const selectedService = services.find((s) => s.name === serviceName)
 
@@ -317,22 +329,30 @@ function AddDomainForm({
     setTls('tailscale')
     setAccess('tailscale')
     setShowAdvanced(true)
+    setFormError(null)
   }
 
   const add = useMutation({
     mutationFn: (body: Schemas['AddDomainRequest']) =>
       unwrap(api.POST('/api/v1/apps/{id}/domains', { params: { path: { id: appId } }, body })),
     meta: { success: 'Domain added' },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      onProxyWarning(created.proxy_warning ?? null)
+      setFormError(null)
       onClose()
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
+      await queryClient.invalidateQueries({ queryKey: ['system'] })
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : String(err))
     },
   })
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    setFormError(null)
     const cleanPath = path.trim() || '/'
-    const cPort = containerPort.trim() ? Number(containerPort.trim()) : null
+    const cPort = !isSpa && containerPort.trim() ? Number(containerPort.trim()) : null
     const lPort = listenerPort.trim() ? Number(listenerPort.trim()) : null
     add.mutate({
       host: host.trim().toLowerCase(),
@@ -407,22 +427,27 @@ function AddDomainForm({
           </Field>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className={cn('grid gap-4', !isSpa && 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
           <Field>
             <FieldLabel htmlFor="domain-host">Host</FieldLabel>
             <Input
               id="domain-host"
               name="host"
               required
+              aria-invalid={Boolean(formError)}
               maxLength={253}
               placeholder="app.example.com"
               value={host}
-              onChange={(e) => setHost(e.target.value)}
+              onChange={(e) => {
+                setHost(e.target.value)
+                if (formError) setFormError(null)
+              }}
               autoFocus
               autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
             />
+            {formError ? <FieldError>{formError}</FieldError> : null}
             {tailnetName && host !== tailnetName ? (
               <FieldDescription>
                 <button
@@ -437,22 +462,27 @@ function AddDomainForm({
             ) : null}
           </Field>
 
-          <Field>
-            <FieldLabel htmlFor="domain-cport">Container port</FieldLabel>
-            <Input
-              id="domain-cport"
-              name="container_port"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={65535}
-              required={Boolean(isCompose)}
-              placeholder={String(app?.port ?? 3000)}
-              value={containerPort}
-              onChange={(e) => setContainerPort(e.target.value)}
-              className="font-mono"
-            />
-          </Field>
+          {!isSpa ? (
+            <Field>
+              <FieldLabel htmlFor="domain-cport">Container port</FieldLabel>
+              <Input
+                id="domain-cport"
+                name="container_port"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={65535}
+                required={Boolean(isCompose)}
+                placeholder={String(app?.port ?? 3000)}
+                value={containerPort}
+                onChange={(e) => {
+                  setContainerPort(e.target.value)
+                  if (formError) setFormError(null)
+                }}
+                className="font-mono"
+              />
+            </Field>
+          ) : null}
         </div>
 
         {isCompose && selectedService && (selectedService.ports?.length ?? 0) > 0 ? (
@@ -526,11 +556,15 @@ function AddDomainForm({
             >
               <SelectTrigger id="domain-tls" aria-label="TLS" className="w-full" />
               <SelectContent>
-                {TLS_KEYS.map((key, i) => (
-                  <SelectItem key={key} index={i} value={key}>
-                    {TLS_LABEL[key]}
-                  </SelectItem>
-                ))}
+                {TLS_KEYS.map((key, i) => {
+                  const disabled = key === 'tailscale' && tailscaleUnavailable
+                  return (
+                    <SelectItem key={key} index={i} value={key} disabled={disabled}>
+                      {TLS_LABEL[key]}
+                      {disabled ? ' (not running)' : ''}
+                    </SelectItem>
+                  )
+                })}
               </SelectContent>
             </Select>
             <FieldDescription>{TLS_HINT[tls]}</FieldDescription>
@@ -538,14 +572,24 @@ function AddDomainForm({
 
           <Field>
             <FieldLabel htmlFor="domain-access">Reachable by</FieldLabel>
-            <Select value={access} onValueChange={(v) => setAccess(v as Access)}>
+            <Select
+              value={access}
+              onValueChange={(v) => {
+                setAccess(v as Access)
+                if (formError) setFormError(null)
+              }}
+            >
               <SelectTrigger id="domain-access" aria-label="Reachable by" className="w-full" />
               <SelectContent>
-                {ACCESS_KEYS.map((key, i) => (
-                  <SelectItem key={key} index={i} value={key}>
-                    {ACCESS_LABEL[key]}
-                  </SelectItem>
-                ))}
+                {ACCESS_KEYS.map((key, i) => {
+                  const disabled = key === 'tailscale' && tailscaleUnavailable
+                  return (
+                    <SelectItem key={key} index={i} value={key} disabled={disabled}>
+                      {ACCESS_LABEL[key]}
+                      {disabled ? ' (not running)' : ''}
+                    </SelectItem>
+                  )
+                })}
               </SelectContent>
             </Select>
           </Field>
@@ -657,8 +701,12 @@ function RemoveDomainDialog({
           <AlertDialogAction
             variant="destructive"
             disabled={remove.isPending}
-            onClick={() => domain && remove.mutate(domain.id)}
+            onClick={(e) => {
+              e.preventDefault()
+              if (domain) remove.mutate(domain.id)
+            }}
           >
+            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
             Remove domain
           </AlertDialogAction>
         </AlertDialogFooter>
