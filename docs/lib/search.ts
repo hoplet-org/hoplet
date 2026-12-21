@@ -5,6 +5,7 @@ const CODE_SPAN_PATTERN = /(`+[^`]*`+)/g;
 const CARD_SELF_CLOSING_PATTERN = /<Card\b([\s\S]*?)\/>/g;
 const CARD_PAIRED_PATTERN = /<Card\b([\s\S]*?)>([\s\S]*?)<\/Card>/g;
 const FILE_SELF_CLOSING_PATTERN = /<File\b([\s\S]*?)\/>/g;
+const ROLE_BADGE_SELF_CLOSING_PATTERN = /<RoleBadge\b([\s\S]*?)\/>/g;
 const GENERIC_JSX_SELF_CLOSING_PATTERN =
   /<[A-Z][A-Za-z0-9]*\b(\s+[\s\S]*?)\/>/g;
 const GENERIC_JSX_OPEN_WITH_ATTRS_PATTERN =
@@ -81,11 +82,17 @@ function sanitizeNonCodeSegment(segment: string): string {
     return name ? name.trim() : '';
   });
 
+  text = text.replace(ROLE_BADGE_SELF_CLOSING_PATTERN, (_full, attrs: string) => {
+    const role = extractJsxStringAttr(attrs, 'role');
+    return role ? role.trim() : '';
+  });
+
   text = text.replace(GENERIC_JSX_SELF_CLOSING_PATTERN, (_full, attrs: string) =>
     formatCardSearchText(
       extractJsxStringAttr(attrs, 'title') ??
         extractJsxStringAttr(attrs, 'name') ??
-        extractJsxStringAttr(attrs, 'label'),
+        extractJsxStringAttr(attrs, 'label') ??
+        extractJsxStringAttr(attrs, 'role'),
       extractJsxStringAttr(attrs, 'description'),
     ),
   );

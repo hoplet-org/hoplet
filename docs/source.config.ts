@@ -57,6 +57,11 @@ function extractReadableJsxText(node: MdxJsxNodeLike): string | undefined {
     return name && name.length > 0 ? name : undefined;
   }
 
+  if (node.name === 'RoleBadge') {
+    const role = getStringAttribute(node, 'role')?.trim();
+    return role && role.length > 0 ? role : undefined;
+  }
+
   return undefined;
 }
 
@@ -71,7 +76,11 @@ export default defineConfig({
         filterElement(node) {
           const jsxNode = asMdxJsxNode(node);
           if (jsxNode) {
-            if (jsxNode.name === 'Card' || jsxNode.name === 'File') {
+            if (
+              jsxNode.name === 'Card' ||
+              jsxNode.name === 'File' ||
+              jsxNode.name === 'RoleBadge'
+            ) {
               return extractReadableJsxText(jsxNode) ? true : 'children-only';
             }
             return 'children-only';

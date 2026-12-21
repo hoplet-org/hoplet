@@ -25,14 +25,21 @@ assert.equal(
 
 assert.equal(
   sanitizeSearchText(
-    '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="Complete input schemas, annotations, and return structures for all 47 MCP tools." />',
+    '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="Complete input schemas, annotations, and return structures for all 48 MCP tools." />',
   ),
-  'MCP tools reference — Complete input schemas, annotations, and return structures for all 47 MCP tools.',
+  'MCP tools reference — Complete input schemas, annotations, and return structures for all 48 MCP tools.',
 );
 
 assert.equal(
   sanitizeSearchText('<File name="master.key (0600)" />'),
   'master.key (0600)',
+);
+
+assert.equal(
+  sanitizeSearchText(
+    'Secret values cannot be revealed through MCP. (<RoleBadge role="Viewer" />, readOnlyHint: true, destructiveHint: false)',
+  ),
+  'Secret values cannot be revealed through MCP. (Viewer, readOnlyHint: true, destructiveHint: false)',
 );
 
 assert.equal(
@@ -55,15 +62,15 @@ const cleanedData = sanitizeStructuredData({
     {
       heading: 'section-guide',
       content:
-        '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="Complete input schemas for all 47 MCP tools." />',
+        '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="Complete input schemas for all 48 MCP tools." />',
     },
     {
       heading: 'files',
       content: '<File name="rig.env" />',
     },
     {
-      heading: 'empty',
-      content: '<RoleBadge role="Admin" />',
+      heading: 'role',
+      content: '(<RoleBadge role="Admin" />, readOnlyHint: false)',
     },
   ],
 });
@@ -71,11 +78,15 @@ const cleanedData = sanitizeStructuredData({
 assert.deepEqual(cleanedData.contents, [
   {
     heading: 'section-guide',
-    content: 'MCP tools reference — Complete input schemas for all 47 MCP tools.',
+    content: 'MCP tools reference — Complete input schemas for all 48 MCP tools.',
   },
   {
     heading: 'files',
     content: 'rig.env',
+  },
+  {
+    heading: 'role',
+    content: '(Admin, readOnlyHint: false)',
   },
 ]);
 
@@ -91,7 +102,7 @@ const built = await buildSanitizedSearchIndex({
         {
           heading: 'section-guide',
           content:
-            '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="All 47 MCP tools." />',
+            '<Card href="/docs/mcp/tools-reference/" title="MCP tools reference" description="All 48 MCP tools." />',
         },
       ],
     },
@@ -100,7 +111,7 @@ const built = await buildSanitizedSearchIndex({
 
 assert.equal(
   built.structuredData.contents[0].content,
-  'MCP tools reference — All 47 MCP tools.',
+  'MCP tools reference — All 48 MCP tools.',
 );
 assert.ok(!built.structuredData.contents[0].content.includes('href='));
 assert.ok(!built.structuredData.contents[0].content.includes('<Card'));

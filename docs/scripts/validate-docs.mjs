@@ -61,10 +61,13 @@ if (toolsRefActual !== toolsRefExpected) {
   );
 }
 
-// Verify MCP section pages do not carry stale hardcoded tool counts
-const mcpFiles = walk(path.join(contentRoot, 'mcp'), '.mdx');
-const countPattern = /\b(\d+)\s+(?:schema-validated\s+)?(?:(?:Rig\s+)?MCP\s+)?tools\b/gi;
-for (const file of mcpFiles) {
+// Verify docs pages do not carry stale hardcoded MCP tool counts (excluding historical changelog entries)
+const countCheckFiles = [
+  ...walk(path.join(contentRoot, 'mcp'), '.mdx'),
+  path.join(contentRoot, 'index.mdx'),
+];
+const countPattern = /\b(\d+)[-\s]+(?:schema-validated\s+)?(?:(?:Rig\s+)?MCP\s+)?tools?\b/gi;
+for (const file of countCheckFiles) {
   const text = fs.readFileSync(file, 'utf8');
   for (const match of text.matchAll(countPattern)) {
     const found = Number.parseInt(match[1], 10);
@@ -253,6 +256,14 @@ for (const doc of indexedDocs) {
   if (typeof doc?.content !== 'string') continue;
   if (jsxLeakPattern.test(doc.content)) {
     leaks.push(`${doc.id ?? doc.url}: ${doc.content.slice(0, 140)}`);
+  }
+}
+
+const emptyRolePattern = /\(\s*,|\bRoleBadge\b/;
+for (const doc of indexedDocs) {
+  if (typeof doc?.content !== 'string') continue;
+  if (emptyRolePattern.test(doc.content)) {
+    leaks.push(`${doc.id ?? doc.url}: empty role/JSX artifact in "${doc.content.slice(0, 140)}"`);
   }
 }
 
