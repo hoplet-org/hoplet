@@ -43,7 +43,7 @@ pub enum BackupCommand {
         #[arg(long, short = 'f')]
         out_file: Option<PathBuf>,
     },
-    /// Restore a backup into its database, replacing current data.
+    /// Restore a backup into its database, overwriting objects included in the dump (objects created later can remain).
     Restore {
         /// Backup id.
         id: String,
@@ -137,13 +137,7 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
             println!("Saved {} ({})", path.display(), bytes(written));
         }
         BackupCommand::Restore { id } => {
-            confirm(
-                &format!(
-                    "Restore backup {}? This will REPLACE all current data in the database",
-                    short(&id)
-                ),
-                out.yes,
-            )?;
+            confirm(&restore_confirm_prompt(&id), out.yes)?;
             api.restore_backup(&id).await?;
             if out.is_structured() {
                 return print_structured(&json!({ "restored": id }), out.format);
@@ -168,4 +162,29 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
         }
     }
     Ok(())
+}
+
+fn restore_confirm_prompt(id: &str) -> String {
+    format!(
+        "Restore backup {}? Applies the engine dump (pg_restore --clean for PostgreSQL, SQL replay for MySQL/MariaDB, mongorestore --drop for MongoDB) and overwrites objects included in the backup; tables, collections, or other objects created after the backup can remain.",
+        short(id)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_prompt_accurately_describes_object_scoped_restore() {
+        let prompt = restore_confirm_prompt("bkp_0123456789abcdef");
+        assert!(prompt.contains("pg_restore --clean"));
+        assert!(prompt.contains("SQL replay"));
+        assert!(prompt.contains("mongorestore --drop"));
+        assert!(prompt.contains("created after the backup can remain"));
+        assert!(
+            !prompt.to_ascii_lowercase().contains("replace all current data"),
+            "prompt must not overstate full-database replacement: {prompt}"
+        );
+    }
 }

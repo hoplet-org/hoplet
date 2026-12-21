@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, CheckBlobsResponse,
+    AuditPage, AuditQuery, Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate,
+    CheckBlobsResponse,
     CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
     CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
@@ -297,6 +298,10 @@ impl Client {
         Ok(self.inner.list_audit().await?)
     }
 
+    pub async fn query_audit(&self, query: &AuditQuery) -> CliResult<AuditPage> {
+        Ok(self.inner.query_audit(query).await?)
+    }
+
     // -------------------------------------------------------------- projects
 
     pub async fn list_projects(&self) -> CliResult<Vec<Project>> {
@@ -519,6 +524,21 @@ impl Client {
         Ok(self.inner.export_snapshot(req, dest).await?)
     }
 
+    pub async fn export_snapshot_with_progress<F>(
+        &self,
+        req: &SnapshotExportRequest,
+        dest: Option<&Path>,
+        on_progress: F,
+    ) -> CliResult<(PathBuf, u64, bool)>
+    where
+        F: FnMut(rig_client::SnapshotExportProgress),
+    {
+        Ok(self
+            .inner
+            .export_snapshot_with_progress(req, dest, on_progress)
+            .await?)
+    }
+
     pub async fn inspect_snapshot(
         &self,
         archive_path: &Path,
@@ -537,6 +557,13 @@ impl Client {
             .inner
             .restore_snapshot(archive_path, passphrase, opts)
             .await?)
+    }
+
+    pub async fn get_snapshot_restore_status(
+        &self,
+        restore_id: &str,
+    ) -> CliResult<SnapshotRestoreReport> {
+        Ok(self.inner.get_snapshot_restore_status(restore_id).await?)
     }
 
     // --------------------------------------------------------------- metrics

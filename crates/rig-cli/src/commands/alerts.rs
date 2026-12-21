@@ -53,7 +53,7 @@ pub enum AlertsCommand {
         /// Channel name or id.
         channel: String,
     },
-    /// Send a test alert to a channel and report the outcome.
+    /// Send a test alert to a channel and report the outcome (works even when disabled).
     Test {
         /// Channel name or id.
         channel: String,
@@ -116,21 +116,42 @@ pub async fn run(api: &Client, args: AlertsArgs, out: OutputOpts) -> CliResult<(
                 .iter()
                 .map(|c| {
                     let events: Vec<String> = c.events.iter().map(label).collect();
+                    let attempt_ts = c.last_attempt_at.as_deref().or(c.last_sent_at.as_deref());
+                    let last_attempt = match (attempt_ts, c.last_error.as_deref()) {
+                        (Some(ts), Some(err)) => {
+                            format!("failed {} ({err})", relative_time(ts))
+                        }
+                        (None, Some(err)) => format!("failed ({err})"),
+                        (Some(ts), None) => format!("ok {}", relative_time(ts)),
+                        (None, None) => "never".into(),
+                    };
+                    let last_sent = c
+                        .last_sent_at
+                        .as_deref()
+                        .filter(|_| c.last_error.is_none() || c.last_attempt_at.is_some())
+                        .map(relative_time)
+                        .unwrap_or_else(|| "never".into());
                     vec![
                         short(&c.id),
                         c.name.clone(),
                         c.url_host.clone(),
                         style_status(if c.enabled { "enabled" } else { "disabled" }),
                         events.join(","),
-                        c.last_sent_at
-                            .as_deref()
-                            .map(relative_time)
-                            .unwrap_or_else(|| "never".into()),
+                        last_attempt,
+                        last_sent,
                     ]
                 })
                 .collect();
             table(
-                &["ID", "NAME", "HOST", "STATE", "EVENTS", "LAST SENT"],
+                &[
+                    "ID",
+                    "NAME",
+                    "HOST",
+                    "STATE",
+                    "EVENTS",
+                    "LAST ATTEMPT",
+                    "LAST SENT",
+                ],
                 rows,
                 Some("No alert channels yet. Add one with: rig alerts add <name> <url>"),
                 out.wide,

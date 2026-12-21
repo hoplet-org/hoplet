@@ -314,6 +314,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
             events: vec![AlertEvent::DeployFailed],
             enabled: true,
             last_sent_at: None,
+            last_attempt_at: None,
             last_error: None,
             created_at: "2026-11-20T00:00:00Z".into(),
         }]),
@@ -1218,6 +1219,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         events: req.events,
                         enabled: true,
                         last_sent_at: None,
+                        last_attempt_at: None,
                         last_error: None,
                         created_at: "2026-11-22T12:00:00Z".into(),
                     };
@@ -1977,4 +1979,72 @@ async fn m08_domains_open_sleep_and_wake_cli_mcp() {
     assert_eq!(replies[&2]["result"]["isError"], true, "expected ambiguity error: {}", replies[&2]);
     assert_eq!(replies[&3]["result"]["isError"], false, "disambiguated remove failed: {}", replies[&3]);
     assert_eq!(replies[&4]["result"]["isError"], false, "wake_app failed: {}", replies[&4]);
+}
+
+#[tokio::test]
+async fn m11_cli_alerts_last_attempt_and_runtime_log_stream_error() {
+    let (url, st) = start_phase2_server().await;
+    {
+        let mut alerts = st.alerts.lock().unwrap();
+        alerts[0].last_attempt_at = Some("2026-12-13T00:00:00Z".into());
+        alerts[0].last_sent_at = None;
+        alerts[0].last_error = Some("endpoint returned HTTP 503".into());
+    }
+
+    let dir = TempDir::new().unwrap();
+    let cfg = dir.path().join("config.toml");
+
+    // P2-1: `rig alerts ls` shows LAST ATTEMPT (with failure reason) separately from LAST SENT.
+    let out = rig_cmd(&cfg)
+        .args(["--server", &url, "alerts", "ls"])
+        .output()
+        .await
+        .unwrap();
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("LAST ATTEMPT"), "stdout:\n{stdout}");
+    assert!(stdout.contains("LAST SENT"), "stdout:\n{stdout}");
+    assert!(stdout.contains("endpoint returned HTTP 503"), "stdout:\n{stdout}");
+    assert!(stdout.contains("never"), "stdout:\n{stdout}");
+
+    // P1-2: `rig logs` exits non-zero with the server's structured `source_error` cause.
+    let err_app = Router::new()
+        .route("/api/v1/apps/resolve", get(|| async { Json(sample_app()) }))
+        .route(
+            &format!("/api/v1/apps/{APP_ID}/logs"),
+            get(|| async {
+                let body = concat!(
+                    "event: log\n",
+                    "id: 1\n",
+                    "data: {\"seq\":1,\"ts\":\"2026-12-13T00:00:00Z\",\"stream\":\"stdout\",\"line\":\"booting\"}\n\n",
+                    "event: stream_error\n",
+                    "data: {\"reason\":\"source_error\",\"message\":\"Container log stream failed: engine disconnected\",\"terminal\":false}\n\n",
+                    "event: end\n",
+                    "data: {\"reason\":\"source_error\",\"message\":\"Container log stream failed: engine disconnected\",\"terminal\":true}\n\n"
+                );
+                ([("content-type", "text/event-stream")], body)
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let err_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, err_app).await;
+    });
+
+    let logs_out = rig_cmd(&cfg)
+        .args(["--server", &err_url, "logs", "web"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        !logs_out.status.success(),
+        "expected non-zero exit on runtime source_error, stdout={} stderr={}",
+        String::from_utf8_lossy(&logs_out.stdout),
+        String::from_utf8_lossy(&logs_out.stderr)
+    );
+    let logs_stderr = String::from_utf8_lossy(&logs_out.stderr);
+    assert!(
+        logs_stderr.contains("engine disconnected"),
+        "expected structured error message on stderr, got: {logs_stderr}"
+    );
 }

@@ -92,7 +92,7 @@ const fn write(
     }
 }
 
-pub static TOOLS: [Tool; 47] = [
+pub static TOOLS: [Tool; 48] = [
     read(
         "system_status",
         "Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts.",
@@ -447,7 +447,7 @@ pub static TOOLS: [Tool; 47] = [
     ),
     write(
         "restore_backup",
-        "Restore a backup into its database, replacing current data.",
+        "Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain.",
         &[Param {
             name: "backup_id",
             kind: Kind::Str,
@@ -783,7 +783,7 @@ pub static TOOLS: [Tool; 47] = [
     ),
     read(
         "inspect_server_snapshot",
-        "Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, conflicts, and warnings without making changes.",
+        "Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes.",
         &[
             Param {
                 name: "file",
@@ -805,9 +805,27 @@ pub static TOOLS: [Tool; 47] = [
             },
         ],
     ),
+    read(
+        "get_snapshot_restore_status",
+        "Check database imports and deployment outcomes using the restore_id returned by restore_server_snapshot. The server keeps the 32 most recent reports in memory until restart.",
+        &[
+            Param {
+                name: "restore_id",
+                kind: Kind::Str,
+                required: true,
+                about: "Restore ID from restore_server_snapshot.",
+            },
+            Param {
+                name: "node",
+                kind: Kind::Str,
+                required: false,
+                about: "Target Rig server context name or URL.",
+            },
+        ],
+    ),
     write(
         "restore_server_snapshot",
-        "Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`.",
+        "Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Rig tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved.",
         &[
             Param {
                 name: "file",
@@ -819,7 +837,7 @@ pub static TOOLS: [Tool; 47] = [
                 name: "mode",
                 kind: Kind::Str,
                 required: false,
-                about: "Restore strategy: `merge` (default, skips conflicting names) or `replace` (overwrites existing projects/apps/databases).",
+                about: "Restore strategy: `merge` (default; adds missing projects/apps/databases/vault secrets inside matching projects and skips conflicts, while `restore_org`, `restore_alerts`, and `restore_github` apply independently) or `replace` (deletes ALL existing target projects, apps, and databases — including target-only resources — and clears alert channels when `restore_alerts` is true before importing).",
             },
             Param {
                 name: "passphrase",
@@ -831,25 +849,25 @@ pub static TOOLS: [Tool; 47] = [
                 name: "restore_org",
                 kind: Kind::Bool,
                 required: false,
-                about: "Restore organization name, branding, and logo (default true).",
+                about: "Restore organization name, branding, and logo (default true; applies independently in both merge and replace modes).",
             },
             Param {
                 name: "restore_databases",
                 kind: Kind::Bool,
                 required: false,
-                about: "Provision databases and restore included database dumps (default true).",
+                about: "Provision previously running databases and auto-import their included dumps (default true; stopped databases or disabled startup still stage included dumps as ready backups).",
             },
             Param {
                 name: "restore_alerts",
                 kind: Kind::Bool,
                 required: false,
-                about: "Restore alert channels (default true).",
+                about: "Restore alert channels (default true; in merge mode adds missing channels and skips existing names; in replace mode clears target alert channels first).",
             },
             Param {
                 name: "restore_github",
                 kind: Kind::Bool,
                 required: false,
-                about: "Restore GitHub App credentials if present in snapshot (default true).",
+                about: "Opt in to restore GitHub App credentials if present in snapshot (default false). Replaces any existing target GitHub App even in merge mode.",
             },
             Param {
                 name: "deploy_apps",
@@ -1864,6 +1882,10 @@ pub async fn run(
                 .await?;
             serde_json::to_value(preview)?
         }
+        "get_snapshot_restore_status" => {
+            let id = text(args, "restore_id").unwrap_or_default();
+            serde_json::to_value(api.get_snapshot_restore_status(id).await?)?
+        }
         "restore_server_snapshot" => {
             let file = std::path::PathBuf::from(text(args, "file").unwrap_or_default());
             let mode = match text(args, "mode")
@@ -2496,5 +2518,28 @@ mod tests {
             .unwrap();
         assert_eq!(ok.value["saved"]["key"], "API_SECRET");
         srv.abort();
+    }
+
+    #[test]
+    fn snapshot_mcp_schema_matches_replace_scope_and_github_opt_in_default() {
+        let tool = TOOLS
+            .iter()
+            .find(|t| t.name == "restore_server_snapshot")
+            .expect("restore_server_snapshot tool");
+        assert!(tool.destructive);
+        assert!(tool.about.contains("ALL existing target projects, apps, and databases"));
+        let mode_param = tool
+            .params
+            .iter()
+            .find(|p| p.name == "mode")
+            .expect("mode param");
+        assert!(mode_param.about.contains("target-only"));
+        let gh_param = tool
+            .params
+            .iter()
+            .find(|p| p.name == "restore_github")
+            .expect("restore_github param");
+        assert!(gh_param.about.contains("default false"));
+        assert!(!gh_param.about.contains("default true"));
     }
 }

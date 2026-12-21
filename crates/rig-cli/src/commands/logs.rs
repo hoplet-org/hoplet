@@ -1,7 +1,7 @@
 //! `rig logs [app] [--tail N] [--no-follow] [--since 10m] [--timestamps] [--grep pat]`.
 
 use clap::Args;
-use rig_api::LogLine;
+use rig_api::{LogLine, LogStreamStatusEvent};
 
 use crate::api::{AppLogQuery, Client};
 use crate::error::{CliError, CliResult};
@@ -52,7 +52,25 @@ pub async fn run(api: &Client, args: LogsArgs, out: OutputOpts) -> CliResult<()>
     let json_out = out.is_json();
     let show_ts = args.timestamps;
 
+    let mut terminal_error: Option<String> = None;
+
     let stream = api.app_logs_stream(&app.id, &q, |ev| {
+        if ev.event == "stream_error" {
+            if let Ok(st) = serde_json::from_str::<LogStreamStatusEvent>(&ev.data) {
+                eprintln!("warning: {}", st.message);
+            } else if !ev.data.trim().is_empty() {
+                eprintln!("warning: {}", ev.data.trim());
+            }
+            return;
+        }
+        if ev.event == "end" {
+            if let Ok(st) = serde_json::from_str::<LogStreamStatusEvent>(&ev.data)
+                && matches!(st.reason.as_str(), "source_error" | "auth_expired")
+            {
+                terminal_error = Some(st.message);
+            }
+            return;
+        }
         if ev.event != "log" {
             return;
         }
@@ -67,8 +85,13 @@ pub async fn run(api: &Client, args: LogsArgs, out: OutputOpts) -> CliResult<()>
         }
         print_log_opts(&ev.data, json_out, show_ts);
     });
-    tokio::select! {
+    let res = tokio::select! {
         res = stream => res,
         _ = tokio::signal::ctrl_c() => Ok(()),
+    };
+    res?;
+    if let Some(msg) = terminal_error {
+        return Err(CliError::message(msg));
     }
+    Ok(())
 }

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use clap::{Args, Subcommand, ValueEnum};
-use rig_api::{CreateDatabaseRequest, DatabaseEngine};
+use rig_api::{CreateDatabaseRequest, DatabaseEngine, DatabaseStatus};
 use serde_json::json;
 
 use crate::api::Client;
@@ -219,7 +219,8 @@ pub async fn run(api: &Client, args: DbArgs, out: OutputOpts) -> CliResult<()> {
                 return Ok(());
             }
             println!(
-                "Started {} ({})",
+                "{} {} ({})",
+                start_verb(started.status),
                 started.name,
                 style_status(&label(&started.status))
             );
@@ -398,8 +399,26 @@ async fn list(api: &Client, project: Option<&str>, out: OutputOpts) -> CliResult
     Ok(())
 }
 
+fn start_verb(status: DatabaseStatus) -> &'static str {
+    match status {
+        DatabaseStatus::Creating => "Starting",
+        _ => "Started",
+    }
+}
+
 fn rewrite_url_for_loopback(url: &str, host: &str, port: u16, host_port: u16) -> String {
     let from = format!("@{host}:{port}");
     let to = format!("@127.0.0.1:{host_port}");
     url.replacen(&from, &to, 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_verb_distinguishes_creating_from_running() {
+        assert_eq!(start_verb(DatabaseStatus::Creating), "Starting");
+        assert_eq!(start_verb(DatabaseStatus::Running), "Started");
+    }
 }
