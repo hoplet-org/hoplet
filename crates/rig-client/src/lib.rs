@@ -4,6 +4,7 @@
 //! headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate
 //! pinning, and version negotiation in a single crate.
 
+pub(crate) mod atomic_download;
 pub mod error;
 pub mod seal;
 pub mod sse;
@@ -22,7 +23,8 @@ use reqwest::{Method, Response, StatusCode, header};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, ChangePasswordRequest,
+    AuditPage, AuditQuery, Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate,
+    ChangePasswordRequest,
     CheckBlobsRequest,
     CheckBlobsResponse, ComposeFileView, ComposeServiceStatus, CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest,
@@ -70,6 +72,21 @@ pub struct AppLogQuery {
 pub struct DeploymentListQuery {
     pub limit: Option<u32>,
     pub before: Option<String>,
+}
+
+/// Lifecycle phase reported during [`Client::export_snapshot_with_progress`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum SnapshotExportProgress {
+    /// Waiting for the server to dump databases, package, and optionally encrypt the archive.
+    Preparing,
+    /// Streaming the prepared archive from the server to a temporary file beside the destination.
+    Downloading {
+        bytes: u64,
+        total_bytes: Option<u64>,
+    },
+    /// Atomically published the completed archive to its final path on disk.
+    Complete { bytes: u64 },
 }
 
 /// Configuration for building a [`Client`].
@@ -674,13 +691,13 @@ impl Client {
         self.get("/api/v1/catalog").await
     }
 
-    /// Streams a binary response into `dest` (or derives filename from `Content-Disposition`).
+    /// Streams a binary response atomically into `dest` (or derives filename from `Content-Disposition`).
     pub async fn download(
         &self,
         path: &str,
         dest: Option<&Path>,
     ) -> ClientResult<(std::path::PathBuf, u64)> {
-        let mut res = self
+        let res = self
             .send(Method::GET, path, None::<&()>, true, None)
             .await?;
         let out_path = match dest {
@@ -695,18 +712,7 @@ impl Client {
                 std::path::PathBuf::from(suggested)
             }
         };
-        let mut file = std::fs::File::create(&out_path)
-            .with_context(|| format!("creating {}", out_path.display()))?;
-        let mut total = 0u64;
-        while let Some(chunk) = res
-            .chunk()
-            .await
-            .map_err(|e| ClientError::network(format!("download interrupted: {}", e.without_url())))?
-        {
-            std::io::Write::write_all(&mut file, &chunk)?;
-            total += chunk.len() as u64;
-        }
-        std::io::Write::flush(&mut file)?;
+        let total = crate::atomic_download::save(res, &out_path, |_, _| {}).await?;
         Ok((out_path, total))
     }
 
@@ -1073,16 +1079,32 @@ impl Client {
 
     // --------------------------------------------------- portable snapshots
 
-    /// Exports a full portable snapshot of the server and streams it directly to `dest`.
+    /// Exports a full portable snapshot of the server and atomically saves it to `dest`.
     /// Returns `(path, bytes_written, encrypted)`.
     pub async fn export_snapshot(
         &self,
         req: &SnapshotExportRequest,
         dest: Option<&Path>,
     ) -> ClientResult<(std::path::PathBuf, u64, bool)> {
+        self.export_snapshot_with_progress(req, dest, |_| {}).await
+    }
+
+    /// Exports a full portable snapshot of the server, reporting distinct preparation
+    /// and transfer progress phases while staging the file beside `dest` before atomic publish.
+    /// Returns `(path, bytes_written, encrypted)`.
+    pub async fn export_snapshot_with_progress<F>(
+        &self,
+        req: &SnapshotExportRequest,
+        dest: Option<&Path>,
+        mut on_progress: F,
+    ) -> ClientResult<(std::path::PathBuf, u64, bool)>
+    where
+        F: FnMut(SnapshotExportProgress),
+    {
         let started = Instant::now();
         let path = "/api/v1/system/snapshot/export";
         let url = format!("{}{path}", self.base);
+        on_progress(SnapshotExportProgress::Preparing);
         let mut builder = self
             .http
             .post(&url)
@@ -1092,14 +1114,17 @@ impl Client {
         if let Some(tok) = &self.token {
             builder = builder.bearer_auth(tok);
         }
-        let mut res = builder.send().await.map_err(|e| {
+        let res = builder.send().await.map_err(|e| {
             if let Some(tls_err) = self.take_tls_mismatch() {
                 return tls_err;
             }
             let is_net = e.is_connect() || e.is_timeout();
             let clean = e.without_url();
             if is_net {
-                ClientError::network(format!("snapshot export failed to reach {}: {clean}", self.base))
+                ClientError::network(format!(
+                    "snapshot export failed to reach {}: {clean}",
+                    self.base
+                ))
             } else {
                 ClientError::from(clean)
             }
@@ -1147,21 +1172,29 @@ impl Client {
             }
         };
 
-        if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
-        }
-        let mut file = std::fs::File::create(&out_path)
-            .with_context(|| format!("creating {}", out_path.display()))?;
-        let mut total = 0u64;
-        while let Some(chunk) = res.chunk().await.map_err(|e| {
-            ClientError::network(format!("snapshot download interrupted: {}", e.without_url()))
-        })? {
-            std::io::Write::write_all(&mut file, &chunk)?;
-            total += chunk.len() as u64;
-        }
-        std::io::Write::flush(&mut file)?;
+        let expected_len = res.content_length();
+        on_progress(SnapshotExportProgress::Downloading {
+            bytes: 0,
+            total_bytes: expected_len,
+        });
+        let total = crate::atomic_download::save(res, &out_path, |bytes, total_bytes| {
+            on_progress(SnapshotExportProgress::Downloading { bytes, total_bytes });
+        })
+        .await?;
+        on_progress(SnapshotExportProgress::Complete { bytes: total });
         Ok((out_path, total, encrypted))
+    }
+
+    /// Fetch the latest tracked status of a snapshot restore operation.
+    pub async fn get_snapshot_restore_status(
+        &self,
+        restore_id: &str,
+    ) -> ClientResult<SnapshotRestoreReport> {
+        self.get(&format!(
+            "/api/v1/system/snapshot/restores/{}",
+            segment(restore_id)
+        ))
+        .await
     }
 
     /// Streams a snapshot archive to the target server for dry-run inspection.
@@ -1302,6 +1335,41 @@ impl Client {
 
     pub async fn list_audit(&self) -> ClientResult<Vec<AuditEntry>> {
         self.get("/api/v1/audit").await
+    }
+
+    /// Fetch one bounded, filterable page of audit history with cursor metadata.
+    pub async fn query_audit(&self, query: &AuditQuery) -> ClientResult<AuditPage> {
+        let path = build_audit_path(query);
+        let res = self.send(Method::GET, &path, None::<&()>, false, None).await?;
+        let next_cursor = res
+            .headers()
+            .get("x-rig-next-cursor")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let has_more = res
+            .headers()
+            .get("x-rig-has-more")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            || next_cursor.is_some();
+        let legacy_window = !res.headers().contains_key("x-rig-has-more") && next_cursor.is_none();
+        let mut entries: Vec<AuditEntry> = decode(res).await?;
+        if legacy_window {
+            if query.before.is_some() || query.since.is_some() || query.until.is_some() {
+                return Err(ClientError::message(
+                    "Update Rig Server to filter audit history by date or cursor.",
+                ));
+            }
+            filter_legacy_audit(&mut entries, query);
+        }
+        Ok(AuditPage {
+            legacy_window,
+            entries,
+            next_cursor,
+            has_more,
+        })
     }
 
     // -------------------------------------------------------------- projects
@@ -2406,6 +2474,59 @@ async fn map_error_response(res: Response, base: &str, has_token: bool) -> Clien
     }
 }
 
+fn filter_legacy_audit(entries: &mut Vec<AuditEntry>, query: &AuditQuery) {
+    let pattern = |s: &Option<String>| s.as_deref().unwrap_or("").trim().to_lowercase();
+    let action = pattern(&query.action);
+    let actor = pattern(&query.actor);
+    let text = pattern(&query.q);
+    entries.retain(|e| {
+        e.action.to_lowercase().contains(&action)
+            && e.actor.to_lowercase().contains(&actor)
+            && (text.is_empty()
+                || [
+                    Some(&e.action),
+                    Some(&e.actor),
+                    e.target.as_ref(),
+                    e.detail.as_ref(),
+                    e.ip.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|field| field.to_lowercase().contains(&text)))
+    });
+}
+
+fn build_audit_path(query: &AuditQuery) -> String {
+    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(limit) = query.limit {
+        ser.append_pair("limit", &limit.to_string());
+    }
+    if let Some(before) = query.before.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("before", before);
+    }
+    if let Some(q) = query.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("q", q);
+    }
+    if let Some(action) = query.action.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("action", action);
+    }
+    if let Some(actor) = query.actor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("actor", actor);
+    }
+    if let Some(since) = query.since.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("since", since);
+    }
+    if let Some(until) = query.until.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        ser.append_pair("until", until);
+    }
+    let qs = ser.finish();
+    if qs.is_empty() {
+        "/api/v1/audit".to_string()
+    } else {
+        format!("/api/v1/audit?{qs}")
+    }
+}
+
 pub fn metric_range_str(range: MetricRange) -> &'static str {
     match range {
         MetricRange::Hour => "1h",
@@ -2715,5 +2836,130 @@ mod tests {
             parse_content_disposition_filename("attachment; filename=\"../../etc/passwd\""),
             Some("passwd".into())
         );
+    }
+
+    #[test]
+    fn builds_audit_query_paths() {
+        assert_eq!(build_audit_path(&AuditQuery::default()), "/api/v1/audit");
+        let path = build_audit_path(&AuditQuery {
+            limit: Some(50),
+            before: Some("2026-11-22T12:00:00.000Z|aud-1".into()),
+            q: Some("M14 History Marker".into()),
+            action: Some("org.update".into()),
+            actor: Some("owner@example.test".into()),
+            since: Some("2026-11-01".into()),
+            until: Some("2026-11-30".into()),
+        });
+        assert!(path.starts_with("/api/v1/audit?"));
+        assert!(path.contains("limit=50"));
+        assert!(path.contains("before=2026-11-22T12%3A00%3A00.000Z%7Caud-1"));
+        assert!(path.contains("q=M14+History+Marker"));
+        assert!(path.contains("action=org.update"));
+        assert!(path.contains("actor=owner%40example.test"));
+        assert!(path.contains("since=2026-11-01"));
+        assert!(path.contains("until=2026-11-30"));
+    }
+
+    #[tokio::test]
+    async fn query_audit_reads_pagination_headers() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(req.starts_with("GET /api/v1/audit?limit=1&q=marker "));
+            let body = r#"[{"id":"aud-9","actor":"owner@test","action":"org.update","target":"Marker","detail":"accent: Emerald -> Rose","ip":"127.0.0.1","created_at":"2026-11-22T12:00:00.000Z"}]"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-rig-has-more: true\r\nx-rig-next-cursor: 2026-11-22T12:00:00.000Z|aud-9\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let client = Client::build(ClientOptions::new(format!("http://{addr}"))).unwrap();
+        let page = client
+            .query_audit(&AuditQuery {
+                limit: Some(1),
+                q: Some("marker".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(page.has_more);
+        assert_eq!(
+            page.next_cursor.as_deref(),
+            Some("2026-11-22T12:00:00.000Z|aud-9")
+        );
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].id, "aud-9");
+        srv.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn export_snapshot_reports_phases_and_stages_atomically() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // 1. Complete export reports Preparing -> Downloading -> Complete and publishes file
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let payload = b"SYNTHETIC-SNAPSHOT-BYTES-12345";
+        let srv = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let _ = sock.read(&mut buf).await.unwrap();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\nx-rig-snapshot-encrypted: true\r\ncontent-disposition: attachment; filename=\"acme.rig-snapshot.enc\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                payload.len()
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+            sock.write_all(payload).await.unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.enc");
+        let client = Client::build(ClientOptions::new(format!("http://{addr}"))).unwrap();
+        let mut phases = Vec::new();
+        let (saved, bytes, enc) = client
+            .export_snapshot_with_progress(
+                &SnapshotExportRequest::default(),
+                Some(&dest),
+                |p| phases.push(p),
+            )
+            .await
+            .unwrap();
+        srv.await.unwrap();
+        assert_eq!(saved, dest);
+        assert_eq!(bytes, payload.len() as u64);
+        assert!(enc);
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
+        assert!(matches!(phases.first(), Some(SnapshotExportProgress::Preparing)));
+        assert!(phases
+            .iter()
+            .any(|p| matches!(p, SnapshotExportProgress::Downloading { .. })));
+        assert!(matches!(
+            phases.last(),
+            Some(SnapshotExportProgress::Complete { bytes }) if *bytes == payload.len() as u64
+        ));
+
+        // 2. Interrupted transfer fails and preserves previous destination file untouched
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let srv2 = tokio::spawn(async move {
+            let (mut sock, _) = listener2.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let _ = sock.read(&mut buf).await.unwrap();
+            let resp = "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: 1000\r\nconnection: close\r\n\r\npartial";
+            sock.write_all(resp.as_bytes()).await.unwrap();
+            drop(sock);
+        });
+        let client2 = Client::build(ClientOptions::new(format!("http://{addr2}"))).unwrap();
+        let err = client2
+            .export_snapshot_with_progress(&SnapshotExportRequest::default(), Some(&dest), |_| {})
+            .await;
+        srv2.await.unwrap();
+        assert!(err.is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), payload);
     }
 }
