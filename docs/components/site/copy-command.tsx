@@ -54,34 +54,42 @@ export function CopyCommand({
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-basalt-700/80 bg-basalt-900/60 px-3.5 py-2">
-        <span className="text-[12px] font-medium text-mist-400">
+      <div className="flex items-center justify-between gap-2 border-b border-basalt-700/80 bg-basalt-900/60 px-3.5 py-2">
+        <span className="min-w-0 truncate text-[12px] font-medium text-mist-400">
           {context ?? 'Command'}
         </span>
         <button
           type="button"
           onClick={copy}
           aria-label={label}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border border-basalt-600/80 bg-basalt-900 px-3 py-1.5 text-[12px] font-medium text-mist-300 transition-colors duration-150 hover:border-mist-400/60 hover:bg-basalt-800 hover:text-porcelain focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mulberry-soft sm:min-h-8 sm:px-2.5 sm:py-1"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-basalt-600/80 bg-basalt-900 px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-mist-300 transition-colors duration-150 hover:border-mist-400/60 hover:bg-basalt-800 hover:text-porcelain focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mulberry-soft sm:min-h-8"
         >
           {copied ? (
             <Check className="size-3.5 text-sage" aria-hidden="true" />
           ) : (
             <Copy className="size-3.5" aria-hidden="true" />
           )}
-          <span>{copied ? 'Copied' : label}</span>
+          <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
 
       <div className="flex min-w-0 items-start gap-2.5 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-porcelain">
         {!isMultiline && (
-          <span aria-hidden="true" className="select-none text-mulberry-soft">
+          <span aria-hidden="true" className="shrink-0 select-none text-mulberry-soft">
             $
           </span>
         )}
-        <code className="min-w-0 flex-1 select-all whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-          {command}
-        </code>
+        {isMultiline ? (
+          <code className="min-w-0 flex-1 select-all whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+            {command}
+          </code>
+        ) : (
+          <div className="min-w-0 flex-1 overflow-x-auto pb-0.5">
+            <code className="block w-max select-all whitespace-pre">
+              {command}
+            </code>
+          </div>
+        )}
       </div>
 
       {failed && (

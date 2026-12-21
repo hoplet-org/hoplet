@@ -8,10 +8,10 @@ Because `rig mcp` speaks standard MCP over `stdio` and shares `~/.config/rig/con
 ## Prerequisites
 
 1. Ensure the `rig` binary is installed on your machine and available on your `PATH` (for example `/usr/local/bin/rig`).
-2. Either sign in once with `rig login https://rig.example.com` **or** create a scoped API token in the dashboard (**Settings → API tokens**) to pass via `RIG_URL` and `RIG_TOKEN`.
+2. Either sign in once with `rig login https://rig.example.com` **or** create a scoped API token in the dashboard (**Access tokens** in the user menu) to pass via `RIG_URL` and `RIG_TOKEN`.
 
 <Callout type="info" title="Recommended: use a dedicated API token for AI agents">
-  Create a dedicated `Developer` (or read-only `Viewer`) API token with an expiration date in the dashboard under **Settings → API tokens** rather than sharing an `Owner` token. That keeps every agent action identifiable in `rig audit` and prevents the agent from deleting databases or changing organization settings.
+  Create a dedicated `Developer` (or read-only `Viewer`) API token with an expiration date in the dashboard under **Access tokens** (user menu → `/settings/tokens`) rather than sharing an `Owner` token. That keeps every agent action identifiable in `rig audit` and prevents the agent from deleting databases or changing organization settings.
 </Callout>
 
 ## Claude Code

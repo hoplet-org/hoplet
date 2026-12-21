@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArrowUpRight, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowUpRight, KeyRound, Laptop, ShieldCheck } from 'lucide-react';
 import { Lede, Section, SectionTitle } from './section';
 
 const notes = [
-  { icon: Smartphone, text: 'Pair a server with a short code from its dashboard. You can revoke access for one laptop at a time.' },
+  { icon: Laptop, text: 'Pair a server with a short code from its dashboard. You can revoke access for one laptop at a time.' },
   { icon: KeyRound, text: 'Rig Desktop stores device tokens in your operating system’s keychain.' },
   { icon: ShieldCheck, text: 'If a pinned certificate changes, Rig asks you to verify it before reconnecting.' },
 ];
@@ -13,7 +13,7 @@ export function Servers() {
     <Section id="desktop" labelledBy="servers-title" className="pt-0">
       <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-20">
         <div className="flex flex-col gap-5">
-          <SectionTitle id="servers-title">Managing several servers?</SectionTitle>
+          <SectionTitle id="servers-title">Manage multiple servers</SectionTitle>
           <Lede>
             The browser dashboard comes with each server. For a shared sidebar across servers, build Rig Desktop on macOS, Windows or Linux.
           </Lede>

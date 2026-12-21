@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { site } from '@/lib/site';
 import { CopyCommand } from '@/components/site/copy-command';
+import { ServerInstallCommands } from '@/components/site/server-install-commands';
 
 export const metadata: Metadata = {
   title: 'Get Rig',
@@ -78,27 +79,14 @@ export default function DownloadPage() {
           status={site.publishedRelease ? `v${site.version}` : undefined}
         >
           <p className="text-[16px] leading-relaxed text-mist-300">
-            You’ll need Git, Node.js, pnpm and Docker. For Podman, run{' '}
-            <code className={inlineCodeCls}>export ENGINE=podman</code> before building.
+            You’ll need Git, Node.js, pnpm and Docker or Podman.
             Replace <code className={inlineCodeCls}>you@your-server</code> with your SSH destination.
           </p>
-          <div className="flex min-w-0 flex-col gap-3">
-            <CopyCommand
-              context="Build on your laptop"
-              command={site.cloneAndPackageCommand}
-              label="Copy build command"
-            />
-            <CopyCommand
-              context="Upload from your laptop"
-              command={site.uploadBundleCommand}
-              label="Copy upload command"
-            />
-            <CopyCommand
-              context="Install over SSH"
-              command={site.serverInstallCommand}
-              label="Copy server install command"
-            />
-          </div>
+          <ServerInstallCommands
+            cloneAndPackageCommand={site.cloneAndPackageCommand}
+            uploadBundleCommand={site.uploadBundleCommand}
+            serverInstallCommand={site.serverInstallCommand}
+          />
           <p className="text-[14px] leading-relaxed text-mist-400">
             <code className={inlineCodeCls}>install.sh</code> sets up rootless Podman or Docker with Caddy and prints a
             one-time setup token valid for 30 minutes. Open the printed URL in your browser to claim your server before

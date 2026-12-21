@@ -30,7 +30,7 @@ const operationalPillars = [
   {
     title: 'Databases and encrypted backups',
     detail:
-      'Run Postgres, MySQL, MariaDB, or Redis on your project’s private network. Scheduled backups are encrypted on disk and ready to download.',
+      'Run Postgres, MySQL, MariaDB, Redis, or MongoDB on your project’s private network. Scheduled backups are encrypted on disk and ready to download.',
     label: 'Managed database',
     evidence: [
       'postgres:16 · reachable as db:5432',
@@ -92,27 +92,29 @@ export function Handled() {
           After the first deploy
         </SectionTitle>
 
-        <div className={styles.opsGrid}>
+        <ul className={styles.opsList}>
           {operationalPillars.map(({ title, detail, label, evidence, href, linkLabel, icon: Icon }) => (
-            <article key={title} className={styles.opsItem}>
-              <div className={styles.opsHeader}>
-                <Icon size={17} strokeWidth={1.7} aria-hidden="true" className={styles.opsIcon} />
-                <h3>{title}</h3>
+            <li key={title} className={styles.opsRow}>
+              <div className={styles.opsCopy}>
+                <div className={styles.opsHeader}>
+                  <Icon size={17} strokeWidth={1.7} aria-hidden="true" className={styles.opsIcon} />
+                  <h3>{title}</h3>
+                </div>
+                <p className={styles.opsDetail}>{detail}</p>
+                <Link href={href} className={styles.inlineLink}>
+                  <span>{linkLabel}</span>
+                  <ArrowRight size={13} aria-hidden="true" />
+                </Link>
               </div>
-              <p className={styles.opsDetail}>{detail}</p>
               <div className={styles.opsEvidence}>
                 <span className={styles.opsEvidenceLabel}>{label}</span>
                 <pre className={styles.opsEvidenceCode}>
                   <code>{evidence.join('\n')}</code>
                 </pre>
               </div>
-              <Link href={href} className={styles.inlineLink}>
-                <span>{linkLabel}</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </Link>
-            </article>
+            </li>
           ))}
-        </div>
+        </ul>
 
         <dl className={styles.capabilities}>
           {otherCapabilities.map(({ title, detail, icon: Icon }) => (

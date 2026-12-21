@@ -17,7 +17,7 @@ function Runs({ parts }: { parts: Inline[] }) {
           return (
             <code
               key={i}
-              className="rounded border border-basalt-700 bg-basalt-850 px-1 py-px font-mono text-[0.86em] text-porcelain break-words [overflow-wrap:anywhere]"
+              className="mx-0.5 rounded border border-basalt-700 bg-basalt-850 px-1.5 py-px font-mono text-[0.86em] text-porcelain break-words [overflow-wrap:anywhere]"
             >
               {p.text}
             </code>
@@ -60,7 +60,14 @@ export default function ChangelogPage() {
           >
             CHANGELOG.md
           </a>
-          {' '}in the repository.
+          {' '}in the repository. Historical entries preserve the counts recorded when each entry was written; see the{' '}
+          <a
+            href="/docs/"
+            className="rounded-sm text-porcelain underline underline-offset-4 hover:text-mulberry-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mulberry-soft"
+          >
+            documentation
+          </a>
+          {' '}for current totals.
         </p>
       </header>
 
@@ -82,7 +89,7 @@ export default function ChangelogPage() {
               {r.blocks.map((b, i) => {
                 if (b.kind === 'h3')
                   return (
-                    <h3 key={i} className="mt-6 mb-2 font-mono text-[12px] tracking-[0.08em] text-mist-400 uppercase first:mt-0">
+                    <h3 key={i} className="mt-6 mb-2 font-sans text-[13px] font-semibold text-mist-300 first:mt-0">
                       {b.text}
                     </h3>
                   );

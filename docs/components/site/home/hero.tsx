@@ -15,7 +15,7 @@ export function Hero() {
             Rig handles HTTPS and gives you a browser dashboard for your apps and databases.
           </p>
           <div className="launch-actions">
-            <Link href={site.sourceInstallHref}>Build from source <ArrowRight size={17} /></Link>
+            <Link href="/download/">Get Rig <ArrowRight size={17} /></Link>
             <a href="#dashboard">See the dashboard <ArrowDown size={16} /></a>
           </div>
         </div>

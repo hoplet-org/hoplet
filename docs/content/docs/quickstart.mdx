@@ -76,13 +76,15 @@ After [installing Rig on your server](/docs/installation/), follow this guide to
   <Step>
     ### Connect the `rig` CLI from your laptop
 
-    Create a scoped API token in the dashboard under **Settings → API tokens** (or **Account → Access tokens**), then sign in from your terminal:
+    First [install the `rig` CLI](/docs/cli/#installing-rig) on your laptop (`cargo install --path crates/rig-cli` from a checkout, or, on a compatible Linux machine, copy the `rig` binary from your release bundle onto your `PATH`).
+
+    Open the user menu in the dashboard sidebar and select **Access tokens** (`/settings/tokens`) to create a scoped API token, then sign in from your terminal:
 
     ```sh
     rig login https://rig.example.com
     ```
 
-    Paste your API token at the hidden prompt. Verify your connection and inspect your running app:
+    Choose **3 — API token** and paste the token at the hidden prompt. Verify your connection and inspect your running app:
 
     ```sh
     rig status

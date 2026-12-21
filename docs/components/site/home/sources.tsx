@@ -38,6 +38,8 @@ const sources: SourceItem[] = [
     format: 'rig.toml',
     code: 'build_type = "auto"',
     icon: GitBranch,
+    docHref: '/docs/platform/git-and-webhooks/',
+    docLabel: 'Git & webhooks guide',
   },
   {
     id: 'local',
@@ -48,6 +50,8 @@ const sources: SourceItem[] = [
     format: 'Terminal',
     code: 'rig up',
     icon: Folder,
+    docHref: '/docs/cli/deployments-and-logs/#local-folder-and-binary-deploys-rig-up',
+    docLabel: 'Local folder deploys',
   },
   {
     id: 'binary',
@@ -58,6 +62,8 @@ const sources: SourceItem[] = [
     format: 'Terminal',
     code: 'rig up ./target/release/api',
     icon: Terminal,
+    docHref: '/docs/cli/deployments-and-logs/#local-folder-and-binary-deploys-rig-up',
+    docLabel: 'Direct binary deploys',
   },
   {
     id: 'image',
@@ -68,6 +74,8 @@ const sources: SourceItem[] = [
     format: 'rig.toml',
     code: 'image = "ghcr.io/you/app:1.4"',
     icon: Box,
+    docHref: '/docs/platform/apps-and-deployments/#application-sources',
+    docLabel: 'Image sources guide',
   },
   {
     id: 'compose',
@@ -78,6 +86,8 @@ const sources: SourceItem[] = [
     format: 'rig.toml',
     code: 'build_type = "compose"',
     icon: Layers,
+    docHref: '/docs/platform/apps-and-deployments/#build-strategies-auto-dockerfile-railpack-spa-compose',
+    docLabel: 'Compose build guide',
   },
   {
     id: 'static',
@@ -88,6 +98,8 @@ const sources: SourceItem[] = [
     format: 'rig.toml',
     code: 'build_type = "spa"',
     icon: FileCode,
+    docHref: '/docs/platform/apps-and-deployments/#build-strategies-auto-dockerfile-railpack-spa-compose',
+    docLabel: 'Static & SPA guide',
   },
   {
     id: 'adopt',
@@ -139,7 +151,7 @@ export function Sources() {
       <Section labelledBy="sources-title" className="pb-0">
         <div className="flex flex-col gap-4">
           <SectionTitle id="sources-title" className="max-w-[18ch]">
-            What are you deploying?
+            Deploy from any source
           </SectionTitle>
           <Lede>
             You can use a different source for each service. Your API might live in Git while your worker comes from a private registry or an existing container.

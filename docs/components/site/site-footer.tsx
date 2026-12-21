@@ -15,6 +15,7 @@ const columns = [
     title: 'Docs',
     links: [
       { href: '/docs/installation/#build-and-install-from-source', label: 'Build from source' },
+      { href: '/docs/quickstart/', label: 'Quickstart' },
       { href: '/docs/cli/', label: 'CLI' },
       { href: '/docs/mcp/', label: 'MCP server' },
     ],

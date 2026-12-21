@@ -75,24 +75,11 @@ Before building and installing Rig, verify that both machines meet these require
   </Step>
 </Steps>
 
-## Interactive installation
+## What the interactive wizard asks
 
-Once you have unpacked the source release bundle on the server over SSH, `sudo ./install.sh` walks through five steps:
+During `sudo ./install.sh` from the step above, `rig-server install-wizard` walks through four prompts on `/dev/tty` (skip all prompts with `--yes` and the flags below):
 
 <Steps>
-  <Step>
-    ### Run the installer script
-
-    **On the server over SSH** inside the unpacked `rig-0.1.0-x86_64-linux` directory:
-
-    ```sh
-    # On the server over SSH
-    sudo ./install.sh
-    ```
-
-    The script verifies the host prerequisites, stages `rig-server`, `rig`, and `rig.service` from the unpacked bundle, and launches `rig-server install-wizard` attached to `/dev/tty`.
-  </Step>
-
   <Step>
     ### Choose a container engine
 

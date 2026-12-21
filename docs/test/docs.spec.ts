@@ -129,6 +129,7 @@ test('built static search finds CLI, MCP, and platform topics without leaking MD
   const optionTexts = await options.allTextContents();
   for (const text of optionTexts) {
     expect(text).not.toMatch(jsxLeakPattern);
+    expect(text).not.toMatch(/\(\s*,/);
   }
   expect(
     optionTexts.some((text) => text.includes('MCP tools reference')),

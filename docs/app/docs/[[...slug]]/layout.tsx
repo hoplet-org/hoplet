@@ -24,6 +24,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         ),
         url: '/',
       }}
+      links={[
+        { text: 'Get Rig', url: '/download/' },
+        { text: 'Changelog', url: '/changelog/' },
+      ]}
       githubUrl={site.repository}
       sidebar={{ defaultOpenLevel: 1 }}
       slots={{ themeSwitch: AnimatedThemeToggler }}

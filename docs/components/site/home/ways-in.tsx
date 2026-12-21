@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Lede, Section, SectionTitle } from './section';
@@ -19,7 +19,7 @@ type WorkflowExample = {
   label: string;
   heading: string;
   summary: string;
-  note: string;
+  note: ReactNode;
   fileLabel: string;
   command: string;
   outputLabel?: string;
@@ -63,7 +63,13 @@ const examples: WorkflowExample[] = [
     heading: 'Deploy the current folder',
     summary:
       'Build locally on your laptop, upload only changed image layers, and wait for the health check before traffic switches.',
-    note: 'Use the same CLI in CI with RIG_URL and RIG_TOKEN, or pass --json for scripting.',
+    note: (
+      <>
+        Use the same CLI in CI with <code className="whitespace-nowrap">RIG_URL</code> and{' '}
+        <code className="whitespace-nowrap">RIG_TOKEN</code>, or pass{' '}
+        <code className="whitespace-nowrap">--json</code> for scripting.
+      </>
+    ),
     fileLabel: 'Terminal · acme',
     command: 'rig up --node prod --wait-healthy',
     outputLabel: 'Example output',

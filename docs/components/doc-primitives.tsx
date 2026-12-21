@@ -81,16 +81,16 @@ export function StatGrid({
       {items.map((item) => (
         <div
           key={item.label}
-          className="rounded-lg border border-border bg-card p-4"
+          className="flex h-full flex-col rounded-lg border border-border bg-card p-4"
         >
-          <div className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <div className="font-sans text-[13px] font-medium text-muted-foreground">
             {item.label}
           </div>
-          <div className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-foreground">
+          <div className="mt-1.5 font-sans text-lg font-semibold leading-snug tracking-tight text-foreground tabular-nums">
             {item.value}
           </div>
           {item.detail && (
-            <div className="mt-1 text-xs leading-normal text-muted-foreground">
+            <div className="mt-1.5 text-xs leading-normal text-muted-foreground">
               {item.detail}
             </div>
           )}

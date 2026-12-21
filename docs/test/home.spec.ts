@@ -61,7 +61,11 @@ test('source setup is reachable and no unavailable installer is advertised', asy
     await expect(page.locator('body')).not.toContainText('releases/latest/download/install.sh');
   }
   await page.goto('/');
-  await page.locator('.launch .launch-actions').getByRole('link', { name: 'Build from source' }).click();
+  await page.locator('.launch .launch-actions').getByRole('link', { name: 'Get Rig' }).click();
+  await expect(page).toHaveURL(/\/download\/$/);
+  await page.getByRole('button', { name: 'Podman' }).click();
+  await expect(page.locator('main')).toContainText('ENGINE=podman scripts/package.sh');
+  await page.getByRole('link', { name: 'Build from source guide' }).click();
   await expect(page.locator('#build-and-install-from-source')).toBeInViewport();
 });
 

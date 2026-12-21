@@ -45,7 +45,7 @@ When you run `rig login`, the CLI immediately calls `GET /api/v1/auth/me` to ver
 
 ```sh
 rig login https://rig.example.com --name prod
-# API token (create one in the dashboard under Settings → API tokens): ********
+# API token (create one in the dashboard under Access tokens in the user menu): ********
 # Signed in to Acme as ada@example.com (owner). Context: prod
 ```
 
@@ -157,7 +157,7 @@ rig config migrate [--write]
 rig config schema > rig.schema.json
 
 # Export portable systemd Podman Quadlet (.container, .network, .volume) unit files from rig.toml
-rig export quadlet [--service <name>] [--out-dir <dir>]
+rig export quadlet [--service <name>] [--out <dir>]
 
 # Clear local .rig/cache.json so the next `rig up` runs a fresh build/upload check
 rig cache prune

@@ -53,7 +53,7 @@ Any user can enable RFC 6238 TOTP two-factor authentication under **Account → 
 
 ### Scoped API tokens and session-only actions
 
-Users can create up to **25 active API tokens** (`rig_` + 32 random base62 characters, stored as SHA-256 hashes with an 8-character prefix for identification) in the dashboard under **Settings → API tokens**:
+Users can create up to **25 active API tokens** (`rig_` + 32 random base62 characters, stored as SHA-256 hashes with an 8-character prefix for identification) in the dashboard under **Access tokens** (user menu → `/settings/tokens`):
 
 - Each token carries an explicit `role` (`viewer`, `developer`, `admin`, or `owner`) and an optional expiration (`expires_in_days`, 1–3650 days).
 - Pass tokens in the `Authorization: Bearer rig_<secret>` HTTP header (used automatically by `rig` and `rig mcp`).

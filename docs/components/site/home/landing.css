@@ -96,8 +96,9 @@
   .launch-actions a { font-size: 13px; }
   .launch-actions a:first-child { padding-inline: 12px; }
   .gallery-bar > div { display: grid; grid-template-columns: 1fr 1fr; flex: 1; gap: 0 8px; }
-  .gallery-bar { align-items: center; }
-  .gallery-bar label { font-size: 13px; }
+  .gallery-bar { align-items: start; gap: 8px; }
+  .gallery-bar > button { margin-top: 0; }
+  .gallery-bar label { font-size: 13px; justify-content: flex-start; }
   .gallery .capture { aspect-ratio: 1.4; position: relative; }
   .capture img { position: absolute; top: 0; left: 0; max-width: none; width: 235%; }
   .capture.overview img { width: 181%; transform: translate(-22%, -5%); }

@@ -7,13 +7,18 @@ const exitPaths = [
   {
     title: 'Export to systemd (Podman Quadlets)',
     body: 'Generate standard .container, .network, and .volume unit files from rig.toml so systemd can run your services directly without Rig.',
-    code: 'rig export quadlet --out-dir ./quadlets',
+    code: 'rig export quadlet --out ./quadlets',
     href: '/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2',
     linkLabel: 'Quadlet export instructions',
   },
   {
     title: 'Move to another Linux server',
-    body: 'Download a passphrase-encrypted snapshot of your projects, databases, and secrets, then restore it on a new host. Secrets are re-encrypted under the target server’s key.',
+    body: (
+      <>
+        Download a passphrase-encrypted snapshot of your projects, databases, and secrets, then restore it on a new host. Secrets are{' '}
+        <span className="whitespace-nowrap">re-encrypted</span> under the target server’s key.
+      </>
+    ),
     code: 'rig snapshot download',
     href: '/docs/cli/env-and-databases/#portable-server-snapshots-rig-snapshot',
     linkLabel: 'Snapshot migration docs',
@@ -31,7 +36,7 @@ export function Yours() {
       <Section labelledBy="yours-title">
         <div className="grid gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
           <div className="flex flex-col gap-5 lg:sticky lg:top-28 lg:self-start">
-            <SectionTitle id="yours-title">What keeps running if you uninstall?</SectionTitle>
+            <SectionTitle id="yours-title">Keep your workloads if you uninstall</SectionTitle>
             <Lede>
               Uninstalling removes <code>rig-server</code> and detaches the dashboard route. It leaves your apps, databases and Caddy running and keeps your data on disk.
             </Lede>
