@@ -15,11 +15,14 @@ import type {
   AdoptExecuteResult,
   AdoptPreview,
   AdoptPreviewRequest,
+  AlertChannel,
   AlertEvent,
   ApiToken,
   App,
   AppDetailSnapshot,
   AppWebhook,
+  AuditPage,
+  AuditQuery,
   Backup,
   BackupReminder,
   BudgetReport,
@@ -84,6 +87,7 @@ import type {
   ServerView,
   SessionInfo,
   SetEnvVarRequest,
+  SnapshotExportProgress,
   SnapshotExportRequest,
   SnapshotExportResult,
   SnapshotInspectResult,
@@ -240,6 +244,8 @@ export const desktopApi = {
   // ---- Server Settings, Team, Alerts, Devices & Audit ----
   getServerSettings: (serverId: string) =>
     invoke<ServerSettingsSnapshot>('get_server_settings', { serverId }),
+  queryAudit: (serverId: string, query?: AuditQuery) =>
+    invoke<AuditPage>('query_audit', { serverId, query: query ?? null }),
   updateOrganization: (
     serverId: string,
     req: {
@@ -302,8 +308,23 @@ export const desktopApi = {
     invoke<number>('save_text_file', { path, content }),
 
   // ---- Full Portable Server Snapshots & Periodic Reminders ----
-  exportServerSnapshot: (serverId: string, req: SnapshotExportRequest, destPath: string) =>
-    invoke<SnapshotExportResult>('export_server_snapshot', { serverId, req, destPath }),
+  exportServerSnapshot: (
+    serverId: string,
+    req: SnapshotExportRequest,
+    destPath: string,
+    onProgress?: (progress: SnapshotExportProgress) => void,
+  ) => {
+    const channel = new Channel<SnapshotExportProgress>()
+    if (onProgress) {
+      channel.onmessage = onProgress
+    }
+    return invoke<SnapshotExportResult>('export_server_snapshot', {
+      serverId,
+      req,
+      destPath,
+      onProgress: channel,
+    })
+  },
   inspectServerSnapshot: (serverId: string, archivePath: string, passphrase?: string | null) =>
     invoke<SnapshotInspectResult>('inspect_server_snapshot', {
       serverId,
@@ -322,6 +343,8 @@ export const desktopApi = {
       passphrase: passphrase?.trim() ? passphrase : null,
       options,
     }),
+  getSnapshotRestoreStatus: (serverId: string, restoreId: string) =>
+    invoke<SnapshotRestoreReport>('get_snapshot_restore_status', { serverId, restoreId }),
   setBackupReminder: (serverId: string, enabled: boolean, intervalDays: number) =>
     invoke<BackupReminder>('set_backup_reminder', { serverId, enabled, intervalDays }),
   snoozeBackupReminder: (serverId: string, hours = 24) =>
@@ -338,6 +361,11 @@ export const desktopApi = {
     serverId: string,
     req: { name: string; url: string; events: AlertEvent[] },
   ) => invoke<{ channel: unknown; signing_secret: string }>('create_alert_channel', { serverId, req }),
+  updateAlertChannel: (
+    serverId: string,
+    id: string,
+    req: { name?: string; events?: AlertEvent[]; enabled?: boolean },
+  ) => invoke<AlertChannel>('update_alert_channel', { serverId, id, req }),
   testAlertChannel: (serverId: string, id: string) =>
     invoke<{ ok: boolean; error?: string | null }>('test_alert_channel', { serverId, id }),
   deleteAlertChannel: (serverId: string, id: string) =>
@@ -593,6 +621,9 @@ export const desktopApi = {
       last_snapshot_at?: string | null
     }) => void,
   ): Promise<UnlistenFn> => listen('rig://backup-reminder-due', (ev) => cb(ev.payload as never)),
+  onBackupReminderOpen: (
+    cb: (payload: { server_id: string }) => void,
+  ): Promise<UnlistenFn> => listen('rig://backup-reminder-open', (ev) => cb(ev.payload as never)),
   onRigTomlChanged: (
     cb: (payload: { dir: string; path: string }) => void,
   ): Promise<UnlistenFn> => listen('rig://rig-toml-changed', (ev) => cb(ev.payload as never)),

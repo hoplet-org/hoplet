@@ -41,7 +41,7 @@ import { Input } from '@rig/ui/input'
 import { KeyCaps } from '@rig/ui/lib/key-cap'
 import { Switch } from '@rig/ui/switch'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { SegmentedControl } from './SegmentedControl'
+import { SegmentedControl } from '../components/SegmentedControl'
 import {
   ACCENT_COLORS,
   accentHex,
@@ -178,13 +178,27 @@ export function DesktopSettingsView({
   const [benchRunning, setBenchRunning] = useState(false)
   const [benchResult, setBenchResult] = useState<{
     lines_generated: number
+    scheduled_lines: number
+    target_lines_per_sec: number
+    target_duration_ms: number
     elapsed_ms: number
+    timer_overrun_ms: number
     actual_lines_per_sec: number
+    batches_emitted: number
+    dropped_lines: number
+    ipc_batches_received: number
+    ui_frames: number
+    avg_ui_fps: number
+    max_frame_gap_ms: number
   } | null>(null)
   const benchStreamRef = useRef<string | null>(null)
+  const benchRafRef = useRef<number | null>(null)
 
   useEffect(() => {
     return () => {
+      if (benchRafRef.current !== null) {
+        cancelAnimationFrame(benchRafRef.current)
+      }
       if (benchStreamRef.current) {
         void desktopApi.stopLogStream(benchStreamRef.current)
       }
@@ -197,22 +211,67 @@ export function DesktopSettingsView({
     benchStreamRef.current = streamId
     setBenchRunning(true)
     setBenchResult(null)
+
+    let ipcBatches = 0
+    let uiFrames = 0
+    let maxFrameGapMs = 0
+    const startedAt = performance.now()
+    let lastFrameAt = startedAt
+    let active = true
+
+    const stopRaf = () => {
+      active = false
+      if (benchRafRef.current !== null) {
+        cancelAnimationFrame(benchRafRef.current)
+        benchRafRef.current = null
+      }
+    }
+
+    const tickFrame = (now: number) => {
+      if (!active) return
+      const gap = now - lastFrameAt
+      lastFrameAt = now
+      if (uiFrames > 0 && gap > maxFrameGapMs) {
+        maxFrameGapMs = gap
+      }
+      uiFrames += 1
+      benchRafRef.current = requestAnimationFrame(tickFrame)
+    }
+    benchRafRef.current = requestAnimationFrame(tickFrame)
+
     try {
       await desktopApi.startLogBenchmark(streamId, 5000, 3, (frame) => {
-        if (frame.type === 'bench_summary') {
+        if (frame.type === 'batch') {
+          ipcBatches += 1
+        } else if (frame.type === 'bench_summary') {
+          stopRaf()
+          const uiDurationSec = Math.max(0.001, (performance.now() - startedAt) / 1000)
+          const avgFps = uiFrames / uiDurationSec
           setBenchResult({
             lines_generated: frame.lines_generated,
+            scheduled_lines: frame.scheduled_lines,
+            target_lines_per_sec: frame.target_lines_per_sec,
+            target_duration_ms: frame.target_duration_ms,
             elapsed_ms: frame.elapsed_ms,
+            timer_overrun_ms: frame.timer_overrun_ms,
             actual_lines_per_sec: frame.actual_lines_per_sec,
+            batches_emitted: frame.batches_emitted,
+            dropped_lines: frame.dropped_lines,
+            ipc_batches_received: ipcBatches,
+            ui_frames: uiFrames,
+            avg_ui_fps: avgFps,
+            max_frame_gap_ms: maxFrameGapMs,
           })
           setBenchRunning(false)
           benchStreamRef.current = null
         } else if (frame.type === 'status' && (frame.state === 'ended' || frame.state === 'error')) {
+          stopRaf()
           setBenchRunning(false)
           benchStreamRef.current = null
         }
       })
     } catch (e) {
+      stopRaf()
       toast.error(String(e))
       setBenchRunning(false)
       benchStreamRef.current = null
@@ -1322,36 +1381,70 @@ export function DesktopSettingsView({
                 </dd>
               </div>
               <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Log Engine Throughput</dt>
+                <dt className="text-[12px] text-muted-foreground">Log Engine Generator</dt>
                 <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
                   {benchRunning ? (
                     <span className="text-muted-foreground">
-                      Streaming 5,000 lines/s for 3s…
+                      Pacing 5,000 lines/s for 3s (15,000 scheduled)…
                     </span>
                   ) : benchResult ? (
-                    <>
-                      <span>
-                        {Math.round(benchResult.actual_lines_per_sec).toLocaleString()} lines/s
-                      </span>
-                      <span className="text-muted-foreground">
-                        ({benchResult.lines_generated.toLocaleString()} lines in{' '}
-                        {benchResult.elapsed_ms} ms)
-                      </span>
-                      <Badge
-                        variant="solid"
-                        color={benchResult.actual_lines_per_sec >= 5000 ? 'emerald' : 'amber'}
-                        size="compact"
-                      >
-                        {benchResult.actual_lines_per_sec >= 5000 ? 'Target met' : 'Below 5k/s'}
-                      </Badge>
-                    </>
+                    (() => {
+                      const deliveredAll = benchResult.lines_generated >= benchResult.scheduled_lines
+                      const overrunOk = benchResult.timer_overrun_ms <= 250
+                      const badgeColor = deliveredAll && overrunOk ? 'emerald' : 'amber'
+                      const badgeText = !deliveredAll
+                        ? `Under-delivered (${benchResult.lines_generated.toLocaleString()} / ${benchResult.scheduled_lines.toLocaleString()})`
+                        : !overrunOk
+                          ? `Timer overrun (+${benchResult.timer_overrun_ms} ms)`
+                          : 'All scheduled lines delivered'
+                      return (
+                        <>
+                          <span>
+                            {benchResult.lines_generated.toLocaleString()} /{' '}
+                            {benchResult.scheduled_lines.toLocaleString()} lines
+                          </span>
+                          <span className="text-muted-foreground">
+                            ({Math.round(benchResult.actual_lines_per_sec).toLocaleString()} lines/s wall ·{' '}
+                            {benchResult.elapsed_ms} ms
+                            {benchResult.timer_overrun_ms > 0
+                              ? `, +${benchResult.timer_overrun_ms} ms timer overhead`
+                              : ''}
+                            )
+                          </span>
+                          <Badge variant="solid" color={badgeColor} size="compact">
+                            {badgeText}
+                          </Badge>
+                        </>
+                      )
+                    })()
                   ) : (
                     <span className="font-sans text-muted-foreground">
-                      Target: ≥ 5,000 lines/s (60Hz Rust ring buffer)
+                      Paced generator: 15,000 lines over 3s (60Hz Rust ring buffer + IPC)
                     </span>
                   )}
                 </dd>
               </div>
+              {benchResult && (
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-[12px] text-muted-foreground">UI Frame Pacing</dt>
+                  <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
+                    <span>{Math.round(benchResult.avg_ui_fps)} fps avg</span>
+                    <span className="text-muted-foreground">
+                      (max frame {Math.round(benchResult.max_frame_gap_ms)} ms ·{' '}
+                      {benchResult.ipc_batches_received} IPC batches; does not render log rows)
+                    </span>
+                    <Badge
+                      variant="solid"
+                      color={benchResult.avg_ui_fps >= 45 && benchResult.max_frame_gap_ms <= 64 ? 'emerald' : 'amber'}
+                      size="compact"
+                    >
+                      {benchResult.avg_ui_fps >= 45 && benchResult.max_frame_gap_ms <= 64
+                        ? 'IPC pacing smooth'
+                        : 'Frame stall observed'}
+                    </Badge>
+                  </dd>
+                </div>
+              )}
             </dl>
           </Panel>
 

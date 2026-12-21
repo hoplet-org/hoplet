@@ -302,6 +302,11 @@ export interface SnapshotExportRequest {
   passphrase?: string | null
 }
 
+export type SnapshotExportProgress =
+  | { phase: 'preparing' }
+  | { phase: 'downloading'; bytes: number; total_bytes?: number | null }
+  | { phase: 'complete'; bytes: number }
+
 export interface SnapshotExportResult {
   path: string
   bytes: number
@@ -355,26 +360,84 @@ export interface SnapshotDatabasePreview {
   exists_on_target: boolean
 }
 
+export interface SnapshotTargetResource {
+  project_slug?: string | null
+  name: string
+  slug: string
+}
+
+export interface SnapshotAlertChannelPreview {
+  name: string
+  exists_on_target: boolean
+}
+
 export interface SnapshotInspectResult {
   format_version: number
   encrypted: boolean
   created_at: string
   rig_version: string
+  source_url?: string | null
   source_org_name: string
   source_org_slug: string
+  target_org_name?: string
+  target_org_slug?: string
   has_logo: boolean
   has_github_app: boolean
+  archive_github_app_name?: string | null
+  target_has_github_app?: boolean
+  target_github_app_name?: string | null
+  branding_changes?: string[]
   media_count: number
   alert_channel_count: number
+  alert_channels?: SnapshotAlertChannelPreview[]
+  target_alert_channel_count?: number
   project_secret_count?: number
   project_secret_conflicts?: number
+  project_secret_conflict_paths?: string[]
   projects: SnapshotProjectPreview[]
   apps: SnapshotAppPreview[]
   databases: SnapshotDatabasePreview[]
+  target_only_projects?: SnapshotTargetResource[]
+  target_only_apps?: SnapshotTargetResource[]
+  target_only_databases?: SnapshotTargetResource[]
   warnings: string[]
 }
 
+export type SnapshotDatabaseDumpState =
+  | 'no_dump'
+  | 'skipped_existing'
+  | 'scheduled'
+  | 'importing'
+  | 'imported'
+  | 'failed'
+  | 'staged_unscheduled'
+  | 'unsupported_engine'
+
+export interface SnapshotDatabaseRestoreOutcome {
+  database_id?: string | null
+  project_slug: string
+  name: string
+  slug: string
+  engine: DatabaseEngine
+  was_running: boolean
+  has_dump: boolean
+  dump_state: SnapshotDatabaseDumpState
+  staged_backup_id?: string | null
+  error?: string | null
+}
+
+export interface SnapshotAppDeployOutcome {
+  app_id: string
+  deployment_id?: string | null
+  project_slug: string
+  name: string
+  slug: string
+  status: string
+  error?: string | null
+}
+
 export interface SnapshotRestoreReport {
+  restore_id?: string | null
   mode: SnapshotRestoreMode
   branding_restored: boolean
   media_restored: number
@@ -392,8 +455,15 @@ export interface SnapshotRestoreReport {
   databases_skipped: number
   databases_provisioning: number
   database_dumps_scheduled: number
+  database_dumps_unscheduled?: number
+  database_dumps_succeeded?: number
+  database_dumps_failed?: number
+  database_outcomes?: SnapshotDatabaseRestoreOutcome[]
+  app_deployments?: SnapshotAppDeployOutcome[]
   alerts_created: number
+  alerts_skipped?: number
   github_restored: boolean
+  completed_steps?: string[]
   warnings: string[]
 }
 
@@ -584,6 +654,7 @@ export interface AlertChannel {
   events: AlertEvent[]
   enabled: boolean
   last_sent_at?: string | null
+  last_attempt_at?: string | null
   last_error?: string | null
   created_at: string
 }
@@ -596,6 +667,37 @@ export interface AuditEntry {
   detail?: string | null
   ip?: string | null
   created_at: string
+}
+
+export interface AuditQuery {
+  limit?: number
+  before?: string | null
+  q?: string | null
+  action?: string | null
+  actor?: string | null
+  since?: string | null
+  until?: string | null
+}
+
+export interface AuditPage {
+  legacy_window: boolean
+  entries: AuditEntry[]
+  next_cursor?: string | null
+  has_more: boolean
+}
+
+export type SectionResult =
+  | { status: 'ok' }
+  | { status: 'forbidden'; message: string }
+  | { status: 'error'; message: string }
+
+export interface SettingsSectionStatuses {
+  network?: SectionResult | null
+  devices?: SectionResult | null
+  tokens?: SectionResult | null
+  members?: SectionResult | null
+  alerts?: SectionResult | null
+  github?: SectionResult | null
 }
 
 export interface NetworkInfo {
@@ -651,8 +753,8 @@ export interface ServerSettingsSnapshot {
   tokens: ApiToken[]
   members: Member[]
   alerts: AlertChannel[]
-  audit: AuditEntry[]
   github?: GithubStatus | null
+  sections?: SettingsSectionStatuses
 }
 
 export interface ServerEvent {
@@ -769,8 +871,14 @@ export type LogChannelFrame =
       type: 'bench_summary'
       stream_id: string
       lines_generated: number
+      scheduled_lines: number
+      target_lines_per_sec: number
+      target_duration_ms: number
       elapsed_ms: number
+      timer_overrun_ms: number
       actual_lines_per_sec: number
+      batches_emitted: number
+      dropped_lines: number
     }
 
 export interface LogQueryResult {

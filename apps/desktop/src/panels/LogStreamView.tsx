@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDownToLine, Copy, Pause, Play, Search, Trash2, WrapText, X } from 'lucide-react'
+import { ArrowDownToLine, Copy, Pause, Play, RefreshCw, Search, Trash2, WrapText, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Status, statusTone } from '@rig/ui/app/state'
@@ -86,6 +86,8 @@ export function LogStreamView({
   } | null>(null)
   const [totalBuffered, setTotalBuffered] = useState(0)
   const [status, setStatus] = useState<string>('idle')
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [reconnectNonce, setReconnectNonce] = useState(0)
   const [filter, setFilter] = useState('')
   const [streamFilter, setStreamFilter] = useState<'all' | 'stdout' | 'stderr' | 'deploy'>('all')
   const [following, setFollowing] = useState(true)
@@ -119,9 +121,16 @@ export function LogStreamView({
     overscan: 25,
   })
 
+  const lastStreamIdRef = useRef<string | null>(null)
+
   const handleFrame = useCallback((frame: LogChannelFrame) => {
     if (frame.type === 'status') {
       setStatus(frame.state)
+      if (frame.state === 'streaming') {
+        setStatusMessage(null)
+      } else if (frame.message) {
+        setStatusMessage(frame.message)
+      }
       if (frame.state === 'error' && frame.message) {
         toast.error(frame.message)
       }
@@ -138,11 +147,28 @@ export function LogStreamView({
   }, [])
 
   useEffect(() => {
+    const streamChanged = lastStreamIdRef.current !== streamId
+    lastStreamIdRef.current = streamId
     if (mode === 'app') {
       if (!serverId || !appId) return
-      setLines([])
-      setHistoryResults(null)
-      setTotalBuffered(0)
+      if (streamChanged) {
+        setLines([])
+        setHistoryResults(null)
+        setTotalBuffered(0)
+      } else if (reconnectNonce > 0) {
+        setLines((prev) =>
+          prev.length > 0
+            ? prev.concat({
+                seq: Date.now(),
+                ts: new Date().toISOString(),
+                stream: 'system',
+                plain: 'Reconnected — replaying recent container lines.',
+                spans: [],
+              })
+            : prev,
+        )
+      }
+      setStatusMessage(null)
       setStatus('connecting')
       void desktopApi.startAppLogs(serverId, appId, streamId, handleFrame, 500, service ?? null)
       return () => {
@@ -154,13 +180,14 @@ export function LogStreamView({
       setLines([])
       setHistoryResults(null)
       setTotalBuffered(0)
+      setStatusMessage(null)
       setStatus('connecting')
       void desktopApi.startDeployLogs(serverId, deploymentId, streamId, handleFrame)
       return () => {
         void desktopApi.stopLogStream(streamId)
       }
     }
-  }, [appId, deploymentId, handleFrame, mode, serverId, service, streamId])
+  }, [appId, deploymentId, handleFrame, mode, reconnectNonce, serverId, service, streamId])
 
   useEffect(() => {
     if (!historyResults && followingRef.current && visibleLines.length > 0) {
@@ -313,6 +340,34 @@ export function LogStreamView({
         </div>
       </div>
 
+      {(status === 'error' || (mode === 'app' && status === 'ended')) && (
+        <div
+          role={status === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-[12px]',
+            status === 'error'
+              ? 'border-fail/30 bg-fail/[0.08] text-fail'
+              : 'border-amber-500/30 bg-amber-500/[0.08] text-foreground',
+          )}
+        >
+          <span>
+            {statusMessage ??
+              (status === 'error'
+                ? 'Log stream failed.'
+                : 'Container log stream ended.')}
+          </span>
+          <Button
+            type="button"
+            variant="tertiary"
+            size="compact"
+            leadingIcon={RefreshCw}
+            onClick={() => setReconnectNonce((n) => n + 1)}
+          >
+            {status === 'ended' ? 'Reconnect' : 'Retry'}
+          </Button>
+        </div>
+      )}
+
       {historyResults && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-4 py-1.5 text-[12px] text-foreground">
           <span>
@@ -383,7 +438,9 @@ export function LogStreamView({
                         ? 'border-l-rose-500/75 bg-rose-500/[0.05]'
                         : line.stream === 'deploy'
                           ? 'border-l-amber-400/75'
-                          : 'border-l-transparent',
+                          : line.stream === 'system'
+                            ? 'border-l-amber-400/75 bg-amber-400/[0.08] text-amber-200'
+                            : 'border-l-transparent',
                     )}
                   >
                     <span className="w-[68px] shrink-0 text-zinc-500 tabular-nums select-none">

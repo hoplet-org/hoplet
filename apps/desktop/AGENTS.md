@@ -17,19 +17,27 @@ Rig Desktop is a Tauri 2 native multi-server control app for Rig (Linux, macOS, 
    - Every paired server maintains one lightweight `GET /api/v1/events` SSE loop (`src-tauri/src/connection.rs`) driving left-rail health dots and OS notifications.
    - A background ticker in `src-tauri/src/lib.rs` checks `BackupReminder` schedules every 15 minutes (throttled to 12h per server), emitting native OS notifications and `rig://backup-reminder-due` events.
    - Switching servers immediately cancels view-level streams (log SSEs + terminals) and switches via cached snapshots for `< 100ms` latency.
-5. **WebKitGTK Discipline**: Keep CSS animations minimal and avoid `backdrop-filter: blur(...)` on scrolling log/table panes. Use `@tanstack/react-virtual` for logs and long lists, and lightweight zero-dependency SVG charts (`src/components/UsagePanel.tsx`) for historical `1h`/`6h`/`24h` metrics.
+5. **WebKitGTK Discipline**: Keep CSS animations minimal and avoid `backdrop-filter: blur(...)` on scrolling log/table panes. Use `@tanstack/react-virtual` for logs and long lists, and lightweight zero-dependency SVG charts (`src/panels/UsagePanel.tsx`) for historical `1h`/`6h`/`24h` metrics.
 6. **UI & Layout Discipline**: Follow the `app-ui-architecture` skill (strict Desktop vs Server vs Account vs Project vs App scope boundaries, zero-fluff signal-only copy, orphan-free grid/row symmetry, smart control placement) and cross-verify UI edits with `impeccable` (Operate mode), `web-design-guidelines`, `interface-design`, `ux-heuristics`, `apple-design` / `emil-design-eng`, `refactoring-ui`, `ui-ux-pro-max`, and `ux-writing` (see root `AGENTS.md`).
+
+## Frontend Folder Layout (`src/`)
+
+- `src/views/` — Top-level sidebar navigation views (`OverviewView`, `AppsView`, `DatabasesView`, `TopologyView`, `LocalReposView`, `CatalogView`, `SettingsView`, `DesktopSettingsView`).
+- `src/panels/` — Domain feature panels mounted inside views and detail tabs (`LogStreamView`, `TerminalTabs`, `EnvDiffPanel`, `UsagePanel`, `LocalGitPanel`, `LocalBuildLogPanel`, `PreviewsPanel`, `SecretsPanel`, `ApprovalInbox`, `GithubConnectPanel`, `AccountSettingsPanel`, `ServerSnapshotPanel`).
+- `src/modals/` — Modal & dialog flows (`AddServerModal`, `DeployModal`, `AdoptContainerDialog`, `ConflictResolverModal`, `ProjectDialogs`, `VerifyTlsPinModal`).
+- `src/components/` — Reusable shell and UI building blocks (`ServerRail`, `CommandPalette`, `ErrorBoundary`, `SearchInput`, `SegmentedControl`, `SkeletonRows`, `ImagePicker`, `MediaImage`).
+- `src/lib/` — Typed Tauri IPC bridge (`ipc.ts`), shared types (`types.ts`), preferences, local build tracking, catalog, and formatting helpers.
 
 ## Commands
 
 ```bash
-# Typecheck + build frontend bundle
+# Typecheck + build frontend bundle (or `pnpm build:desktop` from repo root)
 pnpm --dir apps/desktop build
 
 # Run Rust desktop unit tests (registry, ANSI parser, ring buffer, .env diff)
 cargo test -p rig-desktop
 
-# Launch desktop app in dev mode (Vite HMR + native Tauri window)
+# Launch desktop app in dev mode (Vite HMR + native Tauri window; or `pnpm dev:desktop` from repo root)
 pnpm --dir apps/desktop tauri:dev
 
 # Standalone release binary (embeds ../dist via custom-protocol)

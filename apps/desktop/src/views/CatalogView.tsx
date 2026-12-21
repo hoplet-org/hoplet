@@ -28,8 +28,8 @@ import { InputCopy } from '@rig/ui/input-copy'
 import { PasswordInput } from '@rig/ui/password-input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { AdoptContainerDialog } from './AdoptContainerDialog'
-import { SearchInput } from './SearchInput'
+import { AdoptContainerDialog } from '../modals/AdoptContainerDialog'
+import { SearchInput } from '../components/SearchInput'
 import {
   CATALOG,
   CATALOG_CATEGORIES,

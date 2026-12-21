@@ -31,19 +31,19 @@ import {
   type ComponentType,
 } from 'react'
 import { toast } from 'sonner'
-import { AccountSettingsPanel } from './components/AccountSettingsPanel'
-import { AddServerModal } from './components/AddServerModal'
-import { AppsView, type AppDetailTab } from './components/AppsView'
+import { AccountSettingsPanel } from './panels/AccountSettingsPanel'
+import { AddServerModal } from './modals/AddServerModal'
+import { AppsView, type AppDetailTab } from './views/AppsView'
 import { CommandPalette } from './components/CommandPalette'
-import { DeployModal } from './components/DeployModal'
-import type { DesktopSettingsTab } from './components/DesktopSettingsView'
+import { DeployModal } from './modals/DeployModal'
+import type { DesktopSettingsTab } from './views/DesktopSettingsView'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { UserAvatar } from './components/MediaImage'
-import { OverviewView } from './components/OverviewView'
+import { OverviewView } from './views/OverviewView'
 import { ServerRail } from './components/ServerRail'
-import type { SettingsTab } from './components/SettingsView'
-import type { TopologyTab } from './components/TopologyView'
-import { VerifyTlsPinModal } from './components/VerifyTlsPinModal'
+import type { SettingsTab } from './views/SettingsView'
+import type { TopologyTab } from './views/TopologyView'
+import { VerifyTlsPinModal } from './modals/VerifyTlsPinModal'
 import { Logo } from '@rig/ui/app/logo'
 import { Page } from '@rig/ui/app/page'
 import { Button } from '@rig/ui/button'
@@ -60,22 +60,22 @@ import type { ServerView } from './lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
 const CatalogView = lazy(() =>
-  import('./components/CatalogView').then((m) => ({ default: m.CatalogView })),
+  import('./views/CatalogView').then((m) => ({ default: m.CatalogView })),
 )
 const DatabasesView = lazy(() =>
-  import('./components/DatabasesView').then((m) => ({ default: m.DatabasesView })),
+  import('./views/DatabasesView').then((m) => ({ default: m.DatabasesView })),
 )
 const DesktopSettingsView = lazy(() =>
-  import('./components/DesktopSettingsView').then((m) => ({ default: m.DesktopSettingsView })),
+  import('./views/DesktopSettingsView').then((m) => ({ default: m.DesktopSettingsView })),
 )
 const LocalReposView = lazy(() =>
-  import('./components/LocalReposView').then((m) => ({ default: m.LocalReposView })),
+  import('./views/LocalReposView').then((m) => ({ default: m.LocalReposView })),
 )
 const SettingsView = lazy(() =>
-  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView })),
 )
 const TopologyView = lazy(() =>
-  import('./components/TopologyView').then((m) => ({ default: m.TopologyView })),
+  import('./views/TopologyView').then((m) => ({ default: m.TopologyView })),
 )
 
 type Section =
@@ -240,6 +240,7 @@ export default function App() {
     let unlistenStatus: (() => void) | undefined
     let unlistenEvent: (() => void) | undefined
     let unlistenBackup: (() => void) | undefined
+    let unlistenBackupOpen: (() => void) | undefined
     const invalidateTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
     const scheduleSnapshotInvalidate = (serverId: string) => {
@@ -366,12 +367,26 @@ export default function App() {
         unlistenBackup = fn
       })
 
+    void desktopApi
+      .onBackupReminderOpen(({ server_id }) => {
+        setAppSettingsOpen(false)
+        setSelectedAppId(null)
+        setSettingsTab('backup')
+        setSection('settings')
+        void desktopApi.selectServer(server_id)
+        void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+      })
+      .then((fn) => {
+        unlistenBackupOpen = fn
+      })
+
     return () => {
       for (const t of invalidateTimers.values()) clearTimeout(t)
       invalidateTimers.clear()
       unlistenStatus?.()
       unlistenEvent?.()
       unlistenBackup?.()
+      unlistenBackupOpen?.()
     }
   }, [qc])
 
@@ -1351,6 +1366,7 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         servers={servers}
         activeServer={activeServer}
+        activeRole={activeMe?.role}
         apps={snapshotQuery.data?.apps ?? []}
         databases={snapshotQuery.data?.databases ?? []}
         onSelectServer={(id) => void handleSelectServer(id)}

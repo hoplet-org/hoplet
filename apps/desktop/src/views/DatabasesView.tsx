@@ -9,6 +9,7 @@ import {
   Database as DbIcon,
   Download,
   KeyRound,
+  Loader2,
   Play,
   Plus,
   RefreshCw,
@@ -18,7 +19,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
@@ -37,9 +38,19 @@ import {
 import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { SearchInput } from './SearchInput'
-import { UsagePanel } from './UsagePanel'
+import { SearchInput } from '../components/SearchInput'
+import { UsagePanel } from '../panels/UsagePanel'
 import { formatBytes, relativeTime, WORKLOAD_STATUS_ORDER } from '@/lib/format'
+import {
+  backupDownloadExtension,
+  backupRowActions,
+  databaseActionState,
+  databaseActionToast,
+  deleteDatabaseConfirmConfig,
+  detectDatabaseTransitions,
+  isBackupInProgress,
+  restoreConfirmDescription,
+} from '@/lib/databaseBackups'
 import { desktopApi } from '@/lib/ipc'
 import type {
   Backup,
@@ -77,9 +88,16 @@ function quickConnectCommand(db: Database, creds: DatabaseCredentials): string {
   }
 }
 
-function isBackupInProgress(status: string): boolean {
+function dbStatusTone(status: string) {
+  if (status.toLowerCase() === 'creating') return 'busy' as const
+  return statusTone(status)
+}
+
+function backupStatusTone(status: string) {
   const s = status.toLowerCase()
-  return s === 'running' || s === 'pending' || s === 'queued' || s === 'in_progress'
+  if (s === 'ok') return 'ok' as const
+  if (s === 'running') return 'busy' as const
+  return statusTone(status)
 }
 
 const FALLBACK_ENGINES: DatabaseEngineInfo[] = [
@@ -113,10 +131,13 @@ export function DatabasesView({
     title: string
     description: string
     target?: string
+    requireTypedTarget?: boolean
     confirmLabel: string
     tone: 'danger' | 'warning'
     action: () => Promise<void>
   } | null>(null)
+  const prevStatusRef = useRef<Map<string, string>>(new Map())
+  const prevServerRef = useRef<string>(serverId)
 
   // Create Database form state
   const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '__new__')
@@ -203,6 +224,37 @@ export function DatabasesView({
     return () => clearInterval(timer)
   }, [activeBackupDbIds, reloadBackups])
 
+  const hasCreatingDatabases = useMemo(
+    () => databases.some((d) => databaseActionState(d.status) === 'starting'),
+    [databases],
+  )
+
+  const refreshStartingDatabases = useEffectEvent(onRefresh)
+  useEffect(() => {
+    if (!hasCreatingDatabases) return
+    const timer = setInterval(() => refreshStartingDatabases(), 2500)
+    return () => clearInterval(timer)
+  }, [hasCreatingDatabases])
+
+  useEffect(() => {
+    if (prevServerRef.current !== serverId) {
+      prevServerRef.current = serverId
+      prevStatusRef.current = new Map(databases.map((d) => [d.id, d.status]))
+      return
+    }
+    const events = detectDatabaseTransitions(prevStatusRef.current, databases)
+    for (const ev of events) {
+      if (ev.kind === 'ready') {
+        toast.success(`${ev.name} is ready`)
+      } else {
+        toast.error(`${ev.name} failed to start`, {
+          description: ev.error ?? undefined,
+        })
+      }
+    }
+    prevStatusRef.current = new Map(databases.map((d) => [d.id, d.status]))
+  }, [databases, serverId])
+
   const filteredDatabases = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = !q
@@ -214,10 +266,10 @@ export function DatabasesView({
             d.project_name.toLowerCase().includes(q) ||
             d.db_name.toLowerCase().includes(q),
         )
+    const statusRank = (status: string) =>
+      status.toLowerCase() === 'creating' ? 2 : (WORKLOAD_STATUS_ORDER[status] ?? 5)
     return [...list].sort(
-      (a, b) =>
-        (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
-        a.name.localeCompare(b.name),
+      (a, b) => statusRank(a.status) - statusRank(b.status) || a.name.localeCompare(b.name),
     )
   }, [databases, search])
   const runningCount = databases.filter((d) => d.status === 'running').length
@@ -226,7 +278,10 @@ export function DatabasesView({
     setBusyId(db.id)
     try {
       await desktopApi.databaseAction(serverId, db.id, action)
-      toast.success(`${action === 'start' ? 'Started' : 'Stopped'} ${db.name}`)
+      if (action === 'start') {
+        prevStatusRef.current.set(db.id, 'creating')
+      }
+      toast.success(databaseActionToast(db.name, action))
       onRefresh()
     } catch (e) {
       toast.error(String(e))
@@ -278,12 +333,7 @@ export function DatabasesView({
   }
 
   async function handleDownloadBackup(db: Database, backup: Backup) {
-    const ext =
-      db.engine === 'redis'
-        ? 'rdb'
-        : db.engine === 'mongodb'
-          ? 'archive.gz'
-          : 'sql.gz'
+    const ext = backupDownloadExtension(db.engine)
     const slug = db.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'db'
     const dest = await saveDialog({
       title: `Save Backup of ${db.name}`,
@@ -336,7 +386,10 @@ export function DatabasesView({
         engine,
         version: version || null,
       })
-      toast.success(`Provisioning ${created.engine} database "${created.name}"`)
+      if (databaseActionState(created.status) === 'starting') {
+        prevStatusRef.current.set(created.id, 'creating')
+      }
+      toast.success(`Starting ${created.engine} database "${created.name}"`)
       setDbName('')
       setCreateOpen(false)
       onRefresh()
@@ -408,6 +461,8 @@ export function DatabasesView({
             const creds = revealed[db.id]
             const backups = expandedBackups[db.id]
             const cliCmd = creds ? quickConnectCommand(db, creds) : null
+            const actionState = databaseActionState(db.status)
+            const hasRunningBackup = backups?.some((b) => isBackupInProgress(b.status)) ?? false
             return (
               <div
                 key={db.id}
@@ -423,8 +478,8 @@ export function DatabasesView({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-[14.5px] font-semibold text-foreground">{db.name}</span>
-                        <Status tone={statusTone(db.status)} size="compact" variant="dot">
-                          {db.status}
+                        <Status tone={dbStatusTone(db.status)} size="compact" variant="dot">
+                          {actionState === 'starting' ? 'Starting' : db.status}
                         </Status>
                         <Badge variant="solid" color="gray" size="compact">
                           {db.project_name}
@@ -473,7 +528,7 @@ export function DatabasesView({
                       Backups
                     </Button>
                     <span className="mx-1 h-4 w-px bg-border/80" aria-hidden="true" />
-                    {db.status === 'running' ? (
+                    {actionState === 'stop' ? (
                       <Button
                         type="button"
                         variant="tertiary"
@@ -495,6 +550,17 @@ export function DatabasesView({
                       >
                         Stop
                       </Button>
+                    ) : actionState === 'starting' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="compact"
+                        disabled
+                        aria-busy="true"
+                      >
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                        Starting…
+                      </Button>
                     ) : (
                       <Button
                         type="button"
@@ -512,20 +578,19 @@ export function DatabasesView({
                       type="button"
                       variant="ghost"
                       size="icon-compact"
-                      disabled={busyId !== null}
+                      disabled={busyId !== null || actionState === 'starting'}
                       onClick={() =>
                         setConfirmState({
-                          title: 'Delete Database',
-                          description:
-                            'Permanently stops and deletes this database container, its data volume, and all stored records. This cannot be undone.',
-                          target: `${db.name} (${db.engine} ${db.version})`,
-                          confirmLabel: 'Delete Database',
-                          tone: 'danger',
+                          ...deleteDatabaseConfirmConfig(db),
                           action: () => handleDeleteDb(db),
                         })
                       }
                       aria-label={`Delete ${db.name}`}
-                      title="Delete database"
+                      title={
+                        actionState === 'starting'
+                          ? 'Wait for database to finish starting'
+                          : 'Delete database'
+                      }
                       className="text-muted-foreground hover:text-fail"
                     >
                       <Trash2 />
@@ -622,10 +687,17 @@ export function DatabasesView({
 
                 {backups && (
                   <div className="border-t border-border/80 bg-surface/55">
-                    <div className="flex items-center justify-between gap-2 border-b border-border/80 px-5 py-2.5">
-                      <span className="text-[13px] font-medium text-foreground tabular-nums">
-                        Backups ({backups.length})
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-5 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-medium text-foreground tabular-nums">
+                          Backups ({backups.length})
+                        </span>
+                        {db.engine === 'redis' && (
+                          <span className="text-[12px] text-muted-foreground">
+                            Redis backups are download-only.
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <Button
                           type="button"
@@ -644,9 +716,17 @@ export function DatabasesView({
                           size="compact"
                           leadingIcon={Plus}
                           loading={loadingBackupDb === db.id}
+                          disabled={db.status !== 'running' || hasRunningBackup}
+                          title={
+                            db.status !== 'running'
+                              ? 'Start the database first'
+                              : hasRunningBackup
+                                ? 'A backup is already running'
+                                : undefined
+                          }
                           onClick={() => void triggerBackup(db)}
                         >
-                          Create Backup
+                          {hasRunningBackup ? 'Backing up…' : 'Create Backup'}
                         </Button>
                       </div>
                     </div>
@@ -656,7 +736,9 @@ export function DatabasesView({
                       </div>
                     ) : (
                       <div className="divide-y divide-border/80">
-                        {backups.map((b) => (
+                        {backups.map((b) => {
+                          const actions = backupRowActions(b)
+                          return (
                           <div
                             key={b.id}
                             className="space-y-1.5 px-5 py-2.5 text-[13px]"
@@ -664,7 +746,7 @@ export function DatabasesView({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2.5 font-mono">
                                 <span className="text-foreground">{b.id.slice(-8)}</span>
-                                <Status tone={statusTone(b.status)} size="compact">
+                                <Status tone={backupStatusTone(b.status)} size="compact">
                                   {b.status}
                                 </Status>
                                 {b.size_bytes != null && (
@@ -677,82 +759,88 @@ export function DatabasesView({
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5">
-                                {b.restorable && (
-                                  <>
-                                    <Button
-                                      type="button"
-                                      variant="tertiary"
-                                      size="compact"
-                                      leadingIcon={Download}
-                                      loading={downloadingBackupId === b.id}
-                                      disabled={downloadingBackupId !== null}
-                                      onClick={() => void handleDownloadBackup(db, b)}
-                                    >
-                                      Download
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="tertiary"
-                                      size="compact"
-                                      leadingIcon={RotateCcw}
-                                      onClick={() =>
-                                        setConfirmState({
-                                          title: 'Restore Database Backup',
-                                          description:
-                                            'Overwrites the current database contents with this backup snapshot. Any data written since this backup was created will be lost.',
-                                          target: `${db.name} ← backup ${b.id.slice(-8)}`,
-                                          confirmLabel: 'Restore Backup',
-                                          tone: 'warning',
-                                          action: async () => {
-                                            try {
-                                              await desktopApi.restoreBackup(serverId, b.id)
-                                              toast.success('Backup restored')
-                                            } catch (err) {
-                                              toast.error(String(err))
-                                            }
-                                          },
-                                        })
-                                      }
-                                    >
-                                      Restore
-                                    </Button>
-                                  </>
+                                {actions.canDownload && (
+                                  <Button
+                                    type="button"
+                                    variant="tertiary"
+                                    size="compact"
+                                    leadingIcon={Download}
+                                    loading={downloadingBackupId === b.id}
+                                    disabled={downloadingBackupId !== null}
+                                    onClick={() => void handleDownloadBackup(db, b)}
+                                  >
+                                    Download
+                                  </Button>
                                 )}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-compact"
-                                  aria-label="Delete backup"
-                                  onClick={() =>
-                                    setConfirmState({
-                                      title: 'Delete Backup',
-                                      description:
-                                        'Permanently deletes this backup snapshot from the server. This cannot be undone.',
-                                      target: `Backup ${b.id.slice(-8)} (${db.name})`,
-                                      confirmLabel: 'Delete Backup',
-                                      tone: 'danger',
-                                      action: async () => {
-                                        try {
-                                          await desktopApi.deleteBackup(serverId, b.id)
-                                          toast.success('Backup deleted')
-                                          await reloadBackups(db.id)
-                                        } catch (err) {
-                                          toast.error(String(err))
-                                        }
-                                      },
-                                    })
-                                  }
-                                  className="text-muted-foreground hover:text-fail"
-                                >
-                                  <Trash2 />
-                                </Button>
+                                {actions.canRestore && (
+                                  <Button
+                                    type="button"
+                                    variant="tertiary"
+                                    size="compact"
+                                    leadingIcon={RotateCcw}
+                                    onClick={() =>
+                                      setConfirmState({
+                                        title: 'Restore Database Backup',
+                                        description: restoreConfirmDescription(
+                                          db.name,
+                                          db.engine,
+                                          relativeTime(b.created_at),
+                                        ),
+                                        target: `${db.name} ← backup ${b.id.slice(-8)}`,
+                                        confirmLabel: 'Restore Backup',
+                                        tone: 'warning',
+                                        action: async () => {
+                                          try {
+                                            await desktopApi.restoreBackup(serverId, b.id)
+                                            toast.success('Backup restored')
+                                          } catch (err) {
+                                            toast.error(String(err))
+                                          }
+                                        },
+                                      })
+                                    }
+                                  >
+                                    Restore
+                                  </Button>
+                                )}
+                                {actions.canDelete && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-compact"
+                                    aria-label="Delete backup"
+                                    onClick={() =>
+                                      setConfirmState({
+                                        title: 'Delete Backup',
+                                        description:
+                                          'Permanently deletes this backup snapshot from the server. This cannot be undone.',
+                                        target: `Backup ${b.id.slice(-8)} (${db.name})`,
+                                        confirmLabel: 'Delete Backup',
+                                        tone: 'danger',
+                                        action: async () => {
+                                          try {
+                                            await desktopApi.deleteBackup(serverId, b.id)
+                                            toast.success('Backup deleted')
+                                            await reloadBackups(db.id)
+                                          } catch (err) {
+                                            toast.error(String(err))
+                                          }
+                                        },
+                                      })
+                                    }
+                                    className="text-muted-foreground hover:text-fail"
+                                  >
+                                    <Trash2 />
+                                  </Button>
+                                )}
                               </div>
                             </div>
                             {b.error && (
                               <div className="text-[12px] text-fail">{b.error}</div>
                             )}
                           </div>
-                        ))}
+                          )
+                        })}
                       </div>
                     )}
                   </div>
@@ -887,6 +975,7 @@ export function DatabasesView({
         title={confirmState?.title ?? ''}
         description={confirmState?.description ?? ''}
         target={confirmState?.target}
+        requireTypedTarget={confirmState?.requireTypedTarget}
         confirmLabel={confirmState?.confirmLabel}
         tone={confirmState?.tone}
         onConfirm={async () => {

@@ -36,15 +36,15 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { EnvDiffPanel } from './EnvDiffPanel'
-import { LocalBuildLogPanel } from './LocalBuildLogPanel'
-import { LocalGitPanel } from './LocalGitPanel'
-import { LogStreamView } from './LogStreamView'
-import { PreviewsPanel } from './PreviewsPanel'
-import { DeleteProjectDialog, EditProjectDialog } from './ProjectDialogs'
-import { SearchInput } from './SearchInput'
-import { SkeletonRows } from './SkeletonRows'
-import { UsagePanel } from './UsagePanel'
+import { EnvDiffPanel } from '../panels/EnvDiffPanel'
+import { LocalBuildLogPanel } from '../panels/LocalBuildLogPanel'
+import { LocalGitPanel } from '../panels/LocalGitPanel'
+import { LogStreamView } from '../panels/LogStreamView'
+import { PreviewsPanel } from '../panels/PreviewsPanel'
+import { DeleteProjectDialog, EditProjectDialog } from '../modals/ProjectDialogs'
+import { SearchInput } from '../components/SearchInput'
+import { SkeletonRows } from '../components/SkeletonRows'
+import { UsagePanel } from '../panels/UsagePanel'
 import {
   ACCESS_KEYS,
   ACCESS_LABEL,
@@ -191,7 +191,7 @@ function parseGithubOwnerRepo(
 }
 
 const TerminalTabs = lazy(() =>
-  import('./TerminalTabs').then((m) => ({ default: m.TerminalTabs })),
+  import('../panels/TerminalTabs').then((m) => ({ default: m.TerminalTabs })),
 )
 
 export type AppDetailTab =

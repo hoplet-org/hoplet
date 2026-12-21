@@ -23,6 +23,7 @@ import {
   Sliders,
   Sun,
   Terminal,
+  Users,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -35,17 +36,18 @@ import {
   CommandMenuList,
   type CommandMenuItemData,
 } from '@rig/ui/command-menu'
-import type { DesktopSettingsTab } from './DesktopSettingsView'
+import type { DesktopSettingsTab } from '../views/DesktopSettingsView'
 import { domainToUrl } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
-import type { App, Database as DbType, ServerView } from '@/lib/types'
+import type { App, Database as DbType, Role, ServerView } from '@/lib/types'
 
 interface CommandPaletteProps {
   open: boolean
   onClose: () => void
   servers: ServerView[]
   activeServer: ServerView | null
+  activeRole?: Role
   apps: App[]
   databases: DbType[]
   onSelectServer: (id: string) => void
@@ -76,6 +78,7 @@ export function CommandPalette({
   onClose,
   servers,
   activeServer,
+  activeRole,
   apps,
   databases,
   onSelectServer,
@@ -93,6 +96,7 @@ export function CommandPalette({
   const items = useMemo<CommandMenuItemData[]>(() => {
     const out: CommandMenuItemData[] = []
 
+    const isAdmin = activeRole === 'admin' || activeRole === 'owner'
     if (activeServer) {
       out.push(
         {
@@ -216,10 +220,34 @@ export function CommandPalette({
           value: 'nav-settings',
           group: activeServer.name,
           label: 'Server Settings',
-          description: 'General, GitHub, Team, Devices, Alerts, Backup, Audit',
+          description: isAdmin
+            ? 'General, GitHub, Team, Devices, Alerts, Backup, Audit'
+            : 'General, GitHub, Devices, Alerts, Backup',
           icon: Settings,
           onSelect: () => onNavigate('settings', undefined, 'general'),
         },
+        ...(isAdmin
+          ? [
+              {
+                value: 'nav-team',
+                group: activeServer.name,
+                label: 'Team Members',
+                description: 'Add members, change roles, or reset temporary passwords',
+                icon: Users,
+                keywords: ['team', 'members', 'roles', 'users', 'invite'],
+                onSelect: () => onNavigate('settings', undefined, 'team'),
+              },
+              {
+                value: 'nav-audit',
+                group: activeServer.name,
+                label: 'Audit Log',
+                description: 'Search organization security and deployment history',
+                icon: ScrollText,
+                keywords: ['audit', 'history', 'events', 'activity', 'log'],
+                onSelect: () => onNavigate('settings', undefined, 'audit'),
+              },
+            ]
+          : []),
       )
 
       for (const app of apps.filter((a) => !a.parent_app_id)) {
@@ -397,6 +425,7 @@ export function CommandPalette({
 
     return out
   }, [
+    activeRole,
     activeServer,
     apps,
     databases,

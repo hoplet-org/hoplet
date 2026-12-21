@@ -1,8 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   ExternalLink,
   GitBranch,
@@ -14,6 +15,7 @@ import {
   Laptop,
   Lock,
   Network,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -26,13 +28,13 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { GithubConnectPanel } from './GithubConnectPanel'
-import { ImagePicker } from './ImagePicker'
-import { ServerOrgMark } from './MediaImage'
-import { SearchInput } from './SearchInput'
-import { SegmentedControl } from './SegmentedControl'
-import { ServerSnapshotPanel } from './ServerSnapshotPanel'
-import { SkeletonRows } from './SkeletonRows'
+import { GithubConnectPanel } from '../panels/GithubConnectPanel'
+import { ImagePicker } from '../components/ImagePicker'
+import { ServerOrgMark } from '../components/MediaImage'
+import { SearchInput } from '../components/SearchInput'
+import { SegmentedControl } from '../components/SegmentedControl'
+import { ServerSnapshotPanel } from '../panels/ServerSnapshotPanel'
+import { SkeletonRows } from '../components/SkeletonRows'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState } from '@rig/ui/app/state'
 import { Badge, type BadgeProps } from '@rig/ui/badge'
@@ -51,13 +53,17 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { Switch } from '@rig/ui/switch'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { isContainerBridge, relativeTime } from '@/lib/format'
+import { formatFullTimestamp, isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { ACCENT_PRESETS, usePreferences } from '@/lib/preferences'
+import { canAccessAudit, canManageMember, formatAuditSpan, grantableRoles } from '@/lib/team'
 import type {
   AccessMode,
+  AlertChannel,
   AlertEvent,
+  AuditEntry,
   MemberWithPassword,
   NetworkInfo,
   PairingCode,
@@ -212,10 +218,19 @@ export function SettingsView({
   const [alertUrl, setAlertUrl] = useState('')
   const [alertEvents, setAlertEvents] = useState<AlertEvent[]>(['deploy_failed', 'app_crashed'])
   const [addingAlert, setAddingAlert] = useState(false)
+  const [editingAlert, setEditingAlert] = useState<AlertChannel | null>(null)
+  const [editAlertName, setEditAlertName] = useState('')
+  const [editAlertEvents, setEditAlertEvents] = useState<AlertEvent[]>([])
+  const [savingAlert, setSavingAlert] = useState(false)
+  const [togglingAlertId, setTogglingAlertId] = useState<string | null>(null)
   const [testingAlertId, setTestingAlertId] = useState<string | null>(null)
   const [lastSigningSecret, setLastSigningSecret] = useState<string | null>(null)
 
   const [auditFilter, setAuditFilter] = useState('')
+  const [debouncedAuditFilter, setDebouncedAuditFilter] = useState('')
+  const [auditSince, setAuditSince] = useState('')
+  const [auditUntil, setAuditUntil] = useState('')
+  const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null)
   const [confirmState, setConfirmState] = useState<{
     title: string
     description: string
@@ -233,9 +248,60 @@ export function SettingsView({
   const data = settingsQuery.data
   const ghApp = data?.github?.app ?? null
   const myRole = data?.me?.role
-  const isAdmin = myRole === 'admin' || myRole === 'owner'
+  const myUserId = data?.me?.user.id
+  const isAdmin = canAccessAudit(myRole)
   const isDeveloper = myRole === 'developer' || isAdmin
   const isOwner = myRole === 'owner'
+  const allowedGrantRoles = useMemo(() => grantableRoles(myRole), [myRole])
+  const effectiveMemberRole: Role = allowedGrantRoles.some((r) => r.value === memberRole)
+    ? memberRole
+    : (allowedGrantRoles.find((r) => r.value === 'developer')?.value ??
+      allowedGrantRoles[0]?.value ??
+      'viewer')
+  const membersSection = data?.sections?.members
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedAuditFilter(auditFilter.trim()), 250)
+    return () => clearTimeout(t)
+  }, [auditFilter])
+
+  useEffect(() => {
+    if (myRole && !isAdmin && tab === 'audit') {
+      setTab('general')
+    }
+  }, [isAdmin, myRole, setTab, tab])
+
+  const auditRangeInvalid = Boolean(auditSince && auditUntil && auditSince > auditUntil)
+  const auditQuery = useInfiniteQuery({
+    queryKey: [
+      'desktop',
+      server.id,
+      'audit',
+      { q: debouncedAuditFilter, since: auditSince, until: auditUntil },
+    ],
+    queryFn: ({ pageParam }) =>
+      desktopApi.queryAudit(server.id, {
+        limit: 50,
+        before: pageParam ?? null,
+        q: debouncedAuditFilter || null,
+        since: auditSince || null,
+        until: auditUntil || null,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more ? (lastPage.next_cursor ?? undefined) : undefined,
+    enabled: tab === 'audit' && isAdmin && !auditRangeInvalid,
+  })
+
+  const auditEntries = useMemo(
+    () => auditQuery.data?.pages.flatMap((page) => page.entries) ?? [],
+    [auditQuery.data],
+  )
+  const auditSpan = useMemo(
+    () => formatAuditSpan(auditEntries, formatFullTimestamp),
+    [auditEntries],
+  )
+  const hasAuditFilters = Boolean(auditFilter.trim() || auditSince || auditUntil)
 
   const githubReposQuery = useQuery({
     queryKey: ['desktop', server.id, 'github-repos'],
@@ -252,19 +318,6 @@ export function SettingsView({
     const envMatch = ENV_COLORS.some((c) => c.value === data.me?.org.env_color)
     setEnvColor(envMatch && data.me.org.env_color ? data.me.org.env_color : 'emerald')
   }, [data?.me?.org, orgDirty])
-
-  const filteredAudit = useMemo(() => {
-    const entries = data?.audit ?? []
-    const q = auditFilter.trim().toLowerCase()
-    if (!q) return entries
-    return entries.filter(
-      (e) =>
-        e.actor.toLowerCase().includes(q) ||
-        e.action.toLowerCase().includes(q) ||
-        (e.target && e.target.toLowerCase().includes(q)) ||
-        (e.detail && e.detail.toLowerCase().includes(q)),
-    )
-  }, [auditFilter, data?.audit])
 
   const filteredGhRepos = useMemo(() => {
     const repos = githubReposQuery.data ?? []
@@ -332,7 +385,7 @@ export function SettingsView({
       const created = await desktopApi.addMember(server.id, {
         name: memberName.trim(),
         email: memberEmail.trim(),
-        role: memberRole,
+        role: effectiveMemberRole,
       })
       setTempCreds(created)
       setMemberName('')
@@ -370,6 +423,44 @@ export function SettingsView({
     }
   }
 
+  function openEditAlert(ch: AlertChannel) {
+    setEditingAlert(ch)
+    setEditAlertName(ch.name)
+    setEditAlertEvents([...ch.events])
+  }
+
+  async function handleSaveAlertEdit(e: FormEvent) {
+    e.preventDefault()
+    if (!editingAlert || !editAlertName.trim() || editAlertEvents.length === 0) return
+    setSavingAlert(true)
+    try {
+      await desktopApi.updateAlertChannel(server.id, editingAlert.id, {
+        name: editAlertName.trim(),
+        events: editAlertEvents,
+      })
+      setEditingAlert(null)
+      toast.success('Alert channel updated')
+      void settingsQuery.refetch()
+    } catch (err) {
+      toast.error(String(err))
+    } finally {
+      setSavingAlert(false)
+    }
+  }
+
+  async function handleToggleAlert(ch: AlertChannel) {
+    setTogglingAlertId(ch.id)
+    try {
+      await desktopApi.updateAlertChannel(server.id, ch.id, { enabled: !ch.enabled })
+      toast.success(ch.enabled ? `Paused ${ch.name}` : `Enabled ${ch.name}`)
+      void settingsQuery.refetch()
+    } catch (err) {
+      toast.error(String(err))
+    } finally {
+      setTogglingAlertId(null)
+    }
+  }
+
   const settingsTabs: {
     id: SettingsTab
     label: string
@@ -393,7 +484,7 @@ export function SettingsView({
       icon: Bell,
     },
     { id: 'backup', label: 'Backup', icon: HardDriveDownload },
-    { id: 'audit', label: 'Audit', icon: History },
+    ...(isAdmin ? [{ id: 'audit' as SettingsTab, label: 'Audit', icon: History }] : []),
   ]
   const activeTabIndex = Math.max(
     0,
@@ -426,8 +517,13 @@ export function SettingsView({
           type="button"
           variant="tertiary"
           leadingIcon={RefreshCw}
-          loading={settingsQuery.isFetching}
-          onClick={() => void settingsQuery.refetch()}
+          loading={settingsQuery.isFetching || (tab === 'audit' && auditQuery.isFetching)}
+          onClick={() => {
+            void settingsQuery.refetch()
+            if (tab === 'audit' && isAdmin && !auditRangeInvalid) {
+              void auditQuery.refetch()
+            }
+          }}
         >
           Refresh
         </Button>
@@ -1138,6 +1234,16 @@ export function SettingsView({
             </Banner>
           )}
 
+          {membersSection?.status === 'error' && (
+            <Banner role="alert" status="error" contrast="high" size="compact">
+              <BannerTitle>Could not load team members</BannerTitle>
+              <BannerDescription>{membersSection.message}</BannerDescription>
+              <BannerActions>
+                <BannerAction onClick={() => void settingsQuery.refetch()}>Retry</BannerAction>
+              </BannerActions>
+            </Banner>
+          )}
+
           <Panel
             title={<span className="tabular-nums">Team Members ({data?.members.length ?? 0})</span>}
             actions={
@@ -1156,113 +1262,147 @@ export function SettingsView({
             flush
           >
             <div className="divide-y divide-border/80 text-[13.5px]">
-              {(data?.members ?? []).length === 0 ? (
+              {settingsQuery.isPending ? (
+                <div className="p-4">
+                  <SkeletonRows rows={3} />
+                </div>
+              ) : membersSection?.status === 'forbidden' || (myRole && !isAdmin) ? (
                 <div className="px-4 py-8 text-center text-muted-foreground">
-                  No members returned (requires admin/owner role).
+                  Team management requires Admin or Owner access.
+                </div>
+              ) : membersSection?.status === 'error' ? (
+                <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-muted-foreground">
+                  <span>Unable to load team members.</span>
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="compact"
+                    onClick={() => void settingsQuery.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : (data?.members ?? []).length === 0 ? (
+                <div className="px-4 py-8 text-center text-muted-foreground">
+                  No team members found.
                 </div>
               ) : (
-                (data?.members ?? []).map((m) => (
-                  <div
-                    key={m.user_id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-foreground">{m.name}</div>
-                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
-                        {m.email} · last login {relativeTime(m.last_login_at)}
+                (data?.members ?? []).map((m) => {
+                  const isSelf = m.user_id === myUserId
+                  const manageable = canManageMember(myRole, myUserId, m)
+                  return (
+                    <div
+                      key={m.user_id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-medium text-foreground">{m.name}</span>
+                          {isSelf && (
+                            <Badge variant="solid" color="emerald" size="compact">
+                              You
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
+                          {m.email} · last login {relativeTime(m.last_login_at)}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {manageable ? (
+                          <>
+                            <Select
+                              size="compact"
+                              value={m.role}
+                              onValueChange={async (v) => {
+                                const role = v as Role
+                                if (role === m.role) return
+                                try {
+                                  await desktopApi.updateMember(server.id, m.user_id, { role })
+                                  toast.success(`Updated ${m.name} to ${role}`)
+                                  void settingsQuery.refetch()
+                                } catch (err) {
+                                  toast.error(String(err))
+                                }
+                              }}
+                            >
+                              <SelectTrigger aria-label={`Role for ${m.name}`} className="w-[126px]" />
+                              <SelectContent>
+                                {allowedGrantRoles.map((option, idx) => (
+                                  <SelectItem key={option.value} index={idx} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              type="button"
+                              variant="tertiary"
+                              size="compact"
+                              aria-label={`Reset password for ${m.name}`}
+                              onClick={() =>
+                                setConfirmState({
+                                  title: 'Reset Member Password',
+                                  description:
+                                    'Generates a new one-time temporary password and invalidates this member’s current password immediately.',
+                                  target: `${m.name} (${m.email})`,
+                                  confirmLabel: 'Reset Password',
+                                  tone: 'warning',
+                                  action: async () => {
+                                    try {
+                                      const res = await desktopApi.resetMemberPassword(
+                                        server.id,
+                                        m.user_id,
+                                      )
+                                      setTempCreds(res)
+                                      toast.success(`Reset password for ${m.name}`)
+                                    } catch (err) {
+                                      toast.error(String(err))
+                                    }
+                                  },
+                                })
+                              }
+                            >
+                              Reset Password
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-compact"
+                              aria-label={`Remove ${m.name}`}
+                              onClick={() =>
+                                setConfirmState({
+                                  title: 'Remove Team Member',
+                                  description:
+                                    'Revokes this user’s access to the Rig server immediately.',
+                                  target: `${m.name} (${m.email})`,
+                                  confirmLabel: 'Remove Member',
+                                  tone: 'danger',
+                                  action: async () => {
+                                    try {
+                                      await desktopApi.removeMember(server.id, m.user_id)
+                                      toast.success(`Removed ${m.name}`)
+                                      void settingsQuery.refetch()
+                                    } catch (err) {
+                                      toast.error(String(err))
+                                    }
+                                  },
+                                })
+                              }
+                              className="text-muted-foreground hover:text-fail"
+                            >
+                              <Trash2 />
+                            </Button>
+                          </>
+                        ) : (
+                          <Badge variant="solid" color="gray" size="compact" className="capitalize">
+                            {m.role}
+                          </Badge>
+                        )}
                       </div>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <Select
-                        size="compact"
-                        value={m.role}
-                        onValueChange={async (v) => {
-                          const role = v as Role
-                          try {
-                            await desktopApi.updateMember(server.id, m.user_id, { role })
-                            toast.success(`Updated ${m.name} to ${role}`)
-                            void settingsQuery.refetch()
-                          } catch (err) {
-                            toast.error(String(err))
-                          }
-                        }}
-                      >
-                        <SelectTrigger aria-label={`Role for ${m.name}`} className="w-[126px]" />
-                        <SelectContent>
-                          <SelectItem index={0} value="viewer">
-                            Viewer
-                          </SelectItem>
-                          <SelectItem index={1} value="developer">
-                            Developer
-                          </SelectItem>
-                          <SelectItem index={2} value="admin">
-                            Admin
-                          </SelectItem>
-                          <SelectItem index={3} value="owner">
-                            Owner
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="compact"
-                        onClick={() =>
-                          setConfirmState({
-                            title: 'Reset Member Password',
-                            description:
-                              'Generates a new one-time temporary password and invalidates this member’s current password immediately.',
-                            target: `${m.name} (${m.email})`,
-                            confirmLabel: 'Reset Password',
-                            tone: 'warning',
-                            action: async () => {
-                              try {
-                                const res = await desktopApi.resetMemberPassword(
-                                  server.id,
-                                  m.user_id,
-                                )
-                                setTempCreds(res)
-                                toast.success(`Reset password for ${m.name}`)
-                              } catch (err) {
-                                toast.error(String(err))
-                              }
-                            },
-                          })
-                        }
-                      >
-                        Reset Password
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label={`Remove ${m.name}`}
-                        onClick={() =>
-                          setConfirmState({
-                            title: 'Remove Team Member',
-                            description:
-                              'Revokes this user’s access to the Rig server immediately.',
-                            target: `${m.name} (${m.email})`,
-                            confirmLabel: 'Remove Member',
-                            tone: 'danger',
-                            action: async () => {
-                              try {
-                                await desktopApi.removeMember(server.id, m.user_id)
-                                toast.success(`Removed ${m.name}`)
-                                void settingsQuery.refetch()
-                              } catch (err) {
-                                toast.error(String(err))
-                              }
-                            },
-                          })
-                        }
-                        className="text-muted-foreground hover:text-fail"
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           </Panel>
@@ -1475,83 +1615,132 @@ export function SettingsView({
                   No alert channels configured yet.
                 </div>
               ) : (
-                (data?.alerts ?? []).map((ch) => (
-                  <div
-                    key={ch.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
-                        <span className="truncate">{ch.name}</span>
-                        <span className="truncate font-mono text-[12px] text-muted-foreground">
-                          {ch.url_host}
-                        </span>
+                (data?.alerts ?? []).map((ch) => {
+                  const lastAttemptAt = ch.last_attempt_at ?? (ch.last_error ? ch.last_sent_at : null)
+                  const deliverySummary = ch.last_error
+                    ? [
+                        lastAttemptAt
+                          ? `Last attempt ${relativeTime(lastAttemptAt)} (failed)`
+                          : 'Last attempt failed',
+                        ch.last_sent_at && ch.last_sent_at !== lastAttemptAt
+                          ? `Last delivered ${relativeTime(ch.last_sent_at)}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : ch.last_sent_at
+                      ? `Last delivered ${relativeTime(ch.last_sent_at)}`
+                      : ch.last_attempt_at
+                        ? `Last attempt ${relativeTime(ch.last_attempt_at)}`
+                        : 'No deliveries yet'
+                  return (
+                    <div
+                      key={ch.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+                          <span className="truncate">{ch.name}</span>
+                          <span className="truncate font-mono text-[12px] text-muted-foreground">
+                            {ch.url_host}
+                          </span>
+                          {!ch.enabled && (
+                            <Badge variant="solid" color="amber" size="compact">
+                              Paused
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {ch.events.map((ev) => (
+                            <Badge key={ev} variant="solid" color="gray" size="compact" className="font-mono">
+                              {ev}
+                            </Badge>
+                          ))}
+                          <span className="text-[12px] text-muted-foreground">· {deliverySummary}</span>
+                        </div>
+                        {ch.last_error && (
+                          <div className="mt-1.5 text-[12.5px] text-fail">
+                            Last attempt failed: {ch.last_error}
+                          </div>
+                        )}
                       </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {ch.events.map((ev) => (
-                          <Badge key={ev} variant="solid" color="gray" size="compact" className="font-mono">
-                            {ev}
-                          </Badge>
-                        ))}
-                      </div>
-                      {ch.last_error && (
-                        <div className="mt-1.5 text-[12.5px] text-fail">{ch.last_error}</div>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="compact"
-                        leadingIcon={Send}
-                        loading={testingAlertId === ch.id}
-                        disabled={testingAlertId !== null}
-                        onClick={async () => {
-                          setTestingAlertId(ch.id)
-                          try {
-                            const res = await desktopApi.testAlertChannel(server.id, ch.id)
-                            if (res.ok) toast.success(`Test sent to ${ch.name}`)
-                            else toast.error(res.error ?? 'Test failed')
-                          } catch (err) {
-                            toast.error(String(err))
-                          } finally {
-                            setTestingAlertId(null)
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Switch
+                          checked={ch.enabled}
+                          disabled={togglingAlertId === ch.id}
+                          onToggle={() => void handleToggleAlert(ch)}
+                          aria-label={`Send alerts to ${ch.name}`}
+                        />
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="compact"
+                          leadingIcon={Send}
+                          loading={testingAlertId === ch.id}
+                          disabled={testingAlertId !== null}
+                          title={
+                            ch.enabled
+                              ? 'Send a test alert now'
+                              : 'Send a test alert (runs even while automatic alerts are paused)'
                           }
-                        }}
-                      >
-                        Test
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label={`Delete ${ch.name}`}
-                        onClick={() =>
-                          setConfirmState({
-                            title: 'Delete Alert Channel',
-                            description:
-                              'Removes this webhook alert channel. Future deploy failures and crash alerts will no longer be delivered here.',
-                            target: `${ch.name} (${ch.url_host})`,
-                            confirmLabel: 'Delete Channel',
-                            tone: 'danger',
-                            action: async () => {
-                              try {
-                                await desktopApi.deleteAlertChannel(server.id, ch.id)
-                                toast.success(`Deleted ${ch.name}`)
-                                void settingsQuery.refetch()
-                              } catch (err) {
-                                toast.error(String(err))
-                              }
-                            },
-                          })
-                        }
-                        className="text-muted-foreground hover:text-fail"
-                      >
-                        <Trash2 />
-                      </Button>
+                          onClick={async () => {
+                            setTestingAlertId(ch.id)
+                            try {
+                              const res = await desktopApi.testAlertChannel(server.id, ch.id)
+                              if (res.ok) toast.success(`Test sent to ${ch.name}`)
+                              else toast.error(res.error ?? 'Test failed')
+                              void settingsQuery.refetch()
+                            } catch (err) {
+                              toast.error(String(err))
+                            } finally {
+                              setTestingAlertId(null)
+                            }
+                          }}
+                        >
+                          Test
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          aria-label={`Edit ${ch.name}`}
+                          title={`Edit ${ch.name}`}
+                          onClick={() => openEditAlert(ch)}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
+                          aria-label={`Delete ${ch.name}`}
+                          onClick={() =>
+                            setConfirmState({
+                              title: 'Delete Alert Channel',
+                              description:
+                                'Removes this webhook alert channel. Future deploy failures and crash alerts will no longer be delivered here.',
+                              target: `${ch.name} (${ch.url_host})`,
+                              confirmLabel: 'Delete Channel',
+                              tone: 'danger',
+                              action: async () => {
+                                try {
+                                  await desktopApi.deleteAlertChannel(server.id, ch.id)
+                                  toast.success(`Deleted ${ch.name}`)
+                                  void settingsQuery.refetch()
+                                } catch (err) {
+                                  toast.error(String(err))
+                                }
+                              },
+                            })
+                          }
+                          className="text-muted-foreground hover:text-fail"
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           </Panel>
@@ -1561,68 +1750,321 @@ export function SettingsView({
       {/* AUDIT LOG */}
       {tab === 'audit' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchInput
-              value={auditFilter}
-              onChange={setAuditFilter}
-              size="default"
-              placeholder="Filter audit log by actor, action, target, or detail…"
-              className="flex-1"
-            />
-            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-              {filteredAudit.length} {(data?.audit.length ?? 0) !== filteredAudit.length ? `/ ${data?.audit.length ?? 0} ` : ''}
-              {filteredAudit.length === 1 ? 'entry' : 'entries'}
-            </span>
-          </div>
-          <Panel flush>
-            <div className="divide-y divide-border/80 text-[13.5px]">
-              {filteredAudit.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
-                  <span>{auditFilter ? 'No matching audit entries.' : 'No audit entries yet.'}</span>
-                  {auditFilter && (
+          {!isAdmin && myRole ? (
+            <Banner role="status" status="info" contrast="high" size="compact">
+              <BannerTitle>Audit log unavailable</BannerTitle>
+              <BannerDescription>Audit log access requires an Admin or Owner role.</BannerDescription>
+            </Banner>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <SearchInput
+                  value={auditFilter}
+                  onChange={setAuditFilter}
+                  size="default"
+                  placeholder="Search audit history by actor, action, target, detail, or IP…"
+                  className="min-w-[220px] flex-1"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                    <span>From</span>
+                    <Input
+                      type="date"
+                      size="compact"
+                      aria-label="Audit from date"
+                      value={auditSince}
+                      onChange={(e) => setAuditSince(e.target.value)}
+                      className="w-[144px] font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                    <span>To</span>
+                    <Input
+                      type="date"
+                      size="compact"
+                      aria-label="Audit to date"
+                      value={auditUntil}
+                      onChange={(e) => setAuditUntil(e.target.value)}
+                      className="w-[144px] font-mono text-[12px]"
+                    />
+                  </label>
+                  {hasAuditFilters && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="compact"
+                      onClick={() => {
+                        setAuditFilter('')
+                        setAuditSince('')
+                        setAuditUntil('')
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {auditRangeInvalid && (
+                <Banner role="alert" status="warning" contrast="high" size="compact">
+                  <BannerTitle>Invalid date range</BannerTitle>
+                  <BannerDescription>
+                    The start date must be earlier than or equal to the end date.
+                  </BannerDescription>
+                </Banner>
+              )}
+
+              {auditQuery.data?.pages[0]?.legacy_window && (
+                <p className="text-xs text-muted-foreground">
+                  This server only supports searching the latest 200 events. Update Rig Server for older history and date filters.
+                </p>
+              )}
+              {!auditRangeInvalid && auditQuery.isSuccess && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                  <span className="font-mono tabular-nums">
+                    {auditEntries.length} {auditEntries.length === 1 ? 'entry' : 'entries'} loaded
+                    {auditQuery.hasNextPage ? ' (more available)' : ''}
+                  </span>
+                  {auditSpan && (
+                    <span className="font-mono tabular-nums">Range: {auditSpan}</span>
+                  )}
+                </div>
+              )}
+
+              <Panel flush>
+                <div className="divide-y divide-border/80 text-[13.5px]">
+                  {settingsQuery.isPending || (auditQuery.isPending && !auditRangeInvalid) ? (
+                    <div className="p-4">
+                      <SkeletonRows rows={6} />
+                    </div>
+                  ) : auditRangeInvalid ? (
+                    <div className="px-5 py-10 text-center text-muted-foreground">
+                      Adjust the date range to search audit history.
+                    </div>
+                  ) : auditQuery.isError && auditEntries.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
+                      <span>Audit history could not be loaded.</span>
+                      <span role="alert" className="break-words">{String(auditQuery.error)}</span>
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        onClick={() => void auditQuery.refetch()}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  ) : auditEntries.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
+                      <span>
+                        {hasAuditFilters
+                          ? 'No matching audit entries.'
+                          : 'No audit entries yet.'}
+                      </span>
+                      {hasAuditFilters && (
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="compact"
+                          onClick={() => {
+                            setAuditFilter('')
+                            setAuditSince('')
+                            setAuditUntil('')
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    auditEntries.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => setSelectedAuditEntry(entry)}
+                        aria-label={`Inspect audit event ${entry.action} by ${entry.actor}`}
+                        className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-semibold text-primary">
+                              {entry.action}
+                            </span>
+                            <span className="truncate text-foreground">{entry.actor}</span>
+                            {entry.target && (
+                              <span className="truncate font-mono text-[12px] text-muted-foreground">
+                                {entry.target}
+                              </span>
+                            )}
+                          </div>
+                          {entry.detail && (
+                            <div className="mt-0.5 line-clamp-2 break-words text-[12.5px] text-muted-foreground">
+                              {entry.detail}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                          <span>
+                            {entry.ip ? `${entry.ip} · ` : ''}
+                            <time
+                              dateTime={entry.created_at}
+                              title={formatFullTimestamp(entry.created_at)}
+                            >
+                              {relativeTime(entry.created_at)}
+                            </time>
+                          </span>
+                          <ChevronRight className="size-3.5 opacity-60" aria-hidden="true" />
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+                {auditQuery.hasNextPage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-2.5">
+                    {auditQuery.isFetchNextPageError ? (
+                      <span className="text-[12.5px] text-fail">
+                        {String(auditQuery.error)}
+                      </span>
+                    ) : (
+                      <span className="text-[12px] text-muted-foreground">
+                        Older matching events exist in server history.
+                      </span>
+                    )}
                     <Button
                       type="button"
                       variant="tertiary"
                       size="compact"
-                      onClick={() => setAuditFilter('')}
+                      loading={auditQuery.isFetchingNextPage}
+                      onClick={() => void auditQuery.fetchNextPage()}
                     >
-                      Clear filter
+                      {auditQuery.isFetchNextPageError ? 'Retry older events' : 'Load older events'}
                     </Button>
-                  )}
-                </div>
-              ) : (
-                filteredAudit.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-primary">{entry.action}</span>
-                        <span className="text-foreground">{entry.actor}</span>
-                        {entry.target && (
-                          <span className="font-mono text-[12px] text-muted-foreground">
-                            {entry.target}
-                          </span>
-                        )}
-                      </div>
-                      {entry.detail && (
-                        <div className="mt-0.5 break-words text-[12.5px] text-muted-foreground">
-                          {entry.detail}
-                        </div>
-                      )}
-                    </div>
-                    <div className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
-                      {entry.ip ? `${entry.ip} · ` : ''}
-                      {relativeTime(entry.created_at)}
-                    </div>
                   </div>
-                ))
-              )}
-            </div>
-          </Panel>
+                )}
+              </Panel>
+            </>
+          )}
         </div>
       )}
+
+      {/* Audit Event Detail Dialog */}
+      <Dialog
+        open={selectedAuditEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedAuditEntry(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="font-mono text-[15px]">
+              {selectedAuditEntry?.action}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedAuditEntry ? formatFullTimestamp(selectedAuditEntry.created_at) : ''}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedAuditEntry && (
+            <dl className="space-y-3 text-[13px]">
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Exact timestamp</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <time
+                    dateTime={selectedAuditEntry.created_at}
+                    className="font-mono text-[12.5px] text-foreground tabular-nums"
+                  >
+                    {formatFullTimestamp(selectedAuditEntry.created_at)}
+                  </time>
+                  <CopyPill
+                    value={selectedAuditEntry.created_at}
+                    label="Copy exact ISO timestamp"
+                  />
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Actor</dt>
+                <dd className="flex flex-wrap items-center gap-2 break-all text-foreground">
+                  <CopyPill value={selectedAuditEntry.actor} label="Copy actor" />
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Target</dt>
+                <dd className="break-all font-mono text-[12.5px] text-foreground">
+                  {selectedAuditEntry.target ? (
+                    <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-2">
+                      <span className="min-w-0 flex-1 break-all">{selectedAuditEntry.target}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-compact"
+                        className="size-6 shrink-0"
+                        aria-label="Copy target"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(selectedAuditEntry.target ?? '')
+                          toast.success('Copied target')
+                        }}
+                      >
+                        <Copy className="size-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Detail</dt>
+                <dd className="break-words text-foreground">
+                  {selectedAuditEntry.detail ? (
+                    <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-2">
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                        {selectedAuditEntry.detail}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-compact"
+                        className="size-6 shrink-0"
+                        aria-label="Copy detail"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(selectedAuditEntry.detail ?? '')
+                          toast.success('Copied detail')
+                        }}
+                      >
+                        <Copy className="size-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </dd>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <dt className="text-[11.5px] font-medium text-muted-foreground">Source IP</dt>
+                  <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
+                    {selectedAuditEntry.ip ?? '—'}
+                  </dd>
+                </div>
+                <div className="space-y-1">
+                  <dt className="text-[11.5px] font-medium text-muted-foreground">Event ID</dt>
+                  <dd className="break-all font-mono text-[12px] text-muted-foreground">
+                    {selectedAuditEntry.id}
+                  </dd>
+                </div>
+              </div>
+            </dl>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setSelectedAuditEntry(null)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Add Member Dialog */}
       <Dialog open={addMemberOpen} onOpenChange={setAddMemberOpen}>
@@ -1659,21 +2101,17 @@ export function SettingsView({
             </Field>
             <Field>
               <FieldLabel>Role</FieldLabel>
-              <Select value={memberRole} onValueChange={(v) => setMemberRole(v as Role)}>
+              <Select
+                value={effectiveMemberRole}
+                onValueChange={(v) => setMemberRole(v as Role)}
+              >
                 <SelectTrigger className="w-full" placeholder="Role" />
                 <SelectContent>
-                  <SelectItem index={0} value="viewer">
-                    Viewer
-                  </SelectItem>
-                  <SelectItem index={1} value="developer">
-                    Developer
-                  </SelectItem>
-                  <SelectItem index={2} value="admin">
-                    Admin
-                  </SelectItem>
-                  <SelectItem index={3} value="owner">
-                    Owner
-                  </SelectItem>
+                  {allowedGrantRoles.map((option, idx) => (
+                    <SelectItem key={option.value} index={idx} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>
@@ -1759,6 +2197,83 @@ export function SettingsView({
                 disabled={alertEvents.length === 0}
               >
                 Add Channel
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Webhook Alert Channel Dialog */}
+      <Dialog
+        open={editingAlert !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingAlert(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Alert Channel</DialogTitle>
+            <DialogDescription>Update the display name or subscribed events.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveAlertEdit} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="edit-alert-name">Channel name</FieldLabel>
+              <Input
+                id="edit-alert-name"
+                type="text"
+                required
+                maxLength={60}
+                autoFocus
+                value={editAlertName}
+                onChange={(e) => setEditAlertName(e.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>Destination</FieldLabel>
+              <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 font-mono text-[12.5px] text-muted-foreground">
+                {editingAlert?.url_host}
+              </div>
+              <FieldDescription>
+                Webhook URLs cannot be edited in place. To replace the destination, add a new channel and delete this
+                one.
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel>Events</FieldLabel>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+                {ALL_ALERT_EVENTS.map((ev) => {
+                  const checked = editAlertEvents.includes(ev.id)
+                  return (
+                    <label
+                      key={ev.id}
+                      className="inline-flex cursor-pointer items-center gap-2 text-[13.5px] text-muted-foreground hover:text-foreground"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(isChecked) => {
+                          setEditAlertEvents((prev) =>
+                            isChecked ? [...prev, ev.id] : prev.filter((x) => x !== ev.id),
+                          )
+                        }}
+                      />
+                      {ev.label}
+                    </label>
+                  )
+                })}
+              </div>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setEditingAlert(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                leadingIcon={Save}
+                loading={savingAlert}
+                disabled={!editAlertName.trim() || editAlertEvents.length === 0}
+              >
+                Save Changes
               </Button>
             </DialogFooter>
           </form>

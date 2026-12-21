@@ -30,6 +30,24 @@ export function formatExactTime(iso: string): string {
   }).format(d)
 }
 
+export function formatFullTimestamp(iso: string): string {
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return iso
+  const { timeZone } = getTimePreferences()
+  const d = new Date(t)
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: timeZone === 'utc' ? 'UTC' : undefined,
+  }).format(d)
+  return timeZone === 'utc' ? `${formatted} UTC` : formatted
+}
+
 export function relativeTime(iso?: string | null): string {
   if (!iso) return 'never'
   const t = Date.parse(iso)

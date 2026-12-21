@@ -20,8 +20,8 @@ import { EmptyState } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
-import { SearchInput } from './SearchInput'
-import { SkeletonRows } from './SkeletonRows'
+import { SearchInput } from '../components/SearchInput'
+import { SkeletonRows } from '../components/SkeletonRows'
 import { desktopApi } from '@/lib/ipc'
 import {
   findMatchingAppForRepo,

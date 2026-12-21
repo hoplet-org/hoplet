@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity } from 'lucide-react'
-import { useId, useMemo, useState, type PointerEvent } from 'react'
+import { Activity, LineChart, Table2 } from 'lucide-react'
+import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Panel } from '@rig/ui/app/page'
+import { Button } from '@rig/ui/button'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { formatBytes } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -45,6 +46,7 @@ function MetricChart({
 }) {
   const gradientId = useId()
   const [hover, setHover] = useState<number | null>(null)
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
 
   const shape = useMemo(() => {
     if (points.length === 0) return null
@@ -78,8 +80,11 @@ function MetricChart({
     return { line, area, x, y, start, end, peak, top }
   }, [points, step, value, ceiling])
 
+  const clampIdx = (idx: number | null) =>
+    idx === null || points.length === 0 ? null : Math.max(0, Math.min(points.length - 1, idx))
+  const activeIdx = clampIdx(hover) ?? clampIdx(focusedIndex)
   const latest = points[points.length - 1]
-  const shown = hover !== null ? points[hover] : latest
+  const shown = activeIdx !== null ? points[activeIdx] : latest
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     if (!shape || points.length === 0) return
@@ -93,12 +98,53 @@ function MetricChart({
     setHover(best)
   }
 
+  const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
+    if (points.length === 0) return
+    const last = points.length - 1
+    const current = clampIdx(focusedIndex) ?? last
+    const delta = e.shiftKey ? 10 : 1
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(Math.max(0, current - delta))
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(Math.min(last, current + delta))
+    } else if (e.key === 'PageUp') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(Math.max(0, current - 10))
+    } else if (e.key === 'PageDown') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(Math.min(last, current + 10))
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(last)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      setHover(null)
+      setFocusedIndex(null)
+    }
+  }
+
+  const valueText =
+    shown && shape
+      ? `${TIME.format(new Date(shown.ts * 1000))}: ${format(value(shown))}, peak ${format(shape.peak)}`
+      : `${label}: no data`
+
   return (
     <figure className="flex min-w-0 flex-col gap-1.5">
       <figcaption className="flex items-baseline justify-between gap-3">
         <span className="text-[12.5px] font-medium text-muted-foreground">{label}</span>
         <span className="flex items-baseline gap-2 tabular-nums">
-          {hover !== null && shown ? (
+          {activeIdx !== null && shown ? (
             <time className="font-mono text-[11.5px] text-muted-foreground">
               {TIME.format(new Date(shown.ts * 1000))}
             </time>
@@ -111,16 +157,22 @@ function MetricChart({
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        role="img"
-        aria-label={
-          latest && shape
-            ? `${label}: now ${format(value(latest))}, peak ${format(shape.peak)}`
-            : `${label}: no data`
-        }
-        className="h-24 w-full touch-none overflow-visible rounded-sm border-b border-border/80"
+        tabIndex={points.length > 0 ? 0 : undefined}
+        role={points.length > 0 ? 'slider' : 'img'}
+        aria-label={points.length > 0 ? `${label} history (use arrow keys to inspect samples)` : `${label}: no data`}
+        aria-valuemin={points.length > 0 ? 0 : undefined}
+        aria-valuemax={points.length > 0 ? points.length - 1 : undefined}
+        aria-valuenow={points.length > 0 ? (activeIdx ?? points.length - 1) : undefined}
+        aria-valuetext={points.length > 0 ? valueText : undefined}
+        className="h-24 w-full touch-none overflow-visible rounded-sm border-b border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         style={{ color }}
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
+        onFocus={() => {
+          if (points.length > 0 && focusedIndex === null) setFocusedIndex(points.length - 1)
+        }}
+        onBlur={() => setFocusedIndex(null)}
+        onKeyDown={onKeyDown}
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -151,7 +203,7 @@ function MetricChart({
               strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
             />
-            {hover !== null && shown ? (
+            {activeIdx !== null && shown ? (
               <line
                 x1={shape.x(shown.ts)}
                 x2={shape.x(shown.ts)}
@@ -194,6 +246,7 @@ export function UsagePanel({
   className?: string
 }) {
   const [range, setRange] = useState<MetricRange>('1h')
+  const [showTable, setShowTable] = useState(false)
   const targetKey = target.kind === 'host' ? 'host' : `${target.kind}:${target.id}`
 
   const { data, isPending, isError } = useQuery({
@@ -209,6 +262,7 @@ export function UsagePanel({
     () => (data?.points ?? []).filter((p) => p.net_rx_bps != null && p.net_tx_bps != null),
     [data],
   )
+  const reversedPoints = useMemo(() => (data?.points ? [...data.points].reverse() : []), [data])
   const rangeIndex = Math.max(
     0,
     RANGES.findIndex((r) => r.value === range),
@@ -224,22 +278,37 @@ export function UsagePanel({
       }
       className={className}
       actions={
-        <Tabs
-          size="compact"
-          selectedIndex={rangeIndex}
-          onSelect={(i) => setRange(RANGES[i]?.value ?? '1h')}
-          aria-label="Time range"
-        >
-          {RANGES.map((r, i) => (
-            <TabsItem
-              key={r.value}
-              index={i}
-              label={r.label}
-              aria-label={r.name}
-              className="tabular-nums"
-            />
-          ))}
-        </Tabs>
+        <div className="flex items-center gap-2">
+          {!empty && data && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-compact"
+              active={showTable}
+              aria-label={showTable ? 'Switch to usage charts' : 'View usage samples as table'}
+              title={showTable ? 'Show charts' : 'Show sample table'}
+              onClick={() => setShowTable((v) => !v)}
+            >
+              {showTable ? <LineChart /> : <Table2 />}
+            </Button>
+          )}
+          <Tabs
+            size="compact"
+            selectedIndex={rangeIndex}
+            onSelect={(i) => setRange(RANGES[i]?.value ?? '1h')}
+            aria-label="Time range"
+          >
+            {RANGES.map((r, i) => (
+              <TabsItem
+                key={r.value}
+                index={i}
+                label={r.label}
+                aria-label={r.name}
+                className="tabular-nums"
+              />
+            ))}
+          </Tabs>
+        </div>
       }
     >
       {isPending ? (
@@ -257,6 +326,39 @@ export function UsagePanel({
             ? 'No samples yet. The first host sample arrives within 30 seconds.'
             : 'No samples recorded in this time range yet.'}
         </p>
+      ) : showTable ? (
+        <div
+          tabIndex={0}
+          aria-label="Historical usage samples"
+          className="max-h-72 overflow-auto rounded-lg border border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <table className="w-full border-collapse text-left text-[12.5px] tabular-nums">
+            <thead className="sticky top-0 bg-card text-[11.5px] text-muted-foreground">
+              <tr className="border-b border-border/80">
+                <th className="px-3 py-2 font-medium">Time</th>
+                <th className="px-3 py-2 text-right font-medium">CPU</th>
+                <th className="px-3 py-2 text-right font-medium">Memory</th>
+                <th className="px-3 py-2 text-right font-medium">Network in</th>
+                <th className="px-3 py-2 text-right font-medium">Network out</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70 font-mono">
+              {reversedPoints.map((p) => (
+                <tr key={p.ts} className="hover:bg-hover">
+                  <td className="px-3 py-1.5 text-muted-foreground">{TIME.format(new Date(p.ts * 1000))}</td>
+                  <td className="px-3 py-1.5 text-right">{formatCpu(p.cpu_percent)}</td>
+                  <td className="px-3 py-1.5 text-right">{formatBytes(p.memory_bytes)}</td>
+                  <td className="px-3 py-1.5 text-right">
+                    {p.net_rx_bps != null ? formatRate(p.net_rx_bps) : '–'}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {p.net_tx_bps != null ? formatRate(p.net_tx_bps) : '–'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
           <MetricChart

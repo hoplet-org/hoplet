@@ -24,7 +24,7 @@ import { Button } from '@rig/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { LocalBuildLogPanel } from './LocalBuildLogPanel'
-import { SegmentedControl } from './SegmentedControl'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { desktopApi } from '@/lib/ipc'
 import {
   clearLinkedAppFolder,

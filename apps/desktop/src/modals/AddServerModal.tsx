@@ -23,7 +23,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { PasswordInput } from '@rig/ui/password-input'
-import { SegmentedControl } from './SegmentedControl'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { formatFingerprintRows, sentenceCaseError } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { ProbeServerResult, ServerView } from '@/lib/types'

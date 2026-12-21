@@ -20,8 +20,8 @@ import { EmptyState, Status, statusTone, type Tone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
-import { isBackupReminderDue } from './ServerSnapshotPanel'
-import { UsagePanel } from './UsagePanel'
+import { isBackupReminderDue } from '../panels/ServerSnapshotPanel'
+import { UsagePanel } from '../panels/UsagePanel'
 import {
   domainToUrl,
   formatBytes,
