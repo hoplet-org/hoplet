@@ -33,6 +33,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { isTokenExpired } from '@/lib/account-helpers'
 import { timeAgo } from '@/lib/format'
 import { hasRole, ROLES } from '@/lib/nav'
 
@@ -52,11 +53,6 @@ export const Route = createFileRoute('/_app/settings/tokens')({
   component: TokensPage,
 })
 
-function isExpired(expiresAt: string | null | undefined): boolean {
-  if (!expiresAt) return false
-  return new Date(expiresAt).getTime() < Date.now()
-}
-
 function TokensPage() {
   const tokens = useQuery(tokensQuery)
   const [creating, setCreating] = useState(false)
@@ -73,7 +69,6 @@ function TokensPage() {
   return (
     <Page
       title="Access tokens"
-      description="Personal tokens for the CLI, MCP clients, and automation."
       actions={tokens.data?.length ? newButton : undefined}
     >
       {tokens.isPending ? (
@@ -92,53 +87,111 @@ function TokensPage() {
         </EmptyState>
       ) : (
         <Panel flush>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-4">Name</TableHead>
-                <TableHead>Token</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead className="hidden sm:table-cell">Last used</TableHead>
-                <TableHead className="hidden md:table-cell">Expires</TableHead>
-                <TableHead className="w-10 pr-4" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {tokens.data.map((t, index) => {
-                const expired = isExpired(t.expires_at)
-                return (
-                  <TableRow key={t.id} index={index}>
-                    <TableCell className="max-w-48 truncate pl-4 font-medium text-foreground">{t.name}</TableCell>
-                    <TableCell>
-                      <code className="text-[12.5px] text-muted-foreground">{t.prefix}…</code>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="solid" color="gray" size="compact" className="capitalize">
-                        {t.role}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
-                      {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}
-                    </TableCell>
-                    <TableCell className="hidden tabular-nums md:table-cell">
-                      {expired ? (
-                        <Badge variant="solid" color="amber" size="compact">
-                          Expired
+          {/* Narrow viewport: keep status, prefix, role, and expiry legible without horizontal overflow */}
+          <ul className="divide-y divide-border/80 sm:hidden">
+            {tokens.data.map((t) => {
+              const expired = isTokenExpired(t.expires_at)
+              const revokeLabel = `Revoke token ${t.name} (${t.prefix}…)`
+              return (
+                <li key={t.id} className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-medium text-foreground">{t.name}</span>
+                        {expired ? (
+                          <Badge variant="solid" color="amber" size="compact">
+                            Expired
+                          </Badge>
+                        ) : (
+                          <Badge variant="solid" color="emerald" size="compact">
+                            Active
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground tabular-nums">
+                        <code className="font-mono text-[12px] text-muted-foreground">{t.prefix}…</code>
+                        <span>·</span>
+                        <span className="capitalize">{t.role}</span>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={revokeLabel}
+                      onClick={() => setRevoking(t)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums">
+                    <span>Last used: {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}</span>
+                    <span>
+                      {expired
+                        ? `Expired ${t.expires_at ? timeAgo(t.expires_at) : ''}`.trim()
+                        : t.expires_at
+                          ? `Expires ${timeAgo(t.expires_at)}`
+                          : 'No expiry'}
+                    </span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          {/* Wide viewport: table layout */}
+          <div className="hidden sm:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead>Token</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead className="hidden sm:table-cell">Last used</TableHead>
+                  <TableHead className="hidden md:table-cell">Expires</TableHead>
+                  <TableHead className="w-10 pr-4" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tokens.data.map((t, index) => {
+                  const expired = isTokenExpired(t.expires_at)
+                  const revokeLabel = `Revoke token ${t.name} (${t.prefix}…)`
+                  return (
+                    <TableRow key={t.id} index={index}>
+                      <TableCell className="max-w-56 pl-4">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-medium text-foreground">{t.name}</span>
+                          {expired ? (
+                            <Badge variant="solid" color="amber" size="compact" className="shrink-0">
+                              Expired
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <code className="text-[12.5px] text-muted-foreground">{t.prefix}…</code>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="solid" color="gray" size="compact" className="capitalize">
+                          {t.role}
                         </Badge>
-                      ) : (
-                        <span className="text-muted-foreground">{t.expires_at ? timeAgo(t.expires_at) : 'Never'}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>
-                        <Trash2 />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+                        {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
+                        {t.expires_at ? timeAgo(t.expires_at) : 'Never'}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <Button variant="ghost" size="icon-sm" aria-label={revokeLabel} onClick={() => setRevoking(t)}>
+                          <Trash2 />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </Panel>
       )}
 
@@ -159,7 +212,7 @@ function CreateTokenDialog({
   onCreated: (t: Schemas['CreatedApiToken']) => void
 }) {
   const queryClient = useQueryClient()
-  const me = queryClient.getQueryData(meQuery.queryKey)
+  const me = useQuery(meQuery).data
   const allowed = ROLES.filter((r) => me && hasRole(me.role, r.value))
   const [role, setRole] = useState<Role>('developer')
   const [expiry, setExpiry] = useState('90')

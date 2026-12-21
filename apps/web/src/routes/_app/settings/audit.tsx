@@ -1,8 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { ChevronRight, ScrollText, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { ChevronRight, ScrollText, Search, ShieldAlert, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { auditInfiniteQuery, type AuditEntry } from '@/api/audit'
+import { meQuery } from '@/api/queries'
 import { Page, Panel } from '@rig/ui/app/page'
 import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState, ErrorState } from '@/components/app/state'
@@ -19,15 +20,42 @@ import {
 import { Input } from '@rig/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import { Tooltip } from '@rig/ui/tooltip'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { formatAuditDateSpan, isAuditDateRangeInvalid } from '@/lib/audit-helpers'
 import { fullDate, fullDateWithSeconds, timeAgo } from '@/lib/format'
+import { hasRole } from '@/lib/nav'
+
+function strParam(value: unknown): string {
+  return typeof value === 'string' && value.length <= 200 ? value : ''
+}
 
 export const Route = createFileRoute('/_app/settings/audit')({
   staticData: { crumb: 'Audit log' },
-  loader: ({ context }) => void context.queryClient.prefetchInfiniteQuery(auditInfiniteQuery({})),
+  validateSearch: (search: Record<string, unknown>): { q?: string; since?: string; until?: string } => {
+    const q = strParam(search.q)
+    const since = strParam(search.since)
+    const until = strParam(search.until)
+    return {
+      ...(q ? { q } : {}),
+      ...(since ? { since } : {}),
+      ...(until ? { until } : {}),
+    }
+  },
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps }) => {
+    const me = context.queryClient.getQueryData(meQuery.queryKey)
+    if (!me || !hasRole(me.role, 'admin')) return
+    if (isAuditDateRangeInvalid(deps.since ?? '', deps.until ?? '')) return
+    void context.queryClient.prefetchInfiniteQuery(
+      auditInfiniteQuery({
+        q: deps.q || undefined,
+        since: deps.since || undefined,
+        until: deps.until || undefined,
+      }),
+    )
+  },
   component: AuditPage,
 })
 
@@ -44,16 +72,43 @@ function actionColor(action: string): 'red' | 'emerald' | 'amber' | 'blue' | 'gr
 }
 
 function AuditPage() {
-  const [query, setQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [since, setSince] = useState('')
-  const [until, setUntil] = useState('')
+  const me = useQuery(meQuery).data
+  const isAdmin = me ? hasRole(me.role, 'admin') : false
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+
+  const [query, setQuery] = useState(search.q ?? '')
+  const [debouncedQuery, setDebouncedQuery] = useState(search.q ?? '')
+  const lastSyncedQuery = useRef(search.q ?? '')
+  const since = search.since ?? ''
+  const until = search.until ?? ''
   const [selected, setSelected] = useState<AuditEntry | null>(null)
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    const incoming = search.q ?? ''
+    if (incoming === lastSyncedQuery.current) return
+    lastSyncedQuery.current = incoming
+    setQuery(incoming)
+    setDebouncedQuery(incoming)
+  }, [search.q])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = query.trim()
+      setDebouncedQuery(next)
+      if ((search.q ?? '') !== next) {
+        lastSyncedQuery.current = next
+        void navigate({
+          search: (prev) => ({
+            ...prev,
+            q: next || undefined,
+          }),
+          replace: true,
+        })
+      }
+    }, 250)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, navigate, search.q])
 
   const rangeInvalid = isAuditDateRangeInvalid(since, until)
   const hasFilters = Boolean(query.trim() || since || until)
@@ -64,16 +119,44 @@ function AuditPage() {
       since: since || undefined,
       until: until || undefined,
     }),
-    enabled: !rangeInvalid,
+    enabled: isAdmin && !rangeInvalid,
   })
 
   const entries = useMemo(() => audit.data?.pages.flatMap((page) => page.entries) ?? [], [audit.data])
   const visibleSpan = useMemo(() => formatAuditDateSpan(entries, fullDate), [entries])
 
+  function setDateParam(key: 'since' | 'until', value: string) {
+    void navigate({
+      search: (prev) => ({
+        ...prev,
+        [key]: value || undefined,
+      }),
+      replace: true,
+    })
+  }
+
   function clearFilters() {
     setQuery('')
-    setSince('')
-    setUntil('')
+    setDebouncedQuery('')
+    void navigate({ search: {}, replace: true })
+  }
+
+  if (!isAdmin) {
+    return (
+      <Page title="Audit log">
+        <EmptyState
+          icon={ShieldAlert}
+          title="Admin access required"
+          action={
+            <Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              Go to overview
+            </Link>
+          }
+        >
+          Ask an admin or owner to view organization audit history.
+        </EmptyState>
+      </Page>
+    )
   }
 
   return (
@@ -86,16 +169,20 @@ function AuditPage() {
               size="compact"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search action, actor, target, detail, or IP"
+              placeholder="Search action, actor, target, detail, or IP…"
               aria-label="Filter audit events"
               className="pl-8 pr-7"
             />
             {query ? (
               <button
                 type="button"
-                onClick={() => setQuery('')}
+                onClick={() => {
+                  setQuery('')
+                  setDebouncedQuery('')
+                  void navigate({ search: (prev) => ({ ...prev, q: undefined }), replace: true })
+                }}
                 aria-label="Clear search"
-                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-3.5" />
               </button>
@@ -109,7 +196,7 @@ function AuditPage() {
                 size="compact"
                 aria-label="From date"
                 value={since}
-                onChange={(e) => setSince(e.target.value)}
+                onChange={(e) => setDateParam('since', e.target.value)}
                 className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
               />
             </label>
@@ -120,7 +207,7 @@ function AuditPage() {
                 size="compact"
                 aria-label="To date"
                 value={until}
-                onChange={(e) => setUntil(e.target.value)}
+                onChange={(e) => setDateParam('until', e.target.value)}
                 className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
               />
             </label>
@@ -221,10 +308,10 @@ function AuditPage() {
                     <TableCell className="hidden max-w-48 truncate text-foreground sm:table-cell">
                       {e.actor}
                     </TableCell>
-                    <TableCell className="tabular hidden font-mono text-[12px] text-muted-foreground md:table-cell">
+                    <TableCell className="hidden font-mono text-[12px] text-muted-foreground tabular-nums md:table-cell">
                       {e.ip ?? '–'}
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap text-muted-foreground">
+                    <TableCell className="text-right whitespace-nowrap text-muted-foreground tabular-nums">
                       <Tooltip content={fullDateWithSeconds(e.created_at)}>
                         <time dateTime={e.created_at}>{timeAgo(e.created_at)}</time>
                       </Tooltip>

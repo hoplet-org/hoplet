@@ -108,12 +108,11 @@ function LoginPage() {
     return (
       <AuthLayout
         mode="login"
-        eyebrow="Step 2 of 2 · Security check"
         title="Two-factor verification"
         description={
           useRecovery
-            ? 'Enter one of your single-use recovery codes to complete sign-in.'
-            : 'Enter the six-digit code from your authenticator app.'
+            ? 'Step 2 of 2: Enter one of your single-use recovery codes to complete sign-in.'
+            : 'Step 2 of 2: Enter the six-digit code from your authenticator app.'
         }
         branding={branding}
       >
@@ -156,7 +155,7 @@ function LoginPage() {
           <div className="flex items-center justify-between border-t border-border/70 pt-4 text-[13px]">
             <button
               type="button"
-              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              className="rounded-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 setError('')
                 setUseRecovery((r) => !r)
@@ -166,7 +165,7 @@ function LoginPage() {
             </button>
             <button
               type="button"
-              className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex items-center gap-1 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 setError('')
                 setUseRecovery(false)

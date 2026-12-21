@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, Outlet, createFileRoute, redirect, useLocation, useMatches, useNavigate } from '@tanstack/react-router'
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, unwrap, type Schemas } from '@/api/client'
 import { meQuery, setupStatusQuery } from '@/api/queries'
 import { AppSidebar } from '@/components/app/app-sidebar'
@@ -22,6 +22,7 @@ import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from '@rig/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -64,11 +65,77 @@ export const Route = createFileRoute('/_app')({
   component: AppLayout,
 })
 
+function focusPageHeading(waitForMobileDrawer: boolean): () => void {
+  if (typeof document === 'undefined') return () => {}
+  let cancelled = false
+  let timer: number | undefined
+  let raf: number | undefined
+  const started = performance.now()
+  let waitedAfterDrawer = false
+
+  const attempt = () => {
+    if (cancelled) return
+    const drawerOpen = document.querySelector('[data-sidebar="sidebar"][data-mobile="true"]')
+    if (waitForMobileDrawer && drawerOpen && performance.now() - started < 600) {
+      timer = window.setTimeout(attempt, 32)
+      return
+    }
+    if (waitForMobileDrawer && !waitedAfterDrawer) {
+      // Let the drawer dialog finish its unmount focus-restore before moving focus to the heading.
+      waitedAfterDrawer = true
+      timer = window.setTimeout(() => {
+        raf = window.requestAnimationFrame(attempt)
+      }, 24)
+      return
+    }
+    const heading = document.querySelector<HTMLElement>('#main h1, [data-slot="sidebar-inset"] h1')
+    if (!heading) {
+      if (performance.now() - started < 600) {
+        raf = window.requestAnimationFrame(attempt)
+      }
+      return
+    }
+    if (!heading.hasAttribute('tabindex')) {
+      heading.setAttribute('tabindex', '-1')
+    }
+    heading.classList.add('focus:outline-none', 'scroll-mt-14')
+    heading.focus({ preventScroll: true })
+  }
+
+  raf = window.requestAnimationFrame(attempt)
+  return () => {
+    cancelled = true
+    if (timer !== undefined) window.clearTimeout(timer)
+    if (raf !== undefined) window.cancelAnimationFrame(raf)
+  }
+}
+
+function RouteFocusManager({ mobileNavigation }: { mobileNavigation: number }) {
+  const { pathname } = useLocation()
+  const { openMobile, setOpenMobile } = useSidebar()
+  const prevPathRef = useRef(pathname)
+  const openMobileRef = useRef(openMobile)
+  openMobileRef.current = openMobile
+  const previousNavigation = useRef(mobileNavigation)
+
+  useEffect(() => {
+    const fromDrawer = previousNavigation.current !== mobileNavigation
+    if (!fromDrawer && prevPathRef.current === pathname) return
+    previousNavigation.current = mobileNavigation
+    prevPathRef.current = pathname
+    if (openMobileRef.current) setOpenMobile(false)
+    return focusPageHeading(fromDrawer || openMobileRef.current || !!document.querySelector('[data-sidebar="sidebar"][data-mobile="true"]'))
+  }, [pathname, mobileNavigation, setOpenMobile])
+
+  return null
+}
+
 function AppLayout() {
   const { data: me } = useSuspenseQuery(meQuery)
   const { prefs } = usePreferences()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const [mobileNavigation, setMobileNavigation] = useState(0)
   const [initialSidebarOpen] = useState(readSidebarCookie)
 
   useSyncBranding({
@@ -104,7 +171,8 @@ function AppLayout() {
       >
         Skip to content
       </a>
-      <AppSidebar me={me} />
+      <RouteFocusManager mobileNavigation={mobileNavigation} />
+      <AppSidebar me={me} onMobileNavigate={() => setMobileNavigation((n) => n + 1)} />
       <SidebarInset className="min-w-0 bg-background">
         <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border/75 bg-background/85 px-3 backdrop-blur-md">
           <SidebarTrigger />
@@ -115,9 +183,9 @@ function AppLayout() {
           </div>
         </header>
         <DiskBanner />
-        <main id="main" className="min-w-0 flex-1">
+        <div id="main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
           <Outlet />
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   )
@@ -163,7 +231,6 @@ function ForcePasswordChange({ me }: { me: Schemas['Me'] }) {
   return (
     <AuthLayout
       mode="login"
-      eyebrow="Action required"
       title="Set a permanent password"
       description={`Signed in as ${me.user.email} with a temporary password. Choose a new password to continue.`}
       branding={{

@@ -106,7 +106,7 @@ function NetworkPage() {
                   <button
                     type="button"
                     onClick={() => setShowBridges((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {showBridges ? 'Hide bridges' : `+${bridgeLan.length} bridge`}
                     <ChevronDown className={cn('size-3 transition-transform', showBridges && 'rotate-180')} />
@@ -127,7 +127,7 @@ function NetworkPage() {
                 )}
               </dd>
               <dt className="text-muted-foreground">You are connecting from</dt>
-              <dd className="font-mono text-xs text-foreground">{network.data.your_address ?? 'unknown'}</dd>
+              <dd className="font-mono text-xs text-foreground tabular-nums">{network.data.your_address ?? 'unknown'}</dd>
             </dl>
           </Panel>
           <DashboardDomainPanel
@@ -148,18 +148,22 @@ function NetworkPage() {
 
 function Address({ value }: { value: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-xs text-foreground">
-      <span className="truncate">{value}</span>
-      <CopyButton value={value} label={`Copy ${value}`} />
+    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-xs text-foreground tabular-nums">
+      <span className="min-w-0 truncate">{value}</span>
+      <span className="shrink-0">
+        <CopyButton value={value} label={`Copy ${value}`} />
+      </span>
     </span>
   )
 }
 
 function CommandPill({ command, label }: { command: string; label: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-[11.5px] text-foreground">
-      <span className="truncate">{command}</span>
-      <CopyButton value={command} label={label} />
+    <span className="inline-flex w-full min-w-0 max-w-full items-start gap-1.5 rounded-md border border-border/80 bg-surface/60 py-1 pr-1 pl-2 font-mono text-[11.5px] leading-snug text-foreground sm:w-auto sm:items-center sm:py-0.5 sm:pr-0.5">
+      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{command}</span>
+      <span className="shrink-0">
+        <CopyButton value={command} label={label} />
+      </span>
     </span>
   )
 }
@@ -194,53 +198,70 @@ function DashboardAccessPanel({
     onError: (e) => setError(e.message),
   })
 
+  const activeMode = MODES.find((m) => m.value === current) ?? MODES[0]
+
   return (
     <Panel title="Dashboard access" description="Webhooks remain reachable regardless of access mode.">
-      <div role="radiogroup" aria-label="Who may open the dashboard" className="grid gap-2.5 sm:grid-cols-2">
-        {MODES.map((m) => {
-          const selected = choice === m.value
-          const unavailable = m.value === 'tailscale' && !hasTailscale
-          return (
-            <button
-              key={m.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              disabled={!canEdit || unavailable}
-              onClick={() => {
-                setChoice(m.value)
-                setDirty(m.value !== current)
-                setError('')
-              }}
-              className={cn(
-                'flex flex-col items-start gap-1.5 rounded-lg p-3.5 text-left transition-[box-shadow,background-color] duration-150 outline-none',
-                'shadow-[0_0_0_1px_var(--border)] focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-55',
-                selected ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
-              )}
-            >
-              <span className="flex w-full items-center gap-2 text-[13px] font-medium text-foreground">
-                <m.icon className="size-4 text-muted-foreground" aria-hidden />
-                {m.title}
-                {current === m.value ? (
-                  <Badge variant="solid" color="emerald" size="compact" className="ml-auto">
-                    Active
-                  </Badge>
-                ) : null}
-              </span>
-              <span className="text-[12px] leading-snug text-muted-foreground">
-                {unavailable ? 'Tailscale is not running.' : m.hint}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      {canEdit ? (
+        <div role="radiogroup" aria-label="Who may open the dashboard" className="grid gap-2.5 sm:grid-cols-2">
+          {MODES.map((m) => {
+            const selected = choice === m.value
+            const unavailable = m.value === 'tailscale' && !hasTailscale
+            return (
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={unavailable}
+                onClick={() => {
+                  setChoice(m.value)
+                  setDirty(m.value !== current)
+                  setError('')
+                }}
+                className={cn(
+                  'flex flex-col items-start gap-1.5 rounded-lg p-3.5 text-left transition-[box-shadow,background-color] duration-150 outline-none',
+                  'shadow-[0_0_0_1px_var(--border)] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55',
+                  selected ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
+                )}
+              >
+                <span className="flex w-full items-center gap-2 text-[13px] font-medium text-foreground">
+                  <m.icon className="size-4 text-muted-foreground" aria-hidden />
+                  {m.title}
+                  {current === m.value ? (
+                    <Badge variant="solid" color="emerald" size="compact" className="ml-auto">
+                      Active
+                    </Badge>
+                  ) : null}
+                </span>
+                <span className="text-[12px] leading-snug text-muted-foreground">
+                  {unavailable ? 'Tailscale is not running.' : m.hint}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[11rem_1fr]">
+          <dt className="text-muted-foreground">Current mode</dt>
+          <dd className="flex flex-wrap items-center gap-2 text-foreground">
+            <activeMode.icon className="size-4 text-muted-foreground" aria-hidden />
+            <span className="font-medium">{activeMode.title}</span>
+            <Badge variant="solid" color="emerald" size="compact">
+              Active
+            </Badge>
+          </dd>
+          <dt className="text-muted-foreground">Scope</dt>
+          <dd className="text-muted-foreground">{activeMode.hint}</dd>
+        </dl>
+      )}
       {error ? (
         <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[12.5px] text-fail">
           {error}
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
           <span>Locked out? Run on host:</span>
           <CommandPill command={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" />
         </div>
@@ -254,7 +275,7 @@ function DashboardAccessPanel({
             Save
           </Button>
         ) : (
-          <span className="ml-auto text-[12px] text-muted-foreground">Owner only</span>
+          <span className="ml-auto text-[12px] text-muted-foreground">Owner role required to change</span>
         )}
       </div>
     </Panel>
@@ -321,6 +342,8 @@ function DashboardDomainPanel({
     save.mutate({ host: trimmed || null, tls_mode: tls })
   }
 
+  const currentTlsLabel = TLS_ITEMS.find((i) => i.value === currentTls)?.label ?? currentTls
+
   return (
     <Panel
       title="Dashboard address"
@@ -339,116 +362,128 @@ function DashboardDomainPanel({
         ) : undefined
       }
     >
-      <form onSubmit={submit}>
-        <FieldGroup className="max-w-2xl">
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
-            <Field data-invalid={fieldError || ipWithAuto ? true : undefined}>
-              <FieldLabel htmlFor="dashboard-host">Domain</FieldLabel>
-              <Input
-                id="dashboard-host"
-                value={host}
-                onChange={(e) => {
-                  setHost(e.target.value)
-                  setDirty(true)
-                  setFieldError('')
-                }}
-                placeholder="rig.example.com"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={fieldError || ipWithAuto ? true : undefined}
-                disabled={!canEdit}
-              />
-              {fieldError ? (
-                <FieldError>{fieldError}</FieldError>
-              ) : ipWithAuto ? (
-                <FieldError className="flex flex-wrap items-center gap-2">
-                  <span>Automatic HTTPS requires a domain name, not an IP address.</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTls('internal')
-                      setDirty(true)
-                      setFieldError('')
-                    }}
-                    className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
-                  >
-                    Use Private CA
-                  </button>
-                </FieldError>
-              ) : null}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dashboard-tls">HTTPS</FieldLabel>
-              <Select
-                value={tls}
-                onValueChange={(v) => {
-                  setTls(v as TlsMode)
-                  setDirty(true)
-                  setFieldError('')
-                }}
-                disabled={!canEdit}
-              >
-                <SelectTrigger id="dashboard-tls" className="w-full" />
-                <SelectContent>
-                  {TLS_ITEMS.map((item, i) => (
-                    <SelectItem key={item.value} index={i} value={item.value} disabled={item.value === 'tailscale' && !hasTailscale}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-          <FieldDescription className="flex flex-wrap items-center gap-1.5">
-            <span>Point DNS A record at this server first. Clear from SSH:</span>
-            <CommandPill command={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
-          </FieldDescription>
-        </FieldGroup>
-
-        {savedUrl ? (
-          <div
-            role="status"
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-tint px-3.5 py-2.5 text-[12.5px] text-foreground"
-          >
-            <span>
-              Address saved. If using Let&apos;s Encrypt, certificate issuance can take 5–15 seconds before the new URL is ready.
-            </span>
-            <a
-              href={savedUrl}
-              className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-primary underline underline-offset-2"
-            >
-              Open {savedUrl}
-              <ExternalLink className="size-3.5" aria-hidden />
-            </a>
-          </div>
-        ) : null}
-
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3.5">
-          {canEdit ? (
-            <>
-              {current ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={save.isPending}
-                  onClick={() => {
+      {canEdit ? (
+        <form onSubmit={submit}>
+          <FieldGroup className="max-w-2xl">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+              <Field data-invalid={fieldError || ipWithAuto ? true : undefined}>
+                <FieldLabel htmlFor="dashboard-host">Domain</FieldLabel>
+                <Input
+                  id="dashboard-host"
+                  value={host}
+                  onChange={(e) => {
+                    setHost(e.target.value)
+                    setDirty(true)
                     setFieldError('')
-                    save.mutate({ host: null, tls_mode: 'off' })
+                  }}
+                  placeholder="rig.example.com"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={fieldError || ipWithAuto ? true : undefined}
+                />
+                {fieldError ? (
+                  <FieldError>{fieldError}</FieldError>
+                ) : ipWithAuto ? (
+                  <FieldError className="flex flex-wrap items-center gap-2">
+                    <span>Automatic HTTPS requires a domain name, not an IP address.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTls('internal')
+                        setDirty(true)
+                        setFieldError('')
+                      }}
+                      className="rounded-sm font-medium text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Use Private CA
+                    </button>
+                  </FieldError>
+                ) : null}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="dashboard-tls">HTTPS</FieldLabel>
+                <Select
+                  value={tls}
+                  onValueChange={(v) => {
+                    setTls(v as TlsMode)
+                    setDirty(true)
+                    setFieldError('')
                   }}
                 >
-                  Clear domain
-                </Button>
-              ) : null}
-              <Button type="submit" disabled={unchanged || ipWithAuto || save.isPending}>
-                {save.isPending ? <Spinner data-icon="inline-start" /> : null}
-                Save address
+                  <SelectTrigger id="dashboard-tls" className="w-full" />
+                  <SelectContent>
+                    {TLS_ITEMS.map((item, i) => (
+                      <SelectItem key={item.value} index={i} value={item.value} disabled={item.value === 'tailscale' && !hasTailscale}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <FieldDescription className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+              <span>Point DNS A record at this server first. Clear from SSH:</span>
+              <CommandPill command={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
+            </FieldDescription>
+          </FieldGroup>
+
+          {savedUrl ? (
+            <div
+              role="status"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-tint px-3.5 py-2.5 text-[12.5px] text-foreground"
+            >
+              <span>
+                Address saved. If using Let&apos;s Encrypt, certificate issuance can take 5–15 seconds before the new URL is ready.
+              </span>
+              <a
+                href={savedUrl}
+                className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-primary underline underline-offset-2"
+              >
+                Open {savedUrl}
+                <ExternalLink className="size-3.5" aria-hidden />
+              </a>
+            </div>
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3.5">
+            {current ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={save.isPending}
+                onClick={() => {
+                  setFieldError('')
+                  save.mutate({ host: null, tls_mode: 'off' })
+                }}
+              >
+                Clear domain
               </Button>
-            </>
-          ) : (
-            <span className="text-[12px] text-muted-foreground">Owner only</span>
-          )}
+            ) : null}
+            <Button type="submit" disabled={unchanged || ipWithAuto || save.isPending}>
+              {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+              Save address
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="space-y-4">
+          <dl className="grid gap-x-6 gap-y-2.5 text-[13px] sm:grid-cols-[11rem_1fr]">
+            <dt className="text-muted-foreground">Domain</dt>
+            <dd className="min-w-0 break-all font-mono text-xs text-foreground">
+              {current?.host ?? <span className="font-sans text-[13px] text-muted-foreground">Not configured</span>}
+            </dd>
+            <dt className="text-muted-foreground">HTTPS</dt>
+            <dd className="text-foreground">{current ? currentTlsLabel : '—'}</dd>
+          </dl>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+              <span>Clear from SSH:</span>
+              <CommandPill command={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
+            </div>
+            <span className="ml-auto text-[12px] text-muted-foreground">Owner role required to change</span>
+          </div>
         </div>
-      </form>
+      )}
     </Panel>
   )
 }

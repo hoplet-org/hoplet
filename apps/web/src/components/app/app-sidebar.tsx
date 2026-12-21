@@ -27,6 +27,7 @@ import {
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@rig/ui/sidebar'
 import { PERSONAL_NAV, sidebarNavFor } from '@/lib/nav'
 import { isEnvBadgeColor, usePreferences } from '@/lib/preferences'
@@ -36,14 +37,27 @@ function isNavActive(pathname: string, to: string): boolean {
   return pathname === to || pathname.startsWith(`${to}/`)
 }
 
-export function AppSidebar({ me }: { me: Schemas['Me'] }) {
+export function AppSidebar({
+  me,
+  onMobileNavigate,
+}: {
+  me: Schemas['Me']
+  onMobileNavigate?: () => void
+}) {
   const { pathname } = useLocation()
   const { prefs, togglePinnedProject } = usePreferences()
+  const { isMobile, setOpenMobile } = useSidebar()
   const projects = useQuery({
     ...projectsQuery,
     enabled: prefs.pinnedProjects.length > 0,
   })
   const groups = sidebarNavFor(me.role)
+
+  const handleNavClick = () => {
+    if (!isMobile) return
+    setOpenMobile(false)
+    onMobileNavigate?.()
+  }
 
   const pinned = useMemo(() => {
     if (prefs.pinnedProjects.length === 0 || !projects.data) return []
@@ -60,7 +74,7 @@ export function AppSidebar({ me }: { me: Schemas['Me'] }) {
       <SidebarHeader className="px-2.5 pt-3 pb-1">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link to="/" />}>
+            <SidebarMenuButton size="lg" render={<Link to="/" onClick={handleNavClick} />}>
               <OrgMark logoUrl={me.org.logo_url} name={me.org.name} className="size-7 shrink-0 rounded-lg" />
               <span className="flex min-w-0 flex-1 items-center gap-2 leading-tight">
                 <span className="truncate font-semibold text-foreground">{me.org.name}</span>
@@ -98,6 +112,7 @@ export function AppSidebar({ me }: { me: Schemas['Me'] }) {
                                   to="/projects/$projectId"
                                   params={{ projectId: project.id }}
                                   aria-current={active ? 'page' : undefined}
+                                  onClick={handleNavClick}
                                 />
                               }
                             >
@@ -134,6 +149,7 @@ export function AppSidebar({ me }: { me: Schemas['Me'] }) {
                               <Link
                                 to={item.to}
                                 aria-current={active ? 'page' : undefined}
+                                onClick={handleNavClick}
                               />
                             }
                           >
@@ -151,13 +167,13 @@ export function AppSidebar({ me }: { me: Schemas['Me'] }) {
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border/70 px-2 py-2">
-        <UserMenu me={me} />
+        <UserMenu me={me} onNavigate={handleNavClick} />
       </SidebarFooter>
     </Sidebar>
   )
 }
 
-function UserMenu({ me }: { me: Schemas['Me'] }) {
+function UserMenu({ me, onNavigate }: { me: Schemas['Me']; onNavigate: () => void }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const signOut = useMutation({
@@ -200,7 +216,10 @@ function UserMenu({ me }: { me: Schemas['Me'] }) {
                 index={idx}
                 icon={item.icon}
                 label={item.title}
-                onSelect={() => void navigate({ to: item.to })}
+                onSelect={() => {
+                  onNavigate()
+                  void navigate({ to: item.to })
+                }}
               />
             ))}
             <DropdownSeparator />

@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { Bell, Pencil, Plus, Send, Trash2 } from 'lucide-react'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { Bell, Pencil, Plus, Send, ShieldAlert, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { alertChannelsQuery } from '@/api/queries'
+import { alertChannelsQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
@@ -32,10 +32,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
+import { hasRole } from '@/lib/nav'
 
 type Channel = Schemas['AlertChannel']
 type AlertEvent = Schemas['AlertEvent']
@@ -51,16 +52,40 @@ const ALL_EVENTS = EVENTS.map((e) => e.value)
 
 export const Route = createFileRoute('/_app/settings/alerts')({
   staticData: { crumb: 'Alerts' },
-  loader: ({ context }) => void context.queryClient.prefetchQuery(alertChannelsQuery),
+  loader: ({ context }) => {
+    const me = context.queryClient.getQueryData(meQuery.queryKey)
+    if (!me || !hasRole(me.role, 'admin')) return
+    void context.queryClient.prefetchQuery(alertChannelsQuery)
+  },
   component: AlertsPage,
 })
 
 function AlertsPage() {
-  const channels = useQuery(alertChannelsQuery)
+  const me = useQuery(meQuery).data
+  const isAdmin = me ? hasRole(me.role, 'admin') : false
+  const channels = useQuery({ ...alertChannelsQuery, enabled: isAdmin })
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<Schemas['CreatedAlertChannel'] | null>(null)
   const [editing, setEditing] = useState<Channel | null>(null)
   const [removing, setRemoving] = useState<Channel | null>(null)
+
+  if (!isAdmin) {
+    return (
+      <Page title="Alerts">
+        <EmptyState
+          icon={ShieldAlert}
+          title="Admin access required"
+          action={
+            <Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              Go to overview
+            </Link>
+          }
+        >
+          Ask an admin or owner to view or manage alert channels.
+        </EmptyState>
+      </Page>
+    )
+  }
 
   const newButton = (
     <Button onClick={() => setCreating(true)}>
@@ -72,7 +97,6 @@ function AlertsPage() {
   return (
     <Page
       title="Alerts"
-      description="Webhook channels for Slack, Discord, or custom HTTP endpoints."
       actions={channels.data?.length ? newButton : undefined}
     >
       {channels.isPending ? (
@@ -176,7 +200,7 @@ function ChannelRow({
             </Badge>
           ) : null}
         </div>
-        <p className="text-[12.5px] text-muted-foreground">
+        <p className="text-[12.5px] text-muted-foreground tabular-nums">
           {labels.length === EVENTS.length ? 'All events' : labels.join(', ')}
           {' · '}
           {deliverySummary}
@@ -201,7 +225,13 @@ function ChannelRow({
               : 'Send a test alert (runs even while automatic alerts are paused)'
           }
         >
-          <Button variant="outline" size="sm" disabled={test.isPending} onClick={() => test.mutate()}>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Send test alert to ${channel.name}`}
+            disabled={test.isPending}
+            onClick={() => test.mutate()}
+          >
             {test.isPending ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" />}
             Test
           </Button>

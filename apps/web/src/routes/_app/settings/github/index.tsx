@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ExternalLink, GitBranch, Lock, RefreshCw, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
@@ -33,6 +33,9 @@ import { cn } from '@rig/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/settings/github/')({
   staticData: { crumb: 'GitHub' },
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({
+    q: typeof search.q === 'string' && search.q.length <= 200 && search.q ? search.q : undefined,
+  }),
   loader: ({ context }) => void context.queryClient.prefetchQuery(githubQuery),
   component: GithubPage,
 })
@@ -155,7 +158,7 @@ function Connect({ isAdmin }: { isAdmin: boolean }) {
               placeholder="Personal account if empty"
               autoComplete="off"
             />
-            <FieldError>{orgError}</FieldError>
+            {orgError ? <FieldError>{orgError}</FieldError> : null}
           </Field>
           <Button type="submit" loading={start.isPending} className="shrink-0 sm:mt-[22px]">
             <BrandMark name="github" data-icon="inline-start" />
@@ -181,8 +184,16 @@ function Connected({
 }) {
   const app = status.app!
   const qc = useQueryClient()
+  const search = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
   const [confirm, setConfirm] = useState(false)
-  const [filter, setFilter] = useState('')
+  const filter = search.q ?? ''
+  const setFilter = (next: string) => {
+    void navigate({
+      search: next ? { q: next } : {},
+      replace: true,
+    })
+  }
   const repos = useQuery({ ...githubReposQuery, enabled: isDeveloper && Boolean(status.app) })
 
   const disconnect = useMutation({

@@ -1,5 +1,5 @@
 import { Link2, Sparkles, Trash2, Upload } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { AVATAR_PRESETS } from '@/components/app/user-avatar'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
@@ -155,6 +155,7 @@ export function ImagePicker({
   const initialExternal =
     currentUrl && (currentUrl.startsWith('http://') || currentUrl.startsWith('https://')) ? currentUrl : ''
 
+  const urlInputId = useId()
   const [tabIndex, setTabIndex] = useState(0)
   const [urlValue, setUrlValue] = useState(initialExternal)
   const [urlBroken, setUrlBroken] = useState(false)
@@ -246,7 +247,7 @@ export function ImagePicker({
                 aria-pressed={selected}
                 onClick={() => onSelectPreset?.(preset.id)}
                 className={cn(
-                  'group relative aspect-square overflow-hidden rounded-xl border transition-all',
+                  'group relative aspect-square overflow-hidden rounded-xl border transition-[transform,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   selected
                     ? 'border-primary ring-2 ring-primary/35'
                     : 'border-border/80 hover:scale-[1.04] hover:border-foreground/30',
@@ -277,6 +278,7 @@ export function ImagePicker({
           <input
             ref={inputRef}
             type="file"
+            aria-label="Upload image file"
             accept={ACCEPTED_TYPES}
             onChange={onFileChange}
             className="hidden"
@@ -291,7 +293,7 @@ export function ImagePicker({
                 type="button"
                 disabled={busy}
                 onClick={() => inputRef.current?.click()}
-                className="text-primary underline-offset-4 hover:underline"
+                className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 browse files
               </button>
@@ -306,10 +308,10 @@ export function ImagePicker({
       {activeMode === 'link' ? (
         <div className="space-y-2.5">
           <Field>
-            <FieldLabel htmlFor="image-url-input">Image URL</FieldLabel>
+            <FieldLabel htmlFor={urlInputId}>Image URL</FieldLabel>
             <div className="flex gap-2">
               <Input
-                id="image-url-input"
+                id={urlInputId}
                 type="url"
                 value={urlValue}
                 onChange={(e) => {
@@ -344,6 +346,8 @@ export function ImagePicker({
                   <img
                     src={urlValue.trim()}
                     alt="URL preview"
+                    width={40}
+                    height={40}
                     referrerPolicy="no-referrer"
                     onError={() => setUrlBroken(true)}
                     className="size-full object-cover"

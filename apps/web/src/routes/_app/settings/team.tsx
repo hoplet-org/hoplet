@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { Ellipsis, KeyRound, Trash2, UserPlus } from 'lucide-react'
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { Ellipsis, KeyRound, ShieldAlert, Trash2, UserPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { membersQuery, meQuery } from '@/api/queries'
 import { Page, Panel } from '@rig/ui/app/page'
-import { ErrorState } from '@/components/app/state'
+import { EmptyState, ErrorState } from '@/components/app/state'
 import { UserAvatar } from '@/components/app/user-avatar'
 import { Badge } from '@rig/ui/badge'
 import {
@@ -39,7 +39,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
@@ -52,19 +52,42 @@ type Confirm = { kind: 'remove' | 'reset'; member: Member }
 
 export const Route = createFileRoute('/_app/settings/team')({
   staticData: { crumb: 'Team' },
-  loader: ({ context }) => void context.queryClient.prefetchQuery(membersQuery),
+  loader: ({ context }) => {
+    const me = context.queryClient.getQueryData(meQuery.queryKey)
+    if (!me || !hasRole(me.role, 'admin')) return
+    void context.queryClient.prefetchQuery(membersQuery)
+  },
   component: TeamPage,
 })
 
 function TeamPage() {
-  const members = useQuery(membersQuery)
   const me = useQuery(meQuery).data
+  const isAdmin = me ? hasRole(me.role, 'admin') : false
+  const members = useQuery({ ...membersQuery, enabled: isAdmin })
   const [adding, setAdding] = useState(false)
   const [handover, setHandover] = useState<Handover | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
 
   const canManage = (m: Member) =>
     !!me && m.user_id !== me.user.id && (me.role === 'owner' || !hasRole(m.role, 'admin'))
+
+  if (!isAdmin) {
+    return (
+      <Page title="Team">
+        <EmptyState
+          icon={ShieldAlert}
+          title="Admin access required"
+          action={
+            <Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              Go to overview
+            </Link>
+          }
+        >
+          Ask an admin or owner to view or manage team members.
+        </EmptyState>
+      </Page>
+    )
+  }
 
   return (
     <Page
@@ -154,7 +177,7 @@ function TeamPage() {
                       {m.role}
                     </Badge>
                   )}
-                  <span className="text-[12px] text-muted-foreground">
+                  <span className="text-[12px] text-muted-foreground tabular-nums">
                     Last sign-in: {m.last_login_at ? timeAgo(m.last_login_at) : 'Never'}
                   </span>
                 </div>
@@ -205,7 +228,7 @@ function TeamPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                    <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
                       {m.last_login_at ? timeAgo(m.last_login_at) : 'Never'}
                     </TableCell>
                     <TableCell className="pr-4 text-right whitespace-nowrap">

@@ -62,6 +62,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { formatSessionAgent, isTokenExpired, safeAccountSection, type AccountSection } from '@/lib/account-helpers'
 import { fullDate, timeAgo } from '@/lib/format'
 import { hasRole, ROLES } from '@/lib/nav'
 import {
@@ -82,6 +83,9 @@ import { cn } from '@rig/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/settings/account')({
   staticData: { crumb: 'Account' },
+  validateSearch: (search: Record<string, unknown>): { tab?: AccountSection } => ({
+    tab: search.tab === 'preferences' ? 'preferences' : undefined,
+  }),
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(tokensQuery)
     void context.queryClient.prefetchQuery(devicesQuery)
@@ -143,10 +147,19 @@ const LOG_FONT_OPTIONS: { value: LogFontSize; label: string }[] = [
 
 function AccountPage() {
   const me = useQuery(meQuery).data
+  const search = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [editingProfile, setEditingProfile] = useState(false)
-  const [section, setSection] = useState<'security' | 'preferences'>('security')
+  const section: AccountSection = safeAccountSection(search.tab)
+
+  function setSection(next: AccountSection) {
+    void navigate({
+      to: '/settings/account',
+      search: next === 'preferences' ? { tab: 'preferences' } : {},
+      replace: true,
+    })
+  }
 
   const signOut = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/auth/logout')),
@@ -334,6 +347,7 @@ function EditProfileDialog({
                 onChange={(e) => setName(e.target.value)}
                 required
                 maxLength={80}
+                autoComplete="name"
               />
             </Field>
             <Button
@@ -458,7 +472,7 @@ function AppearancePanel() {
                   aria-checked={prefs.accent === 'org'}
                   onClick={() => updatePrefs({ accent: 'org' })}
                   className={cn(
-                    'inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[12.5px] transition-colors',
+                    'inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     prefs.accent === 'org'
                       ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
                       : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
@@ -482,7 +496,7 @@ function AppearancePanel() {
                       title={preset.label}
                       onClick={() => updatePrefs({ accent: preset.value as AccentChoice })}
                       className={cn(
-                        'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] transition-colors',
+                        'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         active
                           ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
                           : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
@@ -698,31 +712,6 @@ function WorkspacePrefsPanel() {
   )
 }
 
-function formatSessionAgent(ua: string | null | undefined): string {
-  if (!ua) return 'Browser session'
-  const browser = ua.includes('Edg/')
-    ? 'Edge'
-    : ua.includes('Firefox/')
-      ? 'Firefox'
-      : ua.includes('Chrome/')
-        ? 'Chrome'
-        : ua.includes('Safari/')
-          ? 'Safari'
-          : 'Browser'
-  const os = ua.includes('Macintosh') || ua.includes('Mac OS')
-    ? 'macOS'
-    : ua.includes('Windows')
-      ? 'Windows'
-      : ua.includes('Android')
-        ? 'Android'
-        : ua.includes('iPhone') || ua.includes('iPad')
-          ? 'iOS'
-          : ua.includes('Linux')
-            ? 'Linux'
-            : ''
-  return os ? `${browser} on ${os}` : browser
-}
-
 const PAIRING_TTL_OPTIONS = [
   { value: '300', label: '5 minutes' },
   { value: '600', label: '10 minutes' },
@@ -863,7 +852,7 @@ function PairedDevicesPanel() {
                         </Badge>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 truncate text-[12px] text-muted-foreground tabular-nums">
+                    <p className="mt-0.5 break-words text-[12px] text-muted-foreground tabular-nums sm:truncate">
                       <span className="font-mono">{d.prefix}…</span>
                       {d.last_ip ? <span className="font-mono"> · {d.last_ip}</span> : null}
                       {' · '}
@@ -877,6 +866,7 @@ function PairedDevicesPanel() {
                     type="button"
                     variant="outline"
                     size="sm"
+                    aria-label={`Revoke device ${d.name} (${d.prefix}…)`}
                     onClick={() => setRevoking(d)}
                   >
                     <Trash2 data-icon="inline-start" />
@@ -1022,7 +1012,7 @@ function ActiveSessionsPanel() {
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="mt-0.5 truncate text-[12px] text-muted-foreground tabular-nums">
+                  <p className="mt-0.5 break-words text-[12px] text-muted-foreground tabular-nums sm:truncate">
                     {s.ip ? <span className="font-mono">{s.ip} · </span> : null}
                     Active {timeAgo(s.last_active_at ?? s.created_at)} · Signed in {timeAgo(s.created_at)}
                   </p>
@@ -1034,6 +1024,7 @@ function ActiveSessionsPanel() {
                     type="button"
                     variant="outline"
                     size="sm"
+                    aria-label={`Revoke session ${formatSessionAgent(s.user_agent)}${s.ip ? ` from ${s.ip}` : ''}, active ${timeAgo(s.last_active_at ?? s.created_at)} (${s.id.slice(-6)})`}
                     disabled={revoke.isPending && revokingId === s.id}
                     onClick={() => revoke.mutate(s.id)}
                   >
@@ -1059,8 +1050,7 @@ function SecurityPanel() {
   const queryClient = useQueryClient()
   const status = useQuery(totpQuery)
   const tokens = useQuery(tokensQuery)
-  const activeTokens =
-    tokens.data?.filter((t) => !t.expires_at || new Date(t.expires_at).getTime() >= Date.now()).length ?? 0
+  const activeTokens = tokens.data?.filter((t) => !isTokenExpired(t.expires_at)).length ?? 0
   const expiredTokens = (tokens.data?.length ?? 0) - activeTokens
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   const [dialogError, setDialogError] = useState('')

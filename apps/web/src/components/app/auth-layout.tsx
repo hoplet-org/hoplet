@@ -12,7 +12,6 @@ export interface AuthLayoutProps {
   mode: 'login' | 'setup'
   title: string
   description?: ReactNode
-  eyebrow?: string
   branding?: Schemas['PublicBranding'] | null
   children: ReactNode
 }
@@ -26,7 +25,6 @@ export function AuthLayout({
   mode,
   title,
   description,
-  eyebrow,
   branding,
   children,
 }: AuthLayoutProps) {
@@ -77,12 +75,6 @@ export function AuthLayout({
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="relative z-10 mx-auto my-auto w-full max-w-md py-8"
         >
-          {mode !== 'setup' ? (
-            <p className="mb-3 font-mono text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
-              Self-hosted control plane
-            </p>
-          ) : null}
-
           <h2 className="text-[28px] leading-[1.16] font-semibold tracking-[-0.025em] text-foreground xl:text-[30px] text-balance">
             {mode === 'setup'
               ? 'Claim this server and initialize your workspace.'
@@ -120,7 +112,7 @@ export function AuthLayout({
       {/* Right auth form panel */}
       <div className="flex min-h-dvh flex-col bg-background">
         <header className="flex h-14 shrink-0 items-center justify-between px-5 sm:px-8">
-          <div className="flex min-w-0 items-center gap-2.5 lg:invisible">
+          <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
             <OrgMark logoUrl={logoUrl} name={brandName} className="size-7 rounded-lg" />
             <span className="truncate text-[14.5px] font-semibold tracking-tight text-foreground">
               {brandName}
@@ -131,7 +123,9 @@ export function AuthLayout({
               </Badge>
             ) : null}
           </div>
-          <ThemeToggle />
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </header>
 
         <main className="flex flex-1 items-center justify-center px-5 py-8 sm:px-8">
@@ -141,11 +135,6 @@ export function AuthLayout({
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-[400px]"
           >
-            {eyebrow ? (
-              <p className="mb-2 text-[12px] font-medium tracking-wide text-primary uppercase">
-                {eyebrow}
-              </p>
-            ) : null}
             <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
             {description ? (
               <p className="mt-1.5 mb-6 text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>

@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Search } from 'lucide-react'
+import { Boxes, Database, Rocket, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Schemas } from '@/api/client'
+import { appsQuery, databasesQuery, projectsQuery } from '@/api/queries'
 import { THEMES } from '@/components/app/theme-toggle'
 import {
   CommandMenu as FluidCommandMenu,
@@ -24,7 +26,14 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
   const navigate = useNavigate()
   const { setTheme } = useTheme()
 
+  const projects = useQuery({ ...projectsQuery, enabled: open, staleTime: 30_000 })
+  const apps = useQuery({ ...appsQuery, enabled: open, staleTime: 30_000 })
+  const databases = useQuery({ ...databasesQuery, enabled: open, staleTime: 30_000 })
+
   const items = useMemo<CommandMenuItemData[]>(() => {
+    const projectList = projects.data ?? []
+    const projectById = new Map(projectList.map((p) => [p.id, p]))
+
     const navItems: CommandMenuItemData[] = navFor(me.role).flatMap((group) =>
       group.items.map((item) => ({
         value: `nav:${item.to}`,
@@ -35,6 +44,53 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
         onSelect: () => void navigate({ to: item.to }),
       })),
     )
+
+    const projectItems: CommandMenuItemData[] = projectList.map((project) => ({
+      value: `project:${project.id}`,
+      label: project.name,
+      description: project.description || project.slug,
+      group: 'Projects',
+      icon: Boxes,
+      keywords: ['project', project.slug, project.name, project.description].filter(Boolean),
+      onSelect: () => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } }),
+    }))
+
+    const appItems: CommandMenuItemData[] = (apps.data ?? []).map((app) => {
+      const project = projectById.get(app.project_id)
+      const projectName = project?.name ?? app.project_name
+      return {
+        value: `app:${app.id}`,
+        label: app.name,
+        description: projectName ? `${projectName} · ${app.status}` : app.status,
+        group: 'Apps',
+        icon: Rocket,
+        keywords: [
+          'app',
+          app.slug,
+          app.name,
+          app.status,
+          projectName,
+          project?.slug,
+        ].filter((v): v is string => Boolean(v)),
+        onSelect: () => void navigate({ to: '/apps/$appId', params: { appId: app.id } }),
+      }
+    })
+
+    const dbItems: CommandMenuItemData[] = (databases.data ?? []).map((db) => {
+      const project = projectById.get(db.project_id)
+      return {
+        value: `db:${db.id}`,
+        label: db.name,
+        description: project ? `${db.engine} · ${project.name}` : db.engine,
+        group: 'Databases',
+        icon: Database,
+        keywords: ['database', 'db', db.engine, db.name, project?.name, project?.slug].filter(
+          (v): v is string => Boolean(v),
+        ),
+        onSelect: () => void navigate({ to: '/databases' }),
+      }
+    })
+
     const themeItems: CommandMenuItemData[] = THEMES.map(({ value, label, icon }) => ({
       value: `theme:${value}`,
       label,
@@ -43,8 +99,11 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
       keywords: ['theme', 'appearance', value],
       onSelect: () => setTheme(value),
     }))
-    return [...navItems, ...themeItems]
-  }, [me.role, navigate, setTheme])
+
+    return [...navItems, ...projectItems, ...appItems, ...dbItems, ...themeItems]
+  }, [apps.data, databases.data, me.role, navigate, projects.data, setTheme])
+
+  const loadingResources = open && (projects.isPending || apps.isPending || databases.isPending)
 
   return (
     <>
@@ -67,12 +126,14 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
         onOpenChange={setOpen}
         shortcut="mod+k"
         title="Jump to"
-        description="Search pages and actions"
+        description="Search pages, projects, apps, databases, and actions"
       >
         <FluidCommandMenu items={items}>
-          <CommandMenuInput placeholder="Search pages and actions…" />
+          <CommandMenuInput placeholder="Search pages, projects, apps, and actions…" />
           <CommandMenuList />
-          <CommandMenuEmpty>Nothing matches that.</CommandMenuEmpty>
+          <CommandMenuEmpty>
+            {loadingResources ? 'Loading resources…' : 'Nothing matches that.'}
+          </CommandMenuEmpty>
           <CommandMenuFooter />
         </FluidCommandMenu>
       </CommandMenuDialog>

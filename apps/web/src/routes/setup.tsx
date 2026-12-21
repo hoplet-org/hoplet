@@ -75,7 +75,6 @@ function SetupPage() {
   return (
     <AuthLayout
       mode="setup"
-      eyebrow="Initial setup"
       title="Create owner account"
       description="Paste the one-time setup token from the installer output and name your organization."
     >
@@ -95,9 +94,11 @@ function SetupPage() {
             />
             <FieldDescription className="flex flex-wrap items-center gap-1">
               <span>Valid 30m. New token on host:</span>
-              <span className="inline-flex max-w-full items-center gap-0.5 rounded border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-1.5 font-mono text-[11px] text-foreground">
-                <span className="truncate">{SETUP_TOKEN_CMD}</span>
-                <CopyButton value={SETUP_TOKEN_CMD} label="Copy setup-token command" />
+              <span className="inline-flex w-full min-w-0 max-w-full items-start gap-1.5 rounded border border-border/80 bg-surface/60 py-1 pr-1 pl-1.5 font-mono text-[11px] leading-snug text-foreground sm:items-center sm:py-0.5 sm:pr-0.5">
+                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{SETUP_TOKEN_CMD}</span>
+                <span className="shrink-0">
+                  <CopyButton value={SETUP_TOKEN_CMD} label="Copy setup-token command" />
+                </span>
               </span>
             </FieldDescription>
           </Field>
@@ -151,8 +152,9 @@ function SetupPage() {
               <button
                 type="button"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute top-1/2 right-2.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                className="absolute top-1/2 right-2.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
