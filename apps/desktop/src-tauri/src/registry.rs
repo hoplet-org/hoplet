@@ -96,6 +96,37 @@ impl BackupReminder {
         now >= last.with_timezone(&chrono::Utc) + chrono::Duration::days(days)
     }
 
+    /// Returns the effective next due timestamp accounting for active snooze state.
+    /// When enabled and snoozed into the future, returns the later of `snoozed_until`
+    /// and the regular cadence date so the UI never displays "Due now" while snoozed.
+    pub fn effective_next_due_at(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Option<chrono::DateTime<chrono::Utc>> {
+        if !self.enabled {
+            return None;
+        }
+        let scheduled = self
+            .last_snapshot_at
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|last| {
+                let days = self.interval_days.clamp(1, 365) as i64;
+                last.with_timezone(&chrono::Utc) + chrono::Duration::days(days)
+            })
+            .unwrap_or(now);
+        if let Some(snoozed) = self
+            .snoozed_until
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|dt| dt.with_timezone(&chrono::Utc))
+            && snoozed > now
+        {
+            return Some(snoozed.max(scheduled));
+        }
+        Some(scheduled)
+    }
+
     /// Returns true if a native OS notification should be sent now (throttled to at most once every 12h).
     pub fn should_notify(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
         if !self.is_due(now) {
@@ -569,8 +600,22 @@ mod tests {
         assert!(rem.is_due(now));
 
         // Snoozed for 24h -> not due.
-        rem.snoozed_until = Some((now + chrono::Duration::hours(24)).to_rfc3339());
+        let snooze_until = now + chrono::Duration::hours(24);
+        rem.snoozed_until = Some(snooze_until.to_rfc3339());
         assert!(!rem.is_due(now));
+        assert_eq!(rem.effective_next_due_at(now), Some(snooze_until));
+
+        // First-time reminder (never downloaded) snoozed 24h -> effective due is snooze timestamp, not now.
+        let mut first_rem = BackupReminder {
+            enabled: true,
+            interval_days: 1,
+            snoozed_until: Some(snooze_until.to_rfc3339()),
+            ..Default::default()
+        };
+        assert!(!first_rem.is_due(now));
+        assert_eq!(first_rem.effective_next_due_at(now), Some(snooze_until));
+        first_rem.enabled = false;
+        assert_eq!(first_rem.effective_next_due_at(now), None);
 
         // Snooze expired, but notified 2h ago -> due for UI banner, throttled for OS notification.
         rem.snoozed_until = None;

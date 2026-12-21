@@ -27,7 +27,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 use tokio::sync::RwLock;
 
 use crate::commands::DesktopState;
@@ -138,6 +138,44 @@ pub fn run() {
                 }
             });
 
+            // Register click/action handling for backup reminder OS notifications so clicking
+            // the notification or its action focuses the app and navigates to Settings -> Backup.
+            let _ = app.notification().register_action_types(vec![
+                ActionType::builder("rig-backup-reminder")
+                    .actions(vec![Action::builder("open-backup", "Back up now").build()])
+                    .build(),
+            ]);
+            let click_handle = app.handle().clone();
+            let _ = app.notification().on_action(move |performed| {
+                let Some(notif) = performed.notification() else {
+                    return;
+                };
+                let is_backup = notif
+                    .extra()
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    == Some("backup-reminder");
+                if !is_backup {
+                    return;
+                }
+                let server_id = notif
+                    .extra()
+                    .get("server_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned);
+                if let Some(w) = click_handle.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+                if let Some(sid) = server_id {
+                    let _ = click_handle.emit(
+                        "rig://backup-reminder-open",
+                        serde_json::json!({ "server_id": sid }),
+                    );
+                }
+            });
+
             // Periodic snapshot backup reminder ticker: checks shortly after startup, then every 15 minutes.
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(15)).await;
@@ -175,6 +213,9 @@ pub fn run() {
                             .builder()
                             .title(format!("Rig Backup Reminder · {server_name}"))
                             .body(&body)
+                            .action_type_id("rig-backup-reminder")
+                            .extra("kind", "backup-reminder")
+                            .extra("server_id", &server_id)
                             .show();
                         let _ = reminder_handle.emit(
                             "rig://backup-reminder-due",
@@ -234,12 +275,14 @@ pub fn run() {
             commands::restore_backup,
             commands::delete_backup,
             commands::get_server_settings,
+            commands::query_audit,
             commands::update_organization,
             commands::add_member,
             commands::update_member,
             commands::remove_member,
             commands::reset_member_password,
             commands::create_alert_channel,
+            commands::update_alert_channel,
             commands::test_alert_channel,
             commands::delete_alert_channel,
             commands::create_token,
@@ -304,6 +347,7 @@ pub fn run() {
             commands::export_server_snapshot,
             commands::inspect_server_snapshot,
             commands::restore_server_snapshot,
+            commands::get_snapshot_restore_status,
             commands::set_backup_reminder,
             commands::snooze_backup_reminder,
             commands::detect_local_folder,

@@ -65,8 +65,14 @@ pub enum LogChannelFrame {
     BenchSummary {
         stream_id: String,
         lines_generated: u64,
+        scheduled_lines: u64,
+        target_lines_per_sec: u64,
+        target_duration_ms: u64,
         elapsed_ms: u64,
+        timer_overrun_ms: u64,
         actual_lines_per_sec: f64,
+        batches_emitted: u64,
+        dropped_lines: u64,
     },
 }
 
@@ -392,12 +398,16 @@ impl LogEngine {
         let mut stop_rx = self.register_stream(&stream_id);
         let target_rate = lines_per_sec.clamp(100, 50_000) as u64;
         let duration = Duration::from_secs(duration_secs.clamp(1, 30) as u64);
+        let scheduled_lines = target_rate * duration.as_secs();
+        let target_duration_ms = duration.as_millis() as u64;
 
         tokio::spawn(async move {
             let started = Instant::now();
             let mut ticker = tokio::time::interval(FRAME_FLUSH_INTERVAL);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut seq: u64 = 1;
+            let mut batches_emitted: u64 = 0;
+            let mut last_dropped: u64 = 0;
             let sample_paths = [
                 "/api/v1/apps",
                 "/api/v1/deployments/0194a8/logs",
@@ -418,7 +428,7 @@ impl LogEngine {
                     _ = ticker.tick() => {
                         let elapsed = started.elapsed();
                         let desired_total = ((elapsed.as_secs_f64() * target_rate as f64) as u64)
-                            .min(target_rate * duration.as_secs());
+                            .min(scheduled_lines);
                         let mut batch = Vec::new();
                         let mut total_buf = 0usize;
                         let mut dropped = 0u64;
@@ -454,18 +464,20 @@ impl LogEngine {
                             seq += 1;
                         }
 
-                        if !batch.is_empty()
-                            && !emit(LogChannelFrame::Batch {
+                        if !batch.is_empty() {
+                            batches_emitted += 1;
+                            last_dropped = dropped;
+                            if !emit(LogChannelFrame::Batch {
                                 stream_id: stream_id.clone(),
                                 lines: batch,
                                 total_buffered: total_buf,
                                 dropped_total: dropped,
-                            })
-                        {
-                            break;
+                            }) {
+                                break;
+                            }
                         }
 
-                        if elapsed >= duration && seq > target_rate * duration.as_secs() {
+                        if elapsed >= duration && seq > scheduled_lines {
                             break;
                         }
                     }
@@ -473,6 +485,7 @@ impl LogEngine {
             }
 
             let elapsed_ms = started.elapsed().as_millis() as u64;
+            let timer_overrun_ms = elapsed_ms.saturating_sub(target_duration_ms);
             let generated = seq.saturating_sub(1);
             let actual_rate = if elapsed_ms > 0 {
                 (generated as f64) / (elapsed_ms as f64 / 1000.0)
@@ -482,8 +495,14 @@ impl LogEngine {
             let _ = emit(LogChannelFrame::BenchSummary {
                 stream_id: stream_id.clone(),
                 lines_generated: generated,
+                scheduled_lines,
+                target_lines_per_sec: target_rate,
+                target_duration_ms,
                 elapsed_ms,
+                timer_overrun_ms,
                 actual_lines_per_sec: actual_rate,
+                batches_emitted,
+                dropped_lines: last_dropped,
             });
             let _ = emit(LogChannelFrame::Status {
                 stream_id,
@@ -532,5 +551,51 @@ mod tests {
         assert_eq!(q.matched_count, 10);
         assert_eq!(q.lines.len(), 10);
         assert_eq!(q.lines[0].seq, 160);
+    }
+
+    #[tokio::test]
+    async fn benchmark_reports_scheduled_lines_and_timer_overrun_separately() {
+        let engine = LogEngine::new();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        engine.spawn_benchmark("bench-test".into(), 1_000, 1, move |frame| {
+            tx.send(frame).is_ok()
+        });
+
+        let mut summary = None;
+        while let Some(frame) = rx.recv().await {
+            if let LogChannelFrame::BenchSummary {
+                lines_generated,
+                scheduled_lines,
+                target_lines_per_sec,
+                target_duration_ms,
+                elapsed_ms,
+                timer_overrun_ms,
+                batches_emitted,
+                dropped_lines,
+                ..
+            } = frame
+            {
+                summary = Some((
+                    lines_generated,
+                    scheduled_lines,
+                    target_lines_per_sec,
+                    target_duration_ms,
+                    elapsed_ms,
+                    timer_overrun_ms,
+                    batches_emitted,
+                    dropped_lines,
+                ));
+            }
+        }
+
+        let (generated, sched, target_rate, target_ms, elapsed_ms, overrun_ms, batches, dropped) =
+            summary.expect("expected BenchSummary frame");
+        assert_eq!(sched, 1_000);
+        assert_eq!(generated, 1_000);
+        assert_eq!(target_rate, 1_000);
+        assert_eq!(target_ms, 1_000);
+        assert_eq!(overrun_ms, elapsed_ms.saturating_sub(target_ms));
+        assert!(batches > 0);
+        assert_eq!(dropped, 0);
     }
 }

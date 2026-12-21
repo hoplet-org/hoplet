@@ -12,7 +12,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use rig_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook,
-    AuditEntry, Backup, BudgetReport, ChangePasswordRequest, ComposeFileView,
+    AuditPage, AuditQuery, Backup, BudgetReport, ChangePasswordRequest,
+    ComposeFileView,
     ComposeServiceStatus, CreateAlertChannelRequest,
     CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
     CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, Database,
@@ -21,12 +22,13 @@ use rig_api::{
     DriftReport, EnvVar, ExchangePairingRequest, GithubBranch, GithubRepo, GithubStatus, LogLine,
     McpPolicySetting, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
     Organization, PairingCode, PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta,
-    RecoveryCodes, RevealedEnvVar, RevealedSecret, ServerEvent, ServerMeta, SessionInfo,
+    RecoveryCodes, RevealedEnvVar, RevealedSecret, Role, ServerEvent, ServerMeta, SessionInfo,
     SetEnvVarRequest, SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
     SnapshotRestoreOptions, SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange,
     SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest,
     SpecRevisionDetail, SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment,
-    TotpStatus, UpdateAppRequest, UpdateMemberRequest, UpdateOrganizationRequest,
+    TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
+    UpdateOrganizationRequest,
     UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest, User,
 };
 use rig_client::{AppLogQuery, Client, ClientError, ClientOptions, MIN_API_VERSION, TlsProbe};
@@ -184,6 +186,30 @@ pub struct UpdateCheckResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SectionResult {
+    Ok,
+    Forbidden { message: String },
+    Error { message: String },
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SettingsSectionStatuses {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<SectionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<SectionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<SectionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<SectionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<SectionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<SectionResult>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ServerSettingsSnapshot {
     pub me: Option<Me>,
@@ -192,8 +218,28 @@ pub struct ServerSettingsSnapshot {
     pub tokens: Vec<ApiToken>,
     pub members: Vec<Member>,
     pub alerts: Vec<AlertChannel>,
-    pub audit: Vec<AuditEntry>,
     pub github: Option<GithubStatus>,
+    #[serde(default)]
+    pub sections: SettingsSectionStatuses,
+}
+
+fn classify_section<T>(res: Result<T, ClientError>) -> (Option<T>, SectionResult) {
+    match res {
+        Ok(val) => (Some(val), SectionResult::Ok),
+        Err(ClientError::Auth(message)) => (None, SectionResult::Forbidden { message }),
+        Err(err) => (
+            None,
+            SectionResult::Error {
+                message: err.to_string(),
+            },
+        ),
+    }
+}
+
+fn admin_forbidden_status() -> SectionResult {
+    SectionResult::Forbidden {
+        message: "Requires Admin or Owner role.".into(),
+    }
 }
 
 fn default_device_name() -> String {
@@ -1275,30 +1321,76 @@ pub async fn get_server_settings(
     server_id: String,
 ) -> Result<ServerSettingsSnapshot, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    let (me, network, devices, tokens, members, alerts, audit, github) = tokio::join!(
-        client.me(),
-        client.network(),
-        client.list_devices(),
-        client.list_tokens(),
-        client.list_members(),
-        client.list_alert_channels(),
-        client.list_audit(),
-        client.github_status(),
-    );
     // `client.me()` succeeds for every valid authenticated caller (including Viewer).
     // Surfacing its error prevents SettingsView from rendering empty placeholder lists
     // when the device token was revoked, the server is offline, or TLS pin failed.
-    let me = me.map_err(|e| e.to_string())?;
+    let me = client.me().await.map_err(|e| e.to_string())?;
+    let is_admin = matches!(me.role, Role::Admin | Role::Owner);
+
+    let (network_res, devices_res, tokens_res, github_res, members_res, alerts_res) =
+        tokio::join!(
+            client.network(),
+            client.list_devices(),
+            client.list_tokens(),
+            client.github_status(),
+            async {
+                if is_admin {
+                    Some(client.list_members().await)
+                } else {
+                    None
+                }
+            },
+            async {
+                if is_admin {
+                    Some(client.list_alert_channels().await)
+                } else {
+                    None
+                }
+            },
+        );
+
+    let (network, network_status) = classify_section(network_res);
+    let (devices, devices_status) = classify_section(devices_res);
+    let (tokens, tokens_status) = classify_section(tokens_res);
+    let (github, github_status) = classify_section(github_res);
+    let (members, members_status) = match members_res {
+        Some(res) => classify_section(res),
+        None => (None, admin_forbidden_status()),
+    };
+    let (alerts, alerts_status) = match alerts_res {
+        Some(res) => classify_section(res),
+        None => (None, admin_forbidden_status()),
+    };
     Ok(ServerSettingsSnapshot {
         me: Some(me),
-        network: network.ok(),
+        network,
         devices: devices.unwrap_or_default(),
         tokens: tokens.unwrap_or_default(),
         members: members.unwrap_or_default(),
         alerts: alerts.unwrap_or_default(),
-        audit: audit.unwrap_or_default(),
-        github: github.ok(),
+        github,
+        sections: SettingsSectionStatuses {
+            network: Some(network_status),
+            devices: Some(devices_status),
+            tokens: Some(tokens_status),
+            members: Some(members_status),
+            alerts: Some(alerts_status),
+            github: Some(github_status),
+        },
     })
+}
+
+#[tauri::command]
+pub async fn query_audit(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    query: Option<AuditQuery>,
+) -> Result<AuditPage, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .query_audit(&query.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1373,6 +1465,20 @@ pub async fn create_alert_channel(
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
         .create_alert_channel(&req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_alert_channel(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+    req: UpdateAlertChannelRequest,
+) -> Result<AlertChannel, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .update_alert_channel(&id, &req)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1635,12 +1741,32 @@ pub async fn start_app_logs(
             service,
             ..Default::default()
         };
+        let mut terminal_status: Option<(String, Option<String>)> = None;
         let res = client
             .app_logs_stream_cancellable(&app_id, &q, stop_rx, |ev| {
                 if ev.event == "log"
                     && let Ok(parsed) = serde_json::from_str::<LogLine>(&ev.data)
                 {
                     let _ = line_tx.try_send(parsed);
+                } else if ev.event == "stream_error" {
+                    let msg = serde_json::from_str::<rig_api::LogStreamStatusEvent>(&ev.data)
+                        .map(|s| s.message)
+                        .unwrap_or_else(|_| ev.data.clone());
+                    let _ = on_frame.send(LogChannelFrame::Status {
+                        stream_id: stream_id.clone(),
+                        state: "error".into(),
+                        message: Some(msg),
+                    });
+                } else if ev.event == "end"
+                    && let Ok(st) = serde_json::from_str::<rig_api::LogStreamStatusEvent>(&ev.data)
+                {
+                    let state_str = if matches!(st.reason.as_str(), "source_error" | "auth_expired")
+                    {
+                        "error".to_owned()
+                    } else {
+                        "ended".to_owned()
+                    };
+                    terminal_status = Some((state_str, Some(st.message)));
                 }
             })
             .await;
@@ -1649,7 +1775,7 @@ pub async fn start_app_logs(
         let _ = flusher.await;
 
         let (st, msg) = match res {
-            Ok(()) => ("ended".into(), None),
+            Ok(()) => terminal_status.unwrap_or_else(|| ("ended".into(), None)),
             Err(e) => ("error".into(), Some(e.to_string())),
         };
         let _ = on_frame.send(LogChannelFrame::Status {
@@ -2647,14 +2773,29 @@ pub async fn export_server_snapshot(
     server_id: String,
     req: SnapshotExportRequest,
     dest_path: String,
+    on_progress: Channel<rig_client::SnapshotExportProgress>,
 ) -> Result<SnapshotExportResult, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     let dest = std::path::PathBuf::from(dest_path.trim());
     if dest.as_os_str().is_empty() {
         return Err("destination path is required".into());
     }
+    let mut last_sent = Instant::now();
     let (saved, bytes, encrypted) = client
-        .export_snapshot(&req, Some(&dest))
+        .export_snapshot_with_progress(&req, Some(&dest), |progress| {
+            let should_send = match &progress {
+                rig_client::SnapshotExportProgress::Downloading { bytes, total_bytes } => {
+                    *bytes == 0
+                        || last_sent.elapsed().as_millis() >= 100
+                        || total_bytes.is_some_and(|t| *bytes >= t)
+                }
+                _ => true,
+            };
+            if should_send {
+                last_sent = Instant::now();
+                let _ = on_progress.send(progress);
+            }
+        })
         .await
         .map_err(|e| e.to_string())?;
     let saved_str = saved.display().to_string();
@@ -2700,6 +2841,19 @@ pub async fn restore_server_snapshot(
     let path = std::path::PathBuf::from(archive_path.trim());
     client
         .restore_snapshot(&path, passphrase.as_deref(), &options)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_snapshot_restore_status(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    restore_id: String,
+) -> Result<SnapshotRestoreReport, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get_snapshot_restore_status(&restore_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -3227,4 +3381,64 @@ pub async fn execute_adopt(
 ) -> Result<AdoptExecuteResult, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client.execute_adopt(&req).await.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_section_results_without_collapsing_errors() {
+        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Ok(Vec::new()));
+        assert!(val.is_some());
+        assert_eq!(st, SectionResult::Ok);
+
+        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Err(ClientError::auth(
+            "your role does not allow this action",
+        )));
+        assert!(val.is_none());
+        assert_eq!(
+            st,
+            SectionResult::Forbidden {
+                message: "your role does not allow this action".into()
+            }
+        );
+
+        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Err(ClientError::Api {
+            status: 500,
+            code: "internal".into(),
+            message: "database locked".into(),
+        }));
+        assert!(val.is_none());
+        assert_eq!(
+            st,
+            SectionResult::Error {
+                message: "database locked".into()
+            }
+        );
+    }
+
+    #[test]
+    fn serializes_section_statuses_with_tagged_status() {
+        let snapshot = ServerSettingsSnapshot {
+            me: None,
+            network: None,
+            devices: Vec::new(),
+            tokens: Vec::new(),
+            members: Vec::new(),
+            alerts: Vec::new(),
+            github: None,
+            sections: SettingsSectionStatuses {
+                alerts: Some(SectionResult::Error {
+                    message: "server timed out".into(),
+                }),
+                members: Some(admin_forbidden_status()),
+                ..Default::default()
+            },
+        };
+        let json = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(json["sections"]["alerts"]["status"], "error");
+        assert_eq!(json["sections"]["alerts"]["message"], "server timed out");
+        assert_eq!(json["sections"]["members"]["status"], "forbidden");
+    }
 }
