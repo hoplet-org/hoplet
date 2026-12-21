@@ -1,0 +1,385 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+import { ChevronRight, ScrollText, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { auditInfiniteQuery, type AuditEntry } from '@/api/audit'
+import { Page, Panel } from '@rig/ui/app/page'
+import { CopyButton } from '@/components/app/copy-button'
+import { EmptyState, ErrorState } from '@/components/app/state'
+import { Badge } from '@rig/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@rig/ui/dialog'
+import { Input } from '@rig/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
+import { Tooltip } from '@rig/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { formatAuditDateSpan, isAuditDateRangeInvalid } from '@/lib/audit-helpers'
+import { fullDate, fullDateWithSeconds, timeAgo } from '@/lib/format'
+
+export const Route = createFileRoute('/_app/settings/audit')({
+  staticData: { crumb: 'Audit log' },
+  loader: ({ context }) => void context.queryClient.prefetchInfiniteQuery(auditInfiniteQuery({})),
+  component: AuditPage,
+})
+
+function actionColor(action: string): 'red' | 'emerald' | 'amber' | 'blue' | 'gray' {
+  if (action.includes('delete') || action.includes('revoke') || action.includes('disable') || action.includes('remove')) {
+    return 'red'
+  }
+  if (action.includes('deploy') || action.includes('create') || action.includes('enable') || action.includes('add')) {
+    return 'emerald'
+  }
+  if (action.includes('reveal') || action.includes('rotate') || action.includes('reset')) return 'amber'
+  if (action.startsWith('auth.')) return 'blue'
+  return 'gray'
+}
+
+function AuditPage() {
+  const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [since, setSince] = useState('')
+  const [until, setUntil] = useState('')
+  const [selected, setSelected] = useState<AuditEntry | null>(null)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [query])
+
+  const rangeInvalid = isAuditDateRangeInvalid(since, until)
+  const hasFilters = Boolean(query.trim() || since || until)
+
+  const audit = useInfiniteQuery({
+    ...auditInfiniteQuery({
+      q: debouncedQuery || undefined,
+      since: since || undefined,
+      until: until || undefined,
+    }),
+    enabled: !rangeInvalid,
+  })
+
+  const entries = useMemo(() => audit.data?.pages.flatMap((page) => page.entries) ?? [], [audit.data])
+  const visibleSpan = useMemo(() => formatAuditDateSpan(entries, fullDate), [entries])
+
+  function clearFilters() {
+    setQuery('')
+    setSince('')
+    setUntil('')
+  }
+
+  return (
+    <Page title="Audit log">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              size="compact"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search action, actor, target, detail, or IP"
+              aria-label="Filter audit events"
+              className="pl-8 pr-7"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+            <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
+              <span>From</span>
+              <Input
+                type="date"
+                size="compact"
+                aria-label="From date"
+                value={since}
+                onChange={(e) => setSince(e.target.value)}
+                className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
+              <span>To</span>
+              <Input
+                type="date"
+                size="compact"
+                aria-label="To date"
+                value={until}
+                onChange={(e) => setUntil(e.target.value)}
+                className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
+              />
+            </label>
+            {hasFilters ? (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {rangeInvalid ? (
+          <Banner role="alert" status="warning" contrast="high" size="compact">
+            <BannerTitle>Invalid date range</BannerTitle>
+            <BannerDescription>The start date must be earlier than or equal to the end date.</BannerDescription>
+          </Banner>
+        ) : audit.isSuccess ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
+            <span className="font-mono tabular-nums">
+              {entries.length} {entries.length === 1 ? 'event' : 'events'} loaded
+              {audit.hasNextPage ? ' · more available' : ''}
+            </span>
+            {visibleSpan ? <span className="font-mono tabular-nums">Range: {visibleSpan}</span> : null}
+          </div>
+        ) : null}
+      </div>
+
+      {rangeInvalid ? null : audit.isPending ? (
+        <Panel flush>
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-8" />
+            ))}
+          </div>
+        </Panel>
+      ) : audit.isError && entries.length === 0 ? (
+        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+      ) : entries.length === 0 ? (
+        hasFilters ? (
+          <EmptyState
+            icon={Search}
+            title="No events match"
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          >
+            Try a different action name, actor, detail keyword, or date range.
+          </EmptyState>
+        ) : (
+          <EmptyState icon={ScrollText} title="Nothing recorded yet">
+            Organization actions will appear here.
+          </EmptyState>
+        )
+      ) : (
+        <Panel flush>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Action</TableHead>
+                <TableHead className="hidden sm:table-cell">Target & detail</TableHead>
+                <TableHead className="hidden sm:table-cell">By</TableHead>
+                <TableHead className="hidden md:table-cell">From</TableHead>
+                <TableHead className="text-right">When</TableHead>
+                <TableHead className="w-10 pr-4">
+                  <span className="sr-only">Details</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((e, index) => {
+                const fullTarget = [e.target, e.detail ? `(${e.detail})` : null].filter(Boolean).join(' ')
+                return (
+                  <TableRow
+                    key={e.id}
+                    index={index}
+                    className="cursor-pointer"
+                    onClick={() => setSelected(e)}
+                  >
+                    <TableCell className="pl-4 max-sm:max-w-[43vw]">
+                      <Badge variant="solid" color={actionColor(e.action)} size="compact" className="max-w-full font-mono">
+                        <span className="truncate">{e.action}</span>
+                      </Badge>
+                      {fullTarget && (
+                        <span className="mt-1 block truncate text-xs text-muted-foreground sm:hidden">{fullTarget}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden max-w-64 text-muted-foreground sm:table-cell">
+                      {fullTarget ? (
+                        <Tooltip content={fullTarget}>
+                          <span className="block truncate font-mono text-[12px]">{fullTarget}</span>
+                        </Tooltip>
+                      ) : (
+                        '–'
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden max-w-48 truncate text-foreground sm:table-cell">
+                      {e.actor}
+                    </TableCell>
+                    <TableCell className="tabular hidden font-mono text-[12px] text-muted-foreground md:table-cell">
+                      {e.ip ?? '–'}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap text-muted-foreground">
+                      <Tooltip content={fullDateWithSeconds(e.created_at)}>
+                        <time dateTime={e.created_at}>{timeAgo(e.created_at)}</time>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Inspect ${e.action} by ${e.actor}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          setSelected(e)
+                        }}
+                      >
+                        <ChevronRight className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+
+          {audit.hasNextPage ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-2.5">
+              {audit.isFetchNextPageError ? (
+                <span className="text-[12.5px] text-fail">{audit.error.message}</span>
+              ) : (
+                <span className="text-[12px] text-muted-foreground">
+                  Older matching events exist in history.
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={audit.isFetchingNextPage}
+                onClick={() => void audit.fetchNextPage()}
+              >
+                {audit.isFetchingNextPage ? <Spinner data-icon="inline-start" /> : null}
+                {audit.isFetchNextPageError ? 'Retry older events' : 'Load older events'}
+              </Button>
+            </div>
+          ) : null}
+        </Panel>
+      )}
+
+      <AuditDetailDialog entry={selected} onClose={() => setSelected(null)} />
+    </Page>
+  )
+}
+
+function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClose: () => void }) {
+  return (
+    <Dialog open={entry !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {entry ? (
+              <Badge variant="solid" color={actionColor(entry.action)} size="compact" className="font-mono">
+                {entry.action}
+              </Badge>
+            ) : null}
+            <span>Event details</span>
+          </DialogTitle>
+          <DialogDescription>
+            {entry ? fullDateWithSeconds(entry.created_at) : ''}
+          </DialogDescription>
+        </DialogHeader>
+        {entry ? (
+          <dl className="space-y-3 text-[13px]">
+            <div className="space-y-1">
+              <dt className="text-[11.5px] font-medium text-muted-foreground">Exact timestamp</dt>
+              <dd className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-mono text-[12.5px] text-foreground tabular-nums">
+                    {fullDateWithSeconds(entry.created_at)}
+                  </div>
+                  <time
+                    dateTime={entry.created_at}
+                    className="block break-all font-mono text-[11.5px] text-muted-foreground tabular-nums"
+                  >
+                    {entry.created_at}
+                  </time>
+                </div>
+                <CopyButton value={entry.created_at} label="Copy exact timestamp" />
+              </dd>
+            </div>
+
+            <div className="space-y-1">
+              <dt className="text-[11.5px] font-medium text-muted-foreground">Actor</dt>
+              <dd className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
+                <span className="min-w-0 flex-1 break-all text-foreground">{entry.actor}</span>
+                <CopyButton value={entry.actor} label="Copy actor" />
+              </dd>
+            </div>
+
+            <div className="space-y-1">
+              <dt className="text-[11.5px] font-medium text-muted-foreground">Target</dt>
+              <dd>
+                {entry.target ? (
+                  <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 break-all font-mono text-[12.5px] text-foreground">
+                      {entry.target}
+                    </span>
+                    <CopyButton value={entry.target} label="Copy target" />
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">–</span>
+                )}
+              </dd>
+            </div>
+
+            <div className="space-y-1">
+              <dt className="text-[11.5px] font-medium text-muted-foreground">Detail</dt>
+              <dd>
+                {entry.detail ? (
+                  <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
+                      {entry.detail}
+                    </span>
+                    <CopyButton value={entry.detail} label="Copy detail" />
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">–</span>
+                )}
+              </dd>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Source IP</dt>
+                <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
+                  {entry.ip ?? '–'}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-[11.5px] font-medium text-muted-foreground">Event ID</dt>
+                <dd className="flex items-center justify-between gap-1">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[12px] text-muted-foreground">
+                    {entry.id}
+                  </span>
+                  <CopyButton value={entry.id} label="Copy event ID" />
+                </dd>
+              </div>
+            </div>
+          </dl>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

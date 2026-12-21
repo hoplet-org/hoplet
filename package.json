@@ -1,0 +1,21 @@
+{
+  "name": "rig-monorepo",
+  "private": true,
+  "scripts": {
+    "build:web": "pnpm --filter rig-web build",
+    "build:desktop": "pnpm --filter rig-desktop build",
+    "build:docs": "pnpm --dir docs build",
+    "dev:web": "pnpm --filter rig-web dev",
+    "dev:desktop": "pnpm --filter rig-desktop tauri:dev",
+    "dev:docs": "pnpm --dir docs dev",
+    "typecheck": "pnpm --filter rig-web typecheck && pnpm --filter rig-desktop typecheck",
+    "typecheck:web": "pnpm --filter rig-web typecheck",
+    "typecheck:desktop": "pnpm --filter rig-desktop typecheck",
+    "typecheck:docs": "pnpm --dir docs typecheck",
+    "lint:web": "pnpm --filter rig-web lint",
+    "gen:api": "pnpm --filter rig-web gen:api",
+    "validate:docs": "pnpm --dir docs validate",
+    "test:web": "pnpm --filter rig-web test:ui",
+    "test:docs": "pnpm --dir docs test:browser"
+  }
+}
