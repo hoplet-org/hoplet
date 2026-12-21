@@ -14,26 +14,34 @@ server, with Caddy in front for domains and HTTPS. The full spec is in
 
 ## Put it on a server
 
-```sh
-curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
-```
+Prebuilt GitHub release archives are not published yet. Build a release bundle from source on your laptop and install it on a supported `x86_64` Linux server (`systemd`, 1 GB host RAM recommended, 10 GB free disk).
 
-Or pass flags directly (e.g. `--podman`, `--docker`, `--mode full|headless`, `--domain rig.example.com`, `--tls auto|tailscale|internal|off`, `--access public|lan|tailscale|local`, `--yes`), or build a release bundle from source:
+**On your laptop** (requires `git`, Node.js with `pnpm`, and Docker or Podman with `ENGINE=podman`):
 
 ```sh
-scripts/package.sh                      # -> dist/rig-<version>-x86_64-linux.tar.gz
-scp dist/rig-*-x86_64-linux.tar.gz you@vm:
-ssh you@vm 'tar xzf rig-*.tar.gz && cd rig-*-linux && sudo ./install.sh'
+git clone https://github.com/ksaurav24/rig.git
+cd rig
+scripts/package.sh                      # -> dist/rig-0.1.0-x86_64-linux.tar.gz
+scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
 ```
 
-Then open the printed HTTPS address (or run `rig setup <url>` for headless/local installs) and enter the one-time setup token. The full walkthrough
-(CLI flags, HTTPS, password reset, first deploy, workspace branding, backups, upgrades) is in
-[docs/deploy-on-a-server.md](docs/deploy-on-a-server.md).
+Connect with `ssh you@your-server`, then run these commands on the server.
+
+```sh
+sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
+  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
+  cd rig-0.1.0-x86_64-linux &&
+  sudo ./install.sh
+```
+
+Or pass unattended flags directly to `sudo ./install.sh` (e.g. `--podman`, `--docker`, `--mode full|headless`, `--domain rig.example.com`, `--tls auto|tailscale|internal|off`, `--access public|lan|tailscale|local`, `--yes`).
+
+**Claim your server (within 30 minutes):** `install.sh` prints your dashboard HTTPS URL and a one-time setup token valid for 30 minutes. Open that URL in your browser (or run `rig setup <url>` for headless/local installs) and create your owner account before the token expires. See the [Build and install from source guide](https://rig.sh/docs/installation/#build-and-install-from-source) ([docs/content/docs/installation.mdx](docs/content/docs/installation.mdx)), the [Claim your server quickstart](https://rig.sh/docs/quickstart/#claim-the-server-and-create-the-owner-account) ([docs/content/docs/quickstart.mdx](docs/content/docs/quickstart.mdx)), and the full server walkthrough in [docs/deploy-on-a-server.md](docs/deploy-on-a-server.md).
 
 ## Source deploys, declarative `rig.toml` v2, local deploys & snapshots
 
 - **Zero-config source deploys & 5 build strategies:** Deploy apps via `auto` detection, `Dockerfile`/`Containerfile`, pinned [Railpack](https://railpack.com), **Static / SPA** (exported and pre-compressed `.br`/`.zst`/`.gz` served directly by Caddy with 0 MB idle RAM and atomic ~50 ms symlink rollbacks), or multi-service **Docker Compose** stacks with service-targeted domain routing.
-- **Declarative topology (`rig.toml` v2) & MCP approvals:** Describe projects, services, managed databases, RAM budgets, idle scale-to-zero sleep rules, previews, and `vault:` project secret references in `rig.toml` (`crates/rig-config`). Plan, apply, pull, and detect drift via `rig init|plan|apply|pull|drift|secrets|previews|config|export|cache`, Rig Desktop's **Topology** view (with 3-way conflict resolution and AI/MCP plan approval inbox), or MCP (`rig_read_config`, `rig_plan_config`, `rig_check_drift`, `rig_apply_config` — 39 tools total).
+- **Declarative topology (`rig.toml` v2) & MCP approvals:** Describe projects, services, managed databases, RAM budgets, idle scale-to-zero sleep rules, previews, and `vault:` project secret references in `rig.toml` (`crates/rig-config`). Plan, apply, pull, and detect drift via `rig init|plan|apply|pull|drift|secrets|previews|config|export|cache`, Rig Desktop's **Topology** view (with 3-way conflict resolution and AI/MCP plan approval inbox), or MCP (`rig_read_config`, `rig_plan_config`, `rig_check_drift`, `rig_apply_config` — 48 tools total).
 - **Deploy without Git (`rig up`):** Deploy a local project directory or a pre-compiled Linux ELF binary straight from your laptop with zero Git push required. Respects `.gitignore` and `.dockerignore`, deduplicates unchanged files and OCI layers via a content-addressed blob cache, validates ELF host architecture before upload, streams `zstd`-compressed deltas over Rig's API, wraps static/dynamic binaries automatically into `scratch`/`distroless` OCI images, and performs a health-checked zero-downtime swap.
 - **One-click adopt (`rig adopt`):** Discover running Docker/Podman containers, Docker Compose stacks, or Coolify/Dokploy workloads, preview the generated `rig.toml` and Podman Quadlet (`.container` / `.network`) units before touching anything, encrypt detected secrets into Rig's vault, preserve exact host bind mounts and volumes in-place, and hand off traffic with automatic rollback on health-check failure.
 - **Full portable server snapshots (`rig snapshot` & MCP):** Download a single portable `zstd` snapshot archive of an entire Rig server (organization branding & media, projects, apps, decrypted-for-portability env secrets, domains, volumes, alerts, live database dumps, and optional GitHub App) with optional Argon2id + XChaCha20-Poly1305 passphrase encryption. Inspect and restore snapshots onto **any** Rig server (`merge` or `replace` mode) — all secrets are automatically re-encrypted under the target server's `master.key` while preserving target users, sessions, and paired devices. Exposed via CLI (`rig snapshot download|inspect|restore`), Rig Desktop, and MCP (`export_server_snapshot`, `inspect_server_snapshot`, `restore_server_snapshot`).
@@ -62,12 +70,12 @@ A native Tauri 2 multi-server desktop application (Linux, macOS, Windows) backed
 | --- | --- |
 | `scripts/dev.sh` | Rig, a Caddy container and the Vite dev server, with hot reload (`ENGINE=podman` uses Podman) |
 | `scripts/e2e.sh` | End-to-end API checks against local Docker (`OFFLINE=1` skips the network, `ENGINE=podman` uses Podman) |
-| `cd web && pnpm test:ui` | Browser flows with Playwright against a built dashboard |
+| `pnpm test:web` | Browser flows with Playwright against a built dashboard (`apps/web`) |
 | `scripts/vm-test.sh` | Installs the release bundle on a throwaway systemd "VM" and deploys an app (`VM_ENGINE=podman` tests Podman) |
-| `cd web && pnpm gen:api` | Regenerates the TypeScript API types from the server's OpenAPI document |
-| `pnpm --dir apps/desktop tauri:dev` | Run Rig Desktop in dev mode (Vite HMR + native Tauri window) |
-| `pnpm --dir apps/desktop build && cargo test -p rig-desktop` | Typecheck/bundle Rig Desktop UI and run native Rust core unit tests |
+| `pnpm gen:api` | Regenerates the TypeScript API types from the server's OpenAPI document |
+| `pnpm dev:desktop` | Run Rig Desktop in dev mode (Vite HMR + native Tauri window) |
+| `pnpm build:desktop && cargo test -p rig-desktop` | Typecheck/bundle Rig Desktop UI and run native Rust core unit tests |
 
 Requirements: Rust (stable), Node with pnpm, Docker or Podman (4.9+), `curl` and `jq`.
-Build the dashboard (`cd web && pnpm build`) before `cargo build`, because
-the server embeds and pre-compresses `web/dist` at build time.
+Build the dashboard (`pnpm build:web`) before `cargo build`, because
+the server embeds and pre-compresses `apps/web/dist` at build time.

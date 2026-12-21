@@ -93,7 +93,7 @@ git init -q -b main "$GH/work" && printf 'FROM nginx:alpine\n' >"$GH/work/Docker
 gh_commit() { echo "$1" >"$GH/work/version" && git -C "$GH/work" add -A && git -C "$GH/work" -c user.email=e2e@x -c user.name=e2e commit -qm "$1" \
   && git -C "$GH/work" push -q "$GH/acme/site.git" main && git -C "$GH/acme/site.git" update-server-info; }
 git init -q --bare -b main "$GH/acme/site.git" && gh_commit one
-python3 scripts/github-mock.py $GH_API $GH_GIT "$GH" "$GH/tls.crt" "$GH/tls.key" "$GH/app.pem" 2>"$WORK/gh-mock.log" &
+python3 -B scripts/e2e/github-mock.py $GH_API $GH_GIT "$GH" "$GH/tls.crt" "$GH/tls.key" "$GH/app.pem" 2>"$WORK/gh-mock.log" &
 MOCK_PID=$!
 # git trusts the mock's certificate on top of the system roots (public clones still need those).
 for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
@@ -224,7 +224,7 @@ call POST "/api/v1/deployments/$D3/rollback" >/dev/null; check "live deployment 
 
 echo "== alerts"
 SINK=$WORK/alerts
-python3 -I scripts/alert-listener.py 37090 "$SINK" &
+python3 -B -I scripts/e2e/alert-listener.py 37090 "$SINK" &
 SINK_PID=$!
 sleep 0.5
 call POST /api/v1/alerts/channels '{"name":"ops","url":"ftp://example.com/x","events":["deploy_failed"]}' >/dev/null

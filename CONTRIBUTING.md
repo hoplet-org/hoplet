@@ -29,8 +29,10 @@ under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
 | `crates/rig-cli` | `rig` CLI and `rig mcp` stdio MCP server |
 | `packages/ui` | Shared `@rig/ui` components and design tokens |
 | `apps/desktop` | Tauri 2 desktop app |
-| `web` | Embedded React dashboard |
-| `docs` | Fumadocs documentation site |
+| `apps/web` | Embedded React dashboard |
+| `docs` | Fumadocs documentation site and engineering reports |
+| `packaging` | Linux server installer (`install.sh`) and systemd unit |
+| `scripts` | Dev, E2E (`scripts/e2e/`), VM, brand, and release scripts |
 
 [AGENTS.md](AGENTS.md) documents the key invariants (single client transport,
 desktop security boundary, single `rig.toml` write path through `SpecService`,
@@ -39,12 +41,12 @@ and so on). Please read it before changing those areas.
 ## Build and run
 
 ```sh
-pnpm install                      # from the repo root (workspace: web, apps/*, packages/*)
-cd web && pnpm build && cd ..     # rig-server embeds web/dist at build time
+pnpm install                      # from the repo root (workspace: apps/*, packages/*)
+pnpm build:web                    # rig-server embeds apps/web/dist at build time
 cargo build
 
 scripts/dev.sh                    # Rig + Caddy container + Vite dev server (ENGINE=podman for Podman)
-pnpm --dir apps/desktop tauri:dev # Rig Desktop with hot reload
+pnpm dev:desktop                  # Rig Desktop with hot reload
 ```
 
 The docs site is a separate pnpm project: `cd docs && pnpm install && pnpm dev`.
@@ -55,17 +57,17 @@ Run what matches your change:
 
 ```sh
 cargo test                                            # rig-api, rig-config, rig-client, rig-server, rig-cli
-pnpm --dir apps/desktop build                         # Desktop typecheck + bundle
+pnpm build:desktop                                    # Desktop typecheck + bundle
 cargo test -p rig-desktop                             # Desktop native Rust core
-bash -n dist/install.sh                               # installer syntax check
-cd web && pnpm typecheck && pnpm lint                 # dashboard
-cd web && pnpm test:ui                                # Playwright flows against a built dashboard
+bash -n packaging/install.sh                          # installer syntax check
+pnpm typecheck:web && pnpm lint:web                   # dashboard
+pnpm test:web                                         # Playwright flows against a built dashboard
 scripts/e2e.sh                                        # end-to-end API checks (OFFLINE=1, ENGINE=podman)
-cd docs && pnpm validate && pnpm typecheck            # docs
+pnpm validate:docs && pnpm typecheck:docs             # docs
 ```
 
 If you change an API type, regenerate the dashboard types with
-`cd web && pnpm gen:api`.
+`pnpm gen:api`.
 
 ## Branches and pull requests
 

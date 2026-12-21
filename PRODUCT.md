@@ -14,7 +14,7 @@ web
 
 ## Product Purpose
 
-Rig is a self-hosted control plane for deploying and operating applications and managed databases on your own Linux servers. It ships as one Rust server binary (`rig-server`) with SQLite and Caddy for automatic domains and TLS, alongside an embedded single-server web dashboard (`web`), a Tauri 2 native multi-server desktop app (`apps/desktop`), and a unified CLI + MCP server (`rig-cli`).
+Rig is a self-hosted control plane for deploying and operating applications and managed databases on your own Linux servers. It ships as one Rust server binary (`rig-server`) with SQLite and Caddy for automatic domains and TLS, alongside an embedded single-server web dashboard (`apps/web`), a Tauri 2 native multi-server desktop app (`apps/desktop`), and a unified CLI + MCP server (`rig-cli`).
 
 Success means a developer can deploy from GitHub, a local folder (`rig up`), a pre-compiled binary, a container image, or a Docker Compose file with zero downtime, diagnose live container logs and shells without latency, and move or recover an entire server cleanly across machines.
 
@@ -49,7 +49,7 @@ Success means a developer can deploy from GitHub, a local folder (`rig up`), a p
 ## Evidence on Hand
 
 - Product specification and developer guides: `README.md`, `RIG.md`, `AGENTS.md`, `apps/desktop/AGENTS.md`, `docs/deploy-on-a-server.md`.
-- Working production codebase covering server, CLI, MCP, embedded web dashboard, shared UI library, and Tauri 2 desktop app (`crates/`, `web/`, `packages/ui/`, `apps/desktop/`).
+- Working production codebase covering server, CLI, MCP, embedded web dashboard, shared UI library, and Tauri 2 desktop app (`crates/`, `apps/web/`, `packages/ui/`, `apps/desktop/`).
 - **Absences (do not fabricate):** No external customer testimonials, case studies, third-party press quotes, or public marketing benchmarks exist in this repository.
 
 ## Product Principles

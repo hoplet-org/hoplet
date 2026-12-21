@@ -117,13 +117,13 @@ for n in (16, 32, 48):
     tmp = f'{TMP}/fav-{n}.png'
     subprocess.run(['resvg', '-w', str(n), '-h', str(n), f'{BRAND}/rig-app-icon.svg', tmp], check=True)
     frames.append(Image.open(tmp).convert('RGBA'))
-for target in (ROOT + '/docs/app/favicon.ico', ROOT + '/web/public/favicon.ico'):
+for target in (ROOT + '/docs/app/favicon.ico', ROOT + '/apps/web/public/favicon.ico'):
     frames[-1].save(target, format='ICO', sizes=[(16, 16), (32, 32), (48, 48)], append_images=frames[:-1])
     print('wrote', os.path.relpath(target, ROOT))
 
 # web dashboard
-write(ROOT + '/web/public/favicon.svg', APP_ICON)
-png(f'{BRAND}/rig-icon-square.svg', ROOT + '/web/public/apple-touch-icon.png', 180)
+write(ROOT + '/apps/web/public/favicon.svg', APP_ICON)
+png(f'{BRAND}/rig-icon-square.svg', ROOT + '/apps/web/public/apple-touch-icon.png', 180)
 
 # desktop source icon for `tauri icon`
 png(f'{BRAND}/rig-app-icon.svg', TMP + '/desktop-1024.png', 1024)

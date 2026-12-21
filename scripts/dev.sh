@@ -52,7 +52,7 @@ setsid nohup ./target/debug/rig-server --data-dir "$DEV/data" \
   </dev/null >"$DEV/server.out" 2>"$DEV/server.err" &
 echo $! > "$DEV/server.pid"
 
-(cd web && setsid nohup pnpm exec vite --port 5199 --strictPort </dev/null >"$DEV/vite.log" 2>&1 &
+(cd apps/web && setsid nohup pnpm exec vite --port 5199 --strictPort </dev/null >"$DEV/vite.log" 2>&1 &
  echo $! > "$DEV/vite.pid")
 
 sleep 1

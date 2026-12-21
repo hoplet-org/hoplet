@@ -22,7 +22,8 @@ user_flags=(-u "$(id -u):$(id -g)")
 [ "$ENGINE" = podman ] && user_flags=(--userns=keep-id "${user_flags[@]}")
 
 echo "==> building the dashboard"
-(cd web && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null)
+pnpm install --frozen-lockfile --silent
+pnpm build:web >/dev/null
 
 echo "==> building the binaries in $builder"
 mkdir -p target/bookworm/cargo-home
