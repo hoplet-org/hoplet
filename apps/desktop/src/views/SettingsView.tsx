@@ -58,7 +58,14 @@ import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { formatFullTimestamp, isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { ACCENT_PRESETS, usePreferences } from '@/lib/preferences'
-import { canAccessAudit, canManageMember, formatAuditSpan, grantableRoles } from '@/lib/team'
+import {
+  canAccessAudit,
+  canManageAlerts,
+  canManageMember,
+  canManageOrganization,
+  formatAuditSpan,
+  grantableRoles,
+} from '@/lib/team'
 import type {
   AccessMode,
   AlertChannel,
@@ -147,10 +154,17 @@ const PAIRING_TTLS: { value: string; label: string; secs: number }[] = [
   { value: '900', label: '15 min', secs: 900 },
 ]
 
-function CopyPill({ value, label }: { value: string; label?: string }) {
+function CopyPill({ value, label, wrap = false }: { value: string; label?: string; wrap?: boolean }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-surface/70 py-0.5 pr-1 pl-2 font-mono text-[12px] text-foreground">
-      <span className="truncate">{value}</span>
+    <span
+      className={cn(
+        'inline-flex max-w-full gap-1 rounded-md border border-border/80 bg-surface/70 py-0.5 pr-1 pl-2 font-mono text-[12px] text-foreground',
+        wrap ? 'items-start' : 'items-center',
+      )}
+    >
+      <span className={cn('min-w-0', wrap ? 'whitespace-pre-wrap break-all py-0.5' : 'truncate')}>
+        {value}
+      </span>
       <Button
         type="button"
         variant="ghost"
@@ -250,6 +264,8 @@ export function SettingsView({
   const myRole = data?.me?.role
   const myUserId = data?.me?.user.id
   const isAdmin = canAccessAudit(myRole)
+  const canEditOrg = canManageOrganization(myRole)
+  const canEditAlerts = canManageAlerts(myRole)
   const isDeveloper = myRole === 'developer' || isAdmin
   const isOwner = myRole === 'owner'
   const allowedGrantRoles = useMemo(() => grantableRoles(myRole), [myRole])
@@ -266,7 +282,7 @@ export function SettingsView({
   }, [auditFilter])
 
   useEffect(() => {
-    if (myRole && !isAdmin && tab === 'audit') {
+    if (myRole && !isAdmin && (tab === 'audit' || tab === 'alerts')) {
       setTab('general')
     }
   }, [isAdmin, myRole, setTab, tab])
@@ -297,10 +313,7 @@ export function SettingsView({
     () => auditQuery.data?.pages.flatMap((page) => page.entries) ?? [],
     [auditQuery.data],
   )
-  const auditSpan = useMemo(
-    () => formatAuditSpan(auditEntries, formatFullTimestamp),
-    [auditEntries],
-  )
+  const auditSpan = formatAuditSpan(auditEntries, formatFullTimestamp)
   const hasAuditFilters = Boolean(auditFilter.trim() || auditSince || auditUntil)
 
   const githubReposQuery = useQuery({
@@ -478,11 +491,15 @@ export function SettingsView({
       label: data?.devices.length ? `Devices (${data.devices.length})` : 'Devices',
       icon: Laptop,
     },
-    {
-      id: 'alerts',
-      label: data?.alerts.length ? `Alerts (${data.alerts.length})` : 'Alerts',
-      icon: Bell,
-    },
+    ...(canEditAlerts
+      ? [
+          {
+            id: 'alerts' as SettingsTab,
+            label: data?.alerts.length ? `Alerts (${data.alerts.length})` : 'Alerts',
+            icon: Bell,
+          },
+        ]
+      : []),
     { id: 'backup', label: 'Backup', icon: HardDriveDownload },
     ...(isAdmin ? [{ id: 'audit' as SettingsTab, label: 'Audit', icon: History }] : []),
   ]
@@ -602,17 +619,19 @@ export function SettingsView({
                     </div>
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  size="compact"
-                  onClick={() => setLogoEditorOpen((v) => !v)}
-                >
-                  {logoEditorOpen ? 'Hide Logo Picker' : 'Change Logo'}
-                </Button>
+                {canEditOrg && (
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="compact"
+                    onClick={() => setLogoEditorOpen((v) => !v)}
+                  >
+                    {logoEditorOpen ? 'Hide Logo Picker' : 'Change Logo'}
+                  </Button>
+                )}
               </div>
 
-              {logoEditorOpen && (
+              {canEditOrg && logoEditorOpen && (
                 <div className="mt-3.5 border-t border-border/70 pt-3.5">
                   <ImagePicker
                     currentUrl={data?.me?.org.logo_url}
@@ -639,6 +658,7 @@ export function SettingsView({
               )}
             </div>
 
+            {canEditOrg ? (
             <form onSubmit={saveOrg} className="space-y-4 p-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field>
@@ -768,6 +788,60 @@ export function SettingsView({
                 </Button>
               </div>
             </form>
+            ) : (
+              <dl className="divide-y divide-border/70 text-[13px]">
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-[12px] text-muted-foreground">Organization Name</dt>
+                  <dd className="truncate font-medium text-foreground">
+                    {data?.me?.org.name || server.name}
+                  </dd>
+                </div>
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-[12px] text-muted-foreground">Environment Badge</dt>
+                  <dd className="text-foreground">
+                    {envLabel.trim() ? (
+                      <Badge
+                        variant="solid"
+                        color={
+                          ENV_COLORS.find((c) => c.value === envColor)?.badgeColor ?? 'emerald'
+                        }
+                        size="compact"
+                      >
+                        {envLabel.trim()}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground">None</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-[12px] text-muted-foreground">Accent Color</dt>
+                  <dd className="flex items-center gap-2 capitalize text-foreground">
+                    <span
+                      className="size-3 rounded-full"
+                      style={{
+                        backgroundColor:
+                          (resolvedTheme === 'dark'
+                            ? ACCENT_PRESETS.find((p) => p.value === accentColor)?.swatchDark
+                            : ACCENT_PRESETS.find((p) => p.value === accentColor)?.swatchLight) ??
+                          '#10b981',
+                      }}
+                    />
+                    {accentColor}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px] text-muted-foreground">
+                  <span>
+                    Signed in as{' '}
+                    <span className="font-mono text-foreground">
+                      {data?.me?.user.email ?? server.user_email ?? '—'}
+                    </span>{' '}
+                    ({data?.me?.role ?? 'member'})
+                  </span>
+                  <span>Admin role required to edit organization settings.</span>
+                </div>
+              </dl>
+            )}
           </Panel>
 
           <Panel title="MCP Agent Config Policy" flush>
@@ -928,7 +1002,11 @@ export function SettingsView({
                 <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
                   <dt className="text-[12px] text-muted-foreground">Pinned TLS Cert</dt>
                   <dd className="min-w-0">
-                    <CopyPill value={server.pinned_tls_sha256} label="Copy TLS SHA-256 fingerprint" />
+                    <CopyPill
+                      value={server.pinned_tls_sha256}
+                      label="Copy TLS SHA-256 fingerprint"
+                      wrap
+                    />
                   </dd>
                 </div>
               )}
@@ -965,6 +1043,7 @@ export function SettingsView({
         <ServerSnapshotPanel
           server={server}
           servers={servers}
+          role={myRole}
           onServersChanged={onServersChanged}
           onRefreshServer={onRefreshServer}
         />
@@ -1156,7 +1235,7 @@ export function SettingsView({
                   : 'Branch polling is disabled on this server (--poll-interval 0).'}
                 {webhookFullUrl && (
                   <div className="mt-2 min-w-0">
-                    <CopyPill value={webhookFullUrl} label="Copy GitHub webhook URL" />
+                    <CopyPill value={webhookFullUrl} label="Copy GitHub webhook URL" wrap />
                   </div>
                 )}
               </BannerDescription>
@@ -1573,7 +1652,7 @@ export function SettingsView({
       )}
 
       {/* ALERTS */}
-      {tab === 'alerts' && (
+      {tab === 'alerts' && canEditAlerts && (
         <div className="space-y-4">
           {lastSigningSecret && (
             <Banner status="success" contrast="high">
@@ -2432,7 +2511,7 @@ function DesktopDashboardDomainPanel({
         </div>
         <FieldDescription className="flex flex-wrap items-center gap-1.5">
           <span>Point the DNS A record at this server first. Clear from SSH:</span>
-          <CopyPill value={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
+          <CopyPill value={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" wrap />
         </FieldDescription>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3.5">
           {canEdit ? (
@@ -2555,7 +2634,7 @@ function DesktopDashboardAccessPanel({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
           <span>Locked out? Run on host:</span>
-          <CopyPill value={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" />
+          <CopyPill value={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" wrap />
         </div>
         {canEdit ? (
           <Button

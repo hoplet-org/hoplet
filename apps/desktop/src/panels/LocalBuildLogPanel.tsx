@@ -256,7 +256,7 @@ export function LocalBuildLogPanel({
               const el = scrollRef.current
               if (el) el.scrollTop = el.scrollHeight
             }}
-            className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/95 px-2.5 py-1 text-[11.5px] font-medium text-foreground shadow-sm backdrop-blur-xs hover:bg-hover"
+            className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11.5px] font-medium text-foreground shadow-sm hover:bg-hover"
           >
             <ArrowDown className="size-3" />
             Follow

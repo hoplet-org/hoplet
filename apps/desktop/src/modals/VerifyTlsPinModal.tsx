@@ -122,11 +122,9 @@ export function VerifyTlsPinModal({ server, onClose, onUpdated }: VerifyTlsPinMo
               <div className="mb-1.5 text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
                 Previously Pinned SHA-256
               </div>
-              <div className="overflow-x-auto font-mono text-[12px] leading-relaxed text-muted-foreground">
-                {formatFingerprintRows(server.pinned_tls_sha256).map((row) => (
-                  <div key={row} className="whitespace-nowrap">
-                    {row}
-                  </div>
+              <div className="font-mono text-[12px] leading-relaxed text-muted-foreground break-all">
+                {formatFingerprintRows(server.pinned_tls_sha256).map((row, index) => (
+                  <div key={index}>{row}</div>
                 ))}
               </div>
             </div>
@@ -171,19 +169,19 @@ export function VerifyTlsPinModal({ server, onClose, onUpdated }: VerifyTlsPinMo
                 Inspecting server certificate…
               </div>
             ) : (
-              <div className="overflow-x-auto font-mono text-[12.5px] leading-relaxed text-ok">
-                {formatFingerprintRows(newFp).map((row) => (
-                  <div key={row} className="whitespace-nowrap">
-                    {row}
-                  </div>
+              <div className="font-mono text-[12.5px] leading-relaxed text-ok break-all">
+                {formatFingerprintRows(newFp).map((row, index) => (
+                  <div key={index}>{row}</div>
                 ))}
               </div>
             )}
           </div>
 
           {verifyCmd && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
-              <code className="min-w-0 flex-1 truncate font-mono text-foreground">{verifyCmd}</code>
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
+              <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-foreground">
+                {verifyCmd}
+              </code>
               <Button
                 type="button"
                 variant="ghost"

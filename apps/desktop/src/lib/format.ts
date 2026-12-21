@@ -228,10 +228,8 @@ export function healthLabel(health: ServerHealth): string {
 /** Splits a colon-separated 32-byte SHA-256 fingerprint into two clean 16-byte rows. */
 export function formatFingerprintRows(fp?: string | null): string[] {
   if (!fp) return ['Unavailable']
-  const bytes = fp
-    .trim()
-    .split(':')
-    .filter(Boolean)
+  const raw = fp.trim()
+  const bytes = /^[a-f0-9]{64}$/i.test(raw) ? raw.match(/../g)! : raw.split(':').filter(Boolean)
   if (bytes.length === 32) {
     return [bytes.slice(0, 16).join(':'), bytes.slice(16).join(':')]
   }

@@ -36,6 +36,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select
 import { ImagePicker } from '../components/ImagePicker'
 import { UserAvatar } from '../components/MediaImage'
 import { relativeTime, sentenceCaseError } from '@/lib/format'
+import { formatSessionAgent } from '@/lib/ux'
 import { desktopApi } from '@/lib/ipc'
 import type { ApiToken, CreatedApiToken, Me, Role, TotpEnrollment } from '@/lib/types'
 
@@ -55,32 +56,6 @@ function isExpired(iso?: string | null): boolean {
   if (!iso) return false
   const ts = Date.parse(iso)
   return !Number.isNaN(ts) && ts < Date.now()
-}
-
-function formatSessionAgent(ua?: string | null): string {
-  if (!ua) return 'Browser session'
-  const browser = ua.includes('Edg/')
-    ? 'Edge'
-    : ua.includes('Firefox/')
-      ? 'Firefox'
-      : ua.includes('Chrome/')
-        ? 'Chrome'
-        : ua.includes('Safari/')
-          ? 'Safari'
-          : 'Browser'
-  const os =
-    ua.includes('Macintosh') || ua.includes('Mac OS')
-      ? 'macOS'
-      : ua.includes('Windows')
-        ? 'Windows'
-        : ua.includes('Android')
-          ? 'Android'
-          : ua.includes('iPhone') || ua.includes('iPad')
-            ? 'iOS'
-            : ua.includes('Linux')
-              ? 'Linux'
-              : ''
-  return os ? `${browser} on ${os}` : browser
 }
 
 interface AccountSettingsPanelProps {
@@ -356,6 +331,7 @@ export function AccountSettingsPanel({
                     size="compact"
                     leadingIcon={Trash2}
                     loading={revokingSessionId === s.id}
+                    aria-label={`Revoke session ${formatSessionAgent(s.user_agent)}${s.ip ? ` from ${s.ip}` : ''}`}
                     onClick={() => void handleRevokeSession(s.id)}
                     className="text-muted-foreground hover:text-fail"
                   >

@@ -82,6 +82,7 @@ import {
   relativeTime,
   WORKLOAD_STATUS_ORDER,
 } from '@/lib/format'
+import { formatDeploymentTrigger } from '@/lib/ux'
 import { desktopApi } from '@/lib/ipc'
 import {
   stageLabel,
@@ -314,7 +315,7 @@ export function AppsView({
   })
 
   const serverSettingsQuery = useQuery({
-    queryKey: ['desktop', 'settings', serverId],
+    queryKey: ['desktop', serverId, 'settings'],
     queryFn: () => desktopApi.getServerSettings(serverId),
     enabled: Boolean(selectedAppId && activeTab === 'domains'),
     staleTime: 30_000,
@@ -1154,6 +1155,7 @@ export function AppsView({
         <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
           <Tabs
             size="compact"
+            aria-label="Application sections"
             selectedIndex={activeTabIndex}
             onSelect={(idx) => {
               const target = tabs[idx]
@@ -1561,39 +1563,35 @@ export function AppsView({
                         dep.status === 'building' ||
                         dep.status === 'deploying'
                       const duration = formatElapsed(dep.started_at, dep.finished_at)
+                      const triggerLabel = formatDeploymentTrigger(dep.trigger)
+                      const headline = dep.commit_msg?.trim() || `${triggerLabel} deployment`
                       return (
                         <div
                           key={dep.id}
                           className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[13.5px]"
                         >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <span className="font-mono font-semibold text-foreground">
-                                {dep.id.slice(-8)}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="min-w-0 truncate font-medium text-foreground">
+                                {headline}
                               </span>
                               <Status tone={statusTone(dep.status)} size="compact">
                                 {dep.status}
                               </Status>
                               <Badge variant="solid" color="gray" size="compact">
-                                {dep.trigger}
+                                {triggerLabel}
                               </Badge>
-                              {dep.commit_sha && (
-                                <span className="font-mono text-[12px] text-muted-foreground">
-                                  {dep.commit_sha.slice(0, 8)}
-                                </span>
-                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                              <span>{dep.id.slice(-8)}</span>
+                              {dep.commit_sha && <span>{dep.commit_sha.slice(0, 8)}</span>}
                               {duration && (
-                                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                                <span className="inline-flex items-center gap-1">
                                   <Clock className="size-3" />
                                   {duration}
                                 </span>
                               )}
                             </div>
-                            {dep.commit_msg && (
-                              <div className="mt-1 truncate text-[13px] text-muted-foreground">
-                                {dep.commit_msg}
-                              </div>
-                            )}
                             {dep.error && (
                               <div className="mt-1.5 text-[12.5px] text-fail">{dep.error}</div>
                             )}
@@ -1725,6 +1723,45 @@ export function AppsView({
 
           {activeTab === 'logs' && (
             <div className="flex min-h-0 flex-1 flex-col gap-3">
+              {app && (app.status === 'failed' || app.status === 'stopped') && (() => {
+                const latestDep = detail?.deployments?.[0]
+                return (
+                  <Banner
+                    role="status"
+                    status={app.status === 'failed' ? 'error' : 'info'}
+                    contrast="low"
+                    size="compact"
+                  >
+                    <BannerTitle>
+                      {app.status === 'failed'
+                        ? app.last_crash?.reason
+                          ? `Last crash: ${app.last_crash.reason}`
+                          : 'App is in a failed state'
+                        : app.sleeping
+                          ? 'App is sleeping — retained container output is shown if available.'
+                          : 'App is stopped — retained container output is shown if available.'}
+                    </BannerTitle>
+                    {latestDep && (
+                      <BannerDescription>
+                        Latest deployment: {latestDep.commit_msg?.trim() || formatDeploymentTrigger(latestDep.trigger)}{' '}
+                        ({latestDep.status})
+                      </BannerDescription>
+                    )}
+                    {latestDep && (
+                      <BannerActions>
+                        <BannerAction
+                          onClick={() => {
+                            setInspectDeployId(latestDep.id)
+                            onSelectTab('deployments')
+                          }}
+                        >
+                          Open Build Logs
+                        </BannerAction>
+                      </BannerActions>
+                    )}
+                  </Banner>
+                )
+              })()}
               {isComposeApp && composeServices.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -3184,6 +3221,7 @@ export function AppsView({
               <div className="max-w-full overflow-x-auto scrollbar-hide">
                 <Tabs
                   size="compact"
+                  aria-label="Filter by project"
                   selectedIndex={selectedProjectIdx}
                   onSelect={(idx) => {
                     const target = projectTabs[idx]
@@ -3399,7 +3437,7 @@ export function AppsView({
                     >
                       Logs
                     </Button>
-                    {!isSpa && app.status === 'running' && !app.sleeping && (
+                    {canDeploy && !isSpa && app.status === 'running' && !app.sleeping && (
                       <Button
                         type="button"
                         variant="ghost"

@@ -276,6 +276,7 @@ function DeployTemplateDialog({
   const [varValues, setVarValues] = useState<Record<string, string>>({})
   const [deploying, setDeploying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDismissCredentials, setConfirmDismissCredentials] = useState(false)
   const [createdResult, setCreatedResult] = useState<{
     app: App
     generatedSecrets: { key: string; value: string; description?: string }[]
@@ -292,6 +293,7 @@ function DeployTemplateDialog({
     }
     setVarValues(defaults)
     setError(null)
+    setConfirmDismissCredentials(false)
     setCreatedResult(null)
     // Only reset form state when switching to a different template, not on background projects refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -375,41 +377,110 @@ function DeployTemplateDialog({
   const editableVars = template?.variables ?? []
 
   return (
-    <Dialog open={Boolean(template)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={Boolean(template)}
+      onOpenChange={(open) => {
+        if (!open) {
+          if (createdResult) {
+            setConfirmDismissCredentials(true)
+            return
+          }
+          onClose()
+        }
+      }}
+    >
       <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
         {createdResult ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>{createdResult.app.name} created</DialogTitle>
-              <DialogDescription>
-                Save these generated credentials now. They are stored encrypted in the app Env tab.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3">
-              {createdResult.generatedSecrets.map((s) => (
-                <div key={s.key} className="space-y-1">
-                  <InputCopy label={s.key} value={s.value} variant="button" />
-                  {s.description ? (
-                    <p className="text-[12px] text-muted-foreground">{s.description}</p>
-                  ) : null}
+          confirmDismissCredentials ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Dismiss generated credentials?</DialogTitle>
+                <DialogDescription>
+                  These generated values are encrypted and saved in{' '}
+                  <strong>{createdResult.app.name} → Env</strong>. You can reveal or rotate them
+                  later from the app&apos;s Env tab.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="flex-wrap justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setConfirmDismissCredentials(false)
+                    setCreatedResult(null)
+                    onClose()
+                  }}
+                >
+                  Close &amp; Stay in Catalog
+                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setConfirmDismissCredentials(false)}
+                  >
+                    Keep Viewing Credentials
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => {
+                      const created = createdResult.app
+                      setConfirmDismissCredentials(false)
+                      setCreatedResult(null)
+                      onDeployed(created)
+                      onClose()
+                    }}
+                  >
+                    Open {createdResult.app.name}
+                  </Button>
                 </div>
-              ))}
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  const created = createdResult.app
-                  setCreatedResult(null)
-                  onDeployed(created)
-                  onClose()
-                }}
-              >
-                Continue to {createdResult.app.name}
-              </Button>
-            </DialogFooter>
-          </>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>{createdResult.app.name} created</DialogTitle>
+                <DialogDescription>
+                  Copy these generated credentials now. They are stored encrypted in{' '}
+                  <strong>{createdResult.app.name} → Env</strong>, where you can reveal or rotate
+                  them later.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                {createdResult.generatedSecrets.map((s) => (
+                  <div key={s.key} className="space-y-1">
+                    <InputCopy label={s.key} value={s.value} variant="button" />
+                    {s.description ? (
+                      <p className="text-[12px] text-muted-foreground">{s.description}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setConfirmDismissCredentials(true)}
+                >
+                  Stay in Catalog
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    const created = createdResult.app
+                    setConfirmDismissCredentials(false)
+                    setCreatedResult(null)
+                    onDeployed(created)
+                    onClose()
+                  }}
+                >
+                  Continue to {createdResult.app.name}
+                </Button>
+              </DialogFooter>
+            </>
+          )
         ) : template ? (
           <>
             <DialogHeader>

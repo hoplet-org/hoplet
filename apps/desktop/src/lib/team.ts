@@ -46,6 +46,34 @@ export function canAccessAudit(role: Role | undefined): boolean {
   return hasRole(role, 'admin')
 }
 
+export function canDeployWorkloads(role: Role | undefined): boolean {
+  return hasRole(role, 'developer')
+}
+
+export function canManageOrganization(role: Role | undefined): boolean {
+  return hasRole(role, 'admin')
+}
+
+export function canManageAlerts(role: Role | undefined): boolean {
+  return hasRole(role, 'admin')
+}
+
+export function canManageDatabaseLifecycle(role: Role | undefined): boolean {
+  return hasRole(role, 'developer')
+}
+
+export function canAdminDatabase(role: Role | undefined): boolean {
+  return hasRole(role, 'admin')
+}
+
+export function canManageServerSnapshots(role: Role | undefined): boolean {
+  return hasRole(role, 'owner')
+}
+
+export function canInspectServerSnapshots(role: Role | undefined): boolean {
+  return hasRole(role, 'admin')
+}
+
 /** Summarizes the loaded date span (oldest -> newest) for an audit list ordered newest-first. */
 export function formatAuditSpan(
   entries: Pick<AuditEntry, 'created_at'>[],

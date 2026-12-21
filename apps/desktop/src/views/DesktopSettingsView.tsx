@@ -87,8 +87,6 @@ interface DesktopSettingsViewProps {
   onVerifyTlsServer?: (server: ServerView) => void
   onRemoveServer: (id: string) => void
   onReorderServers: (orderedIds: string[]) => void
-  onOpenAgentApprovals?: () => void
-  onOpenMcpPolicy?: () => void
 }
 
 const SERVER_ACCENT_KEYS = Object.keys(ACCENT_COLORS)
@@ -124,10 +122,10 @@ function SettingRow({
 
 function CopyableCodeRow({ label, command }: { label: string; command: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface/70 px-3.5 py-2.5">
-      <div className="min-w-0">
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-border/80 bg-surface/70 px-3.5 py-2.5">
+      <div className="min-w-0 flex-1">
         <div className="text-[11.5px] font-medium text-muted-foreground">{label}</div>
-        <code className="mt-0.5 block truncate font-mono text-[12.5px] text-foreground">
+        <code className="mt-0.5 block whitespace-pre-wrap break-all font-mono text-[12.5px] text-foreground">
           {command}
         </code>
       </div>
@@ -160,8 +158,6 @@ export function DesktopSettingsView({
   onVerifyTlsServer,
   onRemoveServer,
   onReorderServers,
-  onOpenAgentApprovals,
-  onOpenMcpPolicy,
 }: DesktopSettingsViewProps) {
   const qc = useQueryClient()
   const { prefs, resolvedTheme, updatePrefs, zoomIn, zoomOut, resetZoom, resetPrefs } =
@@ -362,12 +358,6 @@ export function DesktopSettingsView({
   }
 
   const activeServer = servers.find((s) => s.id === activeServerId) ?? servers[0] ?? null
-  const mcpPolicyQuery = useQuery({
-    queryKey: ['desktop', activeServer?.id, 'mcp-policy'],
-    queryFn: () => desktopApi.getMcpPolicy(activeServer!.id),
-    enabled: tab === 'cli' && Boolean(activeServer),
-    retry: false,
-  })
   const rigBin = appInfo?.cli.binary_path || 'rig'
   const mcpSnippet = JSON.stringify(
     {
@@ -1097,7 +1087,7 @@ export function DesktopSettingsView({
                   </Status>
                   {appInfo?.cli.version && (
                     <span className="font-mono text-[12px] text-foreground tabular-nums">
-                      {appInfo.cli.version}
+                      {appInfo.cli.version.replace(/^v?/, 'v')}
                     </span>
                   )}
                 </dd>
@@ -1180,51 +1170,9 @@ export function DesktopSettingsView({
             }
           >
             <div className="space-y-4">
-              {activeServer && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface/70 px-3.5 py-2.5 text-[12.5px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-muted-foreground">Active server:</span>
-                    <span className="font-medium text-foreground">{activeServer.name}</span>
-                    {mcpPolicyQuery.data && (
-                      <Badge
-                        variant="solid"
-                        color={
-                          mcpPolicyQuery.data.mcp_apply === 'allow'
-                            ? 'emerald'
-                            : mcpPolicyQuery.data.mcp_apply === 'approval'
-                              ? 'amber'
-                              : 'red'
-                        }
-                        size="compact"
-                      >
-                        MCP apply: {mcpPolicyQuery.data.mcp_apply}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {onOpenAgentApprovals && (
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="compact"
-                        onClick={onOpenAgentApprovals}
-                      >
-                        Approvals Inbox
-                      </Button>
-                    )}
-                    {onOpenMcpPolicy && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="compact"
-                        onClick={onOpenMcpPolicy}
-                      >
-                        Configure Policy
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
+              <p className="text-[12.5px] text-muted-foreground">
+                Configure server-side MCP approval policy in each server&apos;s Settings → General.
+              </p>
 
               <SegmentedControl<'claude-code' | 'codex' | 'json'>
                 aria-label="MCP client"
@@ -1305,7 +1253,7 @@ export function DesktopSettingsView({
                 <dt className="text-[11.5px] text-muted-foreground">Active Streams</dt>
                 <dd className="mt-1 font-mono text-foreground tabular-nums">
                   {perfQuery.data
-                    ? `${perfQuery.data.server_count} srv · ${perfQuery.data.log_buffers.length} logs`
+                    ? `${perfQuery.data.server_count} srv · ${perfQuery.data.log_buffers.length} ${perfQuery.data.log_buffers.length === 1 ? 'log' : 'logs'}`
                     : '—'}
                 </dd>
               </div>
@@ -1368,7 +1316,7 @@ export function DesktopSettingsView({
               <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
                 <dt className="text-[12px] text-muted-foreground">Last Server Switch</dt>
                 <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
-                  <span>{lastSwitchMs !== null ? `${lastSwitchMs.toFixed(1)} ms` : 'Switch servers to measure'}</span>
+                  <span className={lastSwitchMs === null ? 'font-sans' : undefined}>{lastSwitchMs !== null ? `${lastSwitchMs.toFixed(1)} ms` : 'Switch servers to measure'}</span>
                   {lastSwitchMs !== null && (
                     <Badge
                       variant="solid"

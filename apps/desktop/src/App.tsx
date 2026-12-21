@@ -52,6 +52,7 @@ import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
 import { useFluidHover, useRegisterFluidHoverItem } from '@rig/ui/hooks/use-fluid-hover'
 import { desktopApi } from './lib/ipc'
 import { healthDotClass, MOD_KEY } from './lib/format'
+import { canDeployWorkloads } from './lib/team'
 import { stageLabel, useLocalBuildJobs } from './lib/localBuilds'
 import { KeyCaps } from '@rig/ui/lib/key-cap'
 import { usePreferences } from './lib/preferences'
@@ -163,6 +164,7 @@ export default function App() {
   const [section, setSection] = useState<Section>(() => prefs.defaultSection)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   const [topologyTab, setTopologyTab] = useState<TopologyTab>('services')
+  const [focusProjectId, setFocusProjectId] = useState<string | null>(null)
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<DesktopSettingsTab>('general')
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
@@ -209,10 +211,7 @@ export default function App() {
     retry: 1,
   })
   const activeMe = meQuery.data
-  const canDeploy =
-    activeMe?.role === 'developer' ||
-    activeMe?.role === 'admin' ||
-    activeMe?.role === 'owner'
+  const canDeploy = canDeployWorkloads(activeMe?.role)
   const canAdopt = activeMe?.role === 'admin' || activeMe?.role === 'owner'
 
   const snapshotQuery = useQuery({
@@ -554,6 +553,7 @@ export default function App() {
 
   const openDeployModal = useCallback(
     (initialLocalPath?: string, initialName?: string, initialBuildLocally?: boolean) => {
+      if (!canDeploy) return
       setDeployModal({
         open: true,
         initialLocalPath: initialLocalPath ?? null,
@@ -561,14 +561,15 @@ export default function App() {
         initialBuildLocally: Boolean(initialBuildLocally),
       })
     },
-    [],
+    [canDeploy],
   )
 
   const openCreateDatabase = useCallback(() => {
+    if (!canDeploy) return
     setSelectedAppId(null)
     setSection('databases')
     setAutoOpenCreateDb(true)
-  }, [])
+  }, [canDeploy])
 
   const localBuildJobs = useLocalBuildJobs()
   const activeLocalJobs = useMemo(
@@ -681,7 +682,7 @@ export default function App() {
                     <PanelLeftOpen className="size-4" />
                   </Button>
                 </Tooltip>
-                {canDeploy && (
+                {canDeploy && section !== 'overview' && (section !== 'apps' || selectedAppId) && (
                   <Tooltip side="right" content="Deploy app">
                     <Button
                       type="button"
@@ -724,7 +725,7 @@ export default function App() {
                     </Button>
                   </Tooltip>
                 </div>
-                {canDeploy && (
+                {canDeploy && section !== 'overview' && (section !== 'apps' || selectedAppId) && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -904,7 +905,7 @@ export default function App() {
                   onClick={() => setAppSettingsOpen(false)}
                   className="truncate transition-colors hover:text-foreground"
                 >
-                  {activeServer ? activeServer.name : 'Rig Desktop'}
+                  Rig Desktop
                 </button>
                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />
                 <span className="truncate font-medium text-foreground">App Settings</span>
@@ -1118,26 +1119,6 @@ export default function App() {
               onVerifyTlsServer={(srv) => setVerifyTlsServer(srv)}
               onRemoveServer={(id) => void handleRemoveServer(id)}
               onReorderServers={(ids) => void handleReorderServers(ids)}
-              onOpenAgentApprovals={
-                activeServer
-                  ? () => {
-                      setAppSettingsOpen(false)
-                      setSelectedAppId(null)
-                      setTopologyTab('approvals')
-                      setSection('topology')
-                    }
-                  : undefined
-              }
-              onOpenMcpPolicy={
-                activeServer
-                  ? () => {
-                      setAppSettingsOpen(false)
-                      setSelectedAppId(null)
-                      setSettingsTab('general')
-                      setSection('settings')
-                    }
-                  : undefined
-              }
             />
           ) : !activeServer ? (
             <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center px-6 py-12 text-center">
@@ -1215,6 +1196,8 @@ export default function App() {
                   projects={snapshotQuery.data?.projects ?? []}
                   apps={snapshotQuery.data?.apps ?? []}
                   initialTab={topologyTab}
+                  focusProjectId={focusProjectId}
+                  onConsumeFocusProject={() => setFocusProjectId(null)}
                   onOpenApp={(appId) => {
                     const targetApp = (snapshotQuery.data?.apps ?? []).find((a) => a.id === appId)
                     setSelectedAppId(appId)
@@ -1280,12 +1263,19 @@ export default function App() {
                 <DatabasesView
                   key={activeServer.id}
                   serverId={activeServer.id}
+                  role={activeMe?.role}
                   projects={snapshotQuery.data?.projects ?? []}
                   databases={snapshotQuery.data?.databases ?? []}
                   focusDbId={focusDbId}
                   onConsumeFocusDb={() => setFocusDbId(null)}
                   autoOpenCreate={autoOpenCreateDb}
                   onConsumeAutoCreate={() => setAutoOpenCreateDb(false)}
+                  onOpenProject={(projectId) => {
+                    setSelectedAppId(null)
+                    setFocusProjectId(projectId)
+                    setTopologyTab('services')
+                    setSection('topology')
+                  }}
                   onRefresh={() => void snapshotQuery.refetch()}
                 />
               )}

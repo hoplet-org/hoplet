@@ -29,6 +29,7 @@ import {
   relativeTime,
   WORKLOAD_STATUS_ORDER,
 } from '@/lib/format'
+import { summarizeIncidents } from '@/lib/ux'
 import { desktopApi } from '@/lib/ipc'
 import type { Role, ServerSnapshot, ServerView } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
@@ -92,6 +93,7 @@ export function OverviewView({
       a.name.localeCompare(b.name),
   )
   const dbsRunning = dbs.filter((d) => d.status === 'running').length
+  const incidents = summarizeIncidents(apps, dbs)
   const recentEvents = snapshot?.recent_events ?? []
 
   return (
@@ -196,6 +198,129 @@ export function OverviewView({
                 : `Caddy failed to apply the latest proxy config: ${sys.proxy_sync_error ?? 'unknown error'}`}
           </BannerDescription>
         </Banner>
+      )}
+
+      {incidents.hasIncidents && (
+        <Panel
+          title={
+            <>
+              <AlertTriangle
+                className={cn(
+                  'size-4',
+                  incidents.counts.failed > 0 ? 'text-fail' : 'text-busy',
+                )}
+              />
+              {incidents.counts.failed > 0 ? 'Needs Attention' : 'Active Rollouts'}
+            </>
+          }
+          description={
+            <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] tabular-nums">
+              {incidents.counts.failed > 0 && (
+                <span className="font-medium text-fail">{incidents.counts.failed} failed</span>
+              )}
+              {incidents.counts.deploying > 0 && (
+                <span className="font-medium text-busy">
+                  {incidents.counts.deploying} deploying
+                </span>
+              )}
+              {incidents.counts.stopped > 0 && (
+                <span className="text-muted-foreground">{incidents.counts.stopped} stopped</span>
+              )}
+              {incidents.counts.sleeping > 0 && (
+                <span className="text-muted-foreground">
+                  {incidents.counts.sleeping} sleeping
+                </span>
+              )}
+            </span>
+          }
+          flush
+        >
+          <ul className="divide-y divide-border/80 text-[13px]">
+            {incidents.failedApps.map((app) => (
+              <li key={`inc-app-${app.id}`}>
+                <button
+                  type="button"
+                  onClick={() => onOpenApp(app.id, 'logs')}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-medium text-foreground">{app.name}</span>
+                      <span className="shrink-0 text-[12px] text-muted-foreground">
+                        · {app.project_name}
+                      </span>
+                      <Status tone="fail" size="compact">
+                        {app.status}
+                      </Status>
+                    </div>
+                    {app.last_crash?.reason && (
+                      <div className="mt-0.5 truncate font-mono text-[11.5px] text-fail">
+                        {app.last_crash.reason}
+                      </div>
+                    )}
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                    Inspect logs
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+              </li>
+            ))}
+            {incidents.failedDatabases.map((db) => (
+              <li key={`inc-db-${db.id}`}>
+                <button
+                  type="button"
+                  onClick={() => onOpenDatabases(db.id)}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-medium text-foreground">{db.name}</span>
+                      <span className="shrink-0 text-[12px] text-muted-foreground">
+                        · {db.project_name}
+                      </span>
+                      <Status tone="fail" size="compact">
+                        {db.status}
+                      </Status>
+                    </div>
+                    {db.error && (
+                      <div className="mt-0.5 truncate font-mono text-[11.5px] text-fail">
+                        {db.error}
+                      </div>
+                    )}
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                    Inspect database
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+              </li>
+            ))}
+            {incidents.deployingApps.map((app) => (
+              <li key={`dep-app-${app.id}`}>
+                <button
+                  type="button"
+                  onClick={() => onOpenApp(app.id, 'deployments')}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                >
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="truncate font-medium text-foreground">{app.name}</span>
+                    <span className="shrink-0 text-[12px] text-muted-foreground">
+                      · {app.project_name}
+                    </span>
+                    <Status tone="busy" size="compact">
+                      {app.status}
+                    </Status>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                    View deploy
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
 
       {/* Unified Host Telemetry Strip */}
@@ -372,15 +497,12 @@ export function OverviewView({
                       </Button>
                     )
                   })()}
-                  <button
-                    type="button"
-                    tabIndex={-1}
+                  <span
                     aria-hidden="true"
-                    onClick={() => onOpenApp(app.id)}
-                    className="shrink-0 p-1 text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground"
+                    className="pointer-events-none shrink-0 p-1 text-muted-foreground/60 transition-transform duration-100 group-hover:translate-x-0.5 group-hover:text-foreground"
                   >
                     <ChevronRight className="size-4" />
-                  </button>
+                  </span>
                 </li>
               )
             })}

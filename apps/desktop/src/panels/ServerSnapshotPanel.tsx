@@ -40,8 +40,11 @@ import { Switch } from '@rig/ui/switch'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { canInspectServerSnapshots, canManageServerSnapshots } from '@/lib/team'
+import { parseReminderDays } from '@/lib/ux'
 import type {
   BackupReminder,
+  Role,
   ServerView,
   SnapshotDatabaseDumpState,
   SnapshotDatabaseRestoreOutcome,
@@ -55,6 +58,7 @@ import { cn } from '@rig/ui/lib/utils'
 interface ServerSnapshotPanelProps {
   server: ServerView
   servers: ServerView[]
+  role?: Role
   onServersChanged: () => void
   onRefreshServer: () => void
 }
@@ -162,18 +166,26 @@ function deployStateColor(status: string): 'emerald' | 'amber' | 'red' | 'gray' 
 export function ServerSnapshotPanel({
   server,
   servers,
+  role,
   onServersChanged,
   onRefreshServer,
 }: ServerSnapshotPanelProps) {
+  const canManageSnapshot = canManageServerSnapshots(role)
+  const canInspectSnapshot = canInspectServerSnapshots(role)
   const reminder = server.backup_reminder
   const nextReminder = useMemo(() => formatNextReminderLabel(reminder), [reminder])
   const due = nextReminder.isDue
   const [sectionTab, setSectionTab] = useState<'export' | 'restore'>('export')
 
   // Reminder state
+  const savedRemDays = Math.min(365, Math.max(1, reminder?.interval_days ?? 7))
   const [remEnabled, setRemEnabled] = useState(reminder?.enabled ?? false)
-  const [remDays, setRemDays] = useState(String(reminder?.interval_days ?? 7))
+  const [remDays, setRemDays] = useState(String(savedRemDays))
   const [savingRem, setSavingRem] = useState(false)
+  const parsedRemDays = parseReminderDays(remDays)
+  const remDirty = parsedRemDays.valid
+    ? parsedRemDays.days !== savedRemDays
+    : remDays.trim() !== String(savedRemDays)
 
   // Export snapshot state
   const [includeDbs, setIncludeDbs] = useState(true)
@@ -217,6 +229,12 @@ export function ServerSnapshotPanel({
     setInspectError(null)
     setReport(null)
   }, [server.id])
+
+  useEffect(() => {
+    if (!canManageSnapshot && !canInspectSnapshot && sectionTab !== 'export') {
+      setSectionTab('export')
+    }
+  }, [canInspectSnapshot, canManageSnapshot, sectionTab])
 
   const targetServer = useMemo(
     () => servers.find((s) => s.id === targetServerId) ?? server,
@@ -285,15 +303,19 @@ export function ServerSnapshotPanel({
   }, [preview])
 
   async function saveReminder(nextEnabled: boolean, nextDaysRaw: string) {
-    const parsed = Math.min(365, Math.max(1, Number.parseInt(nextDaysRaw, 10) || 7))
+    const parsed = parseReminderDays(nextDaysRaw)
+    if (!parsed.valid) {
+      toast.error(parsed.error)
+      return
+    }
     setSavingRem(true)
     try {
-      await desktopApi.setBackupReminder(server.id, nextEnabled, parsed)
+      await desktopApi.setBackupReminder(server.id, nextEnabled, parsed.days)
       setRemEnabled(nextEnabled)
-      setRemDays(String(parsed))
+      setRemDays(String(parsed.days))
       toast.success(
         nextEnabled
-          ? `Backup reminder set for every ${parsed} ${parsed === 1 ? 'day' : 'days'}`
+          ? `Backup reminder set for every ${parsed.days} ${parsed.days === 1 ? 'day' : 'days'}`
           : 'Backup reminder turned off',
       )
       onServersChanged()
@@ -569,15 +591,17 @@ export function ServerSnapshotPanel({
 
   return (
     <div className="space-y-4">
-      <SegmentedControl<'export' | 'restore'>
-        aria-label="Snapshot action"
-        value={sectionTab}
-        onChange={setSectionTab}
-        options={[
-          { value: 'export', label: 'Export & Reminders', icon: Download },
-          { value: 'restore', label: 'Restore & Migrate', icon: Upload },
-        ]}
-      />
+      {canManageSnapshot || canInspectSnapshot ? (
+        <SegmentedControl<'export' | 'restore'>
+          aria-label="Snapshot action"
+          value={sectionTab}
+          onChange={setSectionTab}
+          options={[
+            { value: 'export', label: 'Export & Reminders', icon: Download },
+            { value: 'restore', label: 'Restore & Migrate', icon: Upload },
+          ]}
+        />
+      ) : null}
 
       {sectionTab === 'export' && (
         <>
@@ -593,6 +617,7 @@ export function ServerSnapshotPanel({
           )}
 
           {/* 1. Download Full Server Snapshot */}
+          {canManageSnapshot ? (
           <Panel
             title={
               <>
@@ -746,6 +771,15 @@ export function ServerSnapshotPanel({
               </div>
             </form>
           </Panel>
+          ) : (
+            <Banner status="info" contrast="low" size="compact">
+              <BannerTitle>Server snapshot export is owner only</BannerTitle>
+              <BannerDescription>
+                Only server owners can export or restore full server snapshots. Local reminder
+                preferences below stay available on this device.
+              </BannerDescription>
+            </Banner>
+          )}
 
           {/* 2. Local Backup Reminders */}
           <Panel
@@ -756,60 +790,88 @@ export function ServerSnapshotPanel({
               </>
             }
             actions={
-              <Switch
-                size="compact"
-                checked={remEnabled}
-                disabled={savingRem}
-                onToggle={() => void saveReminder(!remEnabled, remDays)}
-                aria-label="Enable periodic snapshot reminder"
-              />
+              <div className="flex items-center gap-2">
+                {remDirty && (
+                  <Badge variant="solid" color="amber" size="compact">
+                    Unsaved
+                  </Badge>
+                )}
+                <Switch
+                  size="compact"
+                  checked={remEnabled}
+                  disabled={savingRem}
+                  onToggle={() =>
+                    void saveReminder(!remEnabled, parsedRemDays.valid ? String(parsedRemDays.days) : String(savedRemDays))
+                  }
+                  aria-label="Enable periodic snapshot reminder"
+                />
+              </div>
             }
             flush
           >
             <div className="divide-y divide-border/80">
-              <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-                {REMINDER_PRESETS.map((p) => {
-                  const active = Number(remDays) === p.days && remEnabled
-                  return (
-                    <button
-                      key={p.days}
-                      type="button"
-                      disabled={savingRem}
-                      onClick={() => void saveReminder(true, String(p.days))}
-                      className={cn(
-                        'inline-flex h-7 items-center rounded-full border px-2.5 text-[12px] transition-colors',
-                        active
-                          ? 'border-primary bg-primary/12 font-medium text-foreground'
-                          : 'border-border bg-surface text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {p.label}
-                    </button>
-                  )
-                })}
-                <div className="ml-auto flex items-center gap-1.5">
-                  <span className="text-[12px] text-muted-foreground">Every</span>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void saveReminder(true, remDays)
+                }}
+                className="flex flex-wrap items-center gap-2 px-4 py-3"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {REMINDER_PRESETS.map((p) => {
+                    const active = parsedRemDays.valid && parsedRemDays.days === p.days
+                    return (
+                      <button
+                        key={p.days}
+                        type="button"
+                        disabled={savingRem}
+                        aria-pressed={active}
+                        onClick={() => setRemDays(String(p.days))}
+                        className={cn(
+                          'inline-flex h-7 items-center rounded-full border px-2.5 text-[12px] transition-colors',
+                          active
+                            ? 'border-primary bg-primary/12 font-medium text-foreground'
+                            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                  <label htmlFor="snap-rem-days" className="text-[12px] text-muted-foreground">
+                    Every
+                  </label>
                   <Input
+                    id="snap-rem-days"
                     size="compact"
                     type="number"
                     min={1}
                     max={365}
+                    step={1}
                     value={remDays}
+                    aria-invalid={!parsedRemDays.valid}
                     onChange={(e) => setRemDays(e.target.value)}
-                    className="w-16 font-mono tabular-nums"
+                    className="w-[124px] font-mono tabular-nums"
                   />
                   <span className="text-[12px] text-muted-foreground">days</span>
                   <Button
-                    type="button"
+                    type="submit"
                     variant="secondary"
                     size="compact"
                     loading={savingRem}
-                    onClick={() => void saveReminder(true, remDays)}
+                    disabled={!parsedRemDays.valid || (!remDirty && remEnabled)}
                   >
-                    Save
+                    {remEnabled ? 'Save' : 'Enable & Save'}
                   </Button>
                 </div>
-              </div>
+                {!parsedRemDays.valid && (
+                  <p role="alert" className="w-full text-[12px] text-fail">
+                    {parsedRemDays.error}
+                  </p>
+                )}
+              </form>
 
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12px]">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground tabular-nums">
@@ -1292,18 +1354,24 @@ export function ServerSnapshotPanel({
                   )}
                 </div>
 
-                <div className="flex justify-end border-t border-border/70 pt-3">
-                  <Button
-                    type="button"
-                    variant={restoreMode === 'replace' ? 'destructive' : 'primary'}
-                    leadingIcon={RotateCcw}
-                    onClick={() => {
-                      setReplaceConfirmText('')
-                      setConfirmOpen(true)
-                    }}
-                  >
-                    Restore onto {targetServer.name}…
-                  </Button>
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3">
+                  {canManageSnapshot ? (
+                    <Button
+                      type="button"
+                      variant={restoreMode === 'replace' ? 'destructive' : 'primary'}
+                      leadingIcon={RotateCcw}
+                      onClick={() => {
+                        setReplaceConfirmText('')
+                        setConfirmOpen(true)
+                      }}
+                    >
+                      Restore onto {targetServer.name}…
+                    </Button>
+                  ) : (
+                    <span className="text-[12px] text-muted-foreground">
+                      Owner role required to execute snapshot restore.
+                    </span>
+                  )}
                 </div>
               </div>
             )}

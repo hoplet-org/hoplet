@@ -45,6 +45,7 @@ import { SegmentedControl } from '../components/SegmentedControl'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { summarizeIncidents } from '@/lib/ux'
 import type {
   App,
   Project,
@@ -64,6 +65,8 @@ interface TopologyViewProps {
   projects: Project[]
   apps: App[]
   initialTab?: TopologyTab
+  focusProjectId?: string | null
+  onConsumeFocusProject?: () => void
   onOpenApp: (appId: string) => void
   onRefreshServer: () => void
 }
@@ -100,6 +103,8 @@ export function TopologyView({
   projects,
   apps,
   initialTab = 'services',
+  focusProjectId,
+  onConsumeFocusProject,
   onOpenApp,
   onRefreshServer,
 }: TopologyViewProps) {
@@ -125,6 +130,14 @@ export function TopologyView({
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab])
+
+  useEffect(() => {
+    if (!focusProjectId) return
+    if (projects.some((p) => p.id === focusProjectId)) {
+      setSelectedProjectId(focusProjectId)
+    }
+    onConsumeFocusProject?.()
+  }, [focusProjectId, onConsumeFocusProject, projects])
 
   useEffect(() => {
     setMemoryDraft({})
@@ -705,6 +718,38 @@ export function TopologyView({
               >
                 {syncStatus.label}
               </Badge>
+              {(() => {
+                const projectApps = apps.filter(
+                  (a) => !a.parent_app_id && a.project_id === selectedProjectId,
+                )
+                const summary = summarizeIncidents(projectApps, [])
+                if (projectApps.length === 0) return null
+                return (
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11.5px] tabular-nums">
+                    {summary.counts.failed > 0 && (
+                      <span className="font-medium text-fail">{summary.counts.failed} failed</span>
+                    )}
+                    {summary.counts.deploying > 0 && (
+                      <span className="font-medium text-busy">
+                        {summary.counts.deploying} deploying
+                      </span>
+                    )}
+                    {summary.counts.stopped > 0 && (
+                      <span className="text-muted-foreground">
+                        {summary.counts.stopped} stopped
+                      </span>
+                    )}
+                    {summary.counts.sleeping > 0 && (
+                      <span className="text-muted-foreground">
+                        {summary.counts.sleeping} sleeping
+                      </span>
+                    )}
+                    {summary.counts.running > 0 && (
+                      <span className="text-ok">{summary.counts.running} running</span>
+                    )}
+                  </span>
+                )
+              })()}
               {linkedDir && (
                 <span className="truncate font-mono text-[12px] text-muted-foreground">
                   {linkedDir}/rig.toml
@@ -846,6 +891,7 @@ export function TopologyView({
             return (
               <div className="overflow-x-auto">
                 <Tabs
+                  aria-label="Topology sections"
                   selectedIndex={activeIdx}
                   onSelect={(idx) => {
                     const next = topoTabs[idx]
@@ -1058,7 +1104,7 @@ export function TopologyView({
                                 <div className="grid grid-cols-1 gap-4 border-t border-border/60 pt-3 md:grid-cols-[1fr_auto] md:items-center">
                                   <div className="space-y-1.5">
                                     <div className="flex items-center justify-between text-[12px]">
-                                      <span className="text-muted-foreground">Memory limit</span>
+                                      <span className="text-muted-foreground">Memory limit{draftMb !== currentMaxMb ? ' · Unsaved' : ''}</span>
                                       <span className="font-mono font-medium tabular-nums">
                                         {draftMb} MB
                                       </span>

@@ -40,6 +40,8 @@ import type { DesktopSettingsTab } from '../views/DesktopSettingsView'
 import { domainToUrl } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
+import { canDeployWorkloads, canManageServerSnapshots } from '@/lib/team'
+import { roleSettingsTabsSummary } from '@/lib/ux'
 import type { App, Database as DbType, Role, ServerView } from '@/lib/types'
 
 interface CommandPaletteProps {
@@ -97,26 +99,32 @@ export function CommandPalette({
     const out: CommandMenuItemData[] = []
 
     const isAdmin = activeRole === 'admin' || activeRole === 'owner'
+    const canDeploy = canDeployWorkloads(activeRole)
+    const canSnapshot = canManageServerSnapshots(activeRole)
     if (activeServer) {
       out.push(
-        {
-          value: 'act-deploy-app',
-          group: 'Quick Actions',
-          label: 'Deploy New Application…',
-          description: 'GitHub repo, local folder, Docker image, or Git URL',
-          icon: Rocket,
-          keywords: ['deploy', 'create', 'app', 'new', 'github'],
-          onSelect: onDeployApp,
-        },
-        {
-          value: 'act-create-db',
-          group: 'Quick Actions',
-          label: 'Create Managed Database…',
-          description: 'PostgreSQL, MySQL, MariaDB, Redis, MongoDB',
-          icon: Database,
-          keywords: ['database', 'postgres', 'redis', 'mysql', 'mariadb', 'mongo'],
-          onSelect: onCreateDatabase,
-        },
+        ...(canDeploy
+          ? [
+              {
+                value: 'act-deploy-app',
+                group: 'Quick Actions',
+                label: 'Deploy New Application…',
+                description: 'GitHub repo, local folder, Docker image, or Git URL',
+                icon: Rocket,
+                keywords: ['deploy', 'create', 'app', 'new', 'github'],
+                onSelect: onDeployApp,
+              },
+              {
+                value: 'act-create-db',
+                group: 'Quick Actions',
+                label: 'Create Managed Database…',
+                description: 'PostgreSQL, MySQL, MariaDB, Redis, MongoDB',
+                icon: Database,
+                keywords: ['database', 'postgres', 'redis', 'mysql', 'mariadb', 'mongo'],
+                onSelect: onCreateDatabase,
+              },
+            ]
+          : []),
         {
           value: 'act-refresh-server',
           group: 'Quick Actions',
@@ -201,8 +209,10 @@ export function CommandPalette({
         {
           value: 'nav-backup',
           group: activeServer.name,
-          label: 'Server Snapshot Backup & Restore',
-          description: 'Download full snapshot, schedule reminders, or restore to any server',
+          label: canSnapshot ? 'Server Snapshot Backup & Restore' : 'Backup Reminders',
+          description: canSnapshot
+            ? 'Download full snapshot, schedule reminders, or restore to any server'
+            : 'Manage local desktop snapshot reminder schedules',
           icon: HardDriveDownload,
           keywords: ['snapshot', 'backup', 'restore', 'migrate', 'reminder', 'export'],
           onSelect: () => onNavigate('settings', undefined, 'backup'),
@@ -220,9 +230,7 @@ export function CommandPalette({
           value: 'nav-settings',
           group: activeServer.name,
           label: 'Server Settings',
-          description: isAdmin
-            ? 'General, GitHub, Team, Devices, Alerts, Backup, Audit'
-            : 'General, GitHub, Devices, Alerts, Backup',
+          description: roleSettingsTabsSummary(activeRole),
           icon: Settings,
           onSelect: () => onNavigate('settings', undefined, 'general'),
         },
@@ -290,7 +298,7 @@ export function CommandPalette({
             onSelect: () => void desktopApi.openExternalUrl(url),
           })
         }
-        if (app.status === 'running' && !app.sleeping) {
+        if (canDeploy && app.status === 'running' && !app.sleeping) {
           out.push({
             value: `term-${app.id}`,
             group: 'Terminals',

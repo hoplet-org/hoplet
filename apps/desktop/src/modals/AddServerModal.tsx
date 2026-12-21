@@ -409,17 +409,15 @@ export function AddServerModal({
                     </Button>
                   )}
                 </div>
-                <div className="overflow-x-auto font-mono text-[12.5px] leading-relaxed text-ok">
-                  {formatFingerprintRows(probe.tls.fingerprint_sha256).map((row) => (
-                    <div key={row} className="whitespace-nowrap">
-                      {row}
-                    </div>
+                <div className="font-mono text-[12.5px] leading-relaxed text-ok break-all">
+                  {formatFingerprintRows(probe.tls.fingerprint_sha256).map((row, index) => (
+                    <div key={index}>{row}</div>
                   ))}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
-                <code className="min-w-0 flex-1 truncate font-mono text-foreground">
+              <div className="flex items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
+                <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-foreground">
                   {`openssl s_client -connect ${hostPortFromUrl(url)} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`}
                 </code>
                 <Button

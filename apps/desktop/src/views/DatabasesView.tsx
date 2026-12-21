@@ -52,6 +52,7 @@ import {
   restoreConfirmDescription,
 } from '@/lib/databaseBackups'
 import { desktopApi } from '@/lib/ipc'
+import { canAdminDatabase, canManageDatabaseLifecycle } from '@/lib/team'
 import type {
   Backup,
   Database,
@@ -59,16 +60,19 @@ import type {
   DatabaseEngine,
   DatabaseEngineInfo,
   Project,
+  Role,
 } from '@/lib/types'
 
 interface DatabasesViewProps {
   serverId: string
+  role?: Role
   projects: Project[]
   databases: Database[]
   focusDbId?: string | null
   onConsumeFocusDb?: () => void
   autoOpenCreate?: boolean
   onConsumeAutoCreate?: () => void
+  onOpenProject?: (projectId: string) => void
   onRefresh: () => void
 }
 
@@ -110,14 +114,18 @@ const FALLBACK_ENGINES: DatabaseEngineInfo[] = [
 
 export function DatabasesView({
   serverId,
+  role,
   projects,
   databases,
   focusDbId,
   onConsumeFocusDb,
   autoOpenCreate,
   onConsumeAutoCreate,
+  onOpenProject,
   onRefresh,
 }: DatabasesViewProps) {
+  const canLifecycle = canManageDatabaseLifecycle(role)
+  const canAdminDb = canAdminDatabase(role)
   const [search, setSearch] = useState('')
   const [highlightedDbId, setHighlightedDbId] = useState<string | null>(null)
   const [revealed, setRevealed] = useState<Record<string, DatabaseCredentials>>({})
@@ -161,10 +169,10 @@ export function DatabasesView({
 
   useEffect(() => {
     if (autoOpenCreate) {
-      setCreateOpen(true)
+      if (canLifecycle) setCreateOpen(true)
       onConsumeAutoCreate?.()
     }
-  }, [autoOpenCreate, onConsumeAutoCreate])
+  }, [autoOpenCreate, canLifecycle, onConsumeAutoCreate])
 
   useEffect(() => {
     if (!focusDbId) return
@@ -411,9 +419,11 @@ export function DatabasesView({
         ) : undefined
       }
       actions={
-        <Button type="button" variant="primary" leadingIcon={Plus} onClick={() => setCreateOpen(true)}>
-          Create Database
-        </Button>
+        canLifecycle ? (
+          <Button type="button" variant="primary" leadingIcon={Plus} onClick={() => setCreateOpen(true)}>
+            Create Database
+          </Button>
+        ) : undefined
       }
     >
       {databases.length === 0 ? (
@@ -421,17 +431,21 @@ export function DatabasesView({
           icon={DbIcon}
           title="No managed databases"
           action={
-            <Button
-              type="button"
-              variant="primary"
-              leadingIcon={Plus}
-              onClick={() => setCreateOpen(true)}
-            >
-              Create Database
-            </Button>
+            canLifecycle ? (
+              <Button
+                type="button"
+                variant="primary"
+                leadingIcon={Plus}
+                onClick={() => setCreateOpen(true)}
+              >
+                Create Database
+              </Button>
+            ) : undefined
           }
         >
-          PostgreSQL, MySQL, MariaDB, Redis, or MongoDB with automatic credentials and backups.
+          {canLifecycle
+            ? 'PostgreSQL, MySQL, MariaDB, Redis, or MongoDB with automatic credentials and backups.'
+            : 'Ask a developer or admin to provision a managed database.'}
         </EmptyState>
       ) : (
         <div className="space-y-4">
@@ -481,9 +495,20 @@ export function DatabasesView({
                         <Status tone={dbStatusTone(db.status)} size="compact" variant="dot">
                           {actionState === 'starting' ? 'Starting' : db.status}
                         </Status>
-                        <Badge variant="solid" color="gray" size="compact">
-                          {db.project_name}
-                        </Badge>
+                        {onOpenProject ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenProject(db.project_id)}
+                            className="inline-flex items-center rounded-md border border-border/80 bg-surface px-1.5 py-0.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]"
+                            title={`Open project ${db.project_name} in Topology`}
+                          >
+                            {db.project_name}
+                          </button>
+                        ) : (
+                          <Badge variant="solid" color="gray" size="compact">
+                            {db.project_name}
+                          </Badge>
+                        )}
                       </div>
                       <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
                         {db.engine} {db.version} · {db.host}:{db.port}
@@ -506,16 +531,18 @@ export function DatabasesView({
                     >
                       Metrics
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="compact"
-                      leadingIcon={KeyRound}
-                      active={Boolean(creds)}
-                      onClick={() => void reveal(db)}
-                    >
-                      {creds ? 'Hide Creds' : 'Credentials'}
-                    </Button>
+                    {canLifecycle && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="compact"
+                        leadingIcon={KeyRound}
+                        active={Boolean(creds)}
+                        onClick={() => void reveal(db)}
+                      >
+                        {creds ? 'Hide Creds' : 'Credentials'}
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -527,74 +554,57 @@ export function DatabasesView({
                     >
                       Backups
                     </Button>
-                    <span className="mx-1 h-4 w-px bg-border/80" aria-hidden="true" />
-                    {actionState === 'stop' ? (
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="compact"
-                        leadingIcon={Square}
-                        loading={busyId === db.id}
-                        disabled={busyId !== null}
-                        onClick={() =>
-                          setConfirmState({
-                            title: 'Stop Database',
-                            description:
-                              'Stops the database container immediately. Connected applications will lose database access until it is started again.',
-                            target: `${db.name} (${db.engine} ${db.version})`,
-                            confirmLabel: 'Stop Database',
-                            tone: 'warning',
-                            action: () => toggleDb(db, 'stop'),
-                          })
-                        }
-                      >
-                        Stop
-                      </Button>
-                    ) : actionState === 'starting' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="compact"
-                        disabled
-                        aria-busy="true"
-                      >
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                        Starting…
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="compact"
-                        leadingIcon={Play}
-                        loading={busyId === db.id}
-                        disabled={busyId !== null}
-                        onClick={() => void toggleDb(db, 'start')}
-                      >
-                        Start
-                      </Button>
+                    {canLifecycle && (
+                      <>
+                        <span className="mx-1 h-4 w-px bg-border/80" aria-hidden="true" />
+                        {actionState === 'stop' ? (
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="compact"
+                            leadingIcon={Square}
+                            loading={busyId === db.id}
+                            disabled={busyId !== null}
+                            onClick={() =>
+                              setConfirmState({
+                                title: 'Stop Database',
+                                description:
+                                  'Stops the database container immediately. Connected applications will lose database access until it is started again.',
+                                target: `${db.name} (${db.engine} ${db.version})`,
+                                confirmLabel: 'Stop Database',
+                                tone: 'warning',
+                                action: () => toggleDb(db, 'stop'),
+                              })
+                            }
+                          >
+                            Stop
+                          </Button>
+                        ) : actionState === 'starting' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="compact"
+                            disabled
+                            aria-busy="true"
+                          >
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            Starting…
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="compact"
+                            leadingIcon={Play}
+                            loading={busyId === db.id}
+                            disabled={busyId !== null}
+                            onClick={() => void toggleDb(db, 'start')}
+                          >
+                            Start
+                          </Button>
+                        )}
+                      </>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-compact"
-                      disabled={busyId !== null || actionState === 'starting'}
-                      onClick={() =>
-                        setConfirmState({
-                          ...deleteDatabaseConfirmConfig(db),
-                          action: () => handleDeleteDb(db),
-                        })
-                      }
-                      aria-label={`Delete ${db.name}`}
-                      title={
-                        actionState === 'starting'
-                          ? 'Wait for database to finish starting'
-                          : 'Delete database'
-                      }
-                      className="text-muted-foreground hover:text-fail"
-                    >
-                      <Trash2 />
-                    </Button>
                   </div>
                 </div>
 
@@ -710,24 +720,26 @@ export function DatabasesView({
                         >
                           <RefreshCw />
                         </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="compact"
-                          leadingIcon={Plus}
-                          loading={loadingBackupDb === db.id}
-                          disabled={db.status !== 'running' || hasRunningBackup}
-                          title={
-                            db.status !== 'running'
-                              ? 'Start the database first'
-                              : hasRunningBackup
-                                ? 'A backup is already running'
-                                : undefined
-                          }
-                          onClick={() => void triggerBackup(db)}
-                        >
-                          {hasRunningBackup ? 'Backing up…' : 'Create Backup'}
-                        </Button>
+                        {canLifecycle && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="compact"
+                            leadingIcon={Plus}
+                            loading={loadingBackupDb === db.id}
+                            disabled={db.status !== 'running' || hasRunningBackup}
+                            title={
+                              db.status !== 'running'
+                                ? 'Start the database first'
+                                : hasRunningBackup
+                                  ? 'A backup is already running'
+                                  : undefined
+                            }
+                            onClick={() => void triggerBackup(db)}
+                          >
+                            {hasRunningBackup ? 'Backing up…' : 'Create Backup'}
+                          </Button>
+                        )}
                       </div>
                     </div>
                     {backups.length === 0 ? (
@@ -759,7 +771,7 @@ export function DatabasesView({
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5">
-                                {actions.canDownload && (
+                                {canAdminDb && actions.canDownload && (
                                   <Button
                                     type="button"
                                     variant="tertiary"
@@ -772,7 +784,7 @@ export function DatabasesView({
                                     Download
                                   </Button>
                                 )}
-                                {actions.canRestore && (
+                                {canAdminDb && actions.canRestore && (
                                   <Button
                                     type="button"
                                     variant="tertiary"
@@ -803,12 +815,12 @@ export function DatabasesView({
                                     Restore
                                   </Button>
                                 )}
-                                {actions.canDelete && (
+                                {canAdminDb && actions.canDelete && (
                                   <Button
                                     type="button"
                                     variant="ghost"
                                     size="icon-compact"
-                                    aria-label="Delete backup"
+                                    aria-label={`Delete backup ${b.id.slice(-8)} for ${db.name}`}
                                     onClick={() =>
                                       setConfirmState({
                                         title: 'Delete Backup',
@@ -843,6 +855,35 @@ export function DatabasesView({
                         })}
                       </div>
                     )}
+                  </div>
+                )}
+                {canAdminDb && (
+                  <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-surface/25 px-5 py-2">
+                    <span className="text-[11.5px] text-muted-foreground">
+                      Danger zone · removes container, volume, and backups
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="compact"
+                      leadingIcon={Trash2}
+                      disabled={busyId !== null || actionState === 'starting'}
+                      onClick={() =>
+                        setConfirmState({
+                          ...deleteDatabaseConfirmConfig(db),
+                          action: () => handleDeleteDb(db),
+                        })
+                      }
+                      aria-label={`Delete ${db.name}`}
+                      title={
+                        actionState === 'starting'
+                          ? 'Wait for database to finish starting'
+                          : 'Delete database'
+                      }
+                      className="text-muted-foreground hover:text-fail"
+                    >
+                      Delete database
+                    </Button>
                   </div>
                 )}
               </Panel>

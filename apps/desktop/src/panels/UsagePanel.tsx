@@ -6,6 +6,7 @@ import { Button } from '@rig/ui/button'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { formatBytes } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { getTimePreferences } from '@/lib/preferences'
 import type { MetricPoint, MetricRange } from '@/lib/types'
 
 const RANGES: { value: MetricRange; label: string; name: string }[] = [
@@ -17,7 +18,41 @@ const RANGES: { value: MetricRange; label: string; name: string }[] = [
 const INTERVALS = 120
 const W = 600
 const H = 96
-const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+
+function formatMetricTime(tsSec: number, includeDate = false): string {
+  const { timeZone } = getTimePreferences()
+  const opts: Intl.DateTimeFormatOptions = includeDate
+    ? {
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: timeZone === 'utc' ? 'UTC' : undefined,
+      }
+    : {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: timeZone === 'utc' ? 'UTC' : undefined,
+      }
+  const formatted = new Intl.DateTimeFormat(undefined, opts).format(new Date(tsSec * 1000))
+  return timeZone === 'utc' ? `${formatted} UTC` : formatted
+}
+
+function formatMetricTimestampWithSeconds(tsSec: number, includeDate = false): string {
+  const { timeZone } = getTimePreferences()
+  const opts: Intl.DateTimeFormatOptions = {
+    ...(includeDate ? { month: 'short', day: '2-digit' } : {}),
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: timeZone === 'utc' ? 'UTC' : undefined,
+  }
+  const formatted = new Intl.DateTimeFormat(undefined, opts).format(new Date(tsSec * 1000))
+  return timeZone === 'utc' ? `${formatted} UTC` : formatted
+}
 
 const formatCpu = (n: number) => `${n >= 10 ? n.toFixed(0) : n.toFixed(1)}%`
 const formatRate = (n: number) => `${formatBytes(Math.round(n))}/s`
@@ -35,6 +70,7 @@ function MetricChart({
   format,
   ceiling,
   color,
+  includeDate = false,
 }: {
   label: string
   points: MetricPoint[]
@@ -43,6 +79,7 @@ function MetricChart({
   format: (n: number) => string
   ceiling?: number
   color: string
+  includeDate?: boolean
 }) {
   const gradientId = useId()
   const [hover, setHover] = useState<number | null>(null)
@@ -136,7 +173,7 @@ function MetricChart({
 
   const valueText =
     shown && shape
-      ? `${TIME.format(new Date(shown.ts * 1000))}: ${format(value(shown))}, peak ${format(shape.peak)}`
+      ? `${formatMetricTimestampWithSeconds(shown.ts, includeDate)}: ${format(value(shown))}, peak ${format(shape.peak)}`
       : `${label}: no data`
 
   return (
@@ -146,7 +183,7 @@ function MetricChart({
         <span className="flex items-baseline gap-2 tabular-nums">
           {activeIdx !== null && shown ? (
             <time className="font-mono text-[11.5px] text-muted-foreground">
-              {TIME.format(new Date(shown.ts * 1000))}
+              {formatMetricTimestampWithSeconds(shown.ts, includeDate)}
             </time>
           ) : null}
           <span className="font-mono text-[13px] font-semibold text-foreground">
@@ -220,9 +257,12 @@ function MetricChart({
       </svg>
       {shape ? (
         <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground/80 tabular-nums">
-          <span>{TIME.format(new Date(shape.start * 1000))}</span>
-          <span>peak {format(shape.peak)}</span>
-          <span>{TIME.format(new Date(shape.end * 1000))}</span>
+          <span>{formatMetricTime(shape.start, includeDate)}</span>
+          <span>
+            peak {format(shape.peak)}
+            {ceiling !== undefined ? ` / ${format(ceiling)}` : ''}
+          </span>
+          <span>{formatMetricTime(shape.end, includeDate)}</span>
         </div>
       ) : null}
     </figure>
@@ -263,6 +303,7 @@ export function UsagePanel({
     [data],
   )
   const reversedPoints = useMemo(() => (data?.points ? [...data.points].reverse() : []), [data])
+  const includeDate = range === '24h'
   const rangeIndex = Math.max(
     0,
     RANGES.findIndex((r) => r.value === range),
@@ -336,8 +377,8 @@ export function UsagePanel({
             <thead className="sticky top-0 bg-card text-[11.5px] text-muted-foreground">
               <tr className="border-b border-border/80">
                 <th className="px-3 py-2 font-medium">Time</th>
-                <th className="px-3 py-2 text-right font-medium">CPU</th>
-                <th className="px-3 py-2 text-right font-medium">Memory</th>
+                <th className="px-3 py-2 text-right font-medium">CPU (%)</th>
+                <th className="px-3 py-2 text-right font-medium">Memory used</th>
                 <th className="px-3 py-2 text-right font-medium">Network in</th>
                 <th className="px-3 py-2 text-right font-medium">Network out</th>
               </tr>
@@ -345,7 +386,9 @@ export function UsagePanel({
             <tbody className="divide-y divide-border/70 font-mono">
               {reversedPoints.map((p) => (
                 <tr key={p.ts} className="hover:bg-hover">
-                  <td className="px-3 py-1.5 text-muted-foreground">{TIME.format(new Date(p.ts * 1000))}</td>
+                  <td className="px-3 py-1.5 text-muted-foreground">
+                    {formatMetricTimestampWithSeconds(p.ts, includeDate)}
+                  </td>
                   <td className="px-3 py-1.5 text-right">{formatCpu(p.cpu_percent)}</td>
                   <td className="px-3 py-1.5 text-right">{formatBytes(p.memory_bytes)}</td>
                   <td className="px-3 py-1.5 text-right">
@@ -362,19 +405,20 @@ export function UsagePanel({
       ) : (
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
           <MetricChart
-            label="CPU"
+            label="CPU (%)"
             points={data.points}
             step={data.step_seconds}
             value={cpuValue}
             format={formatCpu}
             ceiling={host ? 100 : undefined}
             color="var(--chart-1)"
+            includeDate={includeDate}
           />
           <MetricChart
             label={
               data.memory_total > 0
-                ? `Memory · ${formatBytes(data.memory_total)}${host ? '' : ' limit'}`
-                : 'Memory'
+                ? `Memory used · ${formatBytes(data.memory_total)}${host ? ' host' : ' limit'}`
+                : 'Memory used'
             }
             points={data.points}
             step={data.step_seconds}
@@ -382,22 +426,25 @@ export function UsagePanel({
             format={formatBytes}
             ceiling={host && data.memory_total > 0 ? data.memory_total : undefined}
             color="var(--chart-2)"
+            includeDate={includeDate}
           />
           <MetricChart
-            label="Network in"
+            label="Network in (bytes/s)"
             points={network}
             step={data.step_seconds}
             value={rxValue}
             format={formatRate}
             color="var(--chart-3)"
+            includeDate={includeDate}
           />
           <MetricChart
-            label="Network out"
+            label="Network out (bytes/s)"
             points={network}
             step={data.step_seconds}
             value={txValue}
             format={formatRate}
             color="var(--chart-4)"
+            includeDate={includeDate}
           />
         </div>
       )}

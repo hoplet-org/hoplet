@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { canAccessAudit, canManageMember, formatAuditSpan, grantableRoles } from './team.ts'
+import {
+  canAccessAudit,
+  canAdminDatabase,
+  canDeployWorkloads,
+  canInspectServerSnapshots,
+  canManageAlerts,
+  canManageDatabaseLifecycle,
+  canManageMember,
+  canManageOrganization,
+  canManageServerSnapshots,
+  formatAuditSpan,
+  grantableRoles,
+} from './team.ts'
 
 test('canManageMember mirrors server role ladder and self-protection', () => {
   // Nobody manages themselves.
@@ -40,6 +52,25 @@ test('canAccessAudit gates to admin and owner only', () => {
   assert.equal(canAccessAudit('developer'), false)
   assert.equal(canAccessAudit('admin'), true)
   assert.equal(canAccessAudit('owner'), true)
+})
+
+test('desktop RBAC helpers match server route guards', () => {
+  assert.equal(canDeployWorkloads('viewer'), false)
+  assert.equal(canDeployWorkloads('developer'), true)
+  assert.equal(canManageDatabaseLifecycle('viewer'), false)
+  assert.equal(canManageDatabaseLifecycle('developer'), true)
+  assert.equal(canAdminDatabase('developer'), false)
+  assert.equal(canAdminDatabase('admin'), true)
+  assert.equal(canManageOrganization('viewer'), false)
+  assert.equal(canManageOrganization('developer'), false)
+  assert.equal(canManageOrganization('admin'), true)
+  assert.equal(canManageAlerts('viewer'), false)
+  assert.equal(canManageAlerts('developer'), false)
+  assert.equal(canManageAlerts('admin'), true)
+  assert.equal(canInspectServerSnapshots('developer'), false)
+  assert.equal(canInspectServerSnapshots('admin'), true)
+  assert.equal(canManageServerSnapshots('admin'), false)
+  assert.equal(canManageServerSnapshots('owner'), true)
 })
 
 test('formatAuditSpan formats oldest to newest loaded timestamps', () => {
