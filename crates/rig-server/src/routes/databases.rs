@@ -423,7 +423,7 @@ macro_rules! select_backups {
     ($tail:literal) => {
         concat!(
             "SELECT b.id, b.database_id, b.status, b.size_bytes, b.error, b.created_at,
-                    b.finished_at, b.path, d.engine, d.name AS database_name
+                    b.finished_at, b.path, d.engine, d.busy_op, d.name AS database_name
                FROM backups b JOIN databases d ON d.id = b.database_id ",
             $tail
         )
@@ -452,6 +452,7 @@ struct BackupFile {
     backup: Backup,
     path: Option<String>,
     database_name: String,
+    busy_op: Option<String>,
 }
 
 async fn load_backup(state: &AppState, org_id: &str, id: &str) -> ApiResult<BackupFile> {
@@ -465,6 +466,7 @@ async fn load_backup(state: &AppState, org_id: &str, id: &str) -> ApiResult<Back
         backup: to_backup(&r)?,
         path: r.get("path"),
         database_name: r.get("database_name"),
+        busy_op: r.get("busy_op"),
     })
 }
 
@@ -547,6 +549,9 @@ async fn delete_backup(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let file = load_backup(&state, &auth.org_id, &id).await?;
+    if file.busy_op.as_deref() == Some("restoring") {
+        return Err(ApiError::Conflict("a restore is in progress".into()));
+    }
     if file.backup.status == BackupStatus::Running {
         return Err(ApiError::Conflict("this backup is still running".into()));
     }
@@ -625,7 +630,10 @@ async fn download_backup(
     Ok(response)
 }
 
-/// Restore a backup into its database, replacing the current data.
+/// Restore a backup into its database by applying the engine dump (`pg_restore --clean`
+/// for PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).
+/// Overwrites objects included in the dump; tables, collections, or other objects created
+/// after the backup can remain.
 #[utoipa::path(post, path = "/api/v1/backups/{id}/restore", tag = "databases", params(("id" = String, Path)),
     responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn restore_backup(
@@ -682,6 +690,180 @@ async fn restore_backup(
         .bind(&file.backup.database_id)
         .execute(&state.db)
         .await;
+    crate::snapshot::record_staged_replay(
+        &state,
+        &auth.org_id,
+        &id,
+        restore_res.as_ref().err().map(ToString::to_string),
+    );
     restore_res?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    async fn spawn_databases_router(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
+        let (app, _) = router().split_for_parts();
+        let app = app.with_state(state);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await;
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[tokio::test]
+    async fn redis_ok_backup_is_downloadable_and_not_restorable() {
+        let (_dir, state, _proxy) = crate::state::test_support::test_state().await;
+        sqlx::query(
+            "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume,
+                                    db_name, username, password_enc, status, created_at)
+             VALUES ('db-redis', 'org', 'project', 'cache', 'cache', 'redis', '7.4', 'vol-r',
+                     '0', 'default', 'enc', 'running', '2026-12-12T00:00:00Z')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let rdb_bytes = b"REDIS0011mock-rdb-dump";
+        let dump_path = state.config.data_dir.join("cache.rdb");
+        tokio::fs::write(&dump_path, rdb_bytes).await.unwrap();
+
+        sqlx::query(
+            "INSERT INTO backups (id, org_id, database_id, status, path, size_bytes, created_at, finished_at)
+             VALUES ('bkp-redis', 'org', 'db-redis', 'ok', ?, ?, '2026-12-12T00:01:00Z', '2026-12-12T00:01:05Z')",
+        )
+        .bind(dump_path.to_string_lossy().as_ref())
+        .bind(rdb_bytes.len() as i64)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let (base, srv) = spawn_databases_router(state.clone()).await;
+        let http = reqwest::Client::new();
+        let token = crate::state::test_support::TOKEN;
+
+        // 1. Listing marks Redis backup as ok and non-restorable.
+        let res = http
+            .get(format!("{base}/api/v1/databases/db-redis/backups"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let backups: Vec<Backup> = res.json().await.unwrap();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].status, BackupStatus::Ok);
+        assert!(!backups[0].restorable);
+
+        // 2. Download streams the RDB payload with attachment headers and content-length.
+        let res = http
+            .get(format!("{base}/api/v1/backups/bkp-redis/download"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok()),
+            Some("22")
+        );
+        let cd = res
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap();
+        assert!(cd.contains(".rdb\""), "expected .rdb filename in {cd}");
+        let dl = res.bytes().await.unwrap();
+        assert_eq!(&dl[..], rdb_bytes);
+
+        // 3. Restore is rejected with 422.
+        let res = http
+            .post(format!("{base}/api/v1/backups/bkp-redis/restore"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        sqlx::query("UPDATE databases SET busy_op = 'restoring' WHERE id = 'db-redis'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let res = http
+            .delete(format!("{base}/api/v1/backups/bkp-redis"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert!(dump_path.exists());
+
+        srv.abort();
+    }
+
+    #[tokio::test]
+    async fn creating_database_rejects_duplicate_start_and_delete() {
+        let (_dir, state, _proxy) = crate::state::test_support::test_state().await;
+        sqlx::query(
+            "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume,
+                                    db_name, username, password_enc, status, created_at)
+             VALUES ('db-pg', 'org', 'project', 'primary', 'primary', 'postgres', '17', 'vol-pg',
+                     'primary', 'primary', 'enc', 'creating', '2026-12-12T00:00:00Z')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        let (base, srv) = spawn_databases_router(state).await;
+        let http = reqwest::Client::new();
+        let token = crate::state::test_support::TOKEN;
+
+        let start_res = http
+            .post(format!("{base}/api/v1/databases/db-pg/start"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(start_res.status(), StatusCode::CONFLICT);
+
+        let del_res = http
+            .delete(format!("{base}/api/v1/databases/db-pg"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(del_res.status(), StatusCode::CONFLICT);
+
+        srv.abort();
+    }
+
+    #[test]
+    fn restore_openapi_doc_describes_engine_scope_and_later_objects() {
+        let (_, spec) = router().split_for_parts();
+        let op = spec
+            .paths
+            .paths
+            .get("/api/v1/backups/{id}/restore")
+            .and_then(|item| item.post.as_ref())
+            .expect("restore_backup OpenAPI operation");
+        let combined = format!(
+            "{} {}",
+            op.summary.as_deref().unwrap_or(""),
+            op.description.as_deref().unwrap_or("")
+        );
+        assert!(combined.contains("pg_restore --clean"), "{combined}");
+        assert!(combined.contains("mongorestore --drop"), "{combined}");
+        assert!(combined.contains("after the backup can remain"), "{combined}");
+    }
 }

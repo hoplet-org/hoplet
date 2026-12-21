@@ -5,7 +5,7 @@ use std::io::Write;
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
     routing::post,
@@ -32,7 +32,9 @@ pub const HEADER_SNAPSHOT_PASSPHRASE: &str = "x-rig-snapshot-passphrase";
 pub const HEADER_SNAPSHOT_OPTIONS: &str = "x-rig-snapshot-options";
 
 pub fn json_router() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(export_snapshot))
+    OpenApiRouter::new()
+        .routes(routes!(export_snapshot))
+        .routes(routes!(get_snapshot_restore_status))
 }
 
 pub fn streaming_router() -> Router<AppState> {
@@ -197,5 +199,30 @@ async fn restore_snapshot(
     )
     .await
     .map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    Ok(Json(report))
+}
+
+/// Fetch the latest tracked status for a snapshot restore operation, including
+/// asynchronous database dump import outcomes and queued app deployment states.
+#[utoipa::path(
+    get,
+    path = "/api/v1/system/snapshot/restores/{id}",
+    tag = "system",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = SnapshotRestoreReport),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody)
+    )
+)]
+async fn get_snapshot_restore_status(
+    State(state): State<AppState>,
+    auth: Auth<Admin>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<SnapshotRestoreReport>> {
+    let report = snapshot::get_restore_status(&state, &auth.org_id, &id)
+        .await
+        .map_err(|e| ApiError::Internal(e.context("loading snapshot restore status")))?
+        .ok_or(ApiError::NotFound("snapshot restore"))?;
     Ok(Json(report))
 }

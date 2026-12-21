@@ -1,7 +1,7 @@
 //! Apps and everything that hangs off one: deployments, logs, environment
 //! variables and domains.
 
-use std::{convert::Infallible, time::Duration};
+use std::{collections::HashSet, convert::Infallible, time::Duration};
 
 use axum::{
     Json,
@@ -15,9 +15,9 @@ use axum::{
 use futures_util::{Stream, StreamExt};
 use rig_api::{
     Access, AddDomainRequest, App, AppStatus, AppWebhook, BulkSetEnvRequest, ComposeFileView,
-    ComposeServiceStatus, CreateAppRequest, Deployment, DeploymentEndEvent, DeploymentStatus,
-    Domain, EnvVar, ErrorBody, LogLine, RevealedEnvVar, SetEnvVarRequest, SourceKind, TlsMode,
-    UpdateAppRequest,
+    ComposeServiceStatus, CreateAppRequest, Deployment, DeploymentEndEvent, DeploymentLogPage,
+    DeploymentStatus, Domain, EnvVar, ErrorBody, LogLine, LogStreamStatusEvent, RevealedEnvVar,
+    SetEnvVarRequest, SourceKind, TlsMode, UpdateAppRequest,
 };
 use serde::Deserialize;
 use sqlx::Row;
@@ -53,6 +53,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(rollback))
         .routes(routes!(cancel_deployment))
         .routes(routes!(deployment_logs))
+        .routes(routes!(deployment_logs_history))
         .routes(routes!(list_env, set_env))
         .routes(routes!(set_env_bulk))
         .routes(routes!(delete_env))
@@ -2046,6 +2047,237 @@ fn log_event(line: &LogLine) -> Event {
         .data(serde_json::to_string(line).unwrap_or_default())
 }
 
+fn log_status_event(name: &str, status: &LogStreamStatusEvent) -> Event {
+    Event::default()
+        .event(name)
+        .data(serde_json::to_string(status).unwrap_or_default())
+}
+
+/// Strip CSI/OSC ANSI escape sequences for plain-text search matching.
+fn strip_ansi(raw: &str) -> String {
+    if !raw.as_bytes().contains(&0x1b) {
+        return raw.to_owned();
+    }
+    let bytes = raw.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0;
+    let mut seg = 0;
+    while i < len {
+        if bytes[i] == 0x1b {
+            out.push_str(&raw[seg..i]);
+            i += 1;
+            if i < len && bytes[i] == b'[' {
+                i += 1;
+                while i < len && !(0x40..=0x7e).contains(&bytes[i]) {
+                    i += 1;
+                }
+                if i < len {
+                    i += 1;
+                }
+            } else if i < len && bytes[i] == b']' {
+                i += 1;
+                while i < len {
+                    if bytes[i] == 0x07 {
+                        i += 1;
+                        break;
+                    }
+                    if bytes[i] == 0x1b && i + 1 < len && bytes[i + 1] == b'\\' {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+            } else if i < len && bytes[i].is_ascii() {
+                i += 1;
+            }
+            seg = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&raw[seg..len]);
+    out
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct DeploymentLogHistoryQuery {
+    /// Return lines strictly before this sequence number (ordered oldest to newest).
+    before: Option<i64>,
+    /// Return lines strictly after this sequence number (ordered oldest to newest).
+    after: Option<i64>,
+    /// Optional case-insensitive plain-text substring search across persisted lines.
+    q: Option<String>,
+    /// Maximum lines to return (1–5000, default 2000).
+    limit: Option<u32>,
+}
+
+/// Paginated or searchable slice of a deployment's persisted build log.
+#[utoipa::path(get, path = "/api/v1/deployments/{id}/logs/history", tag = "deployments",
+    params(("id" = String, Path), DeploymentLogHistoryQuery),
+    responses((status = 200, body = DeploymentLogPage), (status = 404, body = ErrorBody)))]
+async fn deployment_logs_history(
+    State(state): State<AppState>,
+    auth: Auth<Viewer>,
+    Path(id): Path<String>,
+    Query(q): Query<DeploymentLogHistoryQuery>,
+) -> ApiResult<Json<DeploymentLogPage>> {
+    let dep = load_deployment(&state, &auth.org_id, &id).await?;
+    let id = dep.id;
+    let limit = usize::try_from(q.limit.unwrap_or(2_000).clamp(1, 5_000)).unwrap_or(2_000);
+
+    let (total_lines, first_seq, last_seq): (i64, Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT COUNT(*), MIN(seq), MAX(seq) FROM deployment_logs WHERE deployment_id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&state.db)
+    .await?;
+
+    let needle = q
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+
+    if let Some(needle) = needle {
+        let mut cursor = q.after.unwrap_or(0);
+        // Freeze the upper bound so a continuously growing log cannot extend this scan.
+        let upper = last_seq.unwrap_or(0).min(q.before.unwrap_or(i64::MAX).saturating_sub(1));
+        let mut lines = Vec::with_capacity(limit.min(512));
+        let mut matched_total = 0i64;
+        while cursor < upper {
+            let rows = sqlx::query(
+                "SELECT seq, ts, stream, line FROM deployment_logs
+                  WHERE deployment_id = ? AND seq > ? AND seq <= ?
+                  ORDER BY seq ASC LIMIT 2000",
+            )
+            .bind(&id)
+            .bind(cursor)
+            .bind(upper)
+            .fetch_all(&state.db)
+            .await?;
+            let drained = rows.len() < 2000;
+            for r in &rows {
+                let seq: i64 = r.get("seq");
+                cursor = seq;
+                let raw_line: String = r.get("line");
+                if strip_ansi(&raw_line).to_lowercase().contains(&needle) {
+                    matched_total += 1;
+                    if lines.len() < limit {
+                        lines.push(LogLine {
+                            seq,
+                            ts: r.get("ts"),
+                            stream: r.get("stream"),
+                            line: raw_line,
+                        });
+                    }
+                }
+            }
+            if drained {
+                break;
+            }
+        }
+        let truncated = matched_total > lines.len() as i64;
+        return Ok(Json(DeploymentLogPage {
+            lines,
+            total_lines,
+            first_seq,
+            last_seq,
+            has_more_before: false,
+            matched_total,
+            truncated,
+        }));
+    }
+
+    let fetch_limit = (limit + 1) as i64;
+    let (mut lines, has_more_before) = if let Some(before_seq) = q.before {
+        let rows = sqlx::query(
+            "SELECT seq, ts, stream, line FROM deployment_logs
+              WHERE deployment_id = ? AND seq < ?
+              ORDER BY seq DESC LIMIT ?",
+        )
+        .bind(&id)
+        .bind(before_seq)
+        .bind(fetch_limit)
+        .fetch_all(&state.db)
+        .await?;
+        let more = rows.len() > limit;
+        let mut out: Vec<LogLine> = rows
+            .into_iter()
+            .take(limit)
+            .map(|r| LogLine {
+                seq: r.get("seq"),
+                ts: r.get("ts"),
+                stream: r.get("stream"),
+                line: r.get("line"),
+            })
+            .collect();
+        out.reverse();
+        (out, more)
+    } else if let Some(after_seq) = q.after {
+        let rows = sqlx::query(
+            "SELECT seq, ts, stream, line FROM deployment_logs
+              WHERE deployment_id = ? AND seq > ?
+              ORDER BY seq ASC LIMIT ?",
+        )
+        .bind(&id)
+        .bind(after_seq)
+        .bind(limit as i64)
+        .fetch_all(&state.db)
+        .await?;
+        let out: Vec<LogLine> = rows
+            .into_iter()
+            .map(|r| LogLine {
+                seq: r.get("seq"),
+                ts: r.get("ts"),
+                stream: r.get("stream"),
+                line: r.get("line"),
+            })
+            .collect();
+        let more = first_seq.is_some_and(|min_s| out.first().is_some_and(|l| l.seq > min_s));
+        (out, more)
+    } else {
+        let rows = sqlx::query(
+            "SELECT seq, ts, stream, line FROM deployment_logs
+              WHERE deployment_id = ?
+              ORDER BY seq DESC LIMIT ?",
+        )
+        .bind(&id)
+        .bind(fetch_limit)
+        .fetch_all(&state.db)
+        .await?;
+        let more = rows.len() > limit;
+        let mut out: Vec<LogLine> = rows
+            .into_iter()
+            .take(limit)
+            .map(|r| LogLine {
+                seq: r.get("seq"),
+                ts: r.get("ts"),
+                stream: r.get("stream"),
+                line: r.get("line"),
+            })
+            .collect();
+        out.reverse();
+        (out, more)
+    };
+
+    let matched_total = total_lines;
+    let truncated = (lines.len() as i64) < total_lines;
+    // Ensure consistent ascending order even in degenerate cases.
+    lines.sort_by_key(|l| l.seq);
+    Ok(Json(DeploymentLogPage {
+        lines,
+        total_lines,
+        first_seq,
+        last_seq,
+        has_more_before,
+        matched_total,
+        truncated,
+    }))
+}
+
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 struct LogQuery {
@@ -2324,6 +2556,8 @@ async fn app_logs(
             merged.push(s);
         }
         let mut seq = 0i64;
+        let mut reported_error_sources: HashSet<Option<String>> = HashSet::new();
+        let mut last_source_error: Option<(Option<String>, String)> = None;
         let mut auth_tick = tokio::time::interval(Duration::from_secs(30));
         auth_tick.tick().await;
         loop {
@@ -2350,11 +2584,67 @@ async fn app_logs(
                             return;
                         }
                     }
-                    Some((_, Err(_))) => continue,
-                    None => return,
+                    Some((prefix, Err(err))) => {
+                        let msg = match &prefix {
+                            Some(svc) => format!("Log stream failed for service '{svc}': {err}"),
+                            None => format!("Container log stream failed: {err}"),
+                        };
+                        last_source_error = Some((prefix.clone(), msg.clone()));
+                        if reported_error_sources.insert(prefix.clone()) {
+                            let ev = log_status_event(
+                                "stream_error",
+                                &LogStreamStatusEvent {
+                                    reason: "source_error".into(),
+                                    message: msg,
+                                    source: prefix,
+                                    terminal: false,
+                                },
+                            );
+                            if tx.send(Ok(ev)).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    None => {
+                        let end_status = if let Some((source, message)) = last_source_error {
+                            LogStreamStatusEvent {
+                                reason: "source_error".into(),
+                                message,
+                                source,
+                                terminal: true,
+                            }
+                        } else if opts.follow {
+                            LogStreamStatusEvent {
+                                reason: "ended".into(),
+                                message: "Container log stream ended (container stopped or detached).".into(),
+                                source: None,
+                                terminal: true,
+                            }
+                        } else {
+                            LogStreamStatusEvent {
+                                reason: "eof".into(),
+                                message: "End of requested log tail.".into(),
+                                source: None,
+                                terminal: true,
+                            }
+                        };
+                        let _ = tx.send(Ok(log_status_event("end", &end_status))).await;
+                        return;
+                    }
                 },
                 _ = auth_tick.tick() => {
                     if !auth::verify_still_valid(&state, &snap, rig_api::Role::Viewer).await {
+                        let _ = tx
+                            .send(Ok(log_status_event(
+                                "end",
+                                &LogStreamStatusEvent {
+                                    reason: "auth_expired".into(),
+                                    message: "Session expired. Sign in again to resume logs.".into(),
+                                    source: None,
+                                    terminal: true,
+                                },
+                            )))
+                            .await;
                         return;
                     }
                 }
@@ -5119,6 +5409,358 @@ mod tests {
             .unwrap();
         assert_eq!(stopped_app.status, AppStatus::Stopped);
         assert!(!stopped_app.sleeping);
+
+        server_task.abort();
+    }
+
+    #[test]
+    fn ansi_search_preserves_unicode_after_a_stray_escape() {
+        assert_eq!(strip_ansi("log\x1b日本語\x1b[31m赤\x1b[0m"), "log日本語赤");
+    }
+
+    #[tokio::test]
+    async fn observability_logs_history_stream_errors_and_alert_attempts() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        struct ControllableLogRuntime {
+            fail_stream: Arc<AtomicBool>,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::runtime::Runtime for ControllableLogRuntime {
+            async fn info(&self) -> anyhow::Result<crate::runtime::EngineInfo> {
+                Ok(crate::runtime::EngineInfo {
+                    name: "docker".into(),
+                    version: "27.0".into(),
+                })
+            }
+            async fn pull(&self, _: &str, _: &crate::runtime::LogSink) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build(
+                &self,
+                _: crate::runtime::BuildSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn build_plan(
+                &self,
+                _: crate::runtime::PlanSpec,
+                _: &crate::runtime::LogSink,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn run(
+                &self,
+                _: &crate::runtime::ContainerSpec,
+            ) -> anyhow::Result<crate::runtime::Started> {
+                anyhow::bail!("unused")
+            }
+            async fn state(&self, _: &str) -> anyhow::Result<crate::runtime::ContainerState> {
+                Ok(crate::runtime::ContainerState::Running)
+            }
+            async fn health(&self, _: &str) -> anyhow::Result<Option<crate::runtime::Health>> {
+                Ok(None)
+            }
+            async fn start(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn stop(&self, _: &str, _: u32) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn logs_with(
+                &self,
+                _: &str,
+                _: crate::runtime::LogOptions,
+            ) -> crate::runtime::LogStream {
+                if self.fail_stream.load(Ordering::Relaxed) {
+                    Box::pin(futures_util::stream::iter(vec![
+                        Ok(crate::runtime::LogMsg {
+                            stream: "stdout",
+                            line: "before crash".into(),
+                            ts: Some("2026-12-13T00:00:00Z".into()),
+                        }),
+                        Err(anyhow::anyhow!("docker daemon socket closed")),
+                        Err(anyhow::anyhow!("docker daemon socket closed again")),
+                    ]))
+                } else {
+                    Box::pin(futures_util::stream::iter(vec![Ok(
+                        crate::runtime::LogMsg {
+                            stream: "stdout",
+                            line: "graceful shutdown".into(),
+                            ts: Some("2026-12-13T00:00:01Z".into()),
+                        },
+                    )]))
+                }
+            }
+            async fn list_by_label(&self, _: &str, _: &str) -> anyhow::Result<Vec<String>> {
+                Ok(vec![])
+            }
+            async fn remove_volume(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn remove_network(&self, _: &str) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn shell(
+                &self,
+                _: &str,
+                _: u16,
+                _: u16,
+            ) -> anyhow::Result<crate::runtime::Shell> {
+                anyhow::bail!("unused")
+            }
+            async fn image_id(&self, _: &str) -> anyhow::Result<Option<String>> {
+                Ok(None)
+            }
+            async fn usage(&self, _: &str) -> anyhow::Result<Option<crate::runtime::Usage>> {
+                Ok(None)
+            }
+            async fn resize_shell(&self, _: &str, _: u16, _: u16) -> anyhow::Result<()> {
+                Ok(())
+            }
+            async fn exec(
+                &self,
+                _: &str,
+                _: Vec<String>,
+                _: Vec<String>,
+                _: Option<crate::runtime::ByteReader>,
+                _: crate::runtime::ByteWriter,
+            ) -> anyhow::Result<crate::runtime::ExecOutcome> {
+                anyhow::bail!("unused")
+            }
+        }
+
+        let (_dir, mut state, _proxy) = crate::state::test_support::test_state().await;
+        let fail_stream = Arc::new(AtomicBool::new(true));
+        state.runtime = Arc::new(ControllableLogRuntime {
+            fail_stream: fail_stream.clone(),
+        });
+        let state_for_alerts = state.clone();
+        let db = state.db.clone();
+        let (base, server_task) = crate::state::test_support::serve(crate::routes::app(state)).await;
+        let http = reqwest::Client::new();
+        let tok = crate::state::test_support::TOKEN;
+
+        // Seed app + deployment + 25 ANSI/plain deployment log lines for P1-1 & P1-2.
+        sqlx::query(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, image, dockerfile_path, port, status, current_deployment_id, webhook_secret, created_at, updated_at)
+             VALUES ('m11-app', 'org', 'project', 'M11App', 'm11app', 'image', 'nginx:alpine', 'Dockerfile', 80, 'running', 'm11-dep', 'sec', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO deployments (id, org_id, app_id, status, trigger, container_id, created_at)
+             VALUES ('m11-dep', 'org', 'm11-app', 'failed', 'manual', 'cid-m11', '2026-12-13T00:00:00Z')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for seq in 1..=25i64 {
+            let text = if seq == 3 {
+                "\x1b[31;1mERROR\x1b[0m early build failure at step 3".to_owned()
+            } else {
+                format!("step line {seq}")
+            };
+            sqlx::query(
+                "INSERT INTO deployment_logs (deployment_id, seq, ts, stream, line)
+                 VALUES ('m11-dep', ?, '2026-12-13T00:00:00Z', 'build', ?)",
+            )
+            .bind(seq)
+            .bind(text)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        // P1-1: Paginated deployment log history + full-log ANSI-stripped search.
+        let latest_page: DeploymentLogPage = http
+            .get(format!("{base}/api/v1/deployments/m11-dep/logs/history?limit=10"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(latest_page.total_lines, 25);
+        assert_eq!(latest_page.first_seq, Some(1));
+        assert_eq!(latest_page.last_seq, Some(25));
+        assert!(latest_page.has_more_before);
+        assert_eq!(latest_page.lines.len(), 10);
+        assert_eq!(latest_page.lines[0].seq, 16);
+        assert_eq!(latest_page.lines[9].seq, 25);
+
+        let earlier_page: DeploymentLogPage = http
+            .get(format!("{base}/api/v1/deployments/m11-dep/logs/history?before=16&limit=10"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(earlier_page.has_more_before);
+        assert_eq!(earlier_page.lines.first().unwrap().seq, 6);
+        assert_eq!(earlier_page.lines.last().unwrap().seq, 15);
+
+        let earliest_page: DeploymentLogPage = http
+            .get(format!("{base}/api/v1/deployments/m11-dep/logs/history?before=6&limit=10"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(!earliest_page.has_more_before);
+        assert_eq!(earliest_page.lines.len(), 5);
+        assert_eq!(earliest_page.lines.first().unwrap().seq, 1);
+
+        let search_page: DeploymentLogPage = http
+            .get(format!("{base}/api/v1/deployments/m11-dep/logs/history?q=error+early+build"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(search_page.matched_total, 1);
+        assert!(!search_page.truncated);
+        assert_eq!(search_page.lines.len(), 1);
+        assert_eq!(search_page.lines[0].seq, 3);
+
+        // P1-2: Runtime app_logs emits one structured stream_error per failing source + terminal end.
+        let err_sse = http
+            .get(format!("{base}/api/v1/apps/m11-app/logs?follow=true"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(err_sse.contains("before crash"));
+        assert_eq!(
+            err_sse.matches("event: stream_error").count(),
+            1,
+            "should emit one structured stream_error per failing source: {err_sse}"
+        );
+        assert!(err_sse.contains("\"reason\":\"source_error\""));
+        assert!(err_sse.contains("docker daemon socket closed"));
+        assert!(err_sse.contains("event: end"));
+        assert!(err_sse.contains("\"terminal\":true"));
+
+        // Clean follow exit emits terminal `end` with reason `ended` (no stream_error).
+        fail_stream.store(false, Ordering::Relaxed);
+        let clean_sse = http
+            .get(format!("{base}/api/v1/apps/m11-app/logs?follow=true"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(clean_sse.contains("graceful shutdown"));
+        assert!(!clean_sse.contains("event: stream_error"));
+        assert!(clean_sse.contains("event: end"));
+        assert!(clean_sse.contains("\"reason\":\"ended\""));
+
+        // P2-1 & P2-2: Alert last_attempt_at vs last_sent_at + PATCH rename/events.
+        let created: rig_api::CreatedAlertChannel = http
+            .post(format!("{base}/api/v1/alerts/channels"))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "name": "ops-hook",
+                "url": "https://hooks.example.com/rig",
+                "events": ["deploy_failed"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let ch_id = created.channel.id;
+        assert!(created.channel.last_sent_at.is_none());
+        assert!(created.channel.last_attempt_at.is_none());
+
+        // First attempt fails -> last_attempt_at set, last_sent_at stays None.
+        let err = anyhow::anyhow!("endpoint returned HTTP 503");
+        crate::alerts::record(&state_for_alerts, &ch_id, Some(&err)).await;
+        let channels: Vec<rig_api::AlertChannel> = http
+            .get(format!("{base}/api/v1/alerts/channels"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let ch = channels.iter().find(|c| c.id == ch_id).unwrap();
+        assert!(ch.last_attempt_at.is_some());
+        assert!(ch.last_sent_at.is_none(), "failed attempt must not set last_sent_at");
+        assert_eq!(ch.last_error.as_deref(), Some("endpoint returned HTTP 503"));
+
+        // Second attempt succeeds -> both last_attempt_at and last_sent_at set, last_error cleared.
+        crate::alerts::record(&state_for_alerts, &ch_id, None).await;
+        let channels: Vec<rig_api::AlertChannel> = http
+            .get(format!("{base}/api/v1/alerts/channels"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let ch = channels.iter().find(|c| c.id == ch_id).unwrap();
+        let first_ok_ts = ch.last_sent_at.clone().expect("success must set last_sent_at");
+        assert!(ch.last_attempt_at.is_some());
+        assert!(ch.last_error.is_none());
+
+        // Third attempt fails -> last_error updated, last_sent_at preserved from previous success.
+        let err2 = anyhow::anyhow!("connection timed out");
+        crate::alerts::record(&state_for_alerts, &ch_id, Some(&err2)).await;
+        let channels: Vec<rig_api::AlertChannel> = http
+            .get(format!("{base}/api/v1/alerts/channels"))
+            .bearer_auth(tok)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let ch = channels.iter().find(|c| c.id == ch_id).unwrap();
+        assert_eq!(ch.last_sent_at.as_deref(), Some(first_ok_ts.as_str()));
+        assert_eq!(ch.last_error.as_deref(), Some("connection timed out"));
+
+        // P2-2: PATCH updates name & events while preserving destination host.
+        let updated: rig_api::AlertChannel = http
+            .patch(format!("{base}/api/v1/alerts/channels/{ch_id}"))
+            .bearer_auth(tok)
+            .json(&serde_json::json!({
+                "name": "ops-critical",
+                "events": ["deploy_failed", "app_down", "disk_low"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(updated.name, "ops-critical");
+        assert_eq!(updated.url_host, "hooks.example.com");
+        assert_eq!(updated.events.len(), 3);
 
         server_task.abort();
     }

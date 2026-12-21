@@ -298,13 +298,33 @@ pub async fn deliver(
 }
 
 pub async fn record(state: &AppState, channel_id: &str, error: Option<&anyhow::Error>) {
-    let res =
-        sqlx::query("UPDATE alert_channels SET last_sent_at = ?, last_error = ? WHERE id = ?")
-            .bind(now())
-            .bind(error.map(|e| format!("{e:#}")))
+    let ts = now();
+    let res = match error {
+        None => {
+            sqlx::query(
+                "UPDATE alert_channels
+                    SET last_attempt_at = ?, last_sent_at = ?, last_error = NULL
+                  WHERE id = ?",
+            )
+            .bind(&ts)
+            .bind(&ts)
             .bind(channel_id)
             .execute(&state.db)
-            .await;
+            .await
+        }
+        Some(err) => {
+            sqlx::query(
+                "UPDATE alert_channels
+                    SET last_attempt_at = ?, last_error = ?
+                  WHERE id = ?",
+            )
+            .bind(&ts)
+            .bind(format!("{err:#}"))
+            .bind(channel_id)
+            .execute(&state.db)
+            .await
+        }
+    };
     if let Err(e) = res {
         tracing::warn!("recording alert delivery: {e}");
     }

@@ -2,15 +2,16 @@
 
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, StatusCode, header},
+    extract::{ConnectInfo, Path, Query, State},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
 use axum_extra::extract::CookieJar;
 use rig_api::{
     ApiToken, AuditEntry, CreateApiTokenRequest, CreatedApiToken, ErrorBody, LoginRequest, Me,
     Organization, PublicBranding, Role, SetupRequest, SetupStatus, TokenKind, User,
 };
-use sqlx::Row;
+use serde::Deserialize;
+use sqlx::{QueryBuilder, Row, Sqlite};
 use std::net::SocketAddr;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -864,49 +865,298 @@ async fn delete_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The most recent audit log entries for the organization.
+const AUDIT_DEFAULT_LIMIT: u32 = 200;
+const AUDIT_MAX_LIMIT: u32 = 200;
+const AUDIT_HEADER_HAS_MORE: HeaderName = HeaderName::from_static("x-rig-has-more");
+const AUDIT_HEADER_NEXT_CURSOR: HeaderName = HeaderName::from_static("x-rig-next-cursor");
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct AuditListQuery {
+    /// Maximum number of entries to return (1–200, default 200).
+    limit: Option<u32>,
+    /// Cursor from `X-Rig-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID.
+    before: Option<String>,
+    /// Case-insensitive substring match across action, actor, target, detail, and IP.
+    q: Option<String>,
+    /// Case-insensitive substring match on action.
+    action: Option<String>,
+    /// Case-insensitive substring match on actor.
+    actor: Option<String>,
+    /// Lower time bound (inclusive): RFC 3339, `YYYY-MM-DD`, or relative like `24h`, `7d`.
+    since: Option<String>,
+    /// Upper time bound (inclusive): RFC 3339 or `YYYY-MM-DD` (end of UTC day).
+    until: Option<String>,
+}
+
+fn escape_like(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn parse_relative_duration(raw: &str) -> Option<chrono::Duration> {
+    if raw.len() < 2 {
+        return None;
+    }
+    let (digits, unit) = raw.split_at_checked(raw.len() - 1)?;
+    let n: i64 = digits.parse().ok()?;
+    if n <= 0 {
+        return None;
+    }
+    match unit {
+        "s" => chrono::Duration::try_seconds(n),
+        "m" => chrono::Duration::try_minutes(n),
+        "h" => chrono::Duration::try_hours(n),
+        "d" => chrono::Duration::try_days(n),
+        _ => None,
+    }
+}
+
+fn parse_audit_bound(raw: &str, end_of_day: bool, field: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::validation(format!("{field} cannot be empty")));
+    }
+    if let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        let dt = if end_of_day {
+            date.and_hms_milli_opt(23, 59, 59, 999)
+        } else {
+            date.and_hms_milli_opt(0, 0, 0, 0)
+        }
+        .ok_or_else(|| ApiError::validation(format!("invalid {field} date")))?;
+        return Ok(ts(dt.and_utc()));
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(ts(dt.with_timezone(&chrono::Utc)));
+    }
+    if !end_of_day
+        && let Some(dur) = parse_relative_duration(trimmed)
+    {
+        if let Some(bound) = chrono::Utc::now().checked_sub_signed(dur) {
+            return Ok(ts(bound));
+        }
+    }
+    Err(ApiError::validation(format!(
+        "invalid `{field}` value; use YYYY-MM-DD, RFC 3339{}",
+        if end_of_day {
+            ""
+        } else {
+            ", or a duration like 24h or 7d"
+        }
+    )))
+}
+
+fn parse_composite_cursor(raw: &str) -> ApiResult<Option<(String, String)>> {
+    let Some((raw_ts, raw_id)) = raw.split_once('|') else {
+        return Ok(None);
+    };
+    let ts_str = raw_ts.trim();
+    let id_str = raw_id.trim();
+    if ts_str.is_empty() || id_str.is_empty() {
+        return Err(ApiError::validation("invalid `before` cursor"));
+    }
+    let dt = chrono::DateTime::parse_from_rfc3339(ts_str)
+        .map_err(|_| ApiError::validation("invalid `before` cursor timestamp"))?;
+    Ok(Some((ts(dt.with_timezone(&chrono::Utc)), id_str.to_string())))
+}
+
+/// Paginated, filterable audit log entries for the organization.
+/// Returns `X-Rig-Has-More` (`true`/`false`) and `X-Rig-Next-Cursor` headers when more rows exist.
 #[utoipa::path(get, path = "/api/v1/audit", tag = "audit",
-    responses((status = 200, body = Vec<AuditEntry>), (status = 403, body = ErrorBody)))]
+    params(AuditListQuery),
+    responses(
+        (status = 200, body = Vec<AuditEntry>, headers(
+            ("x-rig-has-more" = String, description = "Whether older matching entries exist (`true` or `false`)"),
+            ("x-rig-next-cursor" = String, description = "Cursor to pass as `before` to fetch older entries")
+        )),
+        (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody)
+    ))]
 async fn list_audit(
     State(state): State<AppState>,
     auth: Auth<Admin>,
-) -> ApiResult<Json<Vec<AuditEntry>>> {
+    Query(q): Query<AuditListQuery>,
+) -> ApiResult<(HeaderMap, Json<Vec<AuditEntry>>)> {
     debug_assert!(Admin::ROLE >= Role::Admin);
+    let limit = i64::from(
+        q.limit
+            .unwrap_or(AUDIT_DEFAULT_LIMIT)
+            .clamp(1, AUDIT_MAX_LIMIT),
+    );
+    let since = q
+        .since
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| parse_audit_bound(s, false, "since"))
+        .transpose()?;
+    let until = q
+        .until
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| parse_audit_bound(s, true, "until"))
+        .transpose()?;
+    if let (Some(s), Some(u)) = (&since, &until)
+        && s > u
+    {
+        return Err(ApiError::validation(
+            "`since` must be earlier than or equal to `until`",
+        ));
+    }
+
     let org_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM organizations")
         .fetch_one(&state.db)
-        .await
-        .unwrap_or(1);
-    let rows = if org_count == 1 {
-        sqlx::query(
-            "SELECT id, actor, action, target, detail, ip, created_at
-             FROM audit_log WHERE org_id = ? OR org_id IS NULL
-             ORDER BY created_at DESC, id DESC LIMIT 200",
-        )
-        .bind(&auth.org_id)
-        .fetch_all(&state.db)
-        .await?
-    } else {
-        sqlx::query(
-            "SELECT id, actor, action, target, detail, ip, created_at
-             FROM audit_log WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT 200",
-        )
-        .bind(&auth.org_id)
-        .fetch_all(&state.db)
-        .await?
+        .await?;
+    let include_null_org = org_count == 1;
+
+    let cursor: Option<(String, String)> = match q
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(raw) => match parse_composite_cursor(raw)? {
+            Some(pair) => Some(pair),
+            None => {
+                let row: Option<String> = if include_null_org {
+                    sqlx::query_scalar(
+                        "SELECT created_at FROM audit_log
+                         WHERE id = ? AND (org_id = ? OR org_id IS NULL)",
+                    )
+                    .bind(raw)
+                    .bind(&auth.org_id)
+                    .fetch_optional(&state.db)
+                    .await?
+                } else {
+                    sqlx::query_scalar(
+                        "SELECT created_at FROM audit_log WHERE id = ? AND org_id = ?",
+                    )
+                    .bind(raw)
+                    .bind(&auth.org_id)
+                    .fetch_optional(&state.db)
+                    .await?
+                };
+                match row {
+                    Some(created_at) => Some((created_at, raw.to_string())),
+                    None => {
+                        let mut headers = HeaderMap::new();
+                        headers.insert(AUDIT_HEADER_HAS_MORE, HeaderValue::from_static("false"));
+                        return Ok((headers, Json(Vec::new())));
+                    }
+                }
+            }
+        },
     };
-    Ok(Json(
-        rows.iter()
-            .map(|r| AuditEntry {
-                id: r.get("id"),
-                actor: r.get("actor"),
-                action: r.get("action"),
-                target: r.get("target"),
-                detail: r.get("detail"),
-                ip: r.get("ip"),
-                created_at: r.get("created_at"),
-            })
-            .collect(),
-    ))
+
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+        "SELECT id, actor, action, target, detail, ip, created_at FROM audit_log WHERE ",
+    );
+    if include_null_org {
+        qb.push("(org_id = ")
+            .push_bind(&auth.org_id)
+            .push(" OR org_id IS NULL)");
+    } else {
+        qb.push("org_id = ").push_bind(&auth.org_id);
+    }
+
+    if let Some((cursor_ts, cursor_id)) = cursor {
+        qb.push(" AND (created_at < ")
+            .push_bind(cursor_ts.clone())
+            .push(" OR (created_at = ")
+            .push_bind(cursor_ts)
+            .push(" AND id < ")
+            .push_bind(cursor_id)
+            .push("))");
+    }
+
+    if let Some(action) = q
+        .action
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let pat = format!("%{}%", escape_like(&action.to_lowercase()));
+        qb.push(" AND LOWER(action) LIKE ")
+            .push_bind(pat)
+            .push(" ESCAPE '\\'");
+    }
+
+    if let Some(actor) = q.actor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", escape_like(&actor.to_lowercase()));
+        qb.push(" AND LOWER(actor) LIKE ")
+            .push_bind(pat)
+            .push(" ESCAPE '\\'");
+    }
+
+    if let Some(needle) = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", escape_like(&needle.to_lowercase()));
+        qb.push(" AND (LOWER(action) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(actor) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(COALESCE(target, '')) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(COALESCE(detail, '')) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(COALESCE(ip, '')) LIKE ")
+            .push_bind(pat)
+            .push(" ESCAPE '\\')");
+    }
+
+    if let Some(since_ts) = since {
+        qb.push(" AND created_at >= ").push_bind(since_ts);
+    }
+
+    if let Some(until_ts) = until {
+        qb.push(" AND created_at <= ").push_bind(until_ts);
+    }
+
+    qb.push(" ORDER BY created_at DESC, id DESC LIMIT ")
+        .push_bind(limit + 1);
+
+    let mut rows = qb.build().fetch_all(&state.db).await?;
+    let has_more = rows.len() as i64 > limit;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+
+    let entries: Vec<AuditEntry> = rows
+        .iter()
+        .map(|r| AuditEntry {
+            id: r.get("id"),
+            actor: r.get("actor"),
+            action: r.get("action"),
+            target: r.get("target"),
+            detail: r.get("detail"),
+            ip: r.get("ip"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        AUDIT_HEADER_HAS_MORE,
+        HeaderValue::from_static(if has_more { "true" } else { "false" }),
+    );
+    if has_more
+        && let Some(last) = entries.last()
+        && let Ok(val) = HeaderValue::from_str(&format!("{}|{}", last.created_at, last.id))
+    {
+        headers.insert(AUDIT_HEADER_NEXT_CURSOR, val);
+    }
+
+    Ok((headers, Json(entries)))
 }
 
 #[cfg(test)]
@@ -929,5 +1179,260 @@ mod tests {
         }
         assert!(validate_password("short").is_err());
         assert!(validate_password("long enough pw").is_ok());
+    }
+
+    #[test]
+    fn parses_audit_bounds_and_cursors() {
+        assert_eq!(
+            parse_audit_bound("2026-11-22", false, "since").unwrap(),
+            "2026-11-22T00:00:00.000Z"
+        );
+        assert_eq!(
+            parse_audit_bound("2026-11-22", true, "until").unwrap(),
+            "2026-11-22T23:59:59.999Z"
+        );
+        assert_eq!(
+            parse_audit_bound("2026-11-22T12:34:56Z", false, "since").unwrap(),
+            "2026-11-22T12:34:56.000Z"
+        );
+        assert!(parse_audit_bound("7d", false, "since").is_ok());
+        assert!(parse_audit_bound("1日", false, "since").is_err());
+        assert!(parse_audit_bound("999999999d", false, "since").is_err());
+        assert!(parse_audit_bound("7d", true, "until").is_err());
+        assert!(parse_audit_bound("not-a-date", false, "since").is_err());
+        assert_eq!(
+            parse_composite_cursor("2026-11-22T12:00:00.000Z|aud-1").unwrap(),
+            Some(("2026-11-22T12:00:00.000Z".into(), "aud-1".into()))
+        );
+        assert_eq!(parse_composite_cursor("aud-1").unwrap(), None);
+        assert!(parse_composite_cursor("bad-ts|aud-1").is_err());
+        assert!(parse_composite_cursor("2026-11-22T12:00:00Z|").is_err());
+    }
+
+    #[tokio::test]
+    async fn audit_cursor_pagination_filters_and_org_branding_detail() {
+        use crate::state::test_support::{TOKEN, serve, test_state};
+        let (_dir, state, _proxy) = test_state().await;
+
+        // Seed a viewer user + token to verify authorization stays enforced.
+        sqlx::raw_sql(
+            "INSERT INTO users (id, email, name, password_hash)
+                 VALUES ('viewer', 'viewer@example.test', 'Viewer', 'unused');
+             INSERT INTO memberships (org_id, user_id, role) VALUES ('org', 'viewer', 'viewer');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let viewer_token = "rig_test_viewer";
+        sqlx::query(
+            "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role, kind)
+             VALUES ('tok-viewer', 'org', 'viewer', 'viewer', ?, 'rig_view', 'viewer', 'device')",
+        )
+        .bind(crate::crypto::hash_token(viewer_token))
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        // Seed 206 audit entries: an early marker followed by 205 later updates.
+        let base_time = chrono::DateTime::parse_from_rfc3339("2026-11-01T00:00:00.000Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        sqlx::query(
+            "INSERT INTO audit_log (id, org_id, actor, action, target, detail, ip, created_at)
+             VALUES ('aud-marker', 'org', 'owner@example.test', 'org.update', 'M14 History Marker', 'name: Acme -> M14 History Marker', '127.0.0.1', ?)",
+        )
+        .bind(ts(base_time))
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        for i in 1..=205i64 {
+            let entry_ts = ts(base_time + chrono::Duration::minutes(i));
+            sqlx::query(
+                "INSERT INTO audit_log (id, org_id, actor, action, target, detail, ip, created_at)
+                 VALUES (?, 'org', 'owner@example.test', 'org.update', 'Acme', ?, '127.0.0.1', ?)",
+            )
+            .bind(format!("aud-{i:04}"))
+            .bind(format!("update #{i}"))
+            .bind(entry_ts)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        }
+
+        let (base, server_task) = serve(crate::routes::app(state.clone())).await;
+        let http = reqwest::Client::new();
+
+        // 1. Viewer is forbidden from reading audit log.
+        let viewer_res = http
+            .get(format!("{base}/api/v1/audit"))
+            .bearer_auth(viewer_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(viewer_res.status(), StatusCode::FORBIDDEN);
+
+        // 2. Bounded default & clamped limit (500 -> 200) return continuation headers.
+        let page1_res = http
+            .get(format!("{base}/api/v1/audit?limit=500"))
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page1_res.status(), StatusCode::OK);
+        assert_eq!(
+            page1_res
+                .headers()
+                .get("x-rig-has-more")
+                .and_then(|v| v.to_str().ok()),
+            Some("true")
+        );
+        let next_cursor = page1_res
+            .headers()
+            .get("x-rig-next-cursor")
+            .and_then(|v| v.to_str().ok())
+            .expect("expected next cursor header")
+            .to_string();
+        let page1: Vec<AuditEntry> = page1_res.json().await.unwrap();
+        assert_eq!(page1.len(), 200);
+        assert!(!page1.iter().any(|e| e.id == "aud-marker"));
+
+        // 3. Following X-Rig-Next-Cursor reaches the older 6 entries including the marker.
+        let page2_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[("limit", "200"), ("before", next_cursor.as_str())],
+        )
+        .unwrap();
+        let page2_res = http
+            .get(page2_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page2_res.status(), StatusCode::OK);
+        assert_eq!(
+            page2_res
+                .headers()
+                .get("x-rig-has-more")
+                .and_then(|v| v.to_str().ok()),
+            Some("false")
+        );
+        assert!(page2_res.headers().get("x-rig-next-cursor").is_none());
+        let page2: Vec<AuditEntry> = page2_res.json().await.unwrap();
+        assert_eq!(page2.len(), 6);
+        assert_eq!(page2.last().unwrap().id, "aud-marker");
+
+        // Bare entry ID cursor also works cleanly.
+        let before_id_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[("limit", "5"), ("before", "aud-0002")],
+        )
+        .unwrap();
+        let before_id: Vec<AuditEntry> = http
+            .get(before_id_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            before_id.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec!["aud-0001", "aud-marker"]
+        );
+
+        // 4. Server-side search (`q`) finds the marker even past the latest 200 entries.
+        let search_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[("q", "M14 History Marker")],
+        )
+        .unwrap();
+        let search_res = http
+            .get(search_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(search_res.status(), StatusCode::OK);
+        let matched: Vec<AuditEntry> = search_res.json().await.unwrap();
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].id, "aud-marker");
+
+        // 5. Server-side date range (`since` / `until`) filters accurately.
+        let ranged_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[
+                ("since", "2026-11-01T00:00:00Z"),
+                ("until", "2026-11-01T00:02:00Z"),
+            ],
+        )
+        .unwrap();
+        let ranged: Vec<AuditEntry> = http
+            .get(ranged_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ranged.len(), 3);
+        assert_eq!(ranged.last().unwrap().id, "aud-marker");
+
+        // Inverted range fails validation.
+        let bad_range_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[("since", "2026-11-02"), ("until", "2026-11-01")],
+        )
+        .unwrap();
+        let bad_range = http
+            .get(bad_range_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_range.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // 6. PATCH /api/v1/org records changed fields and human-readable preset labels.
+        let patch_res = http
+            .patch(format!("{base}/api/v1/org"))
+            .bearer_auth(TOKEN)
+            .json(&rig_api::UpdateOrganizationRequest {
+                name: Some("M14 Studio".into()),
+                logo_url: None,
+                accent_color: Some("rose".into()),
+                env_label: Some("Staging".into()),
+                env_color: Some("gray".into()),
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(patch_res.status(), StatusCode::OK);
+
+        let latest_url = url::Url::parse_with_params(
+            &format!("{base}/api/v1/audit"),
+            &[("action", "org.update"), ("limit", "1")],
+        )
+        .unwrap();
+        let latest: Vec<AuditEntry> = http
+            .get(latest_url)
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0].target.as_deref(), Some("M14 Studio"));
+        assert_eq!(
+            latest[0].detail.as_deref(),
+            Some(
+                "name: Acme -> M14 Studio; accent: Emerald -> Rose; environment badge: Staging; environment color: Neutral"
+            )
+        );
+
+        server_task.abort();
     }
 }

@@ -377,7 +377,9 @@ async fn dump(state: &AppState, backup_id: &str, database_id: &str) -> Result<(P
     Ok((path, i64::try_from(plaintext_size).unwrap_or(i64::MAX)))
 }
 
-/// Load a backup into its database, replacing what is there.
+/// Apply a backup dump into its database (`pg_restore --clean` for PostgreSQL,
+/// SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).
+/// Overwrites objects included in the dump; objects created after the backup can remain.
 pub async fn restore(state: &AppState, database_id: &str, path: &Path) -> Result<()> {
     let t = target(state, database_id).await?;
     let tools = tooling(t.engine, &t.username, &t.password, &t.db_name);
@@ -437,37 +439,6 @@ pub async fn dump_plaintext_to_file(
         bail!("the dump came back empty");
     }
     Ok((path, tools.extension, meta.len()))
-}
-
-/// Restore a plaintext dump file (extracted from a portable server snapshot) into
-/// a running managed database container.
-pub async fn restore_plaintext_from_file(
-    state: &AppState,
-    database_id: &str,
-    path: &Path,
-) -> Result<()> {
-    let t = target(state, database_id).await?;
-    let tools = tooling(t.engine, &t.username, &t.password, &t.db_name);
-    let Some(cmd) = tools.restore else {
-        bail!("this engine cannot be restored in place yet");
-    };
-    let file = fs::File::open(path)
-        .await
-        .with_context(|| format!("opening snapshot dump {}", path.display()))?;
-    let outcome = state
-        .runtime
-        .exec(
-            &t.container_id,
-            cmd,
-            tools.env,
-            Some(Box::pin(file)),
-            Box::pin(tokio::io::sink()),
-        )
-        .await?;
-    if !outcome.success() {
-        return Err(failure("the restore", &outcome));
-    }
-    Ok(())
 }
 
 /// Forget every backup file of a database. The rows go with the database.

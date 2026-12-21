@@ -29,6 +29,90 @@ pub const VALID_ACCENTS: &[&str] = &[
 
 pub const VALID_ENV_COLORS: &[&str] = &["emerald", "amber", "red", "blue", "purple", "gray"];
 
+fn accent_label(accent: &str) -> &str {
+    match accent {
+        "emerald" => "Emerald",
+        "indigo" => "Indigo",
+        "sky" => "Sky",
+        "violet" => "Violet",
+        "amber" => "Amber",
+        "rose" => "Rose",
+        "graphite" => "Graphite",
+        other => other,
+    }
+}
+
+fn env_color_label(color: &str) -> &str {
+    match color {
+        "emerald" => "Emerald",
+        "amber" => "Amber",
+        "red" => "Red",
+        "blue" => "Blue",
+        "purple" => "Purple",
+        "gray" => "Neutral",
+        other => other,
+    }
+}
+
+fn describe_logo_value(url: &str) -> String {
+    if media_id_from_url(url).is_some() {
+        return "uploaded image".into();
+    }
+    "external image".into()
+}
+
+pub(crate) fn describe_org_changes(before: &Organization, after: &Organization) -> Option<String> {
+    let mut changes = Vec::new();
+    if before.name != after.name {
+        changes.push(format!("name: {} -> {}", before.name, after.name));
+    }
+    if before.accent_color != after.accent_color {
+        changes.push(format!(
+            "accent: {} -> {}",
+            accent_label(&before.accent_color),
+            accent_label(&after.accent_color)
+        ));
+    }
+    if before.env_label != after.env_label {
+        match (&before.env_label, &after.env_label) {
+            (None, Some(new)) => changes.push(format!("environment badge: {new}")),
+            (Some(old), None) => changes.push(format!("environment badge: cleared (was {old})")),
+            (Some(old), Some(new)) => changes.push(format!("environment badge: {old} -> {new}")),
+            (None, None) => {}
+        }
+    }
+    if before.env_color != after.env_color {
+        match (&before.env_color, &after.env_color) {
+            (None, Some(new)) => {
+                changes.push(format!("environment color: {}", env_color_label(new)))
+            }
+            (Some(old), None) => changes.push(format!(
+                "environment color: cleared (was {})",
+                env_color_label(old)
+            )),
+            (Some(old), Some(new)) => changes.push(format!(
+                "environment color: {} -> {}",
+                env_color_label(old),
+                env_color_label(new)
+            )),
+            (None, None) => {}
+        }
+    }
+    if before.logo_url != after.logo_url {
+        match (&before.logo_url, &after.logo_url) {
+            (None, Some(new)) => changes.push(format!("logo: {}", describe_logo_value(new))),
+            (Some(_), None) => changes.push("logo: cleared".into()),
+            (Some(_), Some(new)) => changes.push(format!("logo: {}", describe_logo_value(new))),
+            (None, None) => {}
+        }
+    }
+    if changes.is_empty() {
+        Some("no changes".into())
+    } else {
+        Some(changes.join("; "))
+    }
+}
+
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(update_org))
@@ -251,9 +335,11 @@ async fn update_org(
     }
     tx.commit().await?;
 
-    auth.audit(&state, "org.update", Some(&next_name), None)
+    let updated = load_org(&state, &auth.org_id).await?;
+    let detail = describe_org_changes(&current, &updated);
+    auth.audit(&state, "org.update", Some(&updated.name), detail.as_deref())
         .await?;
-    Ok(Json(load_org(&state, &auth.org_id).await?))
+    Ok(Json(updated))
 }
 
 /// Upload a custom organization logo image (PNG, JPEG, WebP, GIF, or SVG).
@@ -279,8 +365,13 @@ async fn upload_org_logo(
     delete_media_if_owned(&mut tx, &auth.org_id, current.logo_url.as_deref()).await?;
     tx.commit().await?;
 
-    auth.audit(&state, "org.logo_upload", None, Some(&content_type))
-        .await?;
+    auth.audit(
+        &state,
+        "org.logo_upload",
+        Some(&current.name),
+        Some(&content_type),
+    )
+    .await?;
     Ok(Json(load_org(&state, &auth.org_id).await?))
 }
 
@@ -300,7 +391,13 @@ async fn delete_org_logo(
     delete_media_if_owned(&mut tx, &auth.org_id, current.logo_url.as_deref()).await?;
     tx.commit().await?;
 
-    auth.audit(&state, "org.logo_remove", None, None).await?;
+    auth.audit(
+        &state,
+        "org.logo_remove",
+        Some(&current.name),
+        Some("logo: cleared"),
+    )
+    .await?;
     Ok(Json(load_org(&state, &auth.org_id).await?))
 }
 
@@ -412,5 +509,57 @@ mod tests {
         assert!(validate_avatar_preset("preset:").is_err());
         assert!(validate_avatar_preset("preset:BAD_NAME").is_err());
         assert!(validate_avatar_preset("other:foo").is_err());
+    }
+
+    #[test]
+    fn describes_org_branding_changes_with_human_readable_presets() {
+        let base = Organization {
+            id: "org1".into(),
+            name: "M14 Workshop".into(),
+            slug: "m14-workshop".into(),
+            logo_url: None,
+            accent_color: "emerald".into(),
+            env_label: None,
+            env_color: None,
+        };
+        let renamed_and_badged = Organization {
+            name: "M14 Studio".into(),
+            env_label: Some("Staging".into()),
+            env_color: Some("gray".into()),
+            ..base.clone()
+        };
+        assert_eq!(
+            describe_org_changes(&base, &renamed_and_badged).as_deref(),
+            Some(
+                "name: M14 Workshop -> M14 Studio; environment badge: Staging; environment color: Neutral"
+            )
+        );
+
+        let accent_only = Organization {
+            accent_color: "rose".into(),
+            ..renamed_and_badged.clone()
+        };
+        assert_eq!(
+            describe_org_changes(&renamed_and_badged, &accent_only).as_deref(),
+            Some("accent: Emerald -> Rose")
+        );
+
+        let cleared = Organization {
+            env_label: None,
+            env_color: None,
+            logo_url: Some("https://cdn.example.com/mark.png?signature=private".into()),
+            ..accent_only.clone()
+        };
+        assert_eq!(
+            describe_org_changes(&accent_only, &cleared).as_deref(),
+            Some(
+                "environment badge: cleared (was Staging); environment color: cleared (was Neutral); logo: external image"
+            )
+        );
+
+        assert_eq!(
+            describe_org_changes(&accent_only, &accent_only).as_deref(),
+            Some("no changes")
+        );
     }
 }

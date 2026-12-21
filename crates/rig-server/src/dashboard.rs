@@ -62,7 +62,7 @@ pub fn init_csp(github_web: &str) {
 }
 
 const NOT_BUILT: &str = "Rig is running, but this binary was built without the dashboard.\n\
-    Build it with `pnpm --dir web build` and rebuild the server, or use the API at /api/docs.\n";
+    Build it with `pnpm build:web` (or `pnpm --dir apps/web build`) and rebuild the server, or use the API at /api/docs.\n";
 
 pub async fn serve(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {

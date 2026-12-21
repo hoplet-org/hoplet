@@ -56,6 +56,10 @@ pub struct RuntimeCaches {
     pub network: RwLock<Option<NetworkSnapshot>>,
     pub network_refresh: tokio::sync::Mutex<()>,
     pub proxy_sync: RwLock<ProxySyncStatus>,
+    /// Bounded ring of recent portable snapshot restore reports (org_id, report)
+    /// for polling asynchronous database dump and app deploy outcomes.
+    pub snapshot_restores:
+        RwLock<std::collections::VecDeque<(String, rig_api::SnapshotRestoreReport)>>,
 }
 
 impl RuntimeCaches {

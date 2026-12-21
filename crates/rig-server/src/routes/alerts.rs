@@ -43,6 +43,7 @@ fn channel_from_row(r: &SqliteRow) -> AlertChannel {
             .collect(),
         enabled: r.get::<i64, _>("enabled") != 0,
         last_sent_at: r.get("last_sent_at"),
+        last_attempt_at: r.get("last_attempt_at"),
         last_error: r.get("last_error"),
         created_at: r.get("created_at"),
     }
@@ -60,7 +61,7 @@ fn encode_events(events: &[AlertEvent]) -> ApiResult<String> {
 
 async fn load(state: &AppState, org_id: &str, id: &str) -> ApiResult<SqliteRow> {
     sqlx::query(
-        "SELECT id, name, url_host, events, enabled, last_sent_at, last_error, created_at,
+        "SELECT id, name, url_host, events, enabled, last_sent_at, last_attempt_at, last_error, created_at,
                 url_enc, signing_secret
            FROM alert_channels WHERE id = ? AND org_id = ?",
     )
@@ -79,7 +80,7 @@ async fn list_channels(
     auth: Auth<Admin>,
 ) -> ApiResult<Json<Vec<AlertChannel>>> {
     let rows = sqlx::query(
-        "SELECT id, name, url_host, events, enabled, last_sent_at, last_error, created_at
+        "SELECT id, name, url_host, events, enabled, last_sent_at, last_attempt_at, last_error, created_at
            FROM alert_channels WHERE org_id = ? ORDER BY created_at",
     )
     .bind(&auth.org_id)

@@ -1,4 +1,4 @@
-//! Pre-compresses the built dashboard in `web/dist` into `OUT_DIR` and emits
+//! Pre-compresses the built dashboard in `apps/web/dist` into `OUT_DIR` and emits
 //! a sorted static asset table (`dist_assets.rs`) with precomputed ETags, MIME
 //! types, and Brotli/Gzip payloads.
 //!
@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 
 fn main() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dist = manifest_dir.join("../../web/dist");
-    fs::create_dir_all(&dist).expect("create web/dist");
+    let dist = manifest_dir.join("../../apps/web/dist");
+    fs::create_dir_all(&dist).expect("create apps/web/dist");
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=migrations");
@@ -36,7 +36,7 @@ fn main() {
     let mut code = format!("static ASSETS: [Asset; {}] = [\n", files.len());
     for (idx, (rel_path, abs_path)) in files.iter().enumerate() {
         println!("cargo:rerun-if-changed={}", abs_path.display());
-        let raw = fs::read(abs_path).expect("read web/dist asset");
+        let raw = fs::read(abs_path).expect("read apps/web/dist asset");
         let digest = Sha256::digest(&raw);
         let etag = format!("\"{}\"", hex::encode(&digest[..12]));
         let mime = mime_guess::from_path(rel_path)
