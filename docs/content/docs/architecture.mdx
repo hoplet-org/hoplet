@@ -44,7 +44,7 @@ Rig is designed around a strict separation between the **control plane** (`rig-s
 
 Many self-hosted PaaS platforms run a Node.js or Go control plane alongside dedicated PostgreSQL and Redis containers just to store platform metadata and job queues, consuming 500–600 MB of RAM while idle.
 
-Rig runs as one compiled Rust binary (`rig-server`, built with `opt-level = "z"`, thin LTO, and selective `opt-level = 3` for hot crypto, compression, JSON, and SQLite crates) using an embedded **SQLite database in WAL (Write-Ahead Logging) mode** with a 16 MiB page cache and 64 MiB memory-mapped I/O (`crates/rig-server/src/state.rs`). The React dashboard (`web/dist`) is pre-compressed into Brotli and Gzip artifacts with precomputed ETags at compile time (`crates/rig-server/build.rs`) and served directly from memory with zero-copy `Bytes` slices and a strict `Content-Security-Policy`. Deployment queuing, metrics rollups, session tracking, login rate-limiting, and audit logging all live in SQLite tables.
+Rig runs as one compiled Rust binary (`rig-server`, built with `opt-level = "z"`, thin LTO, and selective `opt-level = 3` for hot crypto, compression, JSON, and SQLite crates) using an embedded **SQLite database in WAL (Write-Ahead Logging) mode** with a 16 MiB page cache and 64 MiB memory-mapped I/O (`crates/rig-server/src/state.rs`). The React dashboard (`apps/web/dist`) is pre-compressed into Brotli and Gzip artifacts with precomputed ETags at compile time (`crates/rig-server/build.rs`) and served directly from memory with zero-copy `Bytes` slices and a strict `Content-Security-Policy`. Deployment queuing, metrics rollups, session tracking, login rate-limiting, and audit logging all live in SQLite tables.
 
 ### 2. Declarative proxy synchronization with Caddy
 

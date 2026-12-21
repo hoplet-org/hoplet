@@ -37,11 +37,11 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <Hero />
-      <Servers />
-      <WaysIn />
-      <Light />
       <Sources />
       <Handled />
+      <Light />
+      <WaysIn />
+      <Servers />
       <Yours />
       <Closing />
     </>

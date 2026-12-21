@@ -1,37 +1,96 @@
 ---
 title: Install on a Server
-description: Install Rig on Debian, Ubuntu, Fedora, or RHEL using the interactive installer wizard, unattended CLI flags, or a source release bundle.
+description: Build a Rig release bundle from source and install it on Debian, Ubuntu, Fedora, or RHEL using the interactive installer wizard or unattended CLI flags.
 ---
 
-You can install Rig on any fresh 64-bit Linux server with a single command. The installer verifies host requirements, installs rootless Podman or Docker if needed, configures HTTPS before your first browser sign-in, starts `rig-caddy` and `rig.service`, and prints a one-time setup token.
+Prebuilt GitHub release archives are not published yet. Build a Linux release tarball from a local checkout on your laptop, copy it to a supported `x86_64` Linux server, and run `install.sh` over SSH. The installer verifies host requirements, installs rootless Podman or Docker if needed, configures HTTPS before your first browser sign-in, starts `rig-caddy` and `rig.service`, and prints a one-time setup token valid for 30 minutes.
 
 ## Prerequisites
 
-Before running the installer, verify that your server meets these requirements:
+Before building and installing Rig, verify that both machines meet these requirements:
 
-- **Operating system:** 64-bit `x86_64` Linux running **Debian 12+**, **Ubuntu 24.04+**, or **Fedora 40+ / RHEL 9+** with `systemd`.
-- **Hardware:** At least **1 GB RAM** (900 MB minimum before the installer warns) and **10 GB free disk space** (5 GB minimum before the installer warns).
-- **Privileges:** Root access via `sudo`.
-- **Network ports:** TCP ports **80** and **443** open in your cloud provider or host firewall. Rig itself binds only to `127.0.0.1:7460` and is reached exclusively through Caddy.
+- **Target server OS:** `x86_64` Linux running **Debian 12+**, **Ubuntu 24.04+**, or **Fedora 40+ / RHEL 9+** with `systemd`.
+- **Target server hardware:** **1 GB host RAM recommended** (`16.9 MiB` measured for `rig-server` at idle, excluding Caddy, container runtime, and apps; 900 MB minimum before the installer warns) and **10 GB free disk space** (5 GB minimum before the installer warns).
+- **Target server privileges:** Root access via `sudo`.
+- **Target server network ports:** TCP ports **80** and **443** open in your cloud provider or host firewall. Rig itself binds only to `127.0.0.1:7460` and is reached exclusively through Caddy.
 - **Optional:** A DNS **A** or **AAAA** record pointing to the server's public IP address if you want automatic Let's Encrypt HTTPS, or an active [Tailscale](https://tailscale.com) connection if you want `*.ts.net` HTTPS.
+- **Laptop / build machine:** `git`, Node.js with `pnpm`, and Docker (or Podman with `ENGINE=podman`) to run `scripts/package.sh`.
 
 <Callout type="info" title="Podman 4.9+ requirement">
   Rootless Podman support requires **Podman 4.9 or newer**. Ubuntu 24.04 and Fedora 40+ / RHEL 9+ include Podman 4.9+ in their default repositories. Standard Debian 12 repositories ship Podman 4.3, so the wizard marks Podman as `[upgrade needed]` on Debian 12 unless a 4.9+ binary is already installed, and defaults to Docker there.
 </Callout>
 
+## Build and install from source
+
+<Callout type="info" title="No published GitHub releases yet">
+  The first release (`0.1.0`) is not yet tagged on GitHub. Build the release bundle from source below; when `install.sh` detects `rig-server`, `rig`, and `rig.service` in the same directory, it installs directly from the unpacked bundle without downloading from GitHub.
+</Callout>
+
+<Steps>
+  <Step>
+    ### Clone the repository and package the release bundle
+
+    **On your laptop**, check out the repository and run `scripts/package.sh` (pass `ENGINE=podman` if you use Podman instead of Docker):
+
+    ```sh
+    # On your laptop
+    git clone https://github.com/ksaurav24/rig.git
+    cd rig
+    scripts/package.sh
+    ```
+
+    This builds the React dashboard (`apps/web/dist`), compiles `rig-server` and `rig` inside a Debian 12 (`rust:1-bookworm`) container for broad `glibc` compatibility, and writes `dist/rig-0.1.0-x86_64-linux.tar.gz` plus `dist/rig-0.1.0-x86_64-linux.tar.gz.sha256`.
+  </Step>
+
+  <Step>
+    ### Copy the bundle and checksum to your server
+
+    **On your laptop**, transfer both the tarball and its SHA-256 file to your Linux server:
+
+    ```sh
+    # On your laptop
+    scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
+    ```
+  </Step>
+
+  <Step>
+    ### Verify, unpack, and run `install.sh`
+
+    Connect with `ssh you@your-server`. **On the server**, verify the checksum, unpack the bundle, and run the interactive installer:
+
+    ```sh
+    sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
+      tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
+      cd rig-0.1.0-x86_64-linux &&
+      sudo ./install.sh
+    ```
+
+    `install.sh` detects the bundled `rig-server`, `rig`, and `rig.service` files in the current directory and launches `rig-server install-wizard` attached to `/dev/tty`.
+  </Step>
+
+  <Step>
+    ### Claim your server within 30 minutes
+
+    When installation finishes, `install.sh` prints your dashboard URL and a **30-minute one-time setup token**. Open that URL in your browser (or run `rig setup <url>` for headless or loopback-only installs) and follow [Claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) before the token expires.
+  </Step>
+</Steps>
+
 ## Interactive installation
+
+Once you have unpacked the source release bundle on the server over SSH, `sudo ./install.sh` walks through five steps:
 
 <Steps>
   <Step>
     ### Run the installer script
 
-    Execute the release installer over SSH:
+    **On the server over SSH** inside the unpacked `rig-0.1.0-x86_64-linux` directory:
 
     ```sh
-    curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
+    # On the server over SSH
+    sudo ./install.sh
     ```
 
-    The script downloads the latest `rig-<version>-x86_64-linux.tar.gz` bundle and its `.sha256` file into a temporary directory, verifies the SHA-256 checksum with `sha256sum -c`, and launches `rig-server install-wizard` attached to `/dev/tty`.
+    The script verifies the host prerequisites, stages `rig-server`, `rig`, and `rig.service` from the unpacked bundle, and launches `rig-server install-wizard` attached to `/dev/tty`.
   </Step>
 
   <Step>
@@ -77,36 +136,38 @@ Before running the installer, verify that your server meets these requirements:
       Open:   https://rig.example.com
       Token:  7fK9mP2xQ4vL8nR1wY5zT3bC (valid 30 minutes)
     ```
+
+    Continue to [Claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) within 30 minutes to create the owner account.
   </Step>
 </Steps>
 
 ## Unattended and scripted installation
 
-Pass CLI flags via `bash -s --` or set `RIG_*` environment variables to pre-fill choices. Pass `--yes` (`-y` or `--non-interactive`) to skip all interactive prompts in cloud-init, Ansible, or CI scripts.
+**On the server over SSH** inside the unpacked `rig-0.1.0-x86_64-linux` bundle directory, pass CLI flags directly to `sudo ./install.sh` or set `RIG_*` environment variables to pre-fill choices. Pass `--yes` (`-y` or `--non-interactive`) to skip all interactive prompts in cloud-init, Ansible, or CI scripts.
 
 <Tabs items={['Let\'s Encrypt Domain', 'Tailscale Tailnet', 'Self-Signed IP', 'Docker + Plain HTTP']}>
   <Tab value="Let's Encrypt Domain">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
-      | sudo bash -s -- --podman --domain rig.example.com --tls auto --access public --yes
+    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
+    sudo ./install.sh --podman --domain rig.example.com --tls auto --access public --yes
     ```
   </Tab>
   <Tab value="Tailscale Tailnet">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
-      | sudo bash -s -- --podman --tls tailscale --access tailscale --yes
+    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
+    sudo ./install.sh --podman --tls tailscale --access tailscale --yes
     ```
   </Tab>
   <Tab value="Self-Signed IP">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
-      | sudo bash -s -- --podman --tls internal --access lan --yes
+    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
+    sudo ./install.sh --podman --tls internal --access lan --yes
     ```
   </Tab>
   <Tab value="Docker + Plain HTTP">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
-      | sudo bash -s -- --docker --tls off --yes
+    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
+    sudo ./install.sh --docker --tls off --yes
     ```
   </Tab>
 </Tabs>
@@ -123,43 +184,12 @@ Pass CLI flags via `bash -s --` or set `RIG_*` environment variables to pre-fill
 | `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `tailscale` if `--tls tailscale`, else `public` | Network access scope for the dashboard and API (`local` = direct loopback only, no Caddy dashboard route). |
 | `--mode <full\|headless>` / `--headless` | `RIG_MODE` | `full` (prompted interactively when unset) | Install mode: `full` (API + embedded dashboard) or `headless` (API only for Rig Desktop and `rig` CLI). |
 | `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | `false` | Skip interactive prompts and apply flags/defaults. |
-| `--version <ver>` | `RIG_VERSION` | `latest` | Pin a specific GitHub Release tag (for example `0.1.0` or `v0.1.0`). |
-| `--repo <owner/repo>` | `RIG_REPO` | `ksaurav24/rig` | Override the GitHub Releases repository. |
+| `--version <ver>` | `RIG_VERSION` | `latest` | Pin a specific GitHub Release tag once published (ignored for local source bundles). |
+| `--repo <owner/repo>` | `RIG_REPO` | `ksaurav24/rig` | Override the GitHub Releases repository once releases are published. |
 | — | `RIG_PUBLIC_ADDRESS` | Detected IP | Override the detected IP/hostname used in setup messages. |
 | — | `RIG_CADDY_IMAGE` | `docker.io/library/caddy:2.11.9-alpine` | Override the container image used for `rig-caddy`. |
 | `--uninstall` | — | — | Stop and remove Rig services and binaries while keeping running apps, databases, `rig-caddy`, `/var/lib/rig`, and `/etc/rig` intact. |
 | `-h`, `--help` | — | — | Print installer usage and exit. |
-
-## Build and install from source
-
-If you want to compile a release tarball from a local checkout instead of downloading a GitHub Release:
-
-<Steps>
-  <Step>
-    ### Package the release bundle
-
-    Run `scripts/package.sh` on a development machine with Rust, Node.js, `pnpm`, and Docker (or Podman with `ENGINE=podman`):
-
-    ```sh
-    scripts/package.sh
-    ```
-
-    This builds the React dashboard (`web/dist`), compiles `rig-server` and `rig` inside a Debian 12 (`rust:1-bookworm`) container for broad `glibc` compatibility, and writes `dist/rig-0.1.0-x86_64-linux.tar.gz` plus `dist/rig-0.1.0-x86_64-linux.tar.gz.sha256`.
-  </Step>
-
-  <Step>
-    ### Copy the bundle to your server and run `install.sh`
-
-    ```sh
-    scp dist/rig-0.1.0-x86_64-linux.tar.gz you@your-vm:
-    ssh you@your-vm
-    tar xzf rig-0.1.0-x86_64-linux.tar.gz && cd rig-0.1.0-x86_64-linux
-    sudo ./install.sh
-    ```
-
-    When `install.sh` detects `rig-server`, `rig`, and `rig.service` in the same directory, it installs directly from the unpacked directory without downloading from GitHub.
-  </Step>
-</Steps>
 
 ## What the installer configures on the host
 
@@ -194,10 +224,21 @@ The installer keeps all host changes transparent in `packaging/install.sh`:
 
 ### Upgrade in place (zero workload downtime)
 
-Re-run the installer on an existing server to upgrade `rig-server` and `rig`:
+Package a fresh bundle from an updated checkout on your laptop, copy it to your server, and re-run `sudo ./install.sh` over SSH:
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
+# On your laptop
+git pull && scripts/package.sh
+scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
+```
+
+Connect with `ssh you@your-server`, then run these commands on the server.
+
+```sh
+sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
+  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
+  cd rig-0.1.0-x86_64-linux &&
+  sudo ./install.sh
 ```
 
 When `/etc/rig/rig.env` already exists, the installer skips the interactive wizard and performs a zero-downtime upgrade:
@@ -215,6 +256,7 @@ When `/etc/rig/rig.env` already exists, the installer skips the interactive wiza
 To uninstall the Rig control plane (`rig.service`, `/usr/local/bin/rig-server`, and `/usr/local/bin/rig`) while keeping all running applications, managed databases, and their HTTPS domains online with zero downtime:
 
 ```sh
+# On the server over SSH (inside the unpacked bundle directory)
 sudo ./install.sh --uninstall
 ```
 
@@ -230,9 +272,9 @@ If you later want to tear down the running workloads, proxy, and data directory 
 
 <Cards>
   <Card
-    href="/docs/quickstart/"
-    title="Quickstart"
-    description="Create your owner account with the setup token and deploy your first application."
+    href="/docs/quickstart/#claim-the-server-and-create-the-owner-account"
+    title="Claim your server (Quickstart)"
+    description="Use your 30-minute one-time setup token to create the owner account and deploy your first application."
   />
   <Card
     href="/docs/operations/podman-and-docker/"

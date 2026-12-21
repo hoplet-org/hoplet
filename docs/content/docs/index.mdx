@@ -5,14 +5,14 @@ description: Deploy applications and managed databases on your own Linux server 
 
 Rig is a self-hosted deployment platform for running container applications, catalog templates, and managed databases on your own server. It ships as a single Rust binary (`rig-server`) with an embedded React dashboard, a companion terminal client (`rig`), and a built-in Model Context Protocol (MCP) server, paired with Caddy for automatic HTTPS and domain routing.
 
-You can run Rig on either **rootless Podman (4.9+)** or **Docker Engine** on any 64-bit Linux VPS, dedicated server, or homelab machine.
+You can run Rig on either **rootless Podman (4.9+)** or **Docker Engine** on any supported `x86_64` Linux VPS, dedicated server, or homelab machine running `systemd` (Debian 12+, Ubuntu 24.04+, or Fedora 40+ / RHEL 9+).
 
 <StatGrid
   items={[
     {
-      label: 'Platform RAM',
-      value: '~15–30 MB',
-      detail: 'rig-server + SQLite (WAL), plus ~25–40 MB for Caddy',
+      label: 'Host RAM',
+      value: '1 GB recommended',
+      detail: '16.9 MiB measured for rig-server at idle (excludes Caddy, container runtime, and apps)',
     },
     {
       label: 'Container Engines',
@@ -27,15 +27,31 @@ You can run Rig on either **rootless Podman (4.9+)** or **Docker Engine** on any
     {
       label: 'Interfaces',
       value: 'Web · Desktop · CLI · MCP',
-      detail: 'Embedded React UI, Tauri 2 Desktop, rig CLI, and 39-tool MCP server',
+      detail: 'Embedded React UI, Tauri 2 Desktop, rig CLI, and 47-tool MCP server',
     },
   ]}
 />
 
+<Callout type="info" title="Build from source (first release not yet tagged)">
+  Prebuilt GitHub release archives are not published yet. Package a Linux release bundle from a checkout on your laptop, copy it to your `x86_64` Linux server, and run `install.sh` over SSH. See the [Build and install from source](/docs/installation/#build-and-install-from-source) guide for prerequisites and flags.
+</Callout>
+
 ```sh
-# Install Rig interactively on Debian 12+, Ubuntu 24.04+, or Fedora 40+ / RHEL 9+
-curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
+# On your laptop (requires git, Node.js + pnpm, and Docker or Podman)
+git clone https://github.com/ksaurav24/rig.git && cd rig && scripts/package.sh
+scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
 ```
+
+Connect with `ssh you@your-server`, then run these commands on the server.
+
+```sh
+sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
+  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
+  cd rig-0.1.0-x86_64-linux &&
+  sudo ./install.sh
+```
+
+After `install.sh` finishes, open the printed dashboard URL and [claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) using the one-time setup token within **30 minutes**.
 
 ## What Rig provides
 
@@ -47,13 +63,13 @@ curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh 
 - **Automatic HTTPS and network access scopes:** Route public domains with Let's Encrypt (`auto`), internal LAN domains or bare IPs with Rig's local certificate authority (`internal`), or tailnet hostnames (`*.ts.net`) with Tailscale certificates (`tailscale`). Restrict individual domains to `public`, `lan`, or `tailscale`, and restrict the dashboard/API to `public`, `lan`, `tailscale`, or `local` (loopback only).
 - **Managed databases and backups:** Provision isolated PostgreSQL, MySQL, MariaDB, Redis, and MongoDB instances attached to per-project bridge networks. Stream native container backups (`pg_dump`, `mysqldump`, `mariadb-dump`, `mongodump`, `redis-cli --rdb`) encrypted at rest (`XChaCha20-Poly1305`) to disk, download decrypted dump files, or restore in place.
 - **Encrypted secrets and RBAC:** Encrypt environment variables, project `vault:` secrets, database passwords, GitHub App private keys, app webhook secrets, alert webhook URLs and signing secrets, and database backups at rest using XChaCha20-Poly1305 (`Vault`) keyed by a `0600` master key. Control team access with four ordered roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP two-factor authentication, paired Desktop/CLI devices, interactive-auth boundaries, scoped API tokens, and an organization audit log.
-- **Rig Desktop, terminal-first CLI, and AI-native MCP server:** Manage multiple paired servers in Rig Desktop (`apps/desktop`), operate servers from your terminal or CI with `rig`, deploy local directories/binaries with `rig up`, adopt existing containers with `rig adopt`, or expose **39 schema-validated tools** (with configurable human approval policy for `rig.toml` plans) to Claude Code, Cursor, and other AI coding agents via `rig mcp`.
+- **Rig Desktop, terminal-first CLI, and AI-native MCP server:** Manage multiple paired servers in Rig Desktop (`apps/desktop`), operate servers from your terminal or CI with `rig`, deploy local directories/binaries with `rig up`, adopt existing containers with `rig adopt`, or expose **48 schema-validated tools** (with configurable human approval policy for `rig.toml` plans) to Claude Code, Cursor, and other AI coding agents via `rig mcp`.
 
 ## When to use Rig
 
 | Scenario | How Rig fits |
 | --- | --- |
-| **Small VPS ($5–$20/mo) with 1–4 GB RAM** | Rig and Caddy leave almost all host memory available for your workloads instead of consuming 500–600 MB on control-plane services. |
+| **Small VPS ($5–$20/mo) with 1–4 GB RAM** | `rig-server` was measured at `16.9 MiB` idle RSS in the [performance benchmark](https://github.com/ksaurav24/rig/blob/main/docs/performance-optimization-2026-11-24.md) (excluding Caddy, container runtime, and apps), leaving most of a 1 GB+ host available for workloads. |
 | **Rootless Podman servers** | The installer provisions a rootless `rig` user, enables systemd lingering, configures the user Podman socket, and runs BuildKit on demand. |
 | **Homelabs and private tailnets** | Serve apps and the dashboard exclusively over LAN RFC1918 subnets or Tailscale (`100.64.0.0/10`) with Tailscale TLS or internal CA certificates. |
 | **Agencies and small teams** | Group client workloads into isolated projects with separate container networks, role-based access control, custom workspace branding, and audit logs. |
@@ -63,14 +79,14 @@ curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh 
 
 <Cards>
   <Card
-    href="/docs/installation/"
-    title="Install on a server"
-    description="System requirements, interactive TUI installer wizard, unattended CLI flags, and upgrades."
+    href="/docs/installation/#build-and-install-from-source"
+    title="Build and install from source"
+    description="System requirements, packaging from a checkout, interactive TUI installer wizard, unattended CLI flags, and upgrades."
   />
   <Card
     href="/docs/quickstart/"
     title="Quickstart"
-    description="Claim your server, deploy your first application with HTTPS, and connect the CLI in five minutes."
+    description="After installation: claim your server within 30 minutes, deploy your first app with HTTPS, and connect the CLI."
   />
   <Card
     href="/docs/architecture/"
@@ -90,7 +106,7 @@ curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh 
   <Card
     href="/docs/mcp/"
     title="MCP server (rig mcp)"
-    description="Connect Claude Code, Cursor, or custom AI agents to all 39 Rig MCP tools with safety guardrails and approval gates."
+    description="Connect Claude Code, Cursor, or custom AI agents to all 48 Rig MCP tools with safety guardrails and approval gates."
   />
   <Card
     href="/docs/operations/server-cli-and-config/"

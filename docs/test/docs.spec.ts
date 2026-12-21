@@ -86,15 +86,54 @@ test('every documentation page resolves with status 200 and renders its title', 
   );
 });
 
-test('built static search finds CLI, MCP, and platform topics', async ({
+test('built static search finds CLI, MCP, and platform topics without leaking MDX JSX markup', async ({
   page,
+  request,
 }) => {
+  const searchResponse = await request.get('/api/search');
+  expect(searchResponse.status()).toBe(200);
+  const searchPayload = (await searchResponse.json()) as {
+    docs?: { docs?: Record<string, { id?: string; url?: string; content?: string }> };
+  };
+  const indexedDocs = Object.values(searchPayload.docs?.docs ?? {});
+  expect(indexedDocs.length).toBeGreaterThan(0);
+
+  const jsxLeakPattern =
+    /<(?:Card|File|Cards|Files|Callout|RoleBadge)\b|<[A-Z][A-Za-z0-9]*\s+[a-zA-Z_-]+=|\b(?:href|title|description)=["']/;
+  for (const doc of indexedDocs) {
+    if (typeof doc.content !== 'string') continue;
+    expect(doc.content, `JSX leak in ${doc.id ?? doc.url}`).not.toMatch(
+      jsxLeakPattern,
+    );
+  }
+
+  expect(
+    indexedDocs.some(
+      (doc) =>
+        doc.url === '/docs/mcp#section-guide' &&
+        typeof doc.content === 'string' &&
+        doc.content.includes('MCP tools reference') &&
+        doc.content.includes('Complete input schemas'),
+    ),
+  ).toBe(true);
+
   await page.goto('/docs/');
   await page
     .getByRole('button', { name: /Search/ })
     .first()
     .click();
   const input = page.getByRole('combobox');
+  await input.fill('mcp');
+  const options = page.getByRole('option');
+  await expect(options.first()).toBeVisible();
+  const optionTexts = await options.allTextContents();
+  for (const text of optionTexts) {
+    expect(text).not.toMatch(jsxLeakPattern);
+  }
+  expect(
+    optionTexts.some((text) => text.includes('MCP tools reference')),
+  ).toBe(true);
+
   await input.fill('rollback_app');
   await expect(
     page
@@ -102,6 +141,36 @@ test('built static search finds CLI, MCP, and platform topics', async ({
       .filter({ hasText: 'MCP Tools Reference' })
       .first(),
   ).toBeVisible();
+});
+
+test('MCP overview and tools reference document all 48 tools in sync with Rust registry', async ({
+  page,
+}) => {
+  await page.goto('/docs/mcp/');
+  await expect(page.getByText(/48 schema-validated tools/)).toBeVisible();
+  await expect(page.getByText(/39 schema-validated tools/)).toHaveCount(0);
+
+  await page.goto('/docs/mcp/tools-reference/');
+  await expect(page.getByText(/exposes 48 tools/)).toBeVisible();
+
+  const summaryRows = page.locator('table').first().locator('tbody tr');
+  await expect(summaryRows).toHaveCount(48);
+
+  for (const toolName of [
+    'wake_app',
+    'list_catalog',
+    'list_previews',
+    'create_preview',
+    'delete_preview',
+    'github_status',
+    'list_github_repos',
+    'list_github_branches',
+  ]) {
+    await expect(
+      page.locator(`h3[id="${toolName}"]`),
+      `missing heading anchor for ${toolName}`,
+    ).toBeVisible();
+  }
 });
 
 test('theme defaults to dark and toggles cleanly to light and back', async ({

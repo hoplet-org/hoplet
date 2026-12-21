@@ -19,7 +19,7 @@ Rig generates its OpenAPI 3.1 specification directly from its Rust route handler
     -H "Authorization: Bearer rig_<token>" > openapi.json
   ```
 - **Interactive Scalar reference UI (opt-in):** Disabled by default. Start `rig-server` with `--enable-api-docs` (`RIG_ENABLE_API_DOCS=true`) and open `https://<your-rig-server>/api/docs` while signed in (`Auth<Viewer>`). The UI loads Scalar pinned to `@1.28.11` under a dedicated strict CSP.
-- **TypeScript client codegen:** Inside `web/`, running `pnpm gen:api` exports `rig-server openapi` and generates `web/src/api/schema.d.ts` via `openapi-typescript`.
+- **TypeScript client codegen:** Running `pnpm gen:api` from the repository root (or inside `apps/web/`) exports `rig-server openapi` and generates `apps/web/src/api/schema.d.ts` via `openapi-typescript`.
 
 ## Authentication methods
 

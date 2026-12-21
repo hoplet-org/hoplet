@@ -3,7 +3,7 @@ title: App Catalog
 description: Deploy 17 self-hosted open-source applications in one click with preconfigured ports, health checks, persistent volumes, and generated secrets.
 ---
 
-The **Catalog** page in the Rig dashboard provides 17 curated self-hosted applications (`web/src/lib/catalog.ts`). Each template preconfigures a pinned container image, internal port, HTTP health check path, default memory limit, persistent volume mounts, and auto-generated 32-character secrets.
+The **Catalog** page in the Rig dashboard provides 17 curated self-hosted applications (`packages/ui/src/lib/catalog.json`, re-exported via `apps/web/src/lib/catalog.ts`). Each template preconfigures a pinned container image, internal port, HTTP health check path, default memory limit, persistent volume mounts, and auto-generated 32-character secrets.
 
 ## How catalog deployments work
 

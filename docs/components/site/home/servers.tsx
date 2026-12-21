@@ -10,15 +10,15 @@ const notes = [
 
 export function Servers() {
   return (
-    <Section id="desktop" labelledBy="servers-title" className="pb-0">
+    <Section id="desktop" labelledBy="servers-title" className="pt-0">
       <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-20">
         <div className="flex flex-col gap-5">
-          <SectionTitle id="servers-title">One desktop app for all your servers</SectionTitle>
+          <SectionTitle id="servers-title">Managing several servers?</SectionTitle>
           <Lede>
-            Check a build on your home server, then switch to production to tail the logs or open a shell. Rig Desktop keeps every paired server in the sidebar on macOS, Windows and Linux.
+            The browser dashboard comes with each server. For a shared sidebar across servers, build Rig Desktop on macOS, Windows or Linux.
           </Lede>
           <Link href="/download/#desktop" className="inline-flex w-fit items-center gap-2 text-porcelain hover:underline">
-            Build Rig Desktop <ArrowUpRight size={17} />
+            Build Desktop from source <ArrowUpRight size={17} />
           </Link>
         </div>
         <ul className="divide-y divide-basalt-700">

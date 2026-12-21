@@ -2,34 +2,48 @@ import { expect, test } from '@playwright/test';
 
 test('explore the server, product screenshots and deploy sources', async ({ page }) => {
   await page.goto('/');
-  const stack = page.getByRole('button', { name: 'Spread server layers' });
-  await stack.click();
-  await expect(stack).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Pause animations' }).click();
-  await expect(page.locator('.floating')).toHaveCSS('animation-play-state', 'paused');
-  await page.getByRole('button', { name: 'Resume animations' }).click();
+  const example = page.locator('figure.deployment');
+  await expect(example).toContainText('200 OK');
+  await example.getByRole('button', { name: 'Check fails' }).click();
+  await expect(example).toContainText('503 Unavailable');
+  await expect(example).toContainText('keeps v1.4 online');
+  await example.getByRole('button', { name: 'Check passes' }).click();
+  await expect(example).toContainText('switches traffic to v1.5');
 
-  await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('radio', { name: 'Overview', exact: true })).toBeChecked();
   await expect(page.locator('.capture img')).toHaveAttribute('src', '/product/overview.webp');
   for (const name of ['Databases', 'rig.toml', 'Catalog', 'Overview']) {
-    const button = page.getByRole('button', { name, exact: true });
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    const view = page.getByRole('radio', { name, exact: true });
+    await page.locator('.gallery-bar label').filter({ hasText: name }).click();
+    await expect(view).toBeChecked();
     await expect(page.locator('.capture img')).toHaveJSProperty('naturalWidth', 1360);
   }
+  await page.getByRole('radio', { name: 'Overview' }).press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Catalog' })).toBeChecked();
   await page.getByRole('button', { name: 'Expand screenshot' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  const preview = page.locator('.full-capture');
+  expect(await preview.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Fit to screen' }).click();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Expand screenshot' })).toBeFocused();
   await expect(page.getByRole('dialog')).toBeHidden();
 
-  await page.getByRole('tab', { name: 'Git repository' }).press('End');
+  const sources = page.getByRole('combobox', { name: /Deployment source/ });
+  if (await sources.isVisible()) {
+    await expect(sources.locator('option')).toHaveCount(7);
+    await sources.selectOption({ label: 'Running containers' });
+  } else {
+    await page.getByRole('tab', { name: 'Git repository' }).press('End');
+  }
   await expect(page.getByRole('tabpanel', { name: 'Running containers' })).toContainText('rig adopt --dry-run');
 });
 
 test('homepage fits narrow screens and honors reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await expect(page.locator('.floating')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('#hero-title')).toHaveCSS('animation-name', 'none');
   await page.evaluate(() => document.fonts.ready.then(() => true));
   for (const width of [320, 390, 768, 901, 960, 1440]) {
     await page.setViewportSize({ width, height: 850 });
@@ -41,22 +55,58 @@ test('homepage fits narrow screens and honors reduced motion', async ({ page }) 
   }
 });
 
-test('homepage highlights link to desktop, RAM, CLI and MCP', async ({ page }) => {
+test('source setup is reachable and no unavailable installer is advertised', async ({ page }) => {
+  for (const path of ['/', '/download/', '/docs/', '/docs/installation/']) {
+    await page.goto(path);
+    await expect(page.locator('body')).not.toContainText('releases/latest/download/install.sh');
+  }
   await page.goto('/');
-  const highlights = page.getByRole('navigation', { name: 'Rig highlights' });
-  for (const href of ['#desktop', '#memory', '/docs/cli/', '/docs/mcp/']) {
-    await expect(highlights.locator(`a[href="${href}"]`)).toBeVisible();
-    if (href.startsWith('#')) {
-      await expect(page.locator(href)).toBeVisible();
-    } else {
-      expect((await page.request.get(href)).ok()).toBe(true);
+  await page.locator('.launch .launch-actions').getByRole('link', { name: 'Build from source' }).click();
+  await expect(page.locator('#build-and-install-from-source')).toBeInViewport();
+});
+
+test('release pages fit narrow screens', async ({ page }) => {
+  for (const path of ['/changelog/', '/download/']) {
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
+      for (const code of await page.locator('main code').all()) {
+        expect(await code.evaluate(el => el.scrollWidth <= el.clientWidth + 1), path).toBe(true);
+      }
     }
   }
-  await expect(page.getByRole('tabpanel', { name: 'rig up' })).toContainText('rig up --node prod');
-  await expect(page.getByRole('tabpanel', { name: 'Claude Code' })).toContainText('rig mcp');
-  await page.getByRole('tab', { name: 'Claude Code' }).press('ArrowRight');
-  await expect(page.getByRole('tabpanel', { name: 'Cursor / JSON' })).toContainText('mcpServers');
-  await page.getByRole('tab', { name: 'logs & exec' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'logs & exec' })).toContainText('rig logs');
+});
+
+test('mobile navigation returns focus and identifies the current page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/download/');
+  const open = page.getByRole('button', { name: 'Open menu' });
+  await open.click();
+  const current = page.locator('header a[aria-current="page"]:visible');
+  await expect(current).toHaveAttribute('href', '/download/');
+  await current.focus();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('workflow commands match the clipboard and report denied access', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: (text: string) => { document.body.dataset.copied = text; } },
+    });
+  });
+  await page.getByRole('tab', { name: 'rig up' }).press('ArrowRight');
+  await page.getByRole('button', { name: 'Copy logs command' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'rig logs acme/web --since 15m --grep error');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.getByRole('tab', { name: 'MCP', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy MCP command' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'MCP' }).locator('p').filter({ hasText: 'Copy failed.' })).toBeVisible();
+  await page.getByRole('tab', { name: 'rig.toml', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'rig.toml' })).toContainText('${databases.db.url}');
 });

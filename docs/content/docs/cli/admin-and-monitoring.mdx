@@ -91,10 +91,11 @@ rig members ls
 
 ## Audit log (`rig audit`)
 
-View the organization's latest 200 security and operational audit entries (<RoleBadge role="Admin" /> required), with optional client-side filters:
+Search the organization's audit history with <RoleBadge role="Admin" /> access. The default limit is 200 matching events. Larger limits fetch additional pages.
 
 ```sh
-rig audit [--limit <N>] [--action <substring>] [--actor <substring>]
+rig audit [--limit <N>] [--action <substring>] [--actor <substring>] \
+  [--search <text>] [--since <time>] [--until <time>] [--before <cursor>]
 ```
 
 ```sh

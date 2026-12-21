@@ -165,7 +165,7 @@ rig backup create <database> [--wait]
 # Download a backup dump file to disk (defaults to server-suggested filename in current dir)
 rig backup download <backup-id> [-f / --out-file <path>]
 
-# Restore a backup in place, replacing current database data
+# Apply the dump in place. Objects created after the backup may remain.
 rig backup restore <backup-id> [--yes]
 
 # Delete a backup and its dump file from the server
@@ -198,20 +198,31 @@ rig secrets rm prod/stripe_key [--project <project>] [--yes]
 
 ## Portable server snapshots (`rig snapshot`)
 
-Export, dry-run inspect, and restore full portable snapshots across any Rig server (<RoleBadge role="Admin" /> required):
+Export and restore require <RoleBadge role="Owner" />. An <RoleBadge role="Admin" /> can also inspect an archive against the target without changing it.
 
 ```sh
 # Download a passphrase-encrypted full server snapshot (Argon2id + XChaCha20-Poly1305)
-rig snapshot download [--node <ctx>] [-f <path>] \
+rig snapshot [--node <ctx>] download [-f <path>] \
   [--passphrase <secret>] [--no-databases] [--no-alerts] [--include-github]
 
 # Dry-run inspect a local snapshot against a target server without modifying anything
-rig snapshot inspect <file> [--node <target-ctx>] [--passphrase <secret>]
+rig snapshot [--node <target-ctx>] inspect <file> [--passphrase <secret>]
 
-# Restore a snapshot onto any Rig server (merge safely by default, or --mode replace)
-rig snapshot restore <file> [--node <target-ctx>] [--mode <merge|replace>] \
+# Restore a snapshot onto any Rig server (merge by default, or --mode replace)
+rig snapshot [--node <target-ctx>] restore <file> [--mode <merge|replace>] \
   [--passphrase <secret>] [--no-branding] [--no-databases] [--no-alerts] \
   [--restore-github] [--no-deploy] [--yes]
+
+# Follow database imports and application deployments
+rig snapshot [--node <target-ctx>] status <restore-id>
 ```
+
+Restore reports cover the last 32 operations since server startup. A queued deployment or scheduled dump can still fail. For a stopped database or when startup is disabled, start the database and restore its staged backup using the backup ID in the report.
+
+New encrypted exports use chunked encryption. Upgrade older destination servers before importing them. This release can also read older encrypted snapshots.
+
+Inspect the archive against the intended target first. **Merge** keeps matching workloads and can add missing apps, databases, and vault entries inside an existing project. **Replace** removes all projects and workloads on the target, including those absent from the archive. Export a separate copy of the target before replacing it.
+
+Both modes apply source branding unless you pass `--no-branding`. Merge adds missing alert channels by name. Replace clears the target channels before importing source channels. Use `--no-alerts` to leave channels unchanged. In either mode, `--restore-github` replaces the target GitHub App when the archive contains one.
 
 Passphrases may also be supplied via `RIG_SNAPSHOT_PASSPHRASE` to keep them out of shell history. All secrets are decrypted on export and re-encrypted under the target server's own `master.key` on restore while preserving target users, sessions, and paired devices.

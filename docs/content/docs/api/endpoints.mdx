@@ -76,7 +76,7 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
 </Endpoint>
 
 <Endpoint method="GET" path="/api/v1/audit" role="Admin">
-  Returns the organization's latest 200 audit log entries (`AuditEntry[]`), newest first.
+  Returns matching audit events newest first (`AuditEntry[]`, up to 200 per page). Filter with `q`, `actor`, `action`, `since`, or `until`. When `X-Rig-Has-More` is true, pass `X-Rig-Next-Cursor` as `before` with the same filters.
 </Endpoint>
 
 ---
@@ -199,7 +199,7 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
   Requires an interactive browser session or paired device. Sets or clears the dashboard hostname and TLS mode (`DashboardDomainRequest: { host: string | null, tls_mode?: "auto" | "internal" | "tailscale" | "off" }`). Returns `NetworkInfo`.
 </Endpoint>
 
-<Endpoint method="POST" path="/api/v1/system/snapshot/export" role="Admin">
+<Endpoint method="POST" path="/api/v1/system/snapshot/export" role="Owner">
   Streams a portable `zstd` full-server snapshot tarball (optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 passphrase envelope) containing org branding/media, projects, apps, decrypted-for-portability secrets, domains, volumes, alerts, optional live DB dumps, and optional GitHub App.
 </Endpoint>
 
@@ -207,8 +207,12 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
   Dry-run inspects a streamed snapshot archive against the target server, returning archive contents, naming conflicts, and warnings without modifying state.
 </Endpoint>
 
-<Endpoint method="POST" path="/api/v1/system/snapshot/restore" role="Admin">
-  Restores a streamed snapshot archive (`merge` or `replace` mode), re-encrypting all secrets under the target server's `master.key` while preserving target users, active sessions, and paired devices.
+<Endpoint method="POST" path="/api/v1/system/snapshot/restore" role="Owner">
+  Restores a streamed snapshot archive (`merge` preserves matching workloads, `replace` removes every target project including those missing from the archive), re-encrypting all secrets under the target server's `master.key` while preserving target users, active sessions, and paired devices.
+</Endpoint>
+
+<Endpoint method="GET" path="/api/v1/system/snapshot/restores/{id}" role="Admin">
+  Returns database import and app deployment outcomes for the supplied `restore_id`. The server keeps the latest 32 reports in memory. A restart clears the reports.
 </Endpoint>
 
 <Endpoint method="GET" path="/api/v1/system/metrics" role="Viewer">
@@ -288,7 +292,7 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
 </Endpoint>
 
 <Endpoint method="SSE" path="/api/v1/apps/{id}/logs" role="Viewer">
-  Streams runtime container logs over Server-Sent Events (`event: log`, data: `LogLine`), re-verifying the caller's session or API token every 30 seconds. Query parameters: `tail` (`1–5000`, default `200`), `follow` (`true`/`false`), `since` (`10m`, `2h`, or RFC 3339), `timestamps` (`true`/`false`), `grep` (case-insensitive substring).
+  Streams runtime container logs over Server-Sent Events (`event: log`, data: `LogLine`), re-verifying the caller's session or API token every 30 seconds. A failed source emits `stream_error` while healthy sources continue. The final `end` event reports `source_error`, `auth_expired`, `ended`, or `eof`. Query parameters: `tail` (`1–10000`, default `200`), `follow` (`true`/`false`), `since` (`10m`, `2h`, or RFC 3339), `timestamps` (`true`/`false`), `grep` (case-insensitive substring).
 </Endpoint>
 
 <Endpoint method="GET" path="/api/v1/apps/{id}/metrics" role="Viewer">
@@ -319,8 +323,12 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
   Signals an active or queued deployment to cancel. Returns `Deployment` with `status: "cancelled"`.
 </Endpoint>
 
+<Endpoint method="GET" path="/api/v1/deployments/{id}/logs/history" role="Viewer">
+  Fetch persisted lines before or after a sequence number with `before` or `after`. Use `q` to search plain text across the log. Each page returns up to `limit` lines (default 2,000, maximum 5,000). Search results include the match count and a `truncated` flag.
+</Endpoint>
+
 <Endpoint method="SSE" path="/api/v1/deployments/{id}/logs" role="Viewer">
-  Streams build and deploy logs over Server-Sent Events (`event: log` with `id: <seq>` and `LogLine` JSON, followed by `event: end` with `DeploymentEndEvent: { status, domains }`), re-verifying the caller's session or API token every 30 seconds. Supports tailing the latest lines via `?tail=<1-5000>` and stream resumption via `?after=<seq>` or the `Last-Event-ID` header.
+  Streams build and deploy logs over Server-Sent Events (`event: log` with `id: <seq>` and `LogLine` JSON, followed by `event: end` with `DeploymentEndEvent: { status, domains }`), re-verifying the caller's session or API token every 30 seconds. Supports tailing the latest lines via `?tail=<1-10000>` and stream resumption via `?after=<seq>` or the `Last-Event-ID` header.
 </Endpoint>
 
 ---
@@ -408,7 +416,7 @@ Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <
 </Endpoint>
 
 <Endpoint method="POST" path="/api/v1/backups/{id}/restore" role="Admin">
-  Decrypts and restores a backup dump in place into its running database (`204 No Content`, or `409 Conflict` if the database is busy). Audited (`backup.restore`).
+  Applies a dump in place to its running database. Objects created after the backup can remain (`204 No Content`, or `409 Conflict` if the database is busy). Audited (`backup.restore`).
 </Endpoint>
 
 <Endpoint method="DELETE" path="/api/v1/backups/{id}" role="Admin">
