@@ -821,7 +821,7 @@ pub fn run_config(args: ConfigArgs, out: OutputOpts) -> CliResult<()> {
                 }))?;
             } else if issues.is_empty() {
                 println!(
-                    "✔ {} is valid (v{}, hash {})",
+                    "✔ {} is valid (v{}, hash {}). Build and startup were not tested.",
                     path.display(),
                     parsed.format_version,
                     &rig_config::spec_hash(&parsed.spec)[..19]
