@@ -467,7 +467,7 @@ pub struct ServerEvent {
 
 // ------------------------------------------------------------------- audit
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct AuditEntry {
     pub id: String,
@@ -477,6 +477,39 @@ pub struct AuditEntry {
     pub detail: Option<String>,
     pub ip: Option<String>,
     pub created_at: String,
+}
+
+/// Filter and pagination parameters for `GET /api/v1/audit`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct AuditQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+}
+
+/// One cursor-paginated slice of audit history with continuation metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct AuditPage {
+    pub entries: Vec<AuditEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    /// Older servers return a fixed window and ignore search and cursor parameters.
+    #[serde(default)]
+    pub legacy_window: bool,
 }
 
 // ---------------------------------------------------------------- projects
@@ -896,6 +929,41 @@ pub struct DeploymentEndEvent {
     pub status: String,
     #[serde(default)]
     pub domains: Vec<String>,
+}
+
+/// Paginated or filtered slice of persisted deployment log lines.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct DeploymentLogPage {
+    pub lines: Vec<LogLine>,
+    /// Total persisted lines for this deployment.
+    pub total_lines: i64,
+    /// Lowest persisted sequence number for this deployment, if any.
+    pub first_seq: Option<i64>,
+    /// Highest persisted sequence number for this deployment, if any.
+    pub last_seq: Option<i64>,
+    /// Whether lines earlier than the first returned line exist on the server.
+    pub has_more_before: bool,
+    /// Total lines matching the query (equals `total_lines` when `q` is omitted).
+    pub matched_total: i64,
+    /// Whether the returned matching slice was capped by `limit`.
+    pub truncated: bool,
+}
+
+/// Structured status/error payload emitted on runtime log SSE `stream_error` or `end` events.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct LogStreamStatusEvent {
+    /// Machine-readable cause: `"source_error"`, `"ended"`, `"eof"`, or `"auth_expired"`.
+    pub reason: String,
+    /// Human-readable description of why the source failed or ended.
+    pub message: String,
+    /// Compose service name when applicable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Whether the stream is definitively stopped rather than recoverable via silent reconnect.
+    #[serde(default)]
+    pub terminal: bool,
 }
 
 // ---------------------------------------------------------------- env vars
@@ -1590,7 +1658,11 @@ pub struct AlertChannel {
     pub url_host: String,
     pub events: Vec<AlertEvent>,
     pub enabled: bool,
+    /// Timestamp of the last successful delivery, if any.
     pub last_sent_at: Option<String>,
+    /// Timestamp of the most recent delivery attempt (succeeded or failed).
+    #[serde(default)]
+    pub last_attempt_at: Option<String>,
     /// Why the most recent delivery failed; empty after a success.
     pub last_error: Option<String>,
     pub created_at: String,
@@ -2108,6 +2180,22 @@ pub struct SnapshotDatabasePreview {
     pub exists_on_target: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct SnapshotTargetResource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_slug: Option<String>,
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct SnapshotAlertChannelPreview {
+    pub name: String,
+    pub exists_on_target: bool,
+}
+
 /// Dry-run inspection summary of a server snapshot archive against a target server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -2116,26 +2204,113 @@ pub struct SnapshotInspectResult {
     pub encrypted: bool,
     pub created_at: String,
     pub rig_version: String,
+    /// Configured source dashboard origin, when included in the archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     pub source_org_name: String,
     pub source_org_slug: String,
+    #[serde(default)]
+    pub target_org_name: String,
+    #[serde(default)]
+    pub target_org_slug: String,
     pub has_logo: bool,
     pub has_github_app: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_github_app_name: Option<String>,
+    #[serde(default)]
+    pub target_has_github_app: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_github_app_name: Option<String>,
+    #[serde(default)]
+    pub branding_changes: Vec<String>,
     pub media_count: usize,
     pub alert_channel_count: usize,
+    #[serde(default)]
+    pub alert_channels: Vec<SnapshotAlertChannelPreview>,
+    #[serde(default)]
+    pub target_alert_channel_count: usize,
     #[serde(default)]
     pub project_secret_count: usize,
     #[serde(default)]
     pub project_secret_conflicts: usize,
+    #[serde(default)]
+    pub project_secret_conflict_paths: Vec<String>,
     pub projects: Vec<SnapshotProjectPreview>,
     pub apps: Vec<SnapshotAppPreview>,
     pub databases: Vec<SnapshotDatabasePreview>,
+    #[serde(default)]
+    pub target_only_projects: Vec<SnapshotTargetResource>,
+    #[serde(default)]
+    pub target_only_apps: Vec<SnapshotTargetResource>,
+    #[serde(default)]
+    pub target_only_databases: Vec<SnapshotTargetResource>,
     pub warnings: Vec<String>,
+}
+
+/// Per-database data import state during and after a snapshot restore.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SnapshotDatabaseDumpState {
+    /// Archive did not include a dump for this database.
+    NoDump,
+    /// Database already existed on the target in Merge mode and was skipped.
+    SkippedExisting,
+    /// Database is provisioning and its archived dump is queued for import.
+    Scheduled,
+    /// Database is running and the archived dump is currently streaming in.
+    Importing,
+    /// Archived dump was imported successfully.
+    Imported,
+    /// Database provisioning or dump import failed (see `error`; retry via `staged_backup_id`).
+    Failed,
+    /// Archive included a restorable dump, but auto-import was not scheduled (database was stopped
+    /// or `start_databases` was disabled). Saved as an encrypted backup (`staged_backup_id`).
+    StagedUnscheduled,
+    /// Archive included a dump, but the engine (e.g. Redis) does not support in-place import.
+    UnsupportedEngine,
+}
+
+/// Per-database outcome tracked for a server snapshot restore.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct SnapshotDatabaseRestoreOutcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_id: Option<String>,
+    pub project_slug: String,
+    pub name: String,
+    pub slug: String,
+    pub engine: DatabaseEngine,
+    pub was_running: bool,
+    pub has_dump: bool,
+    pub dump_state: SnapshotDatabaseDumpState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_backup_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Per-app deployment outcome tracked separately from the queued count.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct SnapshotAppDeployOutcome {
+    pub app_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment_id: Option<String>,
+    pub project_slug: String,
+    pub name: String,
+    pub slug: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Summary report returned after restoring a server snapshot onto a target server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct SnapshotRestoreReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_id: Option<String>,
     pub mode: SnapshotRestoreMode,
     pub branding_restored: bool,
     pub media_restored: usize,
@@ -2155,7 +2330,21 @@ pub struct SnapshotRestoreReport {
     pub databases_skipped: usize,
     pub databases_provisioning: usize,
     pub database_dumps_scheduled: usize,
+    #[serde(default)]
+    pub database_dumps_unscheduled: usize,
+    #[serde(default)]
+    pub database_dumps_succeeded: usize,
+    #[serde(default)]
+    pub database_dumps_failed: usize,
+    #[serde(default)]
+    pub database_outcomes: Vec<SnapshotDatabaseRestoreOutcome>,
+    #[serde(default)]
+    pub app_deployments: Vec<SnapshotAppDeployOutcome>,
     pub alerts_created: usize,
+    #[serde(default)]
+    pub alerts_skipped: usize,
     pub github_restored: bool,
+    #[serde(default)]
+    pub completed_steps: Vec<String>,
     pub warnings: Vec<String>,
 }
