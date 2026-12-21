@@ -145,7 +145,14 @@ function AppOverview() {
 
   return (
     <div className="flex flex-col gap-6">
-      {app.last_crash ? <CrashNotice appId={appId} crash={app.last_crash} failed={app.status === 'failed'} /> : null}
+      {app.last_crash ? (
+        <CrashNotice
+          appId={appId}
+          crash={app.last_crash}
+          failed={app.status === 'failed'}
+          deploymentId={app.current_deployment_id ?? deployments.data?.[0]?.id}
+        />
+      ) : null}
       <Panel
         title="Endpoints"
         actions={
@@ -269,8 +276,20 @@ function AppOverview() {
                     <Status tone={s.tone} className="w-24 shrink-0">
                       {s.label}
                     </Status>
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
+                    <span className="min-w-0 flex-1 truncate">
+                      <span
+                        className={
+                          !d.commit_msg && d.image_ref
+                            ? 'font-mono text-xs text-foreground'
+                            : 'font-medium text-foreground'
+                        }
+                      >
+                        {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
+                      </span>
+                      <span className="ml-2 hidden text-[12px] text-muted-foreground sm:inline">
+                        {triggerLabel(d.trigger)}
+                        {d.commit_sha ? ` · ${d.commit_sha.slice(0, 7)}` : ''}
+                      </span>
                     </span>
                     <span className="hidden shrink-0 text-[12px] text-muted-foreground tabular-nums sm:inline">
                       {d.started_at ? duration(d.started_at, d.finished_at) : ''}
@@ -352,7 +371,14 @@ function ComposeStackOverview({
 
   return (
     <div className="flex flex-col gap-6">
-      {app.last_crash ? <CrashNotice appId={appId} crash={app.last_crash} failed={app.status === 'failed'} /> : null}
+      {app.last_crash ? (
+        <CrashNotice
+          appId={appId}
+          crash={app.last_crash}
+          failed={app.status === 'failed'}
+          deploymentId={app.current_deployment_id ?? deployments.data?.[0]?.id}
+        />
+      ) : null}
 
       <Panel
         title={
@@ -459,7 +485,7 @@ function ComposeStackOverview({
                       ) : null}
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1 [&>a]:whitespace-nowrap [&>button]:whitespace-nowrap">
                       {canDeploy ? (
                         isRunning ? (
                           <>
@@ -731,7 +757,17 @@ function ComposeStackOverview({
   )
 }
 
-function CrashNotice({ appId, crash, failed }: { appId: string; crash: Schemas['AppCrash']; failed: boolean }) {
+function CrashNotice({
+  appId,
+  crash,
+  failed,
+  deploymentId,
+}: {
+  appId: string
+  crash: Schemas['AppCrash']
+  failed: boolean
+  deploymentId?: string | null
+}) {
   const navigate = useNavigate()
   return (
     <Banner role="alert" status="error" contrast="high" icon={TriangleAlert}>
@@ -748,6 +784,17 @@ function CrashNotice({ appId, crash, failed }: { appId: string; crash: Schemas['
       <BannerActions>
         <BannerAction onClick={() => void navigate({ to: '/apps/$appId/logs', params: { appId } })}>
           Open logs
+        </BannerAction>
+        <BannerAction
+          onClick={() =>
+            void navigate({
+              to: '/apps/$appId/deployments',
+              params: { appId },
+              search: deploymentId ? { d: deploymentId } : {},
+            })
+          }
+        >
+          View build
         </BannerAction>
         <BannerAction onClick={() => void navigate({ to: '/apps/$appId/settings', params: { appId } })}>
           Adjust limits

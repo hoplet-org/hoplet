@@ -6,14 +6,19 @@ import type { Schemas } from '@/api/client'
 import { appsQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
 import { Page, Panel } from '@rig/ui/app/page'
 import { NewProjectDialog } from '@/components/app/project-dialogs'
-import { EmptyState, ErrorState, Status, type Tone } from '@/components/app/state'
+import { EmptyState, ErrorState, Status } from '@/components/app/state'
 import { Tooltip } from '@rig/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { usePreferences } from '@/lib/preferences'
-import { APP_STATUS, DATABASE_STATUS } from '@/lib/status'
+import {
+  createEmptyProjectCounts,
+  recordProjectService,
+  summarizeProjectHealth,
+  type ProjectServiceCounts,
+} from '@/lib/project-health'
 import { cn } from '@rig/ui/lib/utils'
 
 type Project = Schemas['Project']
@@ -27,17 +32,6 @@ export const Route = createFileRoute('/_app/projects/')({
   },
   component: ProjectsPage,
 })
-
-interface Summary {
-  apps: number
-  databases: number
-  /** Worst tone among the project's services. */
-  tone: Tone | null
-  issues: number
-  lastChange: string | null
-}
-
-const TONE_RANK: Record<Tone, number> = { fail: 4, warn: 3, busy: 2, ok: 1, idle: 0 }
 
 function normalizedSlug(name: string) {
   return name
@@ -55,27 +49,18 @@ function ProjectsPage() {
   const [creating, setCreating] = useState(false)
 
   const summaries = useMemo(() => {
-    const map = new Map<string, Summary>()
+    const map = new Map<string, ProjectServiceCounts>()
     const get = (id: string) => {
       let s = map.get(id)
-      if (!s) map.set(id, (s = { apps: 0, databases: 0, tone: null, issues: 0, lastChange: null }))
+      if (!s) map.set(id, (s = createEmptyProjectCounts()))
       return s
-    }
-    const note = (s: Summary, tone: Tone, at: string | null | undefined) => {
-      if (s.tone === null || TONE_RANK[tone] > TONE_RANK[s.tone]) s.tone = tone
-      if (tone === 'fail' || tone === 'warn') s.issues += 1
-      if (at && (!s.lastChange || at > s.lastChange)) s.lastChange = at
     }
     for (const app of apps.data ?? []) {
       if (app.parent_app_id) continue
-      const s = get(app.project_id)
-      s.apps += 1
-      note(s, APP_STATUS[app.status].tone, app.updated_at)
+      recordProjectService(get(app.project_id), 'app', app.status, app.updated_at)
     }
     for (const db of databases.data ?? []) {
-      const s = get(db.project_id)
-      s.databases += 1
-      note(s, DATABASE_STATUS[db.status].tone, db.created_at)
+      recordProjectService(get(db.project_id), 'database', db.status, db.created_at)
     }
     return map
   }, [apps.data, databases.data])
@@ -131,22 +116,13 @@ function ProjectsPage() {
   )
 }
 
-function statusLabel(summary: Summary | undefined, empty: boolean): { tone: Tone; label: string } | null {
-  if (empty) return { tone: 'idle', label: 'Empty' }
-  if (!summary?.tone) return null
-  if (summary.issues > 0) return { tone: summary.tone, label: `${summary.issues} issue${summary.issues === 1 ? '' : 's'}` }
-  if (summary.tone === 'busy') return { tone: 'busy', label: 'Deploying' }
-  if (summary.tone === 'ok') return { tone: 'ok', label: 'Healthy' }
-  return { tone: 'idle', label: 'Idle' }
-}
-
 function ProjectRow({
   project,
   summary,
   loading,
 }: {
   project: Project
-  summary?: Summary
+  summary?: ProjectServiceCounts
   loading: boolean
 }) {
   const { isProjectPinned, togglePinnedProject } = usePreferences()
@@ -159,7 +135,7 @@ function ProjectRow({
     loading ? null : `${dbs} database${dbs === 1 ? '' : 's'}`,
   ].filter(Boolean)
   const showSlug = !project.description && project.slug !== normalizedSlug(project.name)
-  const state = statusLabel(summary, empty)
+  const chips = loading ? [] : summarizeProjectHealth(empty ? undefined : summary)
 
   return (
     <li className="group/project flex items-center gap-2 pr-3 transition-colors hover:bg-hover">
@@ -178,16 +154,29 @@ function ProjectRow({
           {project.description ? (
             <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">{project.description}</div>
           ) : null}
+          {chips.length > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:hidden">
+              {chips.map((chip) => (
+                <Status key={chip.label} tone={chip.tone} variant="ghost" className="text-[12px] text-muted-foreground tabular-nums">
+                  {chip.label}
+                </Status>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <span className="hidden shrink-0 text-[12.5px] text-muted-foreground tabular-nums sm:inline">
           {empty ? 'No services' : counts.join(' · ')}
         </span>
 
-        {state ? (
-          <Status tone={state.tone} variant="ghost" className="w-24 shrink-0 justify-end text-[12.5px] text-muted-foreground">
-            {state.label}
-          </Status>
+        {chips.length > 0 ? (
+          <span className="hidden shrink-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-1 sm:flex">
+            {chips.map((chip) => (
+              <Status key={chip.label} tone={chip.tone} variant="ghost" className="text-[12.5px] text-muted-foreground tabular-nums">
+                {chip.label}
+              </Status>
+            ))}
+          </span>
         ) : null}
 
         <time

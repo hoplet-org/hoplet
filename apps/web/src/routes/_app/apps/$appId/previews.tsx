@@ -331,7 +331,7 @@ function PreviewsPage() {
                           nativeButton={false}
                           render={<Link to="/apps/$appId/deployments" params={{ appId: p.id }} />}
                         >
-                          Logs
+                          Deployments
                         </Button>
                         {canEdit && !isLocal ? (
                           <Button
@@ -400,7 +400,10 @@ function PreviewsPage() {
             <AlertDialogAction
               variant="destructive"
               disabled={remove.isPending}
-              onClick={() => deletingName && remove.mutate(deletingName)}
+              onClick={(e) => {
+                e.preventDefault()
+                if (deletingName) remove.mutate(deletingName)
+              }}
             >
               {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
               Delete preview

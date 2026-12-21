@@ -1,12 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ArrowUpRight, Box, HardDrive, KeyRound, Search } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ArrowUpRight, Box, HardDrive, KeyRound, Search, X } from 'lucide-react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, projectsQuery } from '@/api/queries'
 import { AdoptContainerDialog } from '@/components/app/adopt-container-dialog'
 import { EmptyState } from '@/components/app/state'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -21,7 +31,7 @@ import {
 import { hasRole } from '@/lib/nav'
 import { Page } from '@rig/ui/app/page'
 import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Card, CardGroup } from '@rig/ui/card'
 import {
   Dialog,
@@ -40,6 +50,40 @@ import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { Tooltip } from '@rig/ui/tooltip'
 
 const CATEGORIES = ['all', ...CATALOG_CATEGORIES] as const
+const RECENT_CATALOG_APP_KEY = 'rig-catalog-recent-app'
+
+interface RecentCatalogApp {
+  id: string
+  name: string
+  deployed: boolean
+  hasSecrets: boolean
+}
+
+function readRecentCatalogApp(): RecentCatalogApp | null {
+  try {
+    const raw = sessionStorage.getItem(RECENT_CATALOG_APP_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<RecentCatalogApp>
+    if (typeof parsed.id !== 'string' || typeof parsed.name !== 'string') return null
+    return {
+      id: parsed.id,
+      name: parsed.name,
+      deployed: Boolean(parsed.deployed),
+      hasSecrets: Boolean(parsed.hasSecrets),
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeRecentCatalogApp(app: RecentCatalogApp | null) {
+  try {
+    if (!app) sessionStorage.removeItem(RECENT_CATALOG_APP_KEY)
+    else sessionStorage.setItem(RECENT_CATALOG_APP_KEY, JSON.stringify(app))
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export const Route = createFileRoute('/_app/catalog')({
   staticData: { crumb: 'Catalog' },
@@ -61,6 +105,12 @@ function CatalogPage() {
   const needle = useDeferredValue(query.trim().toLowerCase())
   const [picked, setPicked] = useState<CatalogTemplate | null>(null)
   const [adoptOpen, setAdoptOpen] = useState(false)
+  const [recentApp, setRecentApp] = useState<RecentCatalogApp | null>(() => readRecentCatalogApp())
+
+  const handleCreatedDismiss = (app: RecentCatalogApp) => {
+    setRecentApp(app)
+    writeRecentCatalogApp(app)
+  }
 
   const categoryCounts = useMemo(
     () =>
@@ -106,6 +156,54 @@ function CatalogPage() {
         ) : undefined
       }
     >
+      {recentApp ? (
+        <Banner status="info" size="compact">
+          <BannerTitle>{recentApp.name} was created</BannerTitle>
+          <BannerDescription>
+            {recentApp.hasSecrets
+              ? 'Generated credentials are stored encrypted under Environment, where authorized roles can reveal or rotate them.'
+              : 'Open the app to check deployment progress and domains.'}
+          </BannerDescription>
+          <BannerActions>
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={
+                <Link
+                  to={recentApp.deployed ? '/apps/$appId/deployments' : '/apps/$appId'}
+                  params={{ appId: recentApp.id }}
+                />
+              }
+            >
+              Open {recentApp.name}
+            </Button>
+            {recentApp.hasSecrets ? (
+              <Button
+                size="sm"
+                variant="outline"
+                nativeButton={false}
+                render={<Link to="/apps/$appId/environment" params={{ appId: recentApp.id }} />}
+              >
+                Environment
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Dismiss recent app notice"
+              onClick={() => {
+                setRecentApp(null)
+                writeRecentCatalogApp(null)
+              }}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </BannerActions>
+        </Banner>
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <Tabs
@@ -178,7 +276,11 @@ function CatalogPage() {
         </CardGroup>
       )}
 
-      <DeployDialog template={picked} onClose={() => setPicked(null)} />
+      <DeployDialog
+        template={picked}
+        onClose={() => setPicked(null)}
+        onDismissWithApp={handleCreatedDismiss}
+      />
       {canAdopt ? (
         <AdoptContainerDialog
           open={adoptOpen}
@@ -304,17 +406,58 @@ function TemplateCard({
   )
 }
 
-function DeployDialog({ template, onClose }: { template: CatalogTemplate | null; onClose: () => void }) {
+function DeployDialog({
+  template,
+  onClose,
+  onDismissWithApp,
+}: {
+  template: CatalogTemplate | null
+  onClose: () => void
+  onDismissWithApp: (app: RecentCatalogApp) => void
+}) {
+  const [holdingSecrets, setHoldingSecrets] = useState(false)
+  useEffect(() => {
+    if (!template) setHoldingSecrets(false)
+  }, [template])
+
   return (
-    <Dialog open={template !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
-        {template ? <DeployForm key={template.id} template={template} onClose={onClose} /> : null}
+    <Dialog
+      open={template !== null}
+      dismissible={!holdingSecrets}
+      onOpenChange={(open) => {
+        if (!open && !holdingSecrets) onClose()
+      }}
+    >
+      <DialogContent
+        size="lg"
+        showCloseButton={!holdingSecrets}
+        className="max-h-[85vh] overflow-y-auto"
+      >
+        {template ? (
+          <DeployForm
+            key={template.id}
+            template={template}
+            onClose={onClose}
+            onHoldingSecretsChange={setHoldingSecrets}
+            onDismissWithApp={onDismissWithApp}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   )
 }
 
-function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClose: () => void }) {
+function DeployForm({
+  template: t,
+  onClose,
+  onHoldingSecretsChange,
+  onDismissWithApp,
+}: {
+  template: CatalogTemplate
+  onClose: () => void
+  onHoldingSecretsChange: (holding: boolean) => void
+  onDismissWithApp: (app: RecentCatalogApp) => void
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { data: projects = [] } = useQuery(projectsQuery)
@@ -325,6 +468,7 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
     projects[0]?.id ??
     '__new__'
   const [projectId, setProjectId] = useState<string>(initialProject)
+  const [projectTouched, setProjectTouched] = useState(false)
   const [newProjectName, setNewProjectName] = useState('Apps')
   const [appName, setAppName] = useState(t.id)
   const [memoryMb, setMemoryMb] = useState(t.memoryMb)
@@ -341,12 +485,47 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
     deployed: boolean
     generatedSecrets: { key: string; value: string; description?: string }[]
   } | null>(null)
+  const [confirmDismiss, setConfirmDismiss] = useState(false)
+  const dialogPanelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (projectId === '__new__' && projects.length > 0 && preset) {
-      if (projects.some((p) => p.id === preset)) setProjectId(preset)
+    if (!projectTouched && projectId === '__new__' && projects.length > 0) {
+      const preferred = preset && projects.some((p) => p.id === preset) ? preset : projects[0].id
+      setProjectId(preferred)
     }
-  }, [preset, projectId, projects])
+  }, [preset, projectId, projectTouched, projects])
+
+  // While generated credentials are displayed, intercept Escape and outside clicks
+  // so users confirm dismissal instead of accidentally losing the summary.
+  useEffect(() => {
+    if (!createdResult || confirmDismiss) return
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setConfirmDismiss(true)
+      }
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target) return
+      const dialogEl = dialogPanelRef.current?.closest('[role="dialog"]')
+      if (dialogEl && dialogEl.contains(target)) return
+      if (target.closest('[role="alertdialog"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      setConfirmDismiss(true)
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+    }
+  }, [createdResult, confirmDismiss])
 
   const deploy = useMutation({
     mutationFn: async () => {
@@ -416,21 +595,67 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
     },
   })
 
+  // Keep the form mounted until the server responds and credentials can be shown.
+  useEffect(() => {
+    onHoldingSecretsChange(deploy.isPending || Boolean(createdResult))
+    return () => onHoldingSecretsChange(false)
+  }, [deploy.isPending, createdResult, onHoldingSecretsChange])
+
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!appName.trim()) return
+    if (deploy.isPending || !appName.trim()) return
     setError(null)
     deploy.mutate()
   }
 
   // Post-create one-time secret copy callout
   if (createdResult) {
+    const recentEntry: RecentCatalogApp = {
+      id: createdResult.app.id,
+      name: createdResult.app.name,
+      deployed: createdResult.deployed,
+      hasSecrets: true,
+    }
+    const openCreatedApp = async (tab: 'default' | 'environment' = 'default') => {
+      onDismissWithApp(recentEntry)
+      setConfirmDismiss(false)
+      onHoldingSecretsChange(false)
+      onClose()
+      await navigate({
+        to:
+          tab === 'environment'
+            ? '/apps/$appId/environment'
+            : createdResult.deployed
+              ? '/apps/$appId/deployments'
+              : '/apps/$appId',
+        params: { appId: createdResult.app.id },
+      })
+    }
+    const confirmLeaveOnCatalog = () => {
+      onDismissWithApp(recentEntry)
+      setConfirmDismiss(false)
+      onHoldingSecretsChange(false)
+      onClose()
+    }
+
     return (
-      <>
-        <DialogHeader>
+      <div ref={dialogPanelRef} className="contents">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close"
+          onClick={() => setConfirmDismiss(true)}
+          className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
+        >
+          <X className="size-4" />
+        </Button>
+        <DialogHeader className="pr-8">
           <DialogTitle>{createdResult.app.name} created</DialogTitle>
           <DialogDescription>
-            Save these generated credentials now. They are stored encrypted under Environment.
+            Save these generated credentials now. They are stored encrypted under{' '}
+            <span className="font-medium text-foreground">Environment</span>, where developers and admins can reveal
+            them or edit a value and restart/redeploy to rotate it.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -443,21 +668,41 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
             </div>
           ))}
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex-wrap gap-2">
           <Button
             type="button"
-            onClick={async () => {
-              onClose()
-              await navigate({
-                to: createdResult.deployed ? '/apps/$appId/deployments' : '/apps/$appId',
-                params: { appId: createdResult.app.id },
-              })
-            }}
+            variant="outline"
+            onClick={() => void openCreatedApp('environment')}
           >
+            Open Environment
+          </Button>
+          <Button type="button" onClick={() => void openCreatedApp('default')}>
             Continue to {createdResult.app.name}
           </Button>
         </DialogFooter>
-      </>
+
+        <AlertDialog open={confirmDismiss} onOpenChange={setConfirmDismiss}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Close generated credentials?</AlertDialogTitle>
+              <AlertDialogDescription>
+                These values are saved encrypted in {createdResult.app.name} → Environment. Authorized users can
+                reveal them there, or replace a secret and restart/redeploy to rotate it. Closing hides this
+                summary and keeps a link to {createdResult.app.name} on the Catalog page.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-wrap gap-2">
+              <AlertDialogCancel>Keep credentials open</AlertDialogCancel>
+              <Button type="button" variant="outline" onClick={() => void openCreatedApp('default')}>
+                Open {createdResult.app.name}
+              </Button>
+              <AlertDialogAction variant="destructive" onClick={confirmLeaveOnCatalog}>
+                Close summary
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
     )
   }
 
@@ -480,7 +725,13 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="cat-project">Project</FieldLabel>
-            <Select value={projectId} onValueChange={setProjectId}>
+            <Select
+              value={projectId}
+              onValueChange={(next) => {
+                setProjectTouched(true)
+                setProjectId(next)
+              }}
+            >
               <SelectTrigger id="cat-project" className="w-full" />
               <SelectContent>
                 {projects.map((p, i) => (
@@ -613,7 +864,7 @@ function DeployForm({ template: t, onClose }: { template: CatalogTemplate; onClo
         </dl>
       </FieldGroup>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" disabled={deploy.isPending} onClick={onClose}>
           Cancel
         </Button>
         <Button type="submit" disabled={deploy.isPending || !appName.trim()}>

@@ -131,15 +131,22 @@ function Deployments() {
                         {timeAgo(d.created_at)}
                       </time>
                     </span>
-                    <span className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                      <span className="truncate font-mono">
-                        {d.commit_sha ? `${d.commit_sha.slice(0, 7)} ` : ''}
-                        {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
-                      </span>
-                      <span className="shrink-0 tabular-nums">
+                    <span
+                      className={cn(
+                        'truncate text-[13px] font-medium text-foreground',
+                        !d.commit_msg && d.image_ref && 'font-mono text-[12px] font-normal',
+                      )}
+                    >
+                      {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
+                    </span>
+                    <span className="flex min-w-0 items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                      <span className="truncate">
                         {triggerLabel(d.trigger)}
-                        {took ? ` · ${took}` : ''}
+                        {d.commit_sha ? (
+                          <span className="ml-1.5 font-mono text-[11.5px]">{d.commit_sha.slice(0, 7)}</span>
+                        ) : null}
                       </span>
+                      {took ? <span className="shrink-0 tabular-nums">{took}</span> : null}
                     </span>
                   </button>
                 </li>

@@ -162,6 +162,16 @@ function DatabasesPage() {
                           </button>
                           <span className="block text-[12px] text-muted-foreground">
                             {engineLabel(db.engine)} {db.version}
+                            <span className="md:hidden">
+                              {' · '}
+                              <Link
+                                to="/projects/$projectId"
+                                params={{ projectId: db.project_id }}
+                                className="underline-offset-2 hover:text-foreground hover:underline"
+                              >
+                                {db.project_name}
+                              </Link>
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -174,7 +184,15 @@ function DatabasesPage() {
                         </p>
                       ) : null}
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">{db.project_name}</TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      <Link
+                        to="/projects/$projectId"
+                        params={{ projectId: db.project_id }}
+                        className="underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+                      >
+                        {db.project_name}
+                      </Link>
+                    </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       <span className="inline-flex items-center gap-1">
                         <code className="text-[12.5px] text-foreground">
@@ -412,8 +430,12 @@ function DeleteDialog({ database, onClose }: { database: Database | null; onClos
           <AlertDialogAction
             variant="destructive"
             disabled={remove.isPending || typed !== database?.name}
-            onClick={() => database && remove.mutate(database.id)}
+            onClick={(e) => {
+              e.preventDefault()
+              if (database) remove.mutate(database.id)
+            }}
           >
+            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
             Delete database
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ChevronDown, ChevronRight, ExternalLink, Globe, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, ExternalLink, Globe, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 
+import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, composeServicesQuery, domainsQuery, meQuery, networkQuery, systemQuery } from '@/api/queries'
 import { ACCESS_KEYS, ACCESS_LABEL, TLS_HINT, TLS_KEYS, TLS_LABEL } from '@rig/ui/app/domain'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,7 @@ import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Switch } from '@rig/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
+import { Tooltip } from '@rig/ui/tooltip'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,6 +38,14 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import {
+  DOMAIN_RECHECK_NOTE,
+  dismissDomainWarning,
+  pruneDomainWarnings,
+  readDomainWarnings,
+  saveDomainWarning,
+  type DomainWarningMap,
+} from '@/lib/domain-warnings'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { cn } from '@rig/ui/lib/utils'
@@ -62,9 +72,20 @@ export const Route = createFileRoute('/_app/apps/$appId/domains')({
 function AppDomains() {
   const { appId } = Route.useParams()
   const search = Route.useSearch()
+  return <AppDomainsBody key={appId} appId={appId} search={search} />
+}
+
+function AppDomainsBody({
+  appId,
+  search,
+}: {
+  appId: string
+  search: { service?: string; port?: number }
+}) {
   const { data: app } = useQuery(appQuery(appId))
   const domains = useQuery(domainsQuery(appId))
-  const { data: sys } = useQuery(systemQuery)
+  const system = useQuery(systemQuery)
+  const sys = system.data
   const isCompose = app?.build_type === 'compose'
   const isSpa = app?.build_type === 'spa' || app?.service_kind === 'static'
   const composeServices = useQuery({
@@ -76,13 +97,47 @@ function AppDomains() {
 
   const [adding, setAdding] = useState(Boolean(search.service))
   const [removing, setRemoving] = useState<Domain | null>(null)
-  const [proxyWarning, setProxyWarning] = useState<string | null>(null)
+  const [savedWarnings, setSavedWarnings] = useState<DomainWarningMap>(() => readDomainWarnings(appId))
+  const [lastRecheckedAt, setLastRecheckedAt] = useState<string | null>(null)
 
   useEffect(() => {
-    if (search.service && canEdit) {
-      setAdding(true)
+    if (!domains.isSuccess) return
+    pruneDomainWarnings(appId, domains.data.map((d) => d.id))
+  }, [appId, domains.data, domains.isSuccess])
+
+  const visibleWarnings: DomainWarningMap = domains.isSuccess
+    ? Object.fromEntries(
+        Object.entries(savedWarnings).filter(([id]) => domains.data.some((d) => d.id === id)),
+      )
+    : savedWarnings
+  const warningList = Object.values(visibleWarnings)
+  const rechecking = domains.isFetching || system.isFetching
+
+  async function handleRecheck() {
+    const results = await Promise.all([domains.refetch(), system.refetch()])
+    if (results.some((result) => !result.isSuccess)) {
+      setLastRecheckedAt(null)
+      toast.error('Could not refresh domain and proxy status. Try again.')
+      return
     }
-  }, [canEdit, search.service])
+    setLastRecheckedAt(new Date().toISOString())
+  }
+
+  function handleCreatedWarning(created: Domain) {
+    if (created.proxy_warning && created.proxy_warning.trim()) {
+      setSavedWarnings(
+        saveDomainWarning(appId, {
+          domainId: created.id,
+          host: `${created.host}${created.path && created.path !== '/' ? created.path : ''}`,
+          warning: created.proxy_warning,
+        }),
+      )
+    }
+  }
+
+  function handleDismissWarning(domainId: string) {
+    setSavedWarnings(dismissDomainWarning(appId, domainId))
+  }
 
   const addButton = canEdit ? (
     <Button onClick={() => setAdding(true)}>
@@ -90,6 +145,19 @@ function AppDomains() {
       Add domain
     </Button>
   ) : undefined
+
+  const recheckButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={rechecking}
+      onClick={() => void handleRecheck()}
+    >
+      <RefreshCw data-icon="inline-start" className={cn(rechecking && 'animate-spin')} />
+      Recheck
+    </Button>
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -100,21 +168,82 @@ function AppDomains() {
               ? 'Caddy is unreachable — domain changes are saved but not routed until Caddy recovers.'
               : `Caddy failed to apply the latest proxy config: ${sys.proxy_sync_error ?? 'unknown error'}`}
           </BannerDescription>
+          <BannerActions>
+            <BannerAction disabled={rechecking} onClick={() => void handleRecheck()}>
+              Recheck
+            </BannerAction>
+          </BannerActions>
         </Banner>
       ) : null}
 
-      {proxyWarning ? (
-        <Banner role="status" status="warning">
-          <BannerDescription>{proxyWarning}</BannerDescription>
+      {warningList.length > 0 ? (
+        <Banner role="status" status="warning" icon={TriangleAlert}>
+          <BannerTitle>
+            {warningList.length === 1
+              ? `Saved setup warning for ${warningList[0].host}`
+              : `${warningList.length} saved domain setup warnings`}
+          </BannerTitle>
+          <BannerDescription>
+            <div className="space-y-1.5">
+              {warningList.map((w) => (
+                <div key={w.domainId} className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-0 flex-1">
+                    {warningList.length > 1 ? <strong className="font-mono text-xs">{w.host}:</strong> : null}{' '}
+                    {w.warning}{' '}
+                    <span className="text-[12px] text-muted-foreground">({timeAgo(w.recordedAt)})</span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`Dismiss warning for ${w.host}`}
+                    onClick={() => handleDismissWarning(w.domainId)}
+                    className="shrink-0"
+                  >
+                    <X data-icon="inline-start" />
+                    Dismiss
+                  </Button>
+                </div>
+              ))}
+              <p className="text-[12px] text-muted-foreground">
+                {DOMAIN_RECHECK_NOTE}
+                {lastRecheckedAt ? (
+                  <>
+                    {' '}
+                    Last rechecked {timeAgo(lastRecheckedAt)}:{' '}
+                    {sys?.proxy_ready && sys?.proxy_sync_ok !== false
+                      ? 'Caddy is currently healthy.'
+                      : 'Caddy is reporting a proxy issue above.'}
+                  </>
+                ) : null}
+              </p>
+            </div>
+          </BannerDescription>
+          <BannerActions>
+            <BannerAction disabled={rechecking} onClick={() => void handleRecheck()}>
+              Recheck
+            </BannerAction>
+          </BannerActions>
         </Banner>
+      ) : lastRecheckedAt ? (
+        <p role="status" className="text-[12px] text-muted-foreground">
+          Proxy rechecked {timeAgo(lastRecheckedAt)}:{' '}
+          {sys?.proxy_ready && sys?.proxy_sync_ok !== false
+            ? 'Caddy is serving.'
+            : 'Caddy reported an issue.'}{' '}
+          {DOMAIN_RECHECK_NOTE}
+        </p>
       ) : null}
 
       {domains.data?.length ? (
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[13px] text-muted-foreground tabular-nums">
             {domains.data.length} {domains.data.length === 1 ? 'route' : 'routes'}
           </span>
-          {addButton}
+          <div className="flex items-center gap-2">
+            {recheckButton}
+            {addButton}
+          </div>
         </div>
       ) : null}
 
@@ -153,6 +282,7 @@ function AppDomains() {
                   const pathSuffix = d.path && d.path !== '/' ? d.path : ''
                   const targetPort = d.container_port ?? app?.port
                   const targetSvc = d.service_name || (isCompose ? app?.compose_service : null)
+                  const rowWarning = visibleWarnings[d.id]
                   return (
                     <TableRow key={d.id} index={index}>
                       <TableCell className="pl-4">
@@ -170,6 +300,13 @@ function AppDomains() {
                             </span>
                             <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
                           </a>
+                          {rowWarning ? (
+                            <Tooltip content={`${rowWarning.warning} (Saved ${timeAgo(rowWarning.recordedAt)})`}>
+                              <Badge variant="solid" color="amber" size="compact" icon={TriangleAlert}>
+                                Setup warning
+                              </Badge>
+                            </Tooltip>
+                          ) : null}
                           {d.strip_path ? (
                             <Badge variant="solid" color="purple" size="compact">
                               Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
@@ -187,7 +324,7 @@ function AppDomains() {
                             Static (Caddy)
                           </Badge>
                         ) : (
-                          <Badge variant="solid" color="blue" size="compact">
+                          <Badge variant="solid" color="blue" size="compact" className="tabular-nums">
                             {targetSvc ? `${targetSvc}:${targetPort ?? ''}` : `:${targetPort ?? ''}`}
                           </Badge>
                         )}
@@ -232,9 +369,14 @@ function AppDomains() {
         initialPort={search.port}
         open={adding}
         onOpenChange={setAdding}
-        onProxyWarning={setProxyWarning}
+        onCreated={handleCreatedWarning}
       />
-      <RemoveDomainDialog appId={appId} domain={removing} onClose={() => setRemoving(null)} />
+      <RemoveDomainDialog
+        appId={appId}
+        domain={removing}
+        onRemoved={(domainId) => handleDismissWarning(domainId)}
+        onClose={() => setRemoving(null)}
+      />
     </div>
   )
 }
@@ -247,7 +389,7 @@ function AddDomainDialog({
   initialPort,
   open,
   onOpenChange,
-  onProxyWarning,
+  onCreated,
 }: {
   appId: string
   app: Schemas['App'] | undefined
@@ -256,7 +398,7 @@ function AddDomainDialog({
   initialPort?: number
   open: boolean
   onOpenChange: (open: boolean) => void
-  onProxyWarning: (warning: string | null) => void
+  onCreated: (domain: Domain) => void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -269,7 +411,7 @@ function AddDomainDialog({
             initialService={initialService}
             initialPort={initialPort}
             onClose={() => onOpenChange(false)}
-            onProxyWarning={onProxyWarning}
+            onCreated={onCreated}
           />
         ) : null}
       </DialogContent>
@@ -284,7 +426,7 @@ function AddDomainForm({
   initialService,
   initialPort,
   onClose,
-  onProxyWarning,
+  onCreated,
 }: {
   appId: string
   app: Schemas['App'] | undefined
@@ -292,7 +434,7 @@ function AddDomainForm({
   initialService?: string
   initialPort?: number
   onClose: () => void
-  onProxyWarning: (warning: string | null) => void
+  onCreated: (domain: Domain) => void
 }) {
   const queryClient = useQueryClient()
   const isCompose = app?.build_type === 'compose'
@@ -337,7 +479,7 @@ function AddDomainForm({
       unwrap(api.POST('/api/v1/apps/{id}/domains', { params: { path: { id: appId } }, body })),
     meta: { success: 'Domain added' },
     onSuccess: async (created) => {
-      onProxyWarning(created.proxy_warning ?? null)
+      onCreated(created)
       setFormError(null)
       onClose()
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
@@ -662,10 +804,12 @@ function AddDomainForm({
 function RemoveDomainDialog({
   appId,
   domain,
+  onRemoved,
   onClose,
 }: {
   appId: string
   domain: Domain | null
+  onRemoved: (domainId: string) => void
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -675,7 +819,8 @@ function RemoveDomainDialog({
         api.DELETE('/api/v1/apps/{id}/domains/{domain_id}', { params: { path: { id: appId, domain_id: domainId } } }),
       ),
     meta: { success: 'Domain removed' },
-    onSuccess: async () => {
+    onSuccess: async (_data, domainId) => {
+      onRemoved(domainId)
       onClose()
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
     },

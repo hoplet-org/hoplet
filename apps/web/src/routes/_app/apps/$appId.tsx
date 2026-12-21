@@ -147,6 +147,11 @@ function AppLayout() {
     app.current_deployment_id ||
       deployments?.some((d) => d.status === 'running' || d.status === 'superseded' || d.image_ref),
   )
+  const bannerNeedsAction = Boolean(
+    app.secrets_restart_needed && canDeploy && !(isLocal && (isSpa || app.status !== 'running')),
+  )
+  const bannerShowsRestart = bannerNeedsAction && app.status === 'running' && !isSpa
+  const bannerShowsRedeploy = bannerNeedsAction && !(app.status === 'running' && !isSpa)
   const visibleTabs = TABS.filter((t) => {
     if (isSpa && t.suffix === '/terminal') return false
     return true
@@ -217,14 +222,14 @@ function AppLayout() {
           </div>
         </div>
         {canDeploy ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:whitespace-nowrap">
             {app.sleeping ? (
               <Button variant="outline" onClick={() => wake.mutate()} disabled={wake.isPending}>
                 <Play data-icon="inline-start" />
                 Wake
               </Button>
             ) : null}
-            {app.status === 'running' && !isSpa && !app.sleeping ? (
+            {app.status === 'running' && !isSpa && !app.sleeping && !bannerShowsRestart ? (
               <Button
                 variant="outline"
                 onClick={() => restart.mutate()}
@@ -281,16 +286,18 @@ function AppLayout() {
                     Start
                   </Button>
                 ) : null}
-                <Button onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
-                  {busy || deploy.isPending ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : app.current_deployment_id ? (
-                    <RotateCw data-icon="inline-start" />
-                  ) : (
-                    <Play data-icon="inline-start" />
-                  )}
-                  {busy ? 'Deploying' : app.current_deployment_id ? 'Redeploy' : 'Deploy'}
-                </Button>
+                {!bannerShowsRedeploy ? (
+                  <Button onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
+                    {busy || deploy.isPending ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : app.current_deployment_id ? (
+                      <RotateCw data-icon="inline-start" />
+                    ) : (
+                      <Play data-icon="inline-start" />
+                    )}
+                    {busy ? 'Deploying' : app.current_deployment_id ? 'Redeploy' : 'Deploy'}
+                  </Button>
+                ) : null}
               </>
             )}
           </div>
@@ -301,7 +308,9 @@ function AppLayout() {
         <Banner status="warning" contrast="high" size="compact">
           <BannerTitle>
             {isSpa || app.status !== 'running'
-              ? 'Redeploy needed to apply updated environment'
+              ? app.current_deployment_id
+                ? 'Redeploy needed to apply updated environment'
+                : 'Deploy needed to apply environment'
               : 'Restart needed to apply updated environment'}
           </BannerTitle>
           <BannerDescription>
@@ -309,9 +318,9 @@ function AppLayout() {
               ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with rig up to apply.'
               : 'Environment variables or vault secrets changed since the last deploy.'}
           </BannerDescription>
-          {canDeploy && !(isLocal && (isSpa || app.status !== 'running')) ? (
+          {bannerNeedsAction ? (
             <BannerActions>
-              {app.status === 'running' && !isSpa ? (
+              {bannerShowsRestart ? (
                 <BannerAction
                   disabled={busy || restart.isPending}
                   onClick={() => restart.mutate()}
@@ -323,7 +332,7 @@ function AppLayout() {
                   disabled={busy || deploy.isPending}
                   onClick={() => deploy.mutate()}
                 >
-                  Redeploy
+                  {app.current_deployment_id ? 'Redeploy' : 'Deploy'}
                 </BannerAction>
               )}
             </BannerActions>

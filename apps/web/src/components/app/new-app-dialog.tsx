@@ -81,6 +81,8 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
   const [spaFallback, setSpaFallback] = useState(true)
   const [name, setName] = useState('')
   const [nameTouched, setNameTouched] = useState(false)
+  const [gitUrl, setGitUrl] = useState('')
+  const [image, setImage] = useState('')
   const [deployNow, setDeployNow] = useState(true)
   const [autoDeploy, setAutoDeploy] = useState(true)
   const [buildCmd, setBuildCmd] = useState('')
@@ -132,12 +134,12 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
       create.mutate({
         ...common,
         source_kind: 'image',
-        image: text('image'),
+        image: image.trim(),
         start_cmd: startCmd.trim() || null,
         release_cmd: releaseCmd.trim() || null,
       })
     } else {
-      const url = provider === 'github' ? repo?.clone_url : text('git_url')
+      const url = provider === 'github' ? repo?.clone_url : gitUrl.trim()
       if (!url) return
       create.mutate({
         ...common,
@@ -198,7 +200,26 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
 
   const current = PROVIDERS.find((p) => p.id === provider)!
   const isGit = provider !== 'image'
-  const sourceReady = provider !== 'github' || repo !== null
+  const waitingForGithubRepo = provider === 'github' && !githubMissing && repo === null
+  const sourceReady =
+    provider === 'github'
+      ? repo !== null
+      : provider === 'git'
+        ? gitUrl.trim().length > 0
+        : image.trim().length > 0
+  const hasName = name.trim().length > 0
+  const canSubmit = !create.isPending && sourceReady && hasName && !githubMissing
+  const disabledReason = githubMissing
+    ? null
+    : waitingForGithubRepo
+      ? 'Select a repository to continue.'
+      : provider === 'git' && !gitUrl.trim()
+        ? 'Enter a repository URL to continue.'
+        : provider === 'image' && !image.trim()
+          ? 'Enter an image reference to continue.'
+          : !hasName
+            ? 'Enter an app name to continue.'
+            : null
 
   return (
     <form onSubmit={submit} onKeyDown={keepComboboxEnter} className="contents">
@@ -249,7 +270,11 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 autoComplete="off"
                 spellCheck={false}
                 className="font-mono text-[13px]"
-                onChange={(e) => autoName(e.target.value)}
+                value={gitUrl}
+                onChange={(e) => {
+                  setGitUrl(e.target.value)
+                  autoName(e.target.value)
+                }}
               />
               <FieldDescription>Public repos only. Use GitHub for private repositories.</FieldDescription>
             </Field>
@@ -266,14 +291,18 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 autoComplete="off"
                 spellCheck={false}
                 className="font-mono text-[13px]"
-                onChange={(e) => autoName(e.target.value)}
+                value={image}
+                onChange={(e) => {
+                  setImage(e.target.value)
+                  autoName(e.target.value)
+                }}
               />
             </Field>
           )}
-          {isGit && !githubMissing ? (
+          {isGit && !githubMissing && !waitingForGithubRepo ? (
             <BranchField id="app-git-branch" repo={provider === 'github' ? repo : null} github={provider === 'github'} value={branch} onChange={setBranch} />
           ) : null}
-          {provider === 'github' && !githubMissing ? (
+          {provider === 'github' && !githubMissing && !waitingForGithubRepo ? (
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
               <Checkbox
                 className="mt-0.5"
@@ -291,7 +320,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
           ) : null}
         </Section>
 
-        {githubMissing ? null : (
+        {githubMissing || waitingForGithubRepo ? null : (
           <>
             {isGit ? (
               <Section title="Build type">
@@ -577,8 +606,14 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
         )}
       </FieldGroup>
 
-      <DialogFooter className="items-center sm:justify-between">
-        {githubMissing ? <span /> : (
+      <DialogFooter className="flex-wrap items-center gap-y-2 sm:justify-between">
+        {githubMissing ? (
+          <span />
+        ) : disabledReason ? (
+          <p className="text-[12.5px] text-muted-foreground" role="status">
+            {disabledReason}
+          </p>
+        ) : (
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground select-none">
             <Checkbox checked={deployNow} onCheckedChange={(v) => setDeployNow(v === true)} />
             Deploy right after creating
@@ -589,7 +624,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
             Cancel
           </Button>
           {githubMissing ? null : (
-            <Button type="submit" loading={create.isPending} disabled={create.isPending || !sourceReady || githubMissing}>
+            <Button type="submit" loading={create.isPending} disabled={!canSubmit}>
               {deployNow ? 'Create and deploy' : 'Create app'}
             </Button>
           )}
