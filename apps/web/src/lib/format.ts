@@ -117,6 +117,56 @@ export function logTime(
   return formatter.format(new Date(iso))
 }
 
+/** True when Unix-second timestamps fall on more than one calendar day in the active timezone. */
+export function spansMultipleDays(timestamps: readonly number[], timeZone: TimeZoneMode): boolean {
+  if (timestamps.length < 2) return false
+  const key = `day|${timeZone}`
+  const formatter = getCachedDateTimeFormat(key, () =>
+    new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(timeZone === 'utc' ? { timeZone: 'UTC' } : {}),
+    }),
+  )
+  const first = formatter.format(new Date(timestamps[0] * 1000))
+  for (let i = 1; i < timestamps.length; i++) {
+    if (formatter.format(new Date(timestamps[i] * 1000)) !== first) return true
+  }
+  return false
+}
+
+/**
+ * Format a metric sample Unix-second timestamp respecting account timezone and 12h/24h preferences.
+ * Supports optional seconds (to distinguish sub-minute samples) and short date (for multi-day spans).
+ */
+export function metricTime(
+  tsSeconds: number,
+  opts: {
+    timeZone: TimeZoneMode
+    hourCycle: HourCycleMode
+    includeSeconds?: boolean
+    includeDate?: boolean
+    showZoneSuffix?: boolean
+  },
+): string {
+  const { timeZone, hourCycle, includeSeconds = false, includeDate = false, showZoneSuffix = false } = opts
+  const key = `metric|${timeZone}|${hourCycle}|${includeSeconds ? 1 : 0}|${includeDate ? 1 : 0}`
+  const formatter = getCachedDateTimeFormat(key, () => {
+    const h12 = hour12Option(hourCycle)
+    return new Intl.DateTimeFormat(undefined, {
+      ...(includeDate ? { month: 'short', day: 'numeric' } : {}),
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(includeSeconds ? { second: '2-digit' } : {}),
+      ...(h12 !== undefined ? { hour12: h12 } : {}),
+      ...(timeZone === 'utc' ? { timeZone: 'UTC' } : {}),
+    })
+  })
+  const text = formatter.format(new Date(tsSeconds * 1000))
+  return showZoneSuffix && timeZone === 'utc' ? `${text} UTC` : text
+}
+
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`
   const units = ['KB', 'MB', 'GB', 'TB']
