@@ -11,6 +11,9 @@
     ],
     "variables": [],
     "website": "https://uptime.kuma.pet",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "docs": "https://github.com/louislam/uptime-kuma/wiki",
+    "license": "MIT",
     "health_path": "/",
     "memory_mb": 512
   },
@@ -33,15 +36,75 @@
       }
     ],
     "website": "https://gotify.net",
+    "repository": "https://github.com/gotify/server",
+    "docs": "https://gotify.net/docs/",
+    "license": "MIT",
     "health_path": "/health",
     "memory_mb": 128
+  },
+  {
+    "id": "grafana",
+    "name": "Grafana",
+    "description": "Dashboards and alerting for metrics, logs and traces.",
+    "category": "Monitoring",
+    "image": "grafana/grafana:13.4.1",
+    "port": 3000,
+    "volumes": [
+      "/var/lib/grafana"
+    ],
+    "variables": [
+      {
+        "key": "GF_SECURITY_ADMIN_USER",
+        "value": "admin",
+        "description": "Username for the initial admin account."
+      },
+      {
+        "key": "GF_SECURITY_ADMIN_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the initial admin account (applied on first start only)."
+      }
+    ],
+    "setup": "Sign in as admin with GF_SECURITY_ADMIN_PASSWORD from Environment.",
+    "website": "https://grafana.com",
+    "repository": "https://github.com/grafana/grafana",
+    "docs": "https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/",
+    "license": "AGPL-3.0",
+    "health_path": "/api/health",
+    "memory_mb": 512
+  },
+  {
+    "id": "homarr",
+    "name": "Homarr",
+    "description": "Customizable server dashboard with service widgets and bookmarks.",
+    "category": "Monitoring",
+    "image": "ghcr.io/homarr-labs/homarr:v2",
+    "port": 7575,
+    "volumes": [
+      "/appdata"
+    ],
+    "variables": [
+      {
+        "key": "SECRET_ENCRYPTION_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "64-character hex key encrypting stored credentials. Keep it."
+      }
+    ],
+    "setup": "Complete the onboarding wizard on first visit to create the admin account.",
+    "website": "https://homarr.dev",
+    "repository": "https://github.com/homarr-labs/homarr",
+    "docs": "https://homarr.dev/docs/getting-started/installation/docker/",
+    "license": "Apache-2.0",
+    "health_path": "/api/health/live",
+    "memory_mb": 512
   },
   {
     "id": "vaultwarden",
     "name": "Vaultwarden",
     "description": "Lightweight server compatible with the Bitwarden client apps.",
     "category": "Productivity",
-    "image": "vaultwarden/server:1.37.5",
+    "image": "vaultwarden/server:1.38.0",
     "port": 80,
     "volumes": [
       "/data"
@@ -55,6 +118,9 @@
       }
     ],
     "website": "https://github.com/dani-garcia/vaultwarden",
+    "repository": "https://github.com/dani-garcia/vaultwarden",
+    "docs": "https://github.com/dani-garcia/vaultwarden/wiki",
+    "license": "AGPL-3.0",
     "health_path": "/alive",
     "memory_mb": 256
   },
@@ -63,7 +129,7 @@
     "name": "n8n",
     "description": "Workflow automation tool with a visual editor and many integrations.",
     "category": "Developer tools",
-    "image": "n8nio/n8n:1",
+    "image": "n8nio/n8n:3.7.5",
     "port": 5678,
     "volumes": [
       "/home/node/.n8n"
@@ -77,6 +143,9 @@
       }
     ],
     "website": "https://n8n.io",
+    "repository": "https://github.com/n8n-io/n8n",
+    "docs": "https://docs.n8n.io",
+    "license": "Sustainable Use License",
     "health_path": "/healthz",
     "memory_mb": 1024
   },
@@ -97,6 +166,39 @@
       }
     ],
     "website": "https://about.gitea.com",
+    "repository": "https://github.com/go-gitea/gitea",
+    "docs": "https://docs.gitea.com",
+    "license": "MIT",
+    "health_path": "/api/healthz",
+    "memory_mb": 512
+  },
+  {
+    "id": "forgejo",
+    "name": "Forgejo",
+    "description": "Community-governed Git forge with issues, pull requests and Actions.",
+    "category": "Developer tools",
+    "image": "codeberg.org/forgejo/forgejo:17",
+    "port": 3000,
+    "volumes": [
+      "/data"
+    ],
+    "variables": [
+      {
+        "key": "FORGEJO__database__DB_TYPE",
+        "value": "sqlite3"
+      },
+      {
+        "key": "FORGEJO__server__ROOT_URL",
+        "public_url": true,
+        "description": "Public HTTPS URL for repository links and redirects.",
+        "required": true
+      }
+    ],
+    "setup": "Complete the installer on first visit to create the admin account.",
+    "website": "https://forgejo.org",
+    "repository": "https://codeberg.org/forgejo/forgejo",
+    "docs": "https://forgejo.org/docs/latest/admin/installation/docker/",
+    "license": "GPL-3.0",
     "health_path": "/api/healthz",
     "memory_mb": 512
   },
@@ -105,7 +207,7 @@
     "name": "code-server",
     "description": "VS Code running on a server and accessed from the browser.",
     "category": "Developer tools",
-    "image": "codercom/code-server:4.145.2",
+    "image": "codercom/code-server:4.151.0",
     "port": 8080,
     "volumes": [
       "/home/coder"
@@ -118,9 +220,50 @@
         "description": "Password for the login page."
       }
     ],
-    "website": "https://coder.com/docs/code-server",
+    "website": "https://coder.com",
+    "repository": "https://github.com/coder/code-server",
+    "docs": "https://coder.com/docs/code-server",
+    "license": "MIT",
     "health_path": "/healthz",
     "memory_mb": 1024
+  },
+  {
+    "id": "pocket-id",
+    "name": "Pocket ID",
+    "description": "Minimal OIDC identity provider with passkey-only authentication.",
+    "category": "Developer tools",
+    "image": "ghcr.io/pocket-id/pocket-id:v3",
+    "port": 1411,
+    "volumes": [
+      "/app/data",
+      "/app/cache"
+    ],
+    "variables": [
+      {
+        "key": "APP_URL",
+        "public_url": true,
+        "description": "Public HTTPS URL required for passkeys and OIDC discovery.",
+        "required": true
+      },
+      {
+        "key": "ENCRYPTION_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "Encrypts stored secrets. Keep it; changing it breaks stored keys."
+      },
+      {
+        "key": "TRUST_PROXY",
+        "value": "true",
+        "description": "Trust reverse proxy headers from Hoplet."
+      }
+    ],
+    "setup": "Attach an HTTPS domain, then open /setup to register the first passkey admin.",
+    "website": "https://pocket-id.org",
+    "repository": "https://github.com/pocket-id/pocket-id",
+    "docs": "https://pocket-id.org/docs/setup/installation",
+    "license": "BSD-2-Clause",
+    "health_path": "/healthz",
+    "memory_mb": 256
   },
   {
     "id": "memos",
@@ -134,6 +277,9 @@
     ],
     "variables": [],
     "website": "https://usememos.com",
+    "repository": "https://github.com/usememos/memos",
+    "docs": "https://usememos.com/docs",
+    "license": "MIT",
     "health_path": "/healthz",
     "memory_mb": 256
   },
@@ -161,6 +307,9 @@
       }
     ],
     "website": "https://linkding.link",
+    "repository": "https://github.com/sissbruecker/linkding",
+    "docs": "https://linkding.link/installation/",
+    "license": "MIT",
     "health_path": "/health",
     "memory_mb": 256
   },
@@ -169,13 +318,16 @@
     "name": "Actual Budget",
     "description": "Local-first personal finance app with an optional sync server.",
     "category": "Productivity",
-    "image": "actualbudget/actual-server:26.11.0",
+    "image": "actualbudget/actual-server:26.12.0",
     "port": 5006,
     "volumes": [
       "/data"
     ],
     "variables": [],
     "website": "https://actualbudget.org",
+    "repository": "https://github.com/actualbudget/actual",
+    "docs": "https://actualbudget.org/docs/",
+    "license": "MIT",
     "health_path": "/health",
     "memory_mb": 512
   },
@@ -192,6 +344,9 @@
     ],
     "variables": [],
     "website": "https://freshrss.org",
+    "repository": "https://github.com/FreshRSS/FreshRSS",
+    "docs": "https://freshrss.github.io/FreshRSS/",
+    "license": "AGPL-3.0",
     "health_path": "/",
     "memory_mb": 256
   },
@@ -200,47 +355,190 @@
     "name": "Mealie",
     "description": "Recipe manager and meal planner, stored in SQLite.",
     "category": "Productivity",
-    "image": "ghcr.io/mealie-recipes/mealie:v3.31.0",
+    "image": "ghcr.io/mealie-recipes/mealie:v3.33.0",
     "port": 9000,
     "volumes": [
       "/app/data"
     ],
     "variables": [],
     "website": "https://mealie.io",
+    "repository": "https://github.com/mealie-recipes/mealie",
+    "docs": "https://docs.mealie.io/documentation/getting-started/introduction/",
+    "license": "AGPL-3.0",
     "health_path": "/api/app/about",
     "memory_mb": 1024
   },
   {
-    "id": "filebrowser",
-    "name": "File Browser",
+    "id": "filebrowser-quantum",
+    "services": [
+      "web",
+      "permissions"
+    ],
+    "name": "FileBrowser Quantum",
     "description": "Web file manager for browsing, uploading and sharing files.",
     "category": "Productivity",
-    "image": "filebrowser/filebrowser:v2",
+    "image": "ghcr.io/gtsteffaniak/filebrowser:stable",
     "port": 80,
     "volumes": [
-      "/srv",
-      "/database",
-      "/config"
+      "/home/filebrowser/data",
+      "/srv"
     ],
-    "variables": [],
-    "website": "https://filebrowser.org",
+    "variables": [
+      {
+        "key": "FILEBROWSER_ADMIN_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the initial admin user (name: admin)."
+      }
+    ],
+    "setup": "Sign in as admin with FILEBROWSER_ADMIN_PASSWORD. Remove this variable after setup to keep password changes across restarts.",
+    "website": "https://filebrowserquantum.com",
+    "repository": "https://github.com/gtsteffaniak/filebrowser",
+    "docs": "https://filebrowserquantum.com/en/docs/getting-started/docker/",
+    "license": "Apache-2.0",
     "health_path": "/health",
-    "memory_mb": 128
+    "memory_mb": 256
   },
   {
     "id": "stirling-pdf",
     "name": "Stirling-PDF",
     "description": "Web tool for merging, splitting, converting and editing PDF files.",
     "category": "Productivity",
-    "image": "stirlingtools/stirling-pdf:3.4.0",
+    "image": "stirlingtools/stirling-pdf:3.6.2",
     "port": 8080,
     "volumes": [
       "/configs"
     ],
     "variables": [],
-    "website": "https://www.stirlingpdf.com",
+    "website": "https://www.stirling.com",
+    "repository": "https://github.com/Stirling-Tools/Stirling-PDF",
+    "docs": "https://docs.stirlingpdf.com",
+    "license": "MIT (open core)",
     "health_path": "/api/v1/info/status",
     "memory_mb": 1024
+  },
+  {
+    "id": "vikunja",
+    "name": "Vikunja",
+    "description": "Task manager with lists, Kanban boards, Gantt charts and CalDAV.",
+    "category": "Productivity",
+    "image": "vikunja/vikunja:2",
+    "port": 3456,
+    "volumes": [
+      "/app/vikunja/files",
+      "/db"
+    ],
+    "variables": [
+      {
+        "key": "VIKUNJA_SERVICE_PUBLICURL",
+        "public_url": true,
+        "description": "Public HTTPS URL for links, redirects and emails.",
+        "required": true
+      },
+      {
+        "key": "VIKUNJA_SERVICE_JWTSECRET",
+        "generate": "password",
+        "secret": true,
+        "description": "Signs session tokens. Keep it; changing it signs everyone out."
+      }
+    ],
+    "setup": "Register the first account on the login page to get started.",
+    "website": "https://vikunja.io",
+    "repository": "https://github.com/go-vikunja/vikunja",
+    "docs": "https://vikunja.io/docs/installing/",
+    "license": "AGPL-3.0",
+    "health_path": "/api/v1/info",
+    "memory_mb": 256
+  },
+  {
+    "id": "open-webui",
+    "name": "Open WebUI",
+    "description": "Self-hosted chat interface for Ollama and OpenAI-compatible models.",
+    "category": "Productivity",
+    "image": "ghcr.io/open-webui/open-webui:v0.14.3",
+    "port": 8080,
+    "volumes": [
+      "/app/backend/data"
+    ],
+    "variables": [
+      {
+        "key": "WEBUI_SECRET_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "Signs session tokens. Keep it; changing it signs everyone out."
+      }
+    ],
+    "setup": "Create the first admin account, then connect a model provider in Admin Settings.",
+    "website": "https://openwebui.com",
+    "repository": "https://github.com/open-webui/open-webui",
+    "docs": "https://docs.openwebui.com/getting-started/quick-start/",
+    "license": "Open WebUI License",
+    "health_path": "/health",
+    "memory_mb": 2048
+  },
+  {
+    "id": "trilium",
+    "name": "Trilium Notes",
+    "description": "Hierarchical personal knowledge base with syncing and scripting.",
+    "category": "Productivity",
+    "image": "triliumnext/trilium:stable",
+    "port": 8080,
+    "volumes": [
+      "/home/node/trilium-data"
+    ],
+    "variables": [],
+    "setup": "Choose new document on first visit and set your password.",
+    "website": "https://triliumnotes.org",
+    "repository": "https://github.com/TriliumNext/Trilium",
+    "docs": "https://triliumnotes.org/docs/user-guide/setup/installation/server-installation/docker-server-installation",
+    "license": "AGPL-3.0",
+    "health_path": "/api/health-check",
+    "memory_mb": 512
+  },
+  {
+    "id": "privatebin",
+    "name": "PrivateBin",
+    "description": "Zero-knowledge pastebin encrypted in the browser.",
+    "category": "Productivity",
+    "image": "privatebin/nginx-fpm-alpine:2.1.1",
+    "port": 8080,
+    "volumes": [
+      "/srv/data"
+    ],
+    "variables": [],
+    "setup": "Use HTTPS so browsers can encrypt pastes before upload.",
+    "website": "https://privatebin.info",
+    "repository": "https://github.com/PrivateBin/PrivateBin",
+    "docs": "https://github.com/PrivateBin/docker-nginx-fpm-alpine",
+    "license": "Zlib",
+    "health_path": "/",
+    "memory_mb": 128
+  },
+  {
+    "id": "silverbullet",
+    "name": "SilverBullet",
+    "description": "Markdown knowledge base with Space Lua scripting and offline sync.",
+    "category": "Productivity",
+    "image": "ghcr.io/silverbulletmd/silverbullet:3.0.1",
+    "port": 3000,
+    "volumes": [
+      "/data"
+    ],
+    "variables": [
+      {
+        "key": "SB_USER",
+        "secret": true,
+        "required": true,
+        "description": "Login credentials in username:password format."
+      }
+    ],
+    "setup": "Sign in with the username and password set in SB_USER.",
+    "website": "https://silverbullet.md",
+    "repository": "https://github.com/silverbulletmd/silverbullet",
+    "docs": "https://docs.silverbullet.md/",
+    "license": "MIT",
+    "health_path": "/.instance",
+    "memory_mb": 512
   },
   {
     "id": "jellyfin",
@@ -255,6 +553,9 @@
     ],
     "variables": [],
     "website": "https://jellyfin.org",
+    "repository": "https://github.com/jellyfin/jellyfin",
+    "docs": "https://jellyfin.org/docs/",
+    "license": "GPL-2.0",
     "health_path": "/health",
     "memory_mb": 1024
   },
@@ -263,7 +564,7 @@
     "name": "Navidrome",
     "description": "Music streaming server compatible with Subsonic clients.",
     "category": "Media",
-    "image": "deluan/navidrome:0.64.2",
+    "image": "navidrome/navidrome:0.66.0",
     "port": 4533,
     "volumes": [
       "/data",
@@ -271,6 +572,9 @@
     ],
     "variables": [],
     "website": "https://www.navidrome.org",
+    "repository": "https://github.com/navidrome/navidrome",
+    "docs": "https://www.navidrome.org/docs/",
+    "license": "GPL-3.0",
     "health_path": "/ping",
     "memory_mb": 256
   },
@@ -288,7 +592,10 @@
       "/podcasts"
     ],
     "variables": [],
-    "website": "https://www.audiobookshelf.org",
+    "website": "https://audiobookshelf.org",
+    "repository": "https://github.com/advplyr/audiobookshelf",
+    "docs": "https://audiobookshelf.org/docs/",
+    "license": "GPL-3.0",
     "health_path": "/healthcheck",
     "memory_mb": 512
   },
@@ -302,6 +609,8 @@
     "volumes": [],
     "variables": [],
     "website": "https://excalidraw.com",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "license": "MIT",
     "health_path": "/",
     "memory_mb": 128
   },
@@ -315,7 +624,307 @@
     "volumes": [],
     "variables": [],
     "website": "https://it-tools.tech",
+    "repository": "https://github.com/CorentinTh/it-tools",
+    "license": "GPL-3.0",
     "health_path": "/",
     "memory_mb": 128
+  },
+  {
+    "id": "immich",
+    "name": "Immich",
+    "description": "Self-hosted photo and video backup library with machine-learning search.",
+    "category": "Media",
+    "image": "ghcr.io/immich-app/immich-server:v4",
+    "port": 2283,
+    "services": [
+      "web",
+      "machine-learning",
+      "valkey",
+      "database"
+    ],
+    "volumes": [
+      "/data",
+      "/cache",
+      "/var/lib/postgresql/data"
+    ],
+    "variables": [
+      {
+        "key": "DB_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the Immich PostgreSQL database."
+      },
+      {
+        "key": "REDIS_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the internal Valkey cache."
+      },
+      {
+        "key": "TZ",
+        "value": "Etc/UTC",
+        "description": "IANA timezone used for photo dates and background jobs."
+      }
+    ],
+    "website": "https://immich.app",
+    "repository": "https://github.com/immich-app/immich",
+    "docs": "https://docs.immich.app",
+    "license": "AGPL-3.0",
+    "health_path": "/api/server/ping",
+    "memory_mb": 4096,
+    "setup": "Open the app to create the admin account, then connect mobile apps to its URL."
+  },
+  {
+    "id": "paperless-ngx",
+    "name": "Paperless-ngx",
+    "description": "Document management system with OCR, tagging, and full-text search.",
+    "category": "Productivity",
+    "image": "ghcr.io/paperless-ngx/paperless-ngx:3.6",
+    "port": 8000,
+    "services": [
+      "web",
+      "db",
+      "broker"
+    ],
+    "volumes": [
+      "/usr/src/paperless/data",
+      "/usr/src/paperless/media",
+      "/usr/src/paperless/export",
+      "/usr/src/paperless/consume",
+      "/var/lib/postgresql"
+    ],
+    "variables": [
+      {
+        "key": "PAPERLESS_SECRET_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "Secret key used to sign sessions and tokens."
+      },
+      {
+        "key": "PAPERLESS_ADMIN_USER",
+        "value": "admin",
+        "description": "Username for the initial admin account."
+      },
+      {
+        "key": "PAPERLESS_ADMIN_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the initial admin account."
+      },
+      {
+        "key": "PAPERLESS_URL",
+        "public_url": true,
+        "description": "Public HTTPS URL for CSRF protection and link generation.",
+        "required": true
+      },
+      {
+        "key": "DB_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the Paperless PostgreSQL database."
+      },
+      {
+        "key": "REDIS_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the internal Valkey task broker."
+      },
+      {
+        "key": "PAPERLESS_TIME_ZONE",
+        "value": "UTC",
+        "description": "IANA timezone used for scheduling and display."
+      },
+      {
+        "key": "PAPERLESS_OCR_LANGUAGE",
+        "value": "eng",
+        "description": "Default Tesseract OCR language code."
+      }
+    ],
+    "website": "https://docs.paperless-ngx.com",
+    "repository": "https://github.com/paperless-ngx/paperless-ngx",
+    "docs": "https://docs.paperless-ngx.com/setup/",
+    "license": "GPL-3.0",
+    "health_path": "/",
+    "memory_mb": 2048,
+    "setup": "Sign in with PAPERLESS_ADMIN_USER and PAPERLESS_ADMIN_PASSWORD. Office documents require optional Gotenberg and Tika services."
+  },
+  {
+    "id": "nextcloud",
+    "name": "Nextcloud",
+    "description": "Self-hosted file sync, calendar, contacts, and collaboration platform.",
+    "category": "Productivity",
+    "image": "docker.io/library/nextcloud:35-apache",
+    "port": 80,
+    "services": [
+      "web",
+      "cron",
+      "db",
+      "redis"
+    ],
+    "volumes": [
+      "/var/www/html",
+      "/var/lib/postgresql"
+    ],
+    "variables": [
+      {
+        "key": "NEXTCLOUD_ADMIN_USER",
+        "value": "admin",
+        "description": "Username for the initial admin account."
+      },
+      {
+        "key": "NEXTCLOUD_ADMIN_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the initial admin account."
+      },
+      {
+        "key": "OVERWRITECLIURL",
+        "public_url": true,
+        "description": "Public HTTPS URL used for CLI links and redirects.",
+        "required": true
+      },
+      {
+        "key": "DB_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the Nextcloud PostgreSQL database."
+      },
+      {
+        "key": "REDIS_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the internal Valkey cache."
+      }
+    ],
+    "website": "https://nextcloud.com",
+    "repository": "https://github.com/nextcloud/server",
+    "docs": "https://docs.nextcloud.com/server/35/admin_manual/",
+    "license": "AGPL-3.0",
+    "health_path": "/status.php",
+    "memory_mb": 2048,
+    "setup": "Sign in with NEXTCLOUD_ADMIN_USER and NEXTCLOUD_ADMIN_PASSWORD. Hoplet trusts the hostname from the public URL."
+  },
+  {
+    "id": "umami",
+    "name": "Umami",
+    "description": "Privacy-focused web analytics dashboard backed by PostgreSQL.",
+    "category": "Monitoring",
+    "image": "ghcr.io/umami-software/umami:3",
+    "port": 3000,
+    "services": [
+      "web",
+      "db"
+    ],
+    "volumes": [
+      "/var/lib/postgresql/data"
+    ],
+    "variables": [
+      {
+        "key": "APP_SECRET",
+        "generate": "password",
+        "secret": true,
+        "description": "Secret used to sign sessions and tokens."
+      },
+      {
+        "key": "TWO_FACTOR_ENCRYPTION_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "64-character hex key used to encrypt two-factor secrets."
+      },
+      {
+        "key": "DB_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the Umami PostgreSQL database."
+      }
+    ],
+    "website": "https://umami.is",
+    "repository": "https://github.com/umami-software/umami",
+    "docs": "https://umami.is/docs",
+    "license": "MIT",
+    "health_path": "/api/heartbeat",
+    "memory_mb": 1024,
+    "setup": "Sign in with username admin and password umami, then change the default password immediately."
+  },
+  {
+    "id": "karakeep",
+    "name": "Karakeep",
+    "description": "Bookmark manager with full-page archiving, headless Chrome, and Meilisearch.",
+    "category": "Productivity",
+    "image": "ghcr.io/karakeep-app/karakeep:0.36.0",
+    "port": 3000,
+    "services": [
+      "web",
+      "chrome",
+      "meilisearch"
+    ],
+    "volumes": [
+      "/data",
+      "/meili_data"
+    ],
+    "variables": [
+      {
+        "key": "NEXTAUTH_SECRET",
+        "generate": "password",
+        "secret": true,
+        "description": "Secret used to sign authentication sessions and tokens."
+      },
+      {
+        "key": "MEILI_MASTER_KEY",
+        "generate": "password",
+        "secret": true,
+        "description": "Master key protecting the Meilisearch index."
+      },
+      {
+        "key": "NEXTAUTH_URL",
+        "public_url": true,
+        "description": "Public HTTPS URL for links, OAuth callbacks, and secure cookies.",
+        "required": true
+      }
+    ],
+    "website": "https://karakeep.app",
+    "repository": "https://github.com/karakeep-app/karakeep",
+    "docs": "https://docs.karakeep.app",
+    "license": "AGPL-3.0",
+    "health_path": "/api/health",
+    "memory_mb": 2048,
+    "setup": "Create the first account before sharing the site."
+  },
+  {
+    "id": "wordpress",
+    "name": "WordPress",
+    "description": "Web publishing platform and CMS paired with MariaDB.",
+    "category": "Productivity",
+    "image": "docker.io/library/wordpress:7-apache",
+    "port": 80,
+    "services": [
+      "web",
+      "db"
+    ],
+    "volumes": [
+      "/var/www/html",
+      "/var/lib/mysql"
+    ],
+    "variables": [
+      {
+        "key": "DB_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Password for the WordPress MariaDB user."
+      },
+      {
+        "key": "MYSQL_ROOT_PASSWORD",
+        "generate": "password",
+        "secret": true,
+        "description": "Root password for the MariaDB server."
+      }
+    ],
+    "website": "https://wordpress.org",
+    "repository": "https://github.com/WordPress/WordPress",
+    "docs": "https://developer.wordpress.org/advanced-administration/",
+    "license": "GPL-2.0-or-later",
+    "health_path": "/",
+    "memory_mb": 1024,
+    "setup": "Open the app to complete the WordPress installer and create your admin account."
   }
 ]

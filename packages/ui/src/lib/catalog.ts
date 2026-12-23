@@ -1,4 +1,4 @@
-import templates from './catalog.json'
+import templates from './catalog.json' with { type: 'json' }
 
 export type CatalogCategory =
   | 'Productivity'
@@ -8,9 +8,10 @@ export type CatalogCategory =
 
 export interface CatalogVariable {
   key: string
+  public_url?: boolean
   /** Default value. Omit when `generate` is set or the user must supply it. */
   value?: string
-  /** Fill with a random 32-char URL-safe string when the app is created. */
+  /** Fill with a random 256-bit hexadecimal key when the app is created. */
   generate?: 'password'
   secret?: boolean
   /** The dashboard asks the user for a value when true and no value/generate is given. */
@@ -20,6 +21,8 @@ export interface CatalogVariable {
 }
 
 export interface CatalogTemplate {
+  services?: string[]
+  setup?: string
   id: string // kebab-case, unique
   name: string // product name
   description: string // one sentence, <= 90 chars, plain and factual, no marketing words
@@ -30,7 +33,11 @@ export interface CatalogTemplate {
   memoryMb: number // default memory limit
   volumes: string[] // absolute mount paths that hold the app's data; [] for stateless
   variables: CatalogVariable[]
-  website: string // project homepage
+  website: string // project homepage, or the repository when it has none
+  repository: string // source code
+  docs?: string // documentation for people running the app
+  license: string // SPDX id where one applies
+  notice?: string // risk to know before deploying, e.g. the project is archived
 }
 
 export const CATALOG: readonly CatalogTemplate[] = templates.map(
@@ -48,24 +55,52 @@ export const CATALOG_CATEGORIES: readonly CatalogCategory[] = [
   'Media',
 ]
 
-/**
- * Cryptographically strong URL-safe secret using `crypto.getRandomValues` rejection sampling.
- * Never falls back to `Math.random()`.
- */
-export function generateCatalogSecret(length = 32): string {
-  const cryptoObj = globalThis.crypto
-  if (!cryptoObj?.getRandomValues) {
-    throw new Error('Secure CSPRNG (crypto.getRandomValues) is unavailable in this environment.')
+/** Catalog recipes are bundled with the server, so redeploy needs no upload. */
+export function isCatalogStack(app?: { source_kind: string; build_type?: string | null; compose_path?: string | null } | null) {
+  return app?.source_kind === 'local' && app.build_type === 'compose' &&
+    CATALOG.some(t => t.services?.length && app.compose_path === `hoplet-catalog-${t.id}.yml`)
+}
+
+function generateCatalogSecret() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32))
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** Shared by the dashboard and Desktop. Validate before creating a project. */
+export function prepareCatalogApp(t: CatalogTemplate, values: Record<string, string>) {
+  const generatedSecrets: { key: string; value: string; description?: string }[] = []
+  const env = t.variables.flatMap(v => {
+    let value = (values[v.key] ?? v.value ?? '').trim()
+    if (v.public_url && (!URL.canParse(value) || !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/i.test(value))) {
+      throw new Error(`Enter the public URL for ${v.key}, such as https://app.example.com`)
+    }
+    if (v.key === 'SB_USER' && !/^[^:]+:.+$/.test(value)) {
+      throw new Error('Enter a username and password separated by a colon.')
+    }
+    if (value && ((t.id === 'umami' && v.key === 'DB_PASSWORD') || (t.id === 'paperless-ngx' && v.key === 'REDIS_PASSWORD')) && !/^[a-zA-Z0-9._~-]+$/.test(value)) {
+      throw new Error(`Use only URL-safe characters in ${v.key} or leave it blank to generate a password.`)
+    }
+    if (!value && v.generate === 'password') {
+      value = generateCatalogSecret()
+      generatedSecrets.push({ key: v.key, value, description: v.description })
+    }
+    if (!value && v.required) throw new Error(`Enter a value for ${v.key}.`)
+    return value ? [{ key: v.key, value, is_secret: Boolean(v.secret || v.generate) }] : []
+  })
+  if (t.id === 'nextcloud') {
+    env.push({ key: 'NEXTCLOUD_TRUSTED_DOMAINS', value: new URL(values.OVERWRITECLIURL).hostname, is_secret: false })
   }
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-  // 64-character alphabet divides 256 evenly (0..255 & 63 has zero modulo bias).
-  const bytes = new Uint8Array(length)
-  cryptoObj.getRandomValues(bytes)
-  let out = ''
-  for (let i = 0; i < length; i++) {
-    out += alphabet[bytes[i]! & 63]
-  }
-  return out
+  const source = t.services?.length
+    ? {
+        source_kind: 'local' as const,
+        build_type: 'compose' as const,
+        compose_path: `hoplet-catalog-${t.id}.yml`,
+        compose_service: 'web',
+        health_grace_secs: 180,
+        volumes: [],
+      }
+    : { source_kind: 'image' as const, image: t.image, volumes: t.volumes }
+  return { source, env, generatedSecrets }
 }
 
 /** Orphan-free responsive grid column classes based on item count. */
