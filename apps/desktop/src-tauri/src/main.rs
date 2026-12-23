@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    rig_desktop_lib::run();
+    hoplet_desktop_lib::run();
 }

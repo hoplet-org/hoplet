@@ -1,13 +1,13 @@
 //! Local `.env` parser and diff engine for drag-and-drop import (§9.2).
 //!
 //! Runs completely locally in Rust using the shared quote-aware multiline `.env`
-//! parser in `rig-config`. Existing secret values are NEVER returned by the Hoplet
+//! parser in `hoplet-config`. Existing secret values are NEVER returned by the Hoplet
 //! server, so diffs mark overwriting an existing secret explicitly while keeping
 //! secret values masked in previews.
 
 use std::collections::{HashMap, HashSet};
 
-use rig_api::{BulkSetEnvRequest, EnvVar, SetEnvVarRequest};
+use hoplet_api::{BulkSetEnvRequest, EnvVar, SetEnvVarRequest};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,9 +50,9 @@ pub struct EnvDiffPreview {
     pub skipped_lines: usize,
 }
 
-/// Heuristic matching `rig-config`'s secret classifier for newly added or updated keys.
+/// Heuristic matching `hoplet-config`'s secret classifier for newly added or updated keys.
 pub fn looks_like_secret(key: &str, value: &str) -> bool {
-    if rig_config::classify_secret_env(key, value).is_some() {
+    if hoplet_config::classify_secret_env(key, value).is_some() {
         return true;
     }
     let upper = key.to_ascii_uppercase();
@@ -76,10 +76,10 @@ pub fn looks_like_secret(key: &str, value: &str) -> bool {
     .any(|kw| upper.contains(kw))
 }
 
-/// Parses `.env` content using the shared quote-aware multiline parser in `rig-config`.
+/// Parses `.env` content using the shared quote-aware multiline parser in `hoplet-config`.
 /// Duplicate keys keep the last occurrence.
 pub fn parse_dotenv(content: &str) -> (Vec<ParsedEnvEntry>, usize) {
-    let (raw_entries, skipped) = rig_config::parse_dotenv_lenient(content);
+    let (raw_entries, skipped) = hoplet_config::parse_dotenv_lenient(content);
     let entries = raw_entries
         .into_iter()
         .map(|(key, value)| {
@@ -297,10 +297,17 @@ INVALID LINE
         assert_eq!(app_name.incoming_value, "My Cool App");
 
         let pem = diff.items.iter().find(|i| i.key == "PEM_KEY").unwrap();
-        assert_eq!(pem.incoming_value, "-----BEGIN KEY-----\nLINE1\n-----END KEY-----");
+        assert_eq!(
+            pem.incoming_value,
+            "-----BEGIN KEY-----\nLINE1\n-----END KEY-----"
+        );
         assert!(pem.incoming_is_secret);
 
-        let promoted = diff.items.iter().find(|i| i.key == "PLAIN_TO_SECRET").unwrap();
+        let promoted = diff
+            .items
+            .iter()
+            .find(|i| i.key == "PLAIN_TO_SECRET")
+            .unwrap();
         assert_eq!(promoted.kind, EnvDiffKind::Changed);
         assert!(promoted.incoming_is_secret);
         assert_eq!(promoted.incoming_preview, "••••••••");

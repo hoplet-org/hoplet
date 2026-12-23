@@ -1,19 +1,19 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/rig-api",
-    "crates/rig-config",
-    "crates/rig-client",
-    "crates/rig-server",
-    "crates/rig-cli",
+    "crates/hoplet-api",
+    "crates/hoplet-config",
+    "crates/hoplet-client",
+    "crates/hoplet-server",
+    "crates/hoplet-cli",
     "apps/desktop/src-tauri",
 ]
 default-members = [
-    "crates/rig-api",
-    "crates/rig-config",
-    "crates/rig-client",
-    "crates/rig-server",
-    "crates/rig-cli",
+    "crates/hoplet-api",
+    "crates/hoplet-config",
+    "crates/hoplet-client",
+    "crates/hoplet-server",
+    "crates/hoplet-cli",
 ]
 
 [workspace.package]

@@ -1,0 +1,477 @@
+{
+  "$id": "https://hoplet.sauravcodes.in/schema/hoplet.v2.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "databases": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "backups": {
+            "properties": {
+              "keep": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "schedule": {
+                "description": "hourly, daily, weekly, or a gap like 6h or 2d (minimum 1h)",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "engine": {
+            "enum": [
+              "postgres",
+              "mysql",
+              "mariadb",
+              "redis",
+              "mongodb"
+            ],
+            "type": "string"
+          },
+          "memory": {
+            "additionalProperties": false,
+            "properties": {
+              "high": {
+                "description": "Soft memory throttle threshold (cgroup v2 memory.high), e.g. \"384M\".",
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "max": {
+                "description": "Hard memory limit (cgroup v2 memory.max), e.g. \"512M\".",
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "defaults": {
+      "additionalProperties": false,
+      "properties": {
+        "build_where": {
+          "enum": [
+            "auto",
+            "local",
+            "remote"
+          ],
+          "type": "string"
+        },
+        "memory": {
+          "additionalProperties": false,
+          "properties": {
+            "high": {
+              "description": "Soft memory throttle threshold (cgroup v2 memory.high), e.g. \"384M\".",
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "max": {
+              "description": "Hard memory limit (cgroup v2 memory.max), e.g. \"512M\".",
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "sleep_after": {
+          "description": "Idle duration before scale-to-zero, or \"off\".",
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "previews": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "enum": [
+            "public",
+            "lan",
+            "tailscale"
+          ]
+        },
+        "auto": {
+          "type": "boolean"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "memory": {
+          "additionalProperties": false,
+          "properties": {
+            "high": {
+              "description": "Soft memory throttle threshold (cgroup v2 memory.high), e.g. \"384M\".",
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "max": {
+              "description": "Hard memory limit (cgroup v2 memory.max), e.g. \"512M\".",
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sleep_after": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "tls_mode": {
+          "enum": [
+            "auto",
+            "internal",
+            "off",
+            "tailscale"
+          ]
+        },
+        "ttl": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "required": [
+        "domain"
+      ],
+      "type": "object"
+    },
+    "project": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "node": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "services": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "type": "string"
+          },
+          "build_env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "build_type": {
+            "enum": [
+              "auto",
+              "dockerfile",
+              "railpack",
+              "spa",
+              "compose"
+            ],
+            "type": "string"
+          },
+          "build_where": {
+            "enum": [
+              "auto",
+              "local",
+              "remote"
+            ],
+            "type": "string"
+          },
+          "compose_path": {
+            "type": "string"
+          },
+          "compose_service": {
+            "type": "string"
+          },
+          "cpu": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "dockerfile": {
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "framework": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Reuse another service's image.",
+            "type": "string"
+          },
+          "git": {
+            "properties": {
+              "branch": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "type": "object"
+          },
+          "health": {
+            "properties": {
+              "grace": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "image": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "server",
+              "static"
+            ],
+            "type": "string"
+          },
+          "memory": {
+            "additionalProperties": false,
+            "properties": {
+              "high": {
+                "description": "Soft memory throttle threshold (cgroup v2 memory.high), e.g. \"384M\".",
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "max": {
+                "description": "Hard memory limit (cgroup v2 memory.max), e.g. \"512M\".",
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "port": {
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "release": {
+            "type": "string"
+          },
+          "runtime": {
+            "additionalProperties": false,
+            "properties": {
+              "cap_add": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "init": {
+                "type": "boolean"
+              },
+              "read_only": {
+                "type": "boolean"
+              },
+              "shm_size": {
+                "description": "Size of /dev/shm, e.g. \"256M\".",
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "stop_signal": {
+                "type": "string"
+              },
+              "stop_timeout": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "tmpfs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ulimits": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "user": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "sleep_after": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "branch": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "start": {
+            "type": "string"
+          },
+          "static": {
+            "properties": {
+              "headers": {
+                "type": "object"
+              },
+              "output": {
+                "type": "string"
+              },
+              "redirects": {
+                "items": {
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "default": 301,
+                      "type": "integer"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "spa": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "output"
+            ],
+            "type": "object"
+          },
+          "volumes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "sync": {
+      "additionalProperties": false,
+      "properties": {
+        "annotate": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "version": {
+      "const": 2,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Hoplet Project Topology (hoplet.toml v2)",
+  "type": "object"
+}

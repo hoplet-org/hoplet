@@ -1,7 +1,7 @@
 //! Tauri IPC command boundary for Hoplet Desktop (§5.1).
 //!
 //! The React webview NEVER performs direct HTTP requests or touches bearer tokens.
-//! Every command validates inputs, delegates to `rig-client` or native Rust
+//! Every command validates inputs, delegates to `hoplet-client` or native Rust
 //! subsystems (keychain, log ring buffer, `.env` diff, local Git, terminal WS),
 //! and returns lean, typed DTOs.
 
@@ -9,29 +9,26 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use rig_api::{
+use hoplet_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
-    AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook,
-    AuditPage, AuditQuery, Backup, BudgetReport, ChangePasswordRequest,
-    ComposeFileView,
-    ComposeServiceStatus, CreateAlertChannelRequest,
-    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
-    CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, Database,
-    DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport, DeviceLoginRequest,
-    DiscoveredContainer, Domain,
-    DriftReport, EnvVar, ExchangePairingRequest, GithubBranch, GithubRepo, GithubStatus, LogLine,
-    McpPolicySetting, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
-    Organization, PairingCode, PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta,
-    RecoveryCodes, RevealedEnvVar, RevealedSecret, Role, ServerEvent, ServerMeta, SessionInfo,
-    SetEnvVarRequest, SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
-    SnapshotRestoreOptions, SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange,
-    SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest,
-    SpecRevisionDetail, SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment,
-    TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
-    UpdateOrganizationRequest,
+    AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditPage,
+    AuditQuery, Backup, BudgetReport, ChangePasswordRequest, ComposeFileView, ComposeServiceStatus,
+    CreateAlertChannelRequest, CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest,
+    CreatePairingRequest, CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel,
+    CreatedApiToken, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport,
+    DeviceLoginRequest, DiscoveredContainer, Domain, DriftReport, EnvVar, ExchangePairingRequest,
+    GithubBranch, GithubRepo, GithubStatus, LogLine, McpPolicySetting, Me, Member,
+    MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, Organization, PairingCode,
+    PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta, RecoveryCodes, RevealedEnvVar,
+    RevealedSecret, Role, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest, SetupRequest,
+    SetupStatus, SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions,
+    SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange, SpecConflict, SpecHead,
+    SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest, SpecRevisionDetail,
+    SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment, TotpStatus,
+    UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest, UpdateOrganizationRequest,
     UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest, User,
 };
-use rig_client::{AppLogQuery, Client, ClientError, ClientOptions, MIN_API_VERSION, TlsProbe};
+use hoplet_client::{AppLogQuery, Client, ClientError, ClientOptions, MIN_API_VERSION, TlsProbe};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State, ipc::Channel};
 
@@ -53,8 +50,8 @@ use crate::registry::{
     BackupReminder, CachedServerSnapshot, ServerEntry, ServerHealth, ServerRegistry,
 };
 use crate::spec_sync::{
-    LocalRigTomlPatchResult, LocalRigTomlState, RigTomlWatcher, detect_folder, patch_local_toml,
-    read_local_toml, write_local_toml,
+    HopletTomlWatcher, LocalHopletTomlPatchResult, LocalHopletTomlState, detect_folder,
+    patch_local_toml, read_local_toml, write_local_toml,
 };
 use crate::terminal::{TerminalFrame, TerminalManager};
 use tokio::sync::RwLock;
@@ -68,8 +65,9 @@ pub struct DesktopState {
     pub logs: Arc<LogEngine>,
     pub terminals: Arc<TerminalManager>,
     pub github_connect: Arc<GithubConnectController>,
-    pub rig_toml_watcher: RigTomlWatcher,
-    pub local_builds: Arc<tokio::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>>,
+    pub hoplet_toml_watcher: HopletTomlWatcher,
+    pub local_builds:
+        Arc<tokio::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -335,13 +333,17 @@ pub async fn probe_server(
     accept_fingerprint: Option<String>,
 ) -> Result<ProbeServerResult, String> {
     let normalized_url = normalize_server_url(&url)?;
-    let tls = rig_client::probe_tls(&normalized_url)
+    let tls = hoplet_client::probe_tls(&normalized_url)
         .await
         .map_err(|e| e.to_string())?;
 
     let needs_pin = tls.is_https && !tls.trusted_by_roots;
     let pin_to_use = if needs_pin {
-        match accept_fingerprint.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        match accept_fingerprint
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(fp) => Some(fp.to_owned()),
             None => {
                 // Return early so the user explicitly confirms the SHA-256 fingerprint (TOFU).
@@ -364,7 +366,7 @@ pub async fn probe_server(
         base_url: normalized_url.clone(),
         token: None,
         pinned_tls_sha256: pin_to_use,
-        user_agent: concat!("rig-desktop/", env!("CARGO_PKG_VERSION")).into(),
+        user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
     })
@@ -432,7 +434,7 @@ pub async fn init_server_setup(
         base_url: normalized_url.clone(),
         token: None,
         pinned_tls_sha256: pinned_tls_sha256.clone(),
-        user_agent: concat!("rig-desktop/", env!("CARGO_PKG_VERSION")).into(),
+        user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
     })
@@ -494,7 +496,7 @@ pub async fn pair_server(
         base_url: normalized_url.clone(),
         token: None,
         pinned_tls_sha256: pinned_tls_sha256.clone(),
-        user_agent: concat!("rig-desktop/", env!("CARGO_PKG_VERSION")).into(),
+        user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
     })
@@ -560,7 +562,7 @@ pub async fn login_server(
         base_url: normalized_url.clone(),
         token: None,
         pinned_tls_sha256: pinned_tls_sha256.clone(),
-        user_agent: concat!("rig-desktop/", env!("CARGO_PKG_VERSION")).into(),
+        user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
     })
@@ -613,7 +615,7 @@ async fn finish_add_server(
     normalized_url: String,
     pinned_tls_sha256: Option<String>,
     server_name: Option<String>,
-    paired: rig_api::PairedDevice,
+    paired: hoplet_api::PairedDevice,
     replace_server_id: Option<String>,
 ) -> Result<ServerView, String> {
     let entry = if let Some(existing_id) = replace_server_id.filter(|s| !s.trim().is_empty()) {
@@ -927,7 +929,9 @@ pub async fn get_server_snapshot(
             projects: projects.clone(),
             apps: apps.clone(),
             databases: databases.clone(),
-            cached_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+            cached_at: Some(
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            ),
         };
         let staged = {
             let mut reg = state.registry.write().await;
@@ -1084,7 +1088,10 @@ pub async fn app_action(
     let (_, client) = client_for_server(&state, &server_id).await?;
     match action.as_str() {
         "deploy" => {
-            let d = client.deploy_app(&app_id).await.map_err(|e| e.to_string())?;
+            let d = client
+                .deploy_app(&app_id)
+                .await
+                .map_err(|e| e.to_string())?;
             serde_json::to_value(d).map_err(|e| e.to_string())
         }
         "start" => {
@@ -1092,7 +1099,10 @@ pub async fn app_action(
             serde_json::to_value(d).map_err(|e| e.to_string())
         }
         "restart" => {
-            let d = client.restart_app(&app_id).await.map_err(|e| e.to_string())?;
+            let d = client
+                .restart_app(&app_id)
+                .await
+                .map_err(|e| e.to_string())?;
             serde_json::to_value(d).map_err(|e| e.to_string())
         }
         "stop" => {
@@ -1245,8 +1255,14 @@ pub async fn database_action(
 ) -> Result<Database, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     match action.as_str() {
-        "start" => client.start_database(&db_id).await.map_err(|e| e.to_string()),
-        "stop" => client.stop_database(&db_id).await.map_err(|e| e.to_string()),
+        "start" => client
+            .start_database(&db_id)
+            .await
+            .map_err(|e| e.to_string()),
+        "stop" => client
+            .stop_database(&db_id)
+            .await
+            .map_err(|e| e.to_string()),
         other => Err(format!("unknown database action: {other}")),
     }
 }
@@ -1327,27 +1343,26 @@ pub async fn get_server_settings(
     let me = client.me().await.map_err(|e| e.to_string())?;
     let is_admin = matches!(me.role, Role::Admin | Role::Owner);
 
-    let (network_res, devices_res, tokens_res, github_res, members_res, alerts_res) =
-        tokio::join!(
-            client.network(),
-            client.list_devices(),
-            client.list_tokens(),
-            client.github_status(),
-            async {
-                if is_admin {
-                    Some(client.list_members().await)
-                } else {
-                    None
-                }
-            },
-            async {
-                if is_admin {
-                    Some(client.list_alert_channels().await)
-                } else {
-                    None
-                }
-            },
-        );
+    let (network_res, devices_res, tokens_res, github_res, members_res, alerts_res) = tokio::join!(
+        client.network(),
+        client.list_devices(),
+        client.list_tokens(),
+        client.github_status(),
+        async {
+            if is_admin {
+                Some(client.list_members().await)
+            } else {
+                None
+            }
+        },
+        async {
+            if is_admin {
+                Some(client.list_alert_channels().await)
+            } else {
+                None
+            }
+        },
+    );
 
     let (network, network_status) = classify_section(network_res);
     let (devices, devices_status) = classify_section(devices_res);
@@ -1606,7 +1621,7 @@ pub async fn list_devices(
 pub async fn create_pairing_code(
     state: State<'_, DesktopState>,
     server_id: String,
-    role: Option<rig_api::Role>,
+    role: Option<hoplet_api::Role>,
     expires_in_secs: Option<u32>,
 ) -> Result<PairingCode, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
@@ -1749,7 +1764,7 @@ pub async fn start_app_logs(
                 {
                     let _ = line_tx.try_send(parsed);
                 } else if ev.event == "stream_error" {
-                    let msg = serde_json::from_str::<rig_api::LogStreamStatusEvent>(&ev.data)
+                    let msg = serde_json::from_str::<hoplet_api::LogStreamStatusEvent>(&ev.data)
                         .map(|s| s.message)
                         .unwrap_or_else(|_| ev.data.clone());
                     let _ = on_frame.send(LogChannelFrame::Status {
@@ -1758,7 +1773,8 @@ pub async fn start_app_logs(
                         message: Some(msg),
                     });
                 } else if ev.event == "end"
-                    && let Ok(st) = serde_json::from_str::<rig_api::LogStreamStatusEvent>(&ev.data)
+                    && let Ok(st) =
+                        serde_json::from_str::<hoplet_api::LogStreamStatusEvent>(&ev.data)
                 {
                     let state_str = if matches!(st.reason.as_str(), "source_error" | "auth_expired")
                     {
@@ -1830,7 +1846,9 @@ pub fn query_log_buffer(
 }
 
 #[tauri::command]
-pub async fn get_perf_diagnostics(state: State<'_, DesktopState>) -> Result<PerfDiagnostics, String> {
+pub async fn get_perf_diagnostics(
+    state: State<'_, DesktopState>,
+) -> Result<PerfDiagnostics, String> {
     let server_count = state.registry.read().await.list().len();
     Ok(PerfDiagnostics {
         uptime_ms: state.started_at.elapsed().as_millis() as u64,
@@ -1841,8 +1859,7 @@ pub async fn get_perf_diagnostics(state: State<'_, DesktopState>) -> Result<Perf
 }
 
 fn find_cli_binary() -> Option<std::path::PathBuf> {
-    // The command was called `rig` before the rename.
-    find_binary("hoplet").or_else(|| find_binary("rig"))
+    find_binary("hoplet")
 }
 
 fn find_binary(name: &str) -> Option<std::path::PathBuf> {
@@ -1867,14 +1884,10 @@ fn find_binary(name: &str) -> Option<std::path::PathBuf> {
 
 fn inspect_cli_config() -> (String, bool, Option<String>, usize) {
     let path = std::env::var_os("HOPLET_CONFIG")
-        .or_else(|| std::env::var_os("RIG_CONFIG"))
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             let dir = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-            let current = dir.join("hoplet").join("config.toml");
-            // Sign-ins saved before the rename stay in the old folder.
-            let legacy = dir.join("rig").join("config.toml");
-            if !current.is_file() && legacy.is_file() { legacy } else { current }
+            dir.join("hoplet").join("config.toml")
         });
     let path_str = path.display().to_string();
     let Ok(raw) = std::fs::read_to_string(&path) else {
@@ -1988,7 +2001,8 @@ struct Semver {
 impl Ord for Semver {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         use std::cmp::Ordering;
-        let core = (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch));
+        let core =
+            (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch));
         if core != Ordering::Equal {
             return core;
         }
@@ -2062,7 +2076,7 @@ pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
     let fallback_url = "https://github.com/ksaurav24/hoplet/releases".to_owned();
 
     let http = reqwest::Client::builder()
-        .user_agent(concat!("rig-desktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(8))
         .build()
@@ -2084,7 +2098,10 @@ pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
                 published_at: None,
                 notes: None,
                 checked_at,
-                error: Some(format!("Could not reach GitHub Releases: {}", e.without_url())),
+                error: Some(format!(
+                    "Could not reach GitHub Releases: {}",
+                    e.without_url()
+                )),
             });
         }
     };
@@ -2111,7 +2128,10 @@ pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
             published_at: None,
             notes: None,
             checked_at,
-            error: Some(format!("GitHub Releases returned HTTP {}", resp.status().as_u16())),
+            error: Some(format!(
+                "GitHub Releases returned HTTP {}",
+                resp.status().as_u16()
+            )),
         });
     }
 
@@ -2256,7 +2276,7 @@ pub async fn start_deploy_logs(
         });
         let path = format!(
             "/api/v1/deployments/{}/logs",
-            rig_client::segment(&deployment_id)
+            hoplet_client::segment(&deployment_id)
         );
         let res = client
             .events_cancellable(&path, None, stop_rx, |ev| {
@@ -2554,9 +2574,15 @@ pub async fn open_terminal(
     let (_, client) = client_for_server(&state, &server_id).await?;
     state
         .terminals
-        .open(session_id, client, app_id, cols, rows, service, move |frame| {
-            on_frame.send(frame).is_ok()
-        })
+        .open(
+            session_id,
+            client,
+            app_id,
+            cols,
+            rows,
+            service,
+            move |frame| on_frame.send(frame).is_ok(),
+        )
         .await
 }
 
@@ -2606,7 +2632,10 @@ pub async fn get_metrics(
                 .as_deref()
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "target_id is required for app metrics".to_string())?;
-            client.app_metrics(id, range).await.map_err(|e| e.to_string())
+            client
+                .app_metrics(id, range)
+                .await
+                .map_err(|e| e.to_string())
         }
         "database" => {
             let id = target_id
@@ -2691,7 +2720,7 @@ pub async fn delete_org_logo(
     client.delete_org_logo().await.map_err(|e| e.to_string())
 }
 
-/// Fetches a server-hosted `/api/v1/media/{id}` asset through `rig-client`
+/// Fetches a server-hosted `/api/v1/media/{id}` asset through `hoplet-client`
 /// (honoring auth & TLS pinning) and returns a `data:<ct>;base64,...` URL
 /// safe to render under Hoplet Desktop's strict CSP.
 #[tauri::command]
@@ -2701,14 +2730,11 @@ pub async fn fetch_media_data_url(
     path: String,
 ) -> Result<String, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
-    let (ct, bytes) = client
-        .fetch_media(&path)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (ct, bytes) = client.fetch_media(&path).await.map_err(|e| e.to_string())?;
     Ok(format!("data:{ct};base64,{}", BASE64.encode(bytes)))
 }
 
-/// Fetches a public external `https://` raster image through `rig-client`
+/// Fetches a public external `https://` raster image through `hoplet-client`
 /// (HTTPS-only, SSRF-guarded, DNS-pinned, 768 KB max, magic-byte validated)
 /// and returns a `data:<ct>;base64,...` URL safe under Hoplet Desktop's strict CSP.
 #[tauri::command]
@@ -2874,7 +2900,7 @@ pub async fn export_server_snapshot(
     server_id: String,
     req: SnapshotExportRequest,
     dest_path: String,
-    on_progress: Channel<rig_client::SnapshotExportProgress>,
+    on_progress: Channel<hoplet_client::SnapshotExportProgress>,
 ) -> Result<SnapshotExportResult, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     let dest = std::path::PathBuf::from(dest_path.trim());
@@ -2885,7 +2911,7 @@ pub async fn export_server_snapshot(
     let (saved, bytes, encrypted) = client
         .export_snapshot_with_progress(&req, Some(&dest), |progress| {
             let should_send = match &progress {
-                rig_client::SnapshotExportProgress::Downloading { bytes, total_bytes } => {
+                hoplet_client::SnapshotExportProgress::Downloading { bytes, total_bytes } => {
                     *bytes == 0
                         || last_sent.elapsed().as_millis() >= 100
                         || total_bytes.is_some_and(|t| *bytes >= t)
@@ -3015,14 +3041,14 @@ pub async fn detect_local_folder(path: String) -> Result<DetectReport, String> {
 }
 
 #[tauri::command]
-pub async fn read_local_rig_toml(dir: String) -> Result<LocalRigTomlState, String> {
+pub async fn read_local_hoplet_toml(dir: String) -> Result<LocalHopletTomlState, String> {
     tokio::task::spawn_blocking(move || read_local_toml(&dir))
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn write_local_rig_toml(
+pub async fn write_local_hoplet_toml(
     dir: String,
     content: String,
     base_revision: Option<i64>,
@@ -3030,7 +3056,7 @@ pub async fn write_local_rig_toml(
     project_id: Option<String>,
     server_url: Option<String>,
     expected_raw_sha256: Option<String>,
-) -> Result<LocalRigTomlState, String> {
+) -> Result<LocalHopletTomlState, String> {
     tokio::task::spawn_blocking(move || {
         write_local_toml(
             &dir,
@@ -3047,7 +3073,7 @@ pub async fn write_local_rig_toml(
 }
 
 #[tauri::command]
-pub async fn patch_local_rig_toml(
+pub async fn patch_local_hoplet_toml(
     dir: String,
     changes: Vec<SpecChange>,
     base_revision: Option<i64>,
@@ -3055,7 +3081,7 @@ pub async fn patch_local_rig_toml(
     project_id: Option<String>,
     server_url: Option<String>,
     expected_raw_sha256: Option<String>,
-) -> Result<LocalRigTomlPatchResult, String> {
+) -> Result<LocalHopletTomlPatchResult, String> {
     tokio::task::spawn_blocking(move || {
         patch_local_toml(
             &dir,
@@ -3072,7 +3098,7 @@ pub async fn patch_local_rig_toml(
 }
 
 #[tauri::command]
-pub async fn start_rig_toml_watch(
+pub async fn start_hoplet_toml_watch(
     app: AppHandle,
     state: State<'_, DesktopState>,
     dir: String,
@@ -3081,7 +3107,7 @@ pub async fn start_rig_toml_watch(
     if !p.is_dir() {
         return Err(format!("directory does not exist: {dir}"));
     }
-    state.rig_toml_watcher.watch(app, p).await;
+    state.hoplet_toml_watcher.watch(app, p).await;
     Ok(())
 }
 
@@ -3265,7 +3291,7 @@ pub async fn get_project_drift(
                 .get_project_spec(&project_id)
                 .await
                 .map_err(|e| e.to_string())?;
-            report.local_drift = rig_config::diff(&head.spec, &local_spec);
+            report.local_drift = hoplet_config::diff(&head.spec, &local_spec);
             report.in_sync = report.local_drift.is_empty()
                 && report.remote_drift.is_empty()
                 && report.runtime_drift.is_empty();
@@ -3309,11 +3335,11 @@ pub async fn set_mcp_policy(
 pub async fn set_dashboard_access(
     state: State<'_, DesktopState>,
     server_id: String,
-    access: rig_api::Access,
-) -> Result<rig_api::NetworkInfo, String> {
+    access: hoplet_api::Access,
+) -> Result<hoplet_api::NetworkInfo, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
-        .set_dashboard_access(&rig_api::DashboardAccessRequest { access })
+        .set_dashboard_access(&hoplet_api::DashboardAccessRequest { access })
         .await
         .map_err(|e| e.to_string())
 }
@@ -3323,11 +3349,11 @@ pub async fn set_dashboard_domain(
     state: State<'_, DesktopState>,
     server_id: String,
     host: Option<String>,
-    tls_mode: rig_api::TlsMode,
-) -> Result<rig_api::NetworkInfo, String> {
+    tls_mode: hoplet_api::TlsMode,
+) -> Result<hoplet_api::NetworkInfo, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
-        .set_dashboard_domain(&rig_api::DashboardDomainRequest {
+        .set_dashboard_domain(&hoplet_api::DashboardDomainRequest {
             host,
             tls_mode: Some(tls_mode),
         })
@@ -3490,11 +3516,11 @@ mod tests {
 
     #[test]
     fn classifies_section_results_without_collapsing_errors() {
-        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Ok(Vec::new()));
+        let (val, st) = classify_section::<Vec<hoplet_api::AuditEntry>>(Ok(Vec::new()));
         assert!(val.is_some());
         assert_eq!(st, SectionResult::Ok);
 
-        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Err(ClientError::auth(
+        let (val, st) = classify_section::<Vec<hoplet_api::AuditEntry>>(Err(ClientError::auth(
             "your role does not allow this action",
         )));
         assert!(val.is_none());
@@ -3505,7 +3531,7 @@ mod tests {
             }
         );
 
-        let (val, st) = classify_section::<Vec<rig_api::AuditEntry>>(Err(ClientError::Api {
+        let (val, st) = classify_section::<Vec<hoplet_api::AuditEntry>>(Err(ClientError::Api {
             status: 500,
             code: "internal".into(),
             message: "database locked".into(),

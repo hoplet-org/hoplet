@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rig_api::{DetectReport, ProjectSpec, SpecChange};
+use hoplet_api::{DetectReport, ProjectSpec, SpecChange};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -24,13 +24,13 @@ pub struct LocalSyncState {
     /// Per-service source hashes written by `hoplet up` / CLI — preserved across Desktop writes.
     #[serde(default)]
     pub services: BTreeMap<String, String>,
-    /// Preserve any additional CLI/future fields stored in `.rig/state.json`.
+    /// Preserve any additional CLI/future fields stored in `.hoplet/state.json`.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalRigTomlState {
+pub struct LocalHopletTomlState {
     pub dir: String,
     pub path: String,
     pub exists: bool,
@@ -45,7 +45,7 @@ pub struct LocalRigTomlState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LocalRigTomlPatchResult {
+pub struct LocalHopletTomlPatchResult {
     pub path: String,
     pub previous_text: String,
     pub next_text: String,
@@ -54,11 +54,11 @@ pub struct LocalRigTomlPatchResult {
 }
 
 #[derive(Default)]
-pub struct RigTomlWatcher {
+pub struct HopletTomlWatcher {
     inner: Arc<Mutex<Option<(PathBuf, tokio::task::JoinHandle<()>)>>>,
 }
 
-impl RigTomlWatcher {
+impl HopletTomlWatcher {
     pub fn new() -> Self {
         Self::default()
     }
@@ -76,17 +76,19 @@ impl RigTomlWatcher {
         }
         let watch_dir = dir.clone();
         let handle = tokio::spawn(async move {
-            let mut last_bytes = tokio::fs::read(rig_config::spec_file_in(&watch_dir)).await.ok();
+            let mut last_bytes = tokio::fs::read(hoplet_config::spec_file_in(&watch_dir))
+                .await
+                .ok();
             let mut ticker = tokio::time::interval(Duration::from_secs(2));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 ticker.tick().await;
-                let file_path = rig_config::spec_file_in(&watch_dir);
+                let file_path = hoplet_config::spec_file_in(&watch_dir);
                 let now_bytes = tokio::fs::read(&file_path).await.ok();
                 if now_bytes != last_bytes {
                     last_bytes = now_bytes;
                     let _ = app.emit(
-                        "rig://rig-toml-changed",
+                        "hoplet://hoplet-toml-changed",
                         serde_json::json!({
                             "dir": watch_dir.display().to_string(),
                             "path": file_path.display().to_string(),
@@ -104,18 +106,18 @@ pub fn detect_folder(path: &str) -> Result<DetectReport, String> {
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {path}"));
     }
-    Ok(rig_config::detect_dir(dir))
+    Ok(hoplet_config::detect_dir(dir))
 }
 
-pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
+pub fn read_local_toml(dir_str: &str) -> Result<LocalHopletTomlState, String> {
     let dir = Path::new(dir_str);
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {dir_str}"));
     }
-    let path = rig_config::spec_file_in(dir);
+    let path = hoplet_config::spec_file_in(dir);
     let sync_state = load_sync_state(dir);
     if !path.is_file() {
-        return Ok(LocalRigTomlState {
+        return Ok(LocalHopletTomlState {
             dir: dir.display().to_string(),
             path: path.display().to_string(),
             exists: false,
@@ -129,16 +131,17 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
             sync_state,
         });
     }
-    let raw = std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let raw =
+        std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     let raw_sha256 = Some(sha256_hex(&raw));
-    match rig_config::parse_toml(&raw) {
+    match hoplet_config::parse_toml(&raw) {
         Ok(parsed) => {
-            let hash = rig_config::spec_hash(&parsed.spec);
-            let validation_errors = rig_config::validate(&parsed.spec)
+            let hash = hoplet_config::spec_hash(&parsed.spec);
+            let validation_errors = hoplet_config::validate(&parsed.spec)
                 .into_iter()
                 .map(|i| format!("{}: {}", i.path, i.message))
                 .collect();
-            Ok(LocalRigTomlState {
+            Ok(LocalHopletTomlState {
                 dir: dir.display().to_string(),
                 path: path.display().to_string(),
                 exists: true,
@@ -152,7 +155,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
                 sync_state,
             })
         }
-        Err(e) => Ok(LocalRigTomlState {
+        Err(e) => Ok(LocalHopletTomlState {
             dir: dir.display().to_string(),
             path: path.display().to_string(),
             exists: true,
@@ -176,15 +179,15 @@ pub fn write_local_toml(
     project_id: Option<String>,
     server_url: Option<String>,
     expected_raw_sha256: Option<&str>,
-) -> Result<LocalRigTomlState, String> {
+) -> Result<LocalHopletTomlState, String> {
     let dir = Path::new(dir_str);
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {dir_str}"));
     }
-    let path = rig_config::spec_file_in(dir);
+    let path = hoplet_config::spec_file_in(dir);
     check_expected_file_hash(&path, expected_raw_sha256)?;
     atomic_write(&path, content)?;
-    ensure_rig_gitignored(dir);
+    ensure_hoplet_gitignored(dir);
     if let (Some(rev), Some(hash)) = (base_revision, base_hash) {
         let mut st = load_sync_state(dir).unwrap_or_default();
         st.base_revision = rev;
@@ -208,9 +211,9 @@ pub fn patch_local_toml(
     project_id: Option<String>,
     server_url: Option<String>,
     expected_raw_sha256: Option<&str>,
-) -> Result<LocalRigTomlPatchResult, String> {
+) -> Result<LocalHopletTomlPatchResult, String> {
     let dir = Path::new(dir_str);
-    let path = rig_config::spec_file_in(dir);
+    let path = hoplet_config::spec_file_in(dir);
     check_expected_file_hash(&path, expected_raw_sha256)?;
     let previous_text = if path.is_file() {
         std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?
@@ -221,7 +224,7 @@ pub fn patch_local_toml(
         // Nothing on disk yet — caller should write full text instead.
         return Err("hoplet.toml does not exist yet in this folder".into());
     } else {
-        rig_config::patch_toml(&previous_text, changes, Some("desktop"))
+        hoplet_config::patch_toml(&previous_text, changes, Some("desktop"))
             .map_err(|e| e.to_string())?
     };
     let changed = next_text != previous_text;
@@ -230,10 +233,10 @@ pub fn patch_local_toml(
         let before_write_hash = sha256_hex(&previous_text);
         check_expected_file_hash(&path, Some(&before_write_hash))?;
         atomic_write(&path, &next_text)?;
-        ensure_rig_gitignored(dir);
+        ensure_hoplet_gitignored(dir);
     }
-    let parsed = rig_config::parse_toml(&next_text).map_err(|e| e.to_string())?;
-    let hash = rig_config::spec_hash(&parsed.spec);
+    let parsed = hoplet_config::parse_toml(&next_text).map_err(|e| e.to_string())?;
+    let hash = hoplet_config::spec_hash(&parsed.spec);
     if let Some(rev) = base_revision {
         let mut st = load_sync_state(dir).unwrap_or_default();
         st.base_revision = rev;
@@ -246,7 +249,7 @@ pub fn patch_local_toml(
         }
         save_sync_state(dir, &st)?;
     }
-    Ok(LocalRigTomlPatchResult {
+    Ok(LocalHopletTomlPatchResult {
         path: path.display().to_string(),
         previous_text,
         next_text,
@@ -268,8 +271,8 @@ fn check_expected_file_hash(path: &Path, expected_sha256: Option<&str>) -> Resul
     if !path.is_file() {
         return Ok(());
     }
-    let current = std::fs::read_to_string(path)
-        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let current =
+        std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     if sha256_hex(&current) != expected {
         return Err(
             "hoplet.toml was modified on disk by another editor or CLI process; reload before writing"
@@ -287,28 +290,28 @@ fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn load_sync_state(dir: &Path) -> Option<LocalSyncState> {
-    let raw = std::fs::read_to_string(dir.join(".rig").join("state.json")).ok()?;
+    let raw = std::fs::read_to_string(dir.join(".hoplet").join("state.json")).ok()?;
     serde_json::from_str(&raw).ok()
 }
 
 fn save_sync_state(dir: &Path, st: &LocalSyncState) -> Result<(), String> {
-    let rig_dir = dir.join(".rig");
-    std::fs::create_dir_all(&rig_dir).map_err(|e| e.to_string())?;
+    let hoplet_dir = dir.join(".hoplet");
+    std::fs::create_dir_all(&hoplet_dir).map_err(|e| e.to_string())?;
     let mut payload = serde_json::to_value(st).map_err(|e| e.to_string())?;
     if let Some(obj) = payload.as_object_mut() {
         obj.entry("services")
             .or_insert_with(|| serde_json::to_value(BTreeMap::<String, String>::new()).unwrap());
     }
     let json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
-    std::fs::write(rig_dir.join("state.json"), json).map_err(|e| e.to_string())
+    std::fs::write(hoplet_dir.join("state.json"), json).map_err(|e| e.to_string())
 }
 
-fn ensure_rig_gitignored(dir: &Path) {
+fn ensure_hoplet_gitignored(dir: &Path) {
     let gi = dir.join(".gitignore");
     let existing = std::fs::read_to_string(&gi).unwrap_or_default();
     if existing.lines().any(|l| {
         let t = l.trim();
-        t == ".rig/" || t == ".rig" || t == "/.rig/" || t == "/.rig"
+        t == ".hoplet/" || t == ".hoplet" || t == "/.hoplet/" || t == "/.hoplet"
     }) {
         return;
     }
@@ -316,7 +319,7 @@ fn ensure_rig_gitignored(dir: &Path) {
     if !next.is_empty() && !next.ends_with('\n') {
         next.push('\n');
     }
-    next.push_str(".rig/\n");
+    next.push_str(".hoplet/\n");
     let _ = std::fs::write(&gi, next);
 }
 
@@ -331,11 +334,11 @@ mod tests {
         let initial = "version = 2\n[project]\nname = \"demo\"\n[services.web]\nimage = \"nginx:alpine\"\nport = 80\n";
         std::fs::write(&toml_path, initial).unwrap();
 
-        let rig_dir = dir.path().join(".rig");
-        std::fs::create_dir_all(&rig_dir).unwrap();
+        let hoplet_dir = dir.path().join(".hoplet");
+        std::fs::create_dir_all(&hoplet_dir).unwrap();
         std::fs::write(
-            rig_dir.join("state.json"),
-            r#"{"server":"https://rig.test","project_id":"p1","base_revision":1,"base_hash":"h1","services":{"web":"sha256:abc"},"custom_flag":true}"#,
+            hoplet_dir.join("state.json"),
+            r#"{"server":"https://hoplet.test","project_id":"p1","base_revision":1,"base_hash":"h1","services":{"web":"sha256:abc"},"custom_flag":true}"#,
         )
         .unwrap();
 
@@ -355,7 +358,7 @@ mod tests {
             Some(2),
             None,
             Some("p1".into()),
-            Some("https://rig.test".into()),
+            Some("https://hoplet.test".into()),
             Some(&orig_sha),
         )
         .unwrap_err();
@@ -374,12 +377,12 @@ mod tests {
             Some(2),
             None,
             Some("p1".into()),
-            Some("https://rig.test".into()),
+            Some("https://hoplet.test".into()),
             fresh_state.raw_sha256.as_deref(),
         )
         .unwrap();
         assert!(res.changed);
-        let saved_raw = std::fs::read_to_string(rig_dir.join("state.json")).unwrap();
+        let saved_raw = std::fs::read_to_string(hoplet_dir.join("state.json")).unwrap();
         let saved: serde_json::Value = serde_json::from_str(&saved_raw).unwrap();
         assert_eq!(saved["services"]["web"], "sha256:abc");
         assert_eq!(saved["custom_flag"], true);

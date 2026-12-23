@@ -1,14 +1,14 @@
 //! Native Rust container terminal WebSocket bridge (§9.3).
 //!
 //! Opens authenticated WebSockets to `/api/v1/apps/{id}/terminal` on demand
-//! using `rig-client` (with OS keychain bearer token + pinned TLS cert) and
+//! using `hoplet-client` (with OS keychain bearer token + pinned TLS cert) and
 //! streams binary PTY chunks to xterm.js over a Tauri `Channel`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use rig_client::Client;
+use hoplet_client::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{RwLock, mpsc};
 use tokio_tungstenite::tungstenite::Message;
@@ -16,8 +16,13 @@ use tokio_tungstenite::tungstenite::Message;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TerminalFrame {
-    Output { data: Vec<u8> },
-    State { state: String, message: Option<String> },
+    Output {
+        data: Vec<u8>,
+    },
+    State {
+        state: String,
+        message: Option<String>,
+    },
 }
 
 enum TerminalCmd {
@@ -53,10 +58,7 @@ impl TerminalManager {
             .map_err(|e| e.to_string())?;
 
         let (tx, mut rx) = mpsc::channel::<TerminalCmd>(256);
-        self.sessions
-            .write()
-            .await
-            .insert(session_id.clone(), tx);
+        self.sessions.write().await.insert(session_id.clone(), tx);
 
         let mgr = Arc::clone(self);
         tokio::spawn(async move {

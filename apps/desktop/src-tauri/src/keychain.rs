@@ -5,7 +5,7 @@
 //!
 //! If no OS secret service is running (e.g. headless Linux CI or minimal WM
 //! without gnome-keyring/kwallet), falls back to a `0600` local file inside
-//! `<config_dir>/rig-desktop/tokens.fallback.json` with a warning logged.
+//! `<config_dir>/hoplet-desktop/tokens.fallback.json` with a warning logged.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 
-const SERVICE_NAME: &str = "sh.rig.desktop";
+const SERVICE_NAME: &str = "in.sauravcodes.hoplet";
 
 pub struct TokenStore {
     fallback_path: PathBuf,
@@ -25,7 +25,7 @@ impl Default for TokenStore {
         Self::new(
             dirs::config_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
-                .join("rig-desktop")
+                .join("hoplet-desktop")
                 .join("tokens.fallback.json"),
         )
     }
@@ -158,7 +158,7 @@ mod tests {
 
         assert_eq!(store.storage_status(), ("os_keychain", None));
 
-        store.set_fallback("srv1", "rig_secret").unwrap();
+        store.set_fallback("srv1", "hoplet_secret").unwrap();
         let (backend, path) = store.storage_status();
         assert_eq!(backend, "file_fallback");
         assert_eq!(path, Some(fallback.display().to_string()));

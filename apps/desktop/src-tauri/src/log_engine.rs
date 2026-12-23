@@ -140,7 +140,9 @@ pub fn parse_ansi_line(raw: &str) -> (String, Vec<AnsiSpan>) {
 
     while i < len {
         if bytes[i] == 0x1b && i + 1 < len && bytes[i + 1] == b'[' {
-            flush_seg(seg_start, i, &mut plain, &mut spans, cur_fg, cur_bold, cur_dim);
+            flush_seg(
+                seg_start, i, &mut plain, &mut spans, cur_fg, cur_bold, cur_dim,
+            );
             i += 2;
             let param_start = i;
             while i < len && !(0x40..=0x7e).contains(&bytes[i]) {
@@ -167,7 +169,9 @@ pub fn parse_ansi_line(raw: &str) -> (String, Vec<AnsiSpan>) {
                                 cur_dim = false;
                             }
                             Ok(30..=37) => cur_fg = Some((code.parse::<u8>().unwrap_or(37)) - 30),
-                            Ok(90..=97) => cur_fg = Some((code.parse::<u8>().unwrap_or(97)) - 90 + 8),
+                            Ok(90..=97) => {
+                                cur_fg = Some((code.parse::<u8>().unwrap_or(97)) - 90 + 8)
+                            }
                             Ok(39) => cur_fg = None,
                             _ => {}
                         }
@@ -182,7 +186,9 @@ pub fn parse_ansi_line(raw: &str) -> (String, Vec<AnsiSpan>) {
             i += 1;
         }
     }
-    flush_seg(seg_start, len, &mut plain, &mut spans, cur_fg, cur_bold, cur_dim);
+    flush_seg(
+        seg_start, len, &mut plain, &mut spans, cur_fg, cur_bold, cur_dim,
+    );
 
     let has_any_style = spans.iter().any(|s| s.fg.is_some() || s.bold || s.dim);
     if !has_any_style {

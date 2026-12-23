@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use rig_api::{ServerEvent, ServerMeta};
-use rig_client::{Client, ClientError, ClientOptions};
+use hoplet_api::{ServerEvent, ServerMeta};
+use hoplet_client::{Client, ClientError, ClientOptions};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -99,7 +99,7 @@ impl ConnectionManager {
             .unwrap_or_default()
     }
 
-    /// Returns a cached `rig_client::Client` for `entry`, building one (and reading
+    /// Returns a cached `hoplet_client::Client` for `entry`, building one (and reading
     /// the OS keychain off the async runtime) only on first use or config change.
     pub async fn get_client(
         &self,
@@ -117,9 +117,10 @@ impl ConnectionManager {
         }
         let entry_owned = entry.clone();
         let tokens_owned = Arc::clone(tokens);
-        let client = tokio::task::spawn_blocking(move || Self::build_client(&entry_owned, &tokens_owned))
-            .await
-            .map_err(|e| format!("building client: {e}"))??;
+        let client =
+            tokio::task::spawn_blocking(move || Self::build_client(&entry_owned, &tokens_owned))
+                .await
+                .map_err(|e| format!("building client: {e}"))??;
         self.clients.write().await.insert(
             entry.id.clone(),
             CachedClient {
@@ -144,7 +145,7 @@ impl ConnectionManager {
             base_url: entry.url.clone(),
             token: Some(token),
             pinned_tls_sha256: entry.pinned_tls_sha256.clone(),
-            user_agent: concat!("rig-desktop/", env!("CARGO_PKG_VERSION")).into(),
+            user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
             verbose: false,
             warn_skew: false,
         })
@@ -275,9 +276,8 @@ impl ConnectionManager {
                             None,
                         )
                         .await;
-                        let delay = Duration::from_secs(
-                            BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)],
-                        );
+                        let delay =
+                            Duration::from_secs(BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)]);
                         attempt = attempt.saturating_add(1);
                         tokio::select! {
                             _ = stop_rx.wait_for(|&s| s) => break,
@@ -289,7 +289,9 @@ impl ConnectionManager {
                 if let Some(meta) = fresh_meta.as_ref() {
                     let staged = {
                         let mut reg = registry.write().await;
-                        reg.stage_meta_update(&entry.id, meta.clone()).ok().flatten()
+                        reg.stage_meta_update(&entry.id, meta.clone())
+                            .ok()
+                            .flatten()
                     };
                     if let Some((path, json)) = staged {
                         let _ = tokio::task::spawn_blocking(move || {
@@ -314,9 +316,7 @@ impl ConnectionManager {
                         let sid_ev = sid.clone();
                         let sname_ev = sname.clone();
                         tokio::spawn(async move {
-                            mgr_ev
-                                .handle_event(&app_ev, &sid_ev, &sname_ev, ev)
-                                .await;
+                            mgr_ev.handle_event(&app_ev, &sid_ev, &sname_ev, ev).await;
                         });
                     })
                     .await;
@@ -367,8 +367,7 @@ impl ConnectionManager {
                     }
                 }
 
-                let delay =
-                    Duration::from_secs(BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)]);
+                let delay = Duration::from_secs(BACKOFF_SECS[attempt.min(BACKOFF_SECS.len() - 1)]);
                 attempt = attempt.saturating_add(1);
                 tokio::select! {
                     _ = stop_rx.wait_for(|&s| s) => break,
@@ -398,7 +397,7 @@ impl ConnectionManager {
             .await
             .insert(server_id.to_owned(), (health, error.clone()));
         let _ = app.emit(
-            "rig://server-status",
+            "hoplet://server-status",
             ServerStatusPayload {
                 server_id: server_id.to_owned(),
                 health,
@@ -451,7 +450,7 @@ impl ConnectionManager {
         }
 
         let _ = app.emit(
-            "rig://server-event",
+            "hoplet://server-event",
             ServerEventPayload {
                 server_id: server_id.to_owned(),
                 server_name: server_name.to_owned(),

@@ -1,13 +1,13 @@
 //! Persistent multi-server registry for Hoplet Desktop.
 //!
 //! Stores non-secret server metadata, display order, pinned TLS certificate
-//! fingerprints, and read-only cached snapshots in `<config_dir>/rig-desktop/servers.json`.
+//! fingerprints, and read-only cached snapshots in `<config_dir>/hoplet-desktop/servers.json`.
 //! Bearer tokens NEVER touch this file — they live exclusively in the OS keychain.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use rig_api::{App, Database, Project, ServerMeta, SystemInfo};
+use hoplet_api::{App, Database, Project, ServerMeta, SystemInfo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,7 +188,7 @@ impl ServerRegistry {
     pub fn default_path() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("rig-desktop")
+            .join("hoplet-desktop")
             .join("servers.json")
     }
 
@@ -220,9 +220,9 @@ impl ServerRegistry {
                     let mut bak_os = path.as_os_str().to_os_string();
                     bak_os.push(format!(".corrupt-{ts}.bak"));
                     let bak_path = PathBuf::from(bak_os);
-                    match std::fs::rename(&path, &bak_path).or_else(|_| {
-                        std::fs::copy(&path, &bak_path).map(|_| ())
-                    }) {
+                    match std::fs::rename(&path, &bak_path)
+                        .or_else(|_| std::fs::copy(&path, &bak_path).map(|_| ()))
+                    {
                         Ok(()) => {
                             tracing::warn!(
                                 error = %err,
@@ -273,8 +273,7 @@ impl ServerRegistry {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("saving {}", path.display()))?;
+        std::fs::rename(&tmp, path).with_context(|| format!("saving {}", path.display()))?;
         Ok(())
     }
 
@@ -574,7 +573,8 @@ mod tests {
         reg.add(sample("s3", "homelab")).unwrap();
         assert_eq!(reg.active_id(), Some("s3"));
 
-        reg.reorder(&["s3".into(), "s1".into(), "s2".into()]).unwrap();
+        reg.reorder(&["s3".into(), "s1".into(), "s2".into()])
+            .unwrap();
         let reloaded = ServerRegistry::load(path).unwrap();
         let ids: Vec<&str> = reloaded.list().iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["s3", "s1", "s2"]);

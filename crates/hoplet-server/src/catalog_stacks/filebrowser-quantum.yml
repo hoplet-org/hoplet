@@ -1,0 +1,36 @@
+services:
+  # Fresh Docker volumes are owned by root. Only this short-lived service
+  # can change ownership, and it never mounts a host directory.
+  permissions:
+    image: ghcr.io/gtsteffaniak/filebrowser:stable
+    user: "0:0"
+    entrypoint: ["chown", "1000:1000", "/srv", "/home/filebrowser/data"]
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    volumes:
+      - files:/srv
+      - state:/home/filebrowser/data
+    deploy:
+      resources:
+        limits:
+          memory: 32M
+  web:
+    image: ghcr.io/gtsteffaniak/filebrowser:stable
+    restart: unless-stopped
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    expose: ["80"]
+    environment:
+      FILEBROWSER_ADMIN_PASSWORD: ${FILEBROWSER_ADMIN_PASSWORD:-}
+    volumes:
+      - files:/srv
+      - state:/home/filebrowser/data
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+volumes:
+  files:
+  state:

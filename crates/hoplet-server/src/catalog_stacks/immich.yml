@@ -1,0 +1,93 @@
+services:
+  web:
+    image: ghcr.io/immich-app/immich-server:v4
+    restart: unless-stopped
+    expose:
+      - "2283"
+    environment:
+      DB_HOSTNAME: database
+      DB_PORT: "5432"
+      DB_USERNAME: postgres
+      DB_DATABASE_NAME: immich
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      REDIS_HOSTNAME: valkey
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://machine-learning:3003
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - immich-data:/data
+      - immich-cache:/cache
+    depends_on:
+      database:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      machine-learning:
+        condition: service_started
+    healthcheck:
+      disable: false
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - model-cache:/cache
+    healthcheck:
+      disable: false
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  valkey:
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - exec valkey-server --requirepass "$$VALKEY_PASSWORD"
+    environment:
+      VALKEY_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    shm_size: 128mb
+    healthcheck:
+      disable: false
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+volumes:
+  immich-data:
+  immich-cache:
+  model-cache:
+  db-data:

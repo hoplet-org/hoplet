@@ -2174,6 +2174,177 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoplet-api"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "utoipa",
+]
+
+[[package]]
+name = "hoplet-cli"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "clap",
+ "clap_complete",
+ "cliclack",
+ "console",
+ "dirs",
+ "futures-util",
+ "hex",
+ "hoplet-api",
+ "hoplet-client",
+ "hoplet-config",
+ "ignore",
+ "indicatif",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-tungstenite",
+ "toml 1.2.1+spec-1.1.0",
+ "zstd",
+]
+
+[[package]]
+name = "hoplet-client"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "hex",
+ "hoplet-api",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "url",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "hoplet-config"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "hoplet-api",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "toml_edit 0.25.19+spec-1.1.0",
+]
+
+[[package]]
+name = "hoplet-desktop"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "hoplet-api",
+ "hoplet-client",
+ "hoplet-config",
+ "ignore",
+ "keyring",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
+name = "hoplet-server"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "async-trait",
+ "aws-lc-rs",
+ "axum",
+ "axum-extra",
+ "base64 0.23.1",
+ "bollard",
+ "brotli",
+ "bytes",
+ "chacha20poly1305",
+ "chrono",
+ "clap",
+ "cliclack",
+ "flate2",
+ "futures-util",
+ "hex",
+ "hmac",
+ "hoplet-api",
+ "hoplet-config",
+ "mime_guess",
+ "qrcode",
+ "rand 0.10.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
+ "sqlx",
+ "subtle",
+ "sysinfo",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "utoipa",
+ "utoipa-axum",
+ "utoipa-scalar",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
 name = "html5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4189,177 +4360,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "rig-api"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
- "utoipa",
-]
-
-[[package]]
-name = "rig-cli"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "clap",
- "clap_complete",
- "cliclack",
- "console",
- "dirs",
- "futures-util",
- "hex",
- "ignore",
- "indicatif",
- "libc",
- "reqwest",
- "rig-api",
- "rig-client",
- "rig-config",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tokio-tungstenite",
- "toml 1.2.1+spec-1.1.0",
- "zstd",
-]
-
-[[package]]
-name = "rig-client"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "chacha20poly1305",
- "hex",
- "reqwest",
- "rig-api",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tokio-util",
- "url",
- "webpki-roots 1.0.12",
-]
-
-[[package]]
-name = "rig-config"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "hex",
- "rig-api",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "toml_edit 0.25.19+spec-1.1.0",
-]
-
-[[package]]
-name = "rig-desktop"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "chrono",
- "dirs",
- "flate2",
- "futures-util",
- "hex",
- "ignore",
- "keyring",
- "reqwest",
- "rig-api",
- "rig-client",
- "rig-config",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "zstd",
-]
-
-[[package]]
-name = "rig-server"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "argon2",
- "async-trait",
- "aws-lc-rs",
- "axum",
- "axum-extra",
- "base64 0.23.1",
- "bollard",
- "brotli",
- "bytes",
- "chacha20poly1305",
- "chrono",
- "clap",
- "cliclack",
- "flate2",
- "futures-util",
- "hex",
- "hmac",
- "mime_guess",
- "qrcode",
- "rand 0.10.4",
- "reqwest",
- "rig-api",
- "rig-config",
- "serde",
- "serde_json",
- "sha1 0.11.0",
- "sha2 0.11.1",
- "sqlx",
- "subtle",
- "sysinfo",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "utoipa",
- "utoipa-axum",
- "utoipa-scalar",
- "uuid",
- "zstd",
 ]
 
 [[package]]

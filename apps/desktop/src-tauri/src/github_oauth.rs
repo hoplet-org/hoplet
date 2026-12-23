@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use rig_api::{GithubManifestComplete, GithubManifestRequest, GithubStatus};
-use rig_client::Client;
+use hoplet_api::{GithubManifestComplete, GithubManifestRequest, GithubStatus};
+use hoplet_client::Client;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use tokio::{
@@ -134,7 +134,8 @@ pub async fn run_github_connect(
                 Err(e) => {
                     let msg = e.to_string();
                     let html = render_result_page(false, "Could not connect GitHub", &msg, None);
-                    let _ = write_html_response(&mut stream, "500 Internal Server Error", &html).await;
+                    let _ =
+                        write_html_response(&mut stream, "500 Internal Server Error", &html).await;
                     return Err(msg);
                 }
             }
@@ -245,12 +246,12 @@ fn render_manifest_form_page(post_url: &str, manifest_json: &str) -> String {
   <div class="card">
     <h1>Redirecting to GitHub…</h1>
     <p>Registering a private GitHub App for your Hoplet server. Click below if you are not redirected automatically.</p>
-    <form id="rig-gh-form" method="post" action="{action}">
+    <form id="hoplet-gh-form" method="post" action="{action}">
       <input type="hidden" name="manifest" value="{manifest}" />
       <button type="submit">Continue to GitHub</button>
     </form>
   </div>
-  <script>document.getElementById('rig-gh-form').submit();</script>
+  <script>document.getElementById('hoplet-gh-form').submit();</script>
 </body>
 </html>"#
     )
@@ -304,7 +305,10 @@ mod tests {
 
     #[test]
     fn escapes_html_and_parses_callback_query() {
-        assert_eq!(escape_html(r#"{"a":"<>&'"}"#), "{&quot;a&quot;:&quot;&lt;&gt;&amp;&#39;&quot;}");
+        assert_eq!(
+            escape_html(r#"{"a":"<>&'"}"#),
+            "{&quot;a&quot;:&quot;&lt;&gt;&amp;&#39;&quot;}"
+        );
         let (code, state) = parse_callback_params("/callback?code=abc123&state=xyz789");
         assert_eq!(code.as_deref(), Some("abc123"));
         assert_eq!(state.as_deref(), Some("xyz789"));

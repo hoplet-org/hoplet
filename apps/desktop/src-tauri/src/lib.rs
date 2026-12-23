@@ -36,7 +36,7 @@ use crate::github_oauth::GithubConnectController;
 use crate::keychain::TokenStore;
 use crate::log_engine::LogEngine;
 use crate::registry::ServerRegistry;
-use crate::spec_sync::RigTomlWatcher;
+use crate::spec_sync::HopletTomlWatcher;
 use crate::terminal::TerminalManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -45,7 +45,7 @@ pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,rig_desktop_lib=debug".into()),
+                .unwrap_or_else(|_| "info,hoplet_desktop_lib=debug".into()),
         )
         .init();
 
@@ -59,7 +59,7 @@ pub fn run() {
     let logs = LogEngine::new();
     let terminals = TerminalManager::new();
     let github_connect = Arc::new(GithubConnectController::new());
-    let rig_toml_watcher = RigTomlWatcher::new();
+    let hoplet_toml_watcher = HopletTomlWatcher::new();
 
     let boot_registry = Arc::clone(&registry);
     let boot_tokens = Arc::clone(&tokens);
@@ -78,7 +78,7 @@ pub fn run() {
             logs,
             terminals,
             github_connect,
-            rig_toml_watcher,
+            hoplet_toml_watcher,
             local_builds: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         })
         .setup(move |app| {
@@ -87,7 +87,7 @@ pub fn run() {
                 && let Ok(quit_item) = MenuItem::with_id(app, "quit", "Quit Hoplet", true, None::<&str>)
                 && let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item])
             {
-                let mut builder = TrayIconBuilder::with_id("rig-tray")
+                let mut builder = TrayIconBuilder::with_id("hoplet-tray")
                     .tooltip("Hoplet Desktop")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
@@ -141,7 +141,7 @@ pub fn run() {
             // Register click/action handling for backup reminder OS notifications so clicking
             // the notification or its action focuses the app and navigates to Settings -> Backup.
             let _ = app.notification().register_action_types(vec![
-                ActionType::builder("rig-backup-reminder")
+                ActionType::builder("hoplet-backup-reminder")
                     .actions(vec![Action::builder("open-backup", "Back up now").build()])
                     .build(),
             ]);
@@ -170,7 +170,7 @@ pub fn run() {
                 }
                 if let Some(sid) = server_id {
                     let _ = click_handle.emit(
-                        "rig://backup-reminder-open",
+                        "hoplet://backup-reminder-open",
                         serde_json::json!({ "server_id": sid }),
                     );
                 }
@@ -213,12 +213,12 @@ pub fn run() {
                             .builder()
                             .title(format!("Hoplet Backup Reminder · {server_name}"))
                             .body(&body)
-                            .action_type_id("rig-backup-reminder")
+                            .action_type_id("hoplet-backup-reminder")
                             .extra("kind", "backup-reminder")
                             .extra("server_id", &server_id)
                             .show();
                         let _ = reminder_handle.emit(
-                            "rig://backup-reminder-due",
+                            "hoplet://backup-reminder-due",
                             serde_json::json!({
                                 "server_id": server_id,
                                 "server_name": server_name,
@@ -351,10 +351,10 @@ pub fn run() {
             commands::set_backup_reminder,
             commands::snooze_backup_reminder,
             commands::detect_local_folder,
-            commands::read_local_rig_toml,
-            commands::write_local_rig_toml,
-            commands::patch_local_rig_toml,
-            commands::start_rig_toml_watch,
+            commands::read_local_hoplet_toml,
+            commands::write_local_hoplet_toml,
+            commands::patch_local_hoplet_toml,
+            commands::start_hoplet_toml_watch,
             commands::get_project_spec,
             commands::list_spec_revisions,
             commands::get_spec_revision,

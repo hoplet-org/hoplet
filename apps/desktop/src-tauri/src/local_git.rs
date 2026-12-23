@@ -17,12 +17,12 @@ use std::time::{Duration, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use futures_util::stream::{self, StreamExt};
-use ignore::WalkBuilder;
-use rig_api::{
+use hoplet_api::{
     ArchiveBlobEntry, BinaryDeployRequest, ContextFileEntry, Deployment, LocalImageDeployRequest,
     LocalSourceDeployRequest,
 };
-use rig_client::Client;
+use hoplet_client::Client;
+use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -42,9 +42,9 @@ pub struct LocalGitStatus {
     pub has_dockerfile: bool,
     pub stacks: Vec<String>,
     #[serde(default)]
-    pub rig_toml_app: Option<String>,
+    pub hoplet_toml_app: Option<String>,
     #[serde(default)]
-    pub rig_toml_project: Option<String>,
+    pub hoplet_toml_project: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,19 +74,19 @@ pub struct DiscoveredRepo {
     pub stacks: Vec<String>,
     pub modified_epoch: u64,
     #[serde(default)]
-    pub rig_toml_app: Option<String>,
+    pub hoplet_toml_app: Option<String>,
     #[serde(default)]
-    pub rig_toml_project: Option<String>,
+    pub hoplet_toml_project: Option<String>,
 }
 
 /// Parses `hoplet.toml` (v1 or v2) inside `dir` to extract linked `(app, project)` hints
 /// so Desktop stays synchronized with `hoplet link` / declarative `hoplet.toml`.
-pub(crate) fn read_rig_toml_hint(dir: &Path) -> (Option<String>, Option<String>) {
-    let path = rig_config::spec_file_in(dir);
+pub(crate) fn read_hoplet_toml_hint(dir: &Path) -> (Option<String>, Option<String>) {
+    let path = hoplet_config::spec_file_in(dir);
     let Ok(text) = std::fs::read_to_string(&path) else {
         return (None, None);
     };
-    if let Ok(parsed) = rig_config::parse_toml(&text) {
+    if let Ok(parsed) = hoplet_config::parse_toml(&text) {
         let project = (!parsed.spec.project.name.trim().is_empty())
             .then(|| parsed.spec.project.name.trim().to_owned());
         if parsed.format_version == 2 {
@@ -97,7 +97,7 @@ pub(crate) fn read_rig_toml_hint(dir: &Path) -> (Option<String>, Option<String>)
             };
             return (app, project);
         }
-        // v1 parsed by rig_config: single service key matches `app`
+        // v1 parsed by hoplet_config: single service key matches `app`
         if let Some((svc_name, _)) = parsed.spec.services.iter().next() {
             return (Some(svc_name.clone()), project);
         }
@@ -262,7 +262,7 @@ pub fn discover_repos(extra_roots: Option<Vec<String>>) -> Vec<DiscoveredRepo> {
                         } else {
                             (None, None, None, None, 0, 0)
                         };
-                    let (rig_toml_app, rig_toml_project) = read_rig_toml_hint(&c.dir);
+                    let (hoplet_toml_app, hoplet_toml_project) = read_hoplet_toml_hint(&c.dir);
                     local.push(DiscoveredRepo {
                         name: c.name.clone(),
                         path: c.dir.display().to_string(),
@@ -275,8 +275,8 @@ pub fn discover_repos(extra_roots: Option<Vec<String>>) -> Vec<DiscoveredRepo> {
                         has_dockerfile: c.has_dockerfile,
                         stacks: c.stacks.clone(),
                         modified_epoch: c.modified_epoch,
-                        rig_toml_app,
-                        rig_toml_project,
+                        hoplet_toml_app,
+                        hoplet_toml_project,
                     });
                 }
                 if !local.is_empty() {
@@ -290,7 +290,11 @@ pub fn discover_repos(extra_roots: Option<Vec<String>>) -> Vec<DiscoveredRepo> {
     });
 
     let mut found = results.into_inner().unwrap_or_else(|p| p.into_inner());
-    found.sort_by(|a, b| b.modified_epoch.cmp(&a.modified_epoch).then_with(|| a.name.cmp(&b.name)));
+    found.sort_by(|a, b| {
+        b.modified_epoch
+            .cmp(&a.modified_epoch)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     found
 }
 
@@ -362,7 +366,14 @@ fn scan_dir_for_repos(
         if name.starts_with('.')
             || matches!(
                 name.as_ref(),
-                "node_modules" | "target" | "dist" | "build" | "vendor" | "__pycache__" | "venv" | ".venv"
+                "node_modules"
+                    | "target"
+                    | "dist"
+                    | "build"
+                    | "vendor"
+                    | "__pycache__"
+                    | "venv"
+                    | ".venv"
             )
         {
             continue;
@@ -438,12 +449,18 @@ fn inspect_git_fast(
             if let Some(rest) = line.strip_prefix("# branch.head ") {
                 let b = rest.trim();
                 if !b.is_empty() {
-                    branch = Some(if b == "(detached)" { "HEAD".into() } else { b.to_owned() });
+                    branch = Some(if b == "(detached)" {
+                        "HEAD".into()
+                    } else {
+                        b.to_owned()
+                    });
                 }
             } else if let Some(rest) = line.strip_prefix("# branch.ab ") {
                 // Format: `+ahead -behind`
                 if let Some(ahead_tok) = rest.split_whitespace().next()
-                    && let Some(n) = ahead_tok.strip_prefix('+').and_then(|s| s.parse::<usize>().ok())
+                    && let Some(n) = ahead_tok
+                        .strip_prefix('+')
+                        .and_then(|s| s.parse::<usize>().ok())
                 {
                     unpushed_commits = n;
                 }
@@ -495,9 +512,8 @@ pub fn inspect_repo(path: &str) -> Result<LocalGitStatus> {
     }
     let has_dockerfile = dir.join("Dockerfile").is_file() || dir.join("Containerfile").is_file();
     let stacks = detect_stacks(dir);
-    let (rig_toml_app, rig_toml_project) = read_rig_toml_hint(dir);
-    let is_git = run_git(dir, &["rev-parse", "--is-inside-work-tree"])
-        .is_some_and(|s| s == "true");
+    let (hoplet_toml_app, hoplet_toml_project) = read_hoplet_toml_hint(dir);
+    let is_git = run_git(dir, &["rev-parse", "--is-inside-work-tree"]).is_some_and(|s| s == "true");
     if !is_git {
         return Ok(LocalGitStatus {
             path: dir.display().to_string(),
@@ -510,8 +526,8 @@ pub fn inspect_repo(path: &str) -> Result<LocalGitStatus> {
             unpushed_commits: 0,
             has_dockerfile,
             stacks,
-            rig_toml_app,
-            rig_toml_project,
+            hoplet_toml_app,
+            hoplet_toml_project,
         });
     }
 
@@ -529,8 +545,8 @@ pub fn inspect_repo(path: &str) -> Result<LocalGitStatus> {
         unpushed_commits,
         has_dockerfile,
         stacks,
-        rig_toml_app,
-        rig_toml_project,
+        hoplet_toml_app,
+        hoplet_toml_project,
     })
 }
 
@@ -552,7 +568,11 @@ pub fn inspect_repo_diff(path: &str) -> Result<LocalGitDiff> {
             let file_path = line[3..].trim().to_owned();
             if !file_path.is_empty() {
                 files.push(LocalGitDirtyFile {
-                    status: if status.is_empty() { "M".into() } else { status },
+                    status: if status.is_empty() {
+                        "M".into()
+                    } else {
+                        status
+                    },
                     path: file_path,
                 });
             }
@@ -603,11 +623,10 @@ where
 
     // Stream-hash files in parallel without loading the entire repository into RAM.
     let df_for_scan = dockerfile_path.clone();
-    let (entries, paths_by_hash, skipped_dirs) = tokio::task::spawn_blocking(move || {
-        collect_source_entries(&root, df_for_scan.as_deref())
-    })
-    .await
-    .context("scanning local checkout")??;
+    let (entries, paths_by_hash, skipped_dirs) =
+        tokio::task::spawn_blocking(move || collect_source_entries(&root, df_for_scan.as_deref()))
+            .await
+            .context("scanning local checkout")??;
 
     if !skipped_dirs.is_empty() {
         on_progress(LocalBuildProgress {
@@ -648,33 +667,34 @@ where
             ),
         });
         let missing = check.missing.clone();
-        let (tmp_delta, comp_len) = tokio::task::spawn_blocking(move || -> Result<(tempfile::NamedTempFile, u64)> {
-            let tmp = tempfile::NamedTempFile::new().context("creating temp delta file")?;
-            let dst = tmp.reopen()?;
-            let mut enc = zstd::stream::write::Encoder::new(dst, 3)
-                .context("initializing zstd encoder for source delta")?;
-            {
-                let mut builder = tar::Builder::new(&mut enc);
-                for hash in &missing {
-                    if let Some(abs_path) = paths_by_hash.get(hash) {
-                        let mut f = std::fs::File::open(abs_path)
-                            .with_context(|| format!("opening {}", abs_path.display()))?;
-                        let meta = f.metadata()?;
-                        let mut hdr = tar::Header::new_gnu();
-                        hdr.set_size(meta.len());
-                        hdr.set_mode(0o644);
-                        hdr.set_cksum();
-                        builder.append_data(&mut hdr, hash, &mut f)?;
+        let (tmp_delta, comp_len) =
+            tokio::task::spawn_blocking(move || -> Result<(tempfile::NamedTempFile, u64)> {
+                let tmp = tempfile::NamedTempFile::new().context("creating temp delta file")?;
+                let dst = tmp.reopen()?;
+                let mut enc = zstd::stream::write::Encoder::new(dst, 3)
+                    .context("initializing zstd encoder for source delta")?;
+                {
+                    let mut builder = tar::Builder::new(&mut enc);
+                    for hash in &missing {
+                        if let Some(abs_path) = paths_by_hash.get(hash) {
+                            let mut f = std::fs::File::open(abs_path)
+                                .with_context(|| format!("opening {}", abs_path.display()))?;
+                            let meta = f.metadata()?;
+                            let mut hdr = tar::Header::new_gnu();
+                            hdr.set_size(meta.len());
+                            hdr.set_mode(0o644);
+                            hdr.set_cksum();
+                            builder.append_data(&mut hdr, hash, &mut f)?;
+                        }
                     }
+                    builder.finish()?;
                 }
-                builder.finish()?;
-            }
-            enc.finish().context("finishing zstd delta stream")?;
-            let len = std::fs::metadata(tmp.path())?.len();
-            Ok((tmp, len))
-        })
-        .await
-        .context("compressing source batch")??;
+                enc.finish().context("finishing zstd delta stream")?;
+                let len = std::fs::metadata(tmp.path())?.len();
+                Ok((tmp, len))
+            })
+            .await
+            .context("compressing source batch")??;
 
         on_progress(LocalBuildProgress {
             stage: "upload".into(),
@@ -799,9 +819,10 @@ where
     });
 
     let bin_for_hash = bin_path.clone();
-    let (sha256, raw_size, _) = tokio::task::spawn_blocking(move || stream_hash_file(&bin_for_hash))
-        .await
-        .context("hashing binary")??;
+    let (sha256, raw_size, _) =
+        tokio::task::spawn_blocking(move || stream_hash_file(&bin_for_hash))
+            .await
+            .context("hashing binary")??;
 
     let check = client
         .check_blobs(std::slice::from_ref(&sha256))
@@ -822,20 +843,21 @@ where
             ),
         });
         let bin_for_zst = bin_path.clone();
-        let (tmp_zst, comp_len) = tokio::task::spawn_blocking(move || -> Result<(tempfile::NamedTempFile, u64)> {
-            let tmp = tempfile::NamedTempFile::new().context("creating temp zstd binary")?;
-            let src = std::fs::File::open(&bin_for_zst)?;
-            let mut reader = std::io::BufReader::with_capacity(256 * 1024, src);
-            let dst = tmp.reopen()?;
-            let level = if raw_size > 4 * 1024 * 1024 { 1 } else { 3 };
-            let mut enc = zstd::stream::write::Encoder::new(dst, level)?;
-            std::io::copy(&mut reader, &mut enc)?;
-            enc.finish()?;
-            let len = std::fs::metadata(tmp.path())?.len();
-            Ok((tmp, len))
-        })
-        .await
-        .context("compressing binary")??;
+        let (tmp_zst, comp_len) =
+            tokio::task::spawn_blocking(move || -> Result<(tempfile::NamedTempFile, u64)> {
+                let tmp = tempfile::NamedTempFile::new().context("creating temp zstd binary")?;
+                let src = std::fs::File::open(&bin_for_zst)?;
+                let mut reader = std::io::BufReader::with_capacity(256 * 1024, src);
+                let dst = tmp.reopen()?;
+                let level = if raw_size > 4 * 1024 * 1024 { 1 } else { 3 };
+                let mut enc = zstd::stream::write::Encoder::new(dst, level)?;
+                std::io::copy(&mut reader, &mut enc)?;
+                enc.finish()?;
+                let len = std::fs::metadata(tmp.path())?.len();
+                Ok((tmp, len))
+            })
+            .await
+            .context("compressing binary")??;
 
         on_progress(LocalBuildProgress {
             stage: "upload".into(),
@@ -919,7 +941,7 @@ pub(crate) fn collect_source_entries(
     root: &Path,
     explicit_dockerfile: Option<&str>,
 ) -> Result<(Vec<ContextFileEntry>, HashMap<String, PathBuf>, Vec<String>)> {
-    let has_rigignore = rig_config::ignore_file_in(root).is_file();
+    let has_hopletignore = hoplet_config::ignore_file_in(root).is_file();
     let skipped_top_dirs = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let skipped_for_filter = Arc::clone(&skipped_top_dirs);
 
@@ -930,16 +952,15 @@ pub(crate) fn collect_source_entries(
         .git_exclude(true)
         .follow_links(false)
         .add_custom_ignore_filename(".dockerignore")
-        .add_custom_ignore_filename(rig_config::LEGACY_IGNORE_FILE)
-        .add_custom_ignore_filename(rig_config::IGNORE_FILE)
+        .add_custom_ignore_filename(hoplet_config::IGNORE_FILE)
         .filter_entry(move |e| {
             let name = e.file_name().to_string_lossy();
-            if name == ".git" || name == ".rig" {
+            if name == ".git" || name == ".hoplet" {
                 return false;
             }
             // Scope implicit build-artifact exclusions to top-level directories only
             // so nested tracked paths like `src/target/helper.txt` are never dropped.
-            if !has_rigignore
+            if !has_hopletignore
                 && e.depth() == 1
                 && e.file_type().is_some_and(|ft| ft.is_dir())
                 && matches!(
@@ -1085,7 +1106,9 @@ pub(crate) fn collect_source_entries(
     let mut entries = Vec::with_capacity(pairs.len());
     let mut paths_by_hash = HashMap::new();
     for (entry, abs_path) in pairs {
-        paths_by_hash.entry(entry.sha256.clone()).or_insert(abs_path);
+        paths_by_hash
+            .entry(entry.sha256.clone())
+            .or_insert(abs_path);
         entries.push(entry);
     }
     Ok((entries, paths_by_hash, skipped))
@@ -1129,7 +1152,7 @@ fn can_auto_fetch_railpack() -> bool {
 }
 
 fn railpack_cache_path() -> Option<PathBuf> {
-    dirs::cache_dir().map(|c| c.join("rig").join("bin").join("railpack"))
+    dirs::cache_dir().map(|c| c.join("hoplet").join("bin").join("railpack"))
 }
 
 fn find_local_railpack_sync() -> Option<PathBuf> {
@@ -1506,8 +1529,8 @@ pub(crate) fn stream_extract_tar_blobs(
     let mut entries: Vec<ArchiveBlobEntry> = Vec::new();
     let mut blobs_by_hash: HashMap<String, PathBuf> = HashMap::new();
 
-    let file =
-        std::fs::File::open(saved_tar).with_context(|| format!("opening {}", saved_tar.display()))?;
+    let file = std::fs::File::open(saved_tar)
+        .with_context(|| format!("opening {}", saved_tar.display()))?;
     let mut archive = tar::Archive::new(file);
     let mut buf = vec![0u8; 256 * 1024];
 
@@ -1538,7 +1561,8 @@ pub(crate) fn stream_extract_tar_blobs(
         if !blobs_by_hash.contains_key(&sha) {
             let dest = blobs_dir.join(&sha);
             if !dest.exists() {
-                tmp.persist(&dest).context("persisting extracted layer blob")?;
+                tmp.persist(&dest)
+                    .context("persisting extracted layer blob")?;
             }
             blobs_by_hash.insert(sha.clone(), dest);
         }
@@ -1553,7 +1577,7 @@ pub(crate) fn stream_extract_tar_blobs(
 
 const DEFAULT_LOCAL_DOCKERIGNORE: &str = "\
 .git
-.rig
+.hoplet
 node_modules
 .next
 .turbo
@@ -1571,9 +1595,9 @@ fn write_sidecar_dockerignore(context_dir: &Path, dockerfile_path: &Path) {
     let mut sidecar = dockerfile_path.as_os_str().to_os_string();
     sidecar.push(".dockerignore");
     let sidecar_path = PathBuf::from(sidecar);
-    let rigignore = rig_config::ignore_file_in(context_dir);
-    let contents = if rigignore.is_file() {
-        std::fs::read_to_string(&rigignore).unwrap_or_else(|_| DEFAULT_LOCAL_DOCKERIGNORE.into())
+    let hopletignore = hoplet_config::ignore_file_in(context_dir);
+    let contents = if hopletignore.is_file() {
+        std::fs::read_to_string(&hopletignore).unwrap_or_else(|_| DEFAULT_LOCAL_DOCKERIGNORE.into())
     } else {
         DEFAULT_LOCAL_DOCKERIGNORE.into()
     };
@@ -1641,11 +1665,8 @@ where
         .await
         .map_err(|e| anyhow::anyhow!("loading app metadata: {e}"))?;
     let ts = chrono::Utc::now().timestamp();
-    let tag = format!("rig/{}:local-{ts}", app.slug);
-    let label = root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(str::to_owned);
+    let tag = format!("hoplet/{}:local-{ts}", app.slug);
+    let label = root.file_name().and_then(|n| n.to_str()).map(str::to_owned);
 
     let tmp_dir = tempfile::tempdir().context("creating temporary directory for image export")?;
     let saved_tar = tmp_dir.path().join("image.tar");
@@ -1664,14 +1685,25 @@ where
             };
             on_progress(LocalBuildProgress {
                 stage: "build".into(),
-                line: format!("Building & exporting OCI image locally with Docker Buildx ({df}) -> {tag}"),
+                line: format!(
+                    "Building & exporting OCI image locally with Docker Buildx ({df}) -> {tag}"
+                ),
             });
             let mut cmd = TokioCommand::new("docker");
             cmd.env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
-                .args(["buildx", "build", "--progress=plain", "--provenance=false", "-f"])
+                .args([
+                    "buildx",
+                    "build",
+                    "--progress=plain",
+                    "--provenance=false",
+                    "-f",
+                ])
                 .arg(&df_path)
                 .arg("--output")
-                .arg(format!("type=docker,name={tag},dest={}", saved_tar.display()))
+                .arg(format!(
+                    "type=docker,name={tag},dest={}",
+                    saved_tar.display()
+                ))
                 .arg(&root);
             run_streaming_cmd(cmd, "build", "docker buildx build", &on_progress).await?;
             ("local-dockerfile".to_string(), true)
@@ -1736,21 +1768,32 @@ where
 
         on_progress(LocalBuildProgress {
             stage: "build".into(),
-            line: format!("Building & exporting OCI image locally with Docker Buildx + Railpack -> {tag}"),
+            line: format!(
+                "Building & exporting OCI image locally with Docker Buildx + Railpack -> {tag}"
+            ),
         });
         let mut build = TokioCommand::new("docker");
         build
             .env("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")
-            .args(["buildx", "build", "--progress=plain", "--provenance=false", "-f"])
+            .args([
+                "buildx",
+                "build",
+                "--progress=plain",
+                "--provenance=false",
+                "-f",
+            ])
             .arg(&plan_out)
             .arg("--build-arg")
             .arg(format!("BUILDKIT_SYNTAX={RAILPACK_FRONTEND}"))
             .arg("--build-arg")
-            .arg(format!("RAILPACK_CACHE_KEY=rig-app-{}", app.id))
+            .arg(format!("RAILPACK_CACHE_KEY=hoplet-app-{}", app.id))
             .arg("--build-arg")
             .arg("NEXT_TELEMETRY_DISABLED=1")
             .arg("--output")
-            .arg(format!("type=docker,name={tag},dest={}", saved_tar.display()))
+            .arg(format!(
+                "type=docker,name={tag},dest={}",
+                saved_tar.display()
+            ))
             .arg(&root);
         run_streaming_cmd(build, "build", "docker buildx build", &on_progress).await?;
         ("local-railpack".to_string(), true)
@@ -1816,24 +1859,31 @@ where
             async move {
                 let sha_for_file = sha.clone();
                 let (upload_path, content_type, wire_bytes, cleanup_path) =
-                    tokio::task::spawn_blocking(move || -> Result<(PathBuf, &'static str, u64, Option<PathBuf>)> {
-                        let raw_size = std::fs::metadata(&blob_path)?.len();
-                        if is_already_compressed_file(&blob_path) {
-                            return Ok((blob_path, "application/octet-stream", raw_size, None));
-                        }
-                        let zst_path = zst_dir.join(format!("{sha_for_file}.zst"));
-                        let src = std::fs::File::open(&blob_path)?;
-                        let dst = std::fs::File::create(&zst_path)?;
-                        let level = if raw_size > 1024 * 1024 { 1 } else { 3 };
-                        let mut enc = zstd::stream::write::Encoder::new(dst, level)
-                            .context("initializing zstd encoder")?;
-                        let mut reader = std::io::BufReader::with_capacity(256 * 1024, src);
-                        std::io::copy(&mut reader, &mut enc)
-                            .context("compressing layer blob")?;
-                        enc.finish().context("finishing zstd layer stream")?;
-                        let comp_len = std::fs::metadata(&zst_path)?.len();
-                        Ok((zst_path.clone(), "application/zstd", comp_len, Some(zst_path)))
-                    })
+                    tokio::task::spawn_blocking(
+                        move || -> Result<(PathBuf, &'static str, u64, Option<PathBuf>)> {
+                            let raw_size = std::fs::metadata(&blob_path)?.len();
+                            if is_already_compressed_file(&blob_path) {
+                                return Ok((blob_path, "application/octet-stream", raw_size, None));
+                            }
+                            let zst_path = zst_dir.join(format!("{sha_for_file}.zst"));
+                            let src = std::fs::File::open(&blob_path)?;
+                            let dst = std::fs::File::create(&zst_path)?;
+                            let level = if raw_size > 1024 * 1024 { 1 } else { 3 };
+                            let mut enc = zstd::stream::write::Encoder::new(dst, level)
+                                .context("initializing zstd encoder")?;
+                            let mut reader = std::io::BufReader::with_capacity(256 * 1024, src);
+                            std::io::copy(&mut reader, &mut enc)
+                                .context("compressing layer blob")?;
+                            enc.finish().context("finishing zstd layer stream")?;
+                            let comp_len = std::fs::metadata(&zst_path)?.len();
+                            Ok((
+                                zst_path.clone(),
+                                "application/zstd",
+                                comp_len,
+                                Some(zst_path),
+                            ))
+                        },
+                    )
                     .await
                     .context("compressing layer blob")??;
 
@@ -2021,7 +2071,11 @@ pub async fn build_and_deploy_git_local<F>(
 where
     F: Fn(LocalBuildProgress) + Send + Sync,
 {
-    if let Some(path) = local_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(path) = local_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return build_and_deploy_local(client, app_id, path, dockerfile_path, on_progress).await;
     }
 
@@ -2055,7 +2109,9 @@ where
             .find("://")
             .and_then(|idx| {
                 let after = &clone_url[idx + 3..];
-                after.find('/').map(|slash| &clone_url[..idx + 3 + slash + 1])
+                after
+                    .find('/')
+                    .map(|slash| &clone_url[..idx + 3 + slash + 1])
             })
             .unwrap_or(fallback_prefix.as_str());
         auth_header = Some((
@@ -2345,15 +2401,27 @@ mod tests {
 
         let (entries, _, skipped) = collect_source_entries(dir.path(), None).unwrap();
         let names: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
-        assert!(names.contains(&"Dockerfile"), "Dockerfile must be kept: {names:?}");
-        assert!(names.contains(&"src/target/helper.txt"), "nested src/target must be kept: {names:?}");
-        assert!(!names.iter().any(|n| n.starts_with("target/")), "top-level target must be skipped");
-        assert!(!names.contains(&"leak.txt"), "symlinks must never be followed: {names:?}");
+        assert!(
+            names.contains(&"Dockerfile"),
+            "Dockerfile must be kept: {names:?}"
+        );
+        assert!(
+            names.contains(&"src/target/helper.txt"),
+            "nested src/target must be kept: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.starts_with("target/")),
+            "top-level target must be skipped"
+        );
+        assert!(
+            !names.contains(&"leak.txt"),
+            "symlinks must never be followed: {names:?}"
+        );
         assert_eq!(skipped, vec!["target".to_string()]);
     }
 
     #[test]
-    fn read_rig_toml_hint_parses_v1_and_v2() {
+    fn read_hoplet_toml_hint_parses_v1_and_v2() {
         let v1 = tempfile::tempdir().unwrap();
         std::fs::write(
             v1.path().join("hoplet.toml"),
@@ -2361,7 +2429,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            read_rig_toml_hint(v1.path()),
+            read_hoplet_toml_hint(v1.path()),
             (Some("billing-api".into()), Some("Acme".into()))
         );
 
@@ -2372,7 +2440,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            read_rig_toml_hint(v2.path()),
+            read_hoplet_toml_hint(v2.path()),
             (Some("web".into()), Some("Acme".into()))
         );
     }
