@@ -409,7 +409,7 @@ const HOST_METRICS = buildHourMetrics()
 const LATEST_CPU = HOST_METRICS.points.at(-1).cpu_percent
 
 const SYSTEM_INFO = {
-  version: '0.1.0',
+  version: '0.0.1',
   engine: 'docker',
   engine_version: '27.5.1',
   apps_running: 3,
@@ -455,7 +455,7 @@ async function attachApiFixtures(page, unexpectedCalls) {
       return route.fulfill({
         json: {
           setup_complete: true,
-          version: '0.1.0',
+          version: '0.0.1',
           branding: {
             org_name: ORG.name,
             logo_url: null,

@@ -23,7 +23,7 @@ CADDY_NAME=rig-caddy
 # Spelled out in full: Podman refuses short image names.
 CADDY_IMAGE=${RIG_CADDY_IMAGE:-docker.io/library/caddy:2.11.9-alpine}
 LISTEN=127.0.0.1:7460
-DEFAULT_REPO=ksaurav24/rig
+DEFAULT_REPO=ksaurav24/hoplet
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -35,8 +35,8 @@ Hoplet installer — installs or upgrades Hoplet on a Linux server.
 
 Usage:
   sudo ./install.sh [options]
-  curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
-  curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash -s -- [options]
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash -s -- [options]
 
 Options:
   --podman                         Use rootless Podman as the container engine
@@ -54,13 +54,13 @@ Options:
   --access <public|lan|tailscale|local>
                                    Who may reach the API/dashboard (env: RIG_ACCESS)
   -y, --yes, --non-interactive     Skip interactive wizard; use flags & defaults (env: RIG_YES=1)
-  --version <ver>                  Release version to download, e.g. 0.1.0 (env: RIG_VERSION)
-  --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/rig, env: RIG_REPO)
+  --version <ver>                  Release version to download, e.g. 0.0.1 (env: RIG_VERSION)
+  --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/hoplet, env: RIG_REPO)
   --uninstall                      Stop and remove Hoplet (keeps /var/lib/rig and /etc/rig)
   -h, --help                       Show this help and exit
 
 Recovery commands (after install):
-  sudo -u rig rig-server --data-dir /var/lib/hoplet setup-token
+  sudo -u rig rig-server --data-dir /var/lib/rig setup-token
   sudo -u rig rig-server --data-dir /var/lib/rig reset-password <email>
   sudo -u rig rig-server --data-dir /var/lib/rig reset2fa <email>
   sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear

@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 version=$(awk -F'"' '/^version/ { print $2; exit }' Cargo.toml)
 name=rig-$version-x86_64-linux
-builder=${RIG_BUILDER_IMAGE:-docker.io/library/rust:1-bookworm}
+RUST_IMAGE="${RUST_IMAGE:-docker.io/library/rust:1.95-bookworm}"
 ENGINE=${ENGINE:-docker}
 # Rootless Podman maps the container's users onto subordinate IDs; keep-id
 # makes the build write files as this user, as -u does on Docker.
@@ -25,21 +25,20 @@ echo "==> building the dashboard"
 pnpm install --frozen-lockfile --silent
 pnpm build:web >/dev/null
 
-echo "==> building the binaries in $builder"
+echo "==> building the binaries in $RUST_IMAGE"
 mkdir -p target/bookworm/cargo-home
 "$ENGINE" run --rm \
   "${user_flags[@]}" \
   -e CARGO_HOME=/cargo -e HOME=/tmp \
   -v "$PWD:/src" -w /src \
   -v "$PWD/target/bookworm/cargo-home:/cargo" \
-  "$builder" \
+  "$RUST_IMAGE" \
   cargo build --release --locked --target-dir target/bookworm -p rig-server -p rig-cli
 
 out=dist/$name
 rm -rf "$out"
 mkdir -p "$out"
 cp target/bookworm/release/rig-server target/bookworm/release/hoplet "$out/"
-strip "$out/rig-server" "$out/hoplet" 2>/dev/null || true
 cp packaging/install.sh packaging/rig.service "$out/"
 cp docs/deploy-on-a-server.md "$out/README.md"
 chmod 0755 "$out/install.sh"

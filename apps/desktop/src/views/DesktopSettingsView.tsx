@@ -1102,7 +1102,7 @@ export function DesktopSettingsView({
               />
               <CopyableCodeRow
                 label="Install or upgrade Hoplet on a Linux host"
-                command="curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash"
+                command="curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash"
               />
             </div>
           </Panel>
@@ -1177,7 +1177,7 @@ export function DesktopSettingsView({
                   leadingIcon={ExternalLink}
                   onClick={() =>
                     void desktopApi.openExternalUrl(
-                      updateResult?.release_url ?? 'https://github.com/ksaurav24/rig/releases',
+                      updateResult?.release_url ?? 'https://github.com/ksaurav24/hoplet/releases',
                     )
                   }
                 >
@@ -1200,7 +1200,7 @@ export function DesktopSettingsView({
               <div>
                 <dt className="text-caption text-muted-foreground">Hoplet Desktop</dt>
                 <dd className="mt-1 font-mono font-semibold text-foreground tabular-nums">
-                  v{appInfo?.app_version ?? perfQuery.data?.client_version ?? '0.1.0'}
+                  v{appInfo?.app_version ?? perfQuery.data?.client_version ?? '0.0.1'}
                 </dd>
               </div>
               <div>
@@ -1370,7 +1370,7 @@ export function DesktopSettingsView({
                   <div className="text-caption text-muted-foreground">This app</div>
                 </div>
                 <Badge variant="solid" color="emerald" size="compact" className="font-mono tabular-nums">
-                  v{appInfo?.app_version ?? '0.1.0'}
+                  v{appInfo?.app_version ?? '0.0.1'}
                 </Badge>
               </div>
 

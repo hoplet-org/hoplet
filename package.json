@@ -1,6 +1,8 @@
 {
   "name": "rig-monorepo",
   "private": true,
+  "repository": "https://github.com/ksaurav24/hoplet",
+  "homepage": "https://github.com/ksaurav24/hoplet",
   "scripts": {
     "build:web": "pnpm --filter rig-web build",
     "build:desktop": "pnpm --filter rig-desktop build",
@@ -16,6 +18,7 @@
     "gen:api": "pnpm --filter rig-web gen:api",
     "validate:docs": "pnpm --dir docs validate",
     "test:web": "pnpm --filter rig-web test:ui",
+    "test:web:unit": "node --test apps/web/e2e/*.test.ts apps/web/e2e/*.test.mjs",
     "test:docs": "pnpm --dir docs test:browser"
   }
 }

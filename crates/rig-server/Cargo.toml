@@ -2,6 +2,10 @@
 name = "rig-server"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Hoplet control plane server with Axum, SQLite, Caddy, and Docker/Podman runtime support"
 
 [dependencies]
 anyhow = "1.0.104"
@@ -25,8 +29,8 @@ hmac = "0.13.0"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rand = "0.10.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
-rig-api = { version = "0.1.0", path = "../rig-api", features = ["schema"] }
-rig-config = { version = "0.1.0", path = "../rig-config" }
+rig-api = { version = "0.0.1", path = "../rig-api", features = ["schema"] }
+rig-config = { version = "0.0.1", path = "../rig-config" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"

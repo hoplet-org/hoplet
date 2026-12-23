@@ -2748,7 +2748,7 @@ mod tests {
                 if first_line.starts_with("GET /api/v1/meta") {
                     meta_hits_srv.fetch_add(1, Ordering::SeqCst);
                     let body = serde_json::json!({
-                        "server_version": "0.1.0",
+                        "server_version": "0.0.1",
                         "api_version": 1,
                         "mode": "full",
                         "access": "local",

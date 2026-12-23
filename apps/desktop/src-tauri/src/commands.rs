@@ -1947,25 +1947,119 @@ pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppIn
         token_storage_backend: token_storage_backend.to_owned(),
         token_fallback_path,
         registry_recovery_notice: state.registry_recovery_notice.clone(),
-        repository_url: "https://github.com/ksaurav24/rig".to_owned(),
+        repository_url: "https://github.com/ksaurav24/hoplet".to_owned(),
         cli,
     })
 }
 
-fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
-    let clean = raw.trim().trim_start_matches('v').split('-').next()?;
-    let mut parts = clean.split('.');
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrereleaseId {
+    Numeric(u64),
+    Alpha(String),
+}
+
+impl Ord for PrereleaseId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (self, other) {
+            (Self::Numeric(a), Self::Numeric(b)) => a.cmp(b),
+            (Self::Numeric(_), Self::Alpha(_)) => Ordering::Less,
+            (Self::Alpha(_), Self::Numeric(_)) => Ordering::Greater,
+            (Self::Alpha(a), Self::Alpha(b)) => a.cmp(b),
+        }
+    }
+}
+
+impl PartialOrd for PrereleaseId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Semver {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    /// Empty represents a normal release, which outranks any prerelease.
+    pre: Vec<PrereleaseId>,
+}
+
+impl Ord for Semver {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let core = (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch));
+        if core != Ordering::Equal {
+            return core;
+        }
+        match (self.pre.is_empty(), other.pre.is_empty()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => self.pre.cmp(&other.pre),
+        }
+    }
+}
+
+impl PartialOrd for Semver {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn parse_semver(raw: &str) -> Option<Semver> {
+    let trimmed = raw.trim();
+    let without_v = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    // Strip build metadata (+...); ignored for precedence per SemVer 2.0.0.
+    let without_build = without_v.split('+').next()?;
+    let (core, pre_str) = match without_build.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (without_build, None),
+    };
+    let mut parts = core.split('.');
     let major = parts.next()?.parse().ok()?;
     let minor = parts.next()?.parse().ok()?;
     let patch = parts.next().unwrap_or("0").parse().ok()?;
-    Some((major, minor, patch))
+    if parts.next().is_some() {
+        return None;
+    }
+    let pre = match pre_str {
+        None => Vec::new(),
+        Some(p) => {
+            if p.is_empty() {
+                return None;
+            }
+            let mut ids = Vec::new();
+            for ident in p.split('.') {
+                if ident.is_empty() {
+                    return None;
+                }
+                if ident.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(n) = ident.parse::<u64>() {
+                        ids.push(PrereleaseId::Numeric(n));
+                    } else {
+                        ids.push(PrereleaseId::Alpha(ident.to_owned()));
+                    }
+                } else {
+                    ids.push(PrereleaseId::Alpha(ident.to_owned()));
+                }
+            }
+            ids
+        }
+    };
+    Some(Semver {
+        major,
+        minor,
+        patch,
+        pre,
+    })
 }
 
 #[tauri::command]
 pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_owned();
     let checked_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let fallback_url = "https://github.com/ksaurav24/rig/releases".to_owned();
+    let fallback_url = "https://github.com/ksaurav24/hoplet/releases".to_owned();
 
     let http = reqwest::Client::builder()
         .user_agent(concat!("rig-desktop/", env!("CARGO_PKG_VERSION")))
@@ -1975,7 +2069,7 @@ pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
         .map_err(|e| e.to_string())?;
 
     let resp = match http
-        .get("https://api.github.com/repos/ksaurav24/rig/releases/latest")
+        .get("https://api.github.com/repos/ksaurav24/hoplet/releases/latest")
         .header("accept", "application/vnd.github+json")
         .send()
         .await
@@ -3447,5 +3541,25 @@ mod tests {
         assert_eq!(json["sections"]["alerts"]["status"], "error");
         assert_eq!(json["sections"]["alerts"]["message"], "server timed out");
         assert_eq!(json["sections"]["members"]["status"], "forbidden");
+    }
+
+    #[test]
+    fn semver_handles_prerelease_build_metadata_and_v_prefix() {
+        let v = |s: &str| parse_semver(s).unwrap_or_else(|| panic!("failed to parse {s}"));
+
+        // Leading 'v' prefix and build metadata are ignored for precedence.
+        assert_eq!(v("v0.0.1"), v("0.0.1"));
+        assert_eq!(v("0.0.1+build.1"), v("0.0.1"));
+        assert_eq!(v("0.0.1+build.1"), v("0.0.1+build.2"));
+        assert_eq!(v("0.0.1-rc.1+build.1"), v("0.0.1-rc.1"));
+
+        // Prerelease precedence order < normal release < next patch.
+        assert!(v("0.0.1-alpha.1") < v("0.0.1-alpha.2"));
+        assert!(v("0.0.1-alpha.2") < v("0.0.1-alpha.10"));
+        assert!(v("0.0.1-alpha.1") < v("0.0.1-rc.1"));
+        assert!(v("0.0.1-rc.1") < v("0.0.1"));
+        assert!(v("0.0.1-1") < v("0.0.1-alpha"));
+        assert!(v("0.0.1") < v("0.0.2"));
+        assert!(v("0.0.1+build.1") < v("0.0.2"));
     }
 }

@@ -721,7 +721,7 @@ mod tests {
             format_version: 1,
             encrypted: true,
             created_at: "2026-12-13T00:00:00Z".into(),
-            rig_version: "0.1.0".into(),
+            rig_version: "0.0.1".into(),
             source_url: Some("https://source.example.com".into()),
             source_org_name: "Source Cloud".into(),
             source_org_slug: "source".into(),

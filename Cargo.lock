@@ -4193,7 +4193,7 @@ dependencies = [
 
 [[package]]
 name = "rig-api"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4202,7 +4202,7 @@ dependencies = [
 
 [[package]]
 name = "rig-cli"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -4236,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "rig-client"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4261,7 +4261,7 @@ dependencies = [
 
 [[package]]
 name = "rig-config"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "hex",
@@ -4275,7 +4275,7 @@ dependencies = [
 
 [[package]]
 name = "rig-desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4311,7 +4311,7 @@ dependencies = [
 
 [[package]]
 name = "rig-server"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "argon2",

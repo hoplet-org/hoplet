@@ -353,7 +353,7 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
                     return r;
                 }
                 Json(SystemInfo {
-                    version: "0.1.0".into(),
+                    version: "0.0.1".into(),
                     engine: Some("podman".into()),
                     engine_version: Some("5.2.0".into()),
                     proxy_ready: true,

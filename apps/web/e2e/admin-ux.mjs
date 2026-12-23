@@ -211,7 +211,7 @@ async function attachApiFixtures(page, role, calls, options = {}) {
     if (p === '/api/v1/system') {
       return route.fulfill({
         json: {
-          version: '0.1.0',
+          version: '0.0.1',
           engine: 'docker',
           engine_version: '27.0',
           apps_running: 1,

@@ -3563,7 +3563,7 @@ mod tests {
         let bad_manifest = SnapshotManifest {
             format_version: SNAPSHOT_FORMAT_VERSION,
             created_at: now(),
-            rig_version: "0.1.0".into(),
+            rig_version: "0.0.1".into(),
             source_url: None,
             org: SnapshotOrg {
                 name: "Bad Org".into(),

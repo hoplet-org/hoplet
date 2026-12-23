@@ -1,7 +1,9 @@
 {
   "name": "@rig/ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.1",
+  "repository": "https://github.com/ksaurav24/hoplet",
+  "homepage": "https://github.com/ksaurav24/hoplet",
   "type": "module",
   "exports": {
     "./styles.css": "./src/styles.css",

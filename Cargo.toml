@@ -17,10 +17,12 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 license = "FSL-1.1-ALv2"
-repository = "https://github.com/rig-sh/rig"
+repository = "https://github.com/ksaurav24/hoplet"
+homepage = "https://github.com/ksaurav24/hoplet"
+readme = "README.md"
 
 [profile.release]
 opt-level = "z"
