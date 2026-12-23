@@ -35,7 +35,7 @@ jobs:
           shared-key: workspace
 
       - name: Run clippy (correctness)
-        run: cargo clippy --workspace --exclude rig-desktop --all-targets -- -D clippy::correctness
+        run: cargo clippy --workspace --exclude hoplet-desktop --all-targets -- -D clippy::correctness
 
       - name: Run tests
         run: cargo test --locked
@@ -113,10 +113,10 @@ jobs:
         run: pnpm build:desktop
 
       - name: Run clippy (correctness)
-        run: cargo clippy -p rig-desktop --all-targets -- -D clippy::correctness
+        run: cargo clippy -p hoplet-desktop --all-targets -- -D clippy::correctness
 
       - name: Run tests
-        run: cargo test --locked -p rig-desktop
+        run: cargo test --locked -p hoplet-desktop
 
   shell:
     name: Shell Scripts

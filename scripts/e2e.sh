@@ -17,7 +17,7 @@ for tool in "$ENGINE" curl jq; do
   command -v "$tool" >/dev/null || { echo "missing: $tool"; exit 2; }
 done
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/rig-e2e.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/hoplet-e2e.XXXXXX")
 ENGINE_FLAGS=()
 if [ "$ENGINE" = podman ]; then
   # Every docker call below goes to Podman, and Hoplet talks to its API socket.
@@ -28,7 +28,7 @@ if [ "$ENGINE" = podman ]; then
   ENGINE_FLAGS=(--engine-socket "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock")
 fi
 API=http://127.0.0.1:7461
-CADDY=rig-caddy-e2e
+CADDY=hoplet-caddy-e2e
 ADMIN=127.0.0.1:37019
 HTTP=38080
 HTTPS=38443
@@ -41,21 +41,40 @@ fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); return 1; }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', wanted '$3')"; fi; }
 
 cleanup() {
-  [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null
+  if [ -n "${SERVER_PID:-}" ]; then
+    kill "$SERVER_PID" 2>/dev/null
+    wait "$SERVER_PID" 2>/dev/null
+  fi
   [ -n "${MOCK_PID:-}" ] && kill "$MOCK_PID" 2>/dev/null
   [ -n "${SINK_PID:-}" ] && kill "$SINK_PID" 2>/dev/null
   docker rm -f "$CADDY" >/dev/null 2>&1
-  [ -n "${APP:-}" ] && docker ps -aq -f "label=rig.app=$APP" | xargs -r "$ENGINE" rm -f >/dev/null 2>&1
-  [ -n "${DB:-}" ] && docker ps -aq -f "label=rig.database=$DB" | xargs -r "$ENGINE" rm -f >/dev/null 2>&1
+  local id network
+  for id in "${APP:-}" "${VOL_APP:-}" "${GIT_APP:-}" "${RP_APP:-}" "${GH_APP:-}"; do
+    [ -n "$id" ] && docker ps -aq -f "label=hoplet.app=$id" | xargs -r "$ENGINE" rm -f >/dev/null
+  done
+  for id in "${DB:-}" "${MDB:-}"; do
+    [ -n "$id" ] && docker ps -aq -f "label=hoplet.database=$id" | xargs -r "$ENGINE" rm -f >/dev/null
+  done
+  # Interrupted runs never reach DELETE /projects. Match deploy::project_network.
+  if [[ ${PROJECT:-} =~ ^[0-9a-f-]{36}$ ]]; then
+    network="hoplet-${PROJECT: -12}"
+    if docker network inspect "$network" >/dev/null 2>&1; then
+      docker network rm "$network" >/dev/null
+    fi
+  fi
   rm -rf "$WORK"
 }
-[ -n "${KEEP:-}" ] || trap cleanup EXIT
+if [ -z "${KEEP:-}" ]; then
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+fi
 
 # call <method> <path> [json]  -> body on stdout, status in $WORK/status
 call() {
   local method=$1 path=$2 body=${3:-}
   local args=(-s -o "$WORK/body" -w '%{http_code}' -X "$method" -b "$JAR" -c "$JAR"
-    -H "origin: $API" -H "x-rig-csrf: ${CSRF:-}")
+    -H "origin: $API" -H "x-hoplet-csrf: ${CSRF:-}")
   [ -n "$body" ] && args+=(-H 'content-type: application/json' -d "$body")
   curl "${args[@]}" "$API$path" >"$WORK/status"
   cat "$WORK/body"
@@ -64,8 +83,8 @@ status() { cat "$WORK/status"; }
 
 # wait_for <seconds> <description> <command...>
 wait_for() {
-  local limit=$1 what=$2; shift 2
-  for _ in $(seq 1 "$limit"); do
+  local deadline=$((SECONDS + $1)) what=$2; shift 2
+  while (( SECONDS < deadline )); do
     if "$@" >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
@@ -73,12 +92,25 @@ wait_for() {
   return 1
 }
 app_status_is() { [ "$(call GET "/api/v1/apps/$1" | jq -r .status)" = "$2" ]; }
-deployment_status_is() { [ "$(call GET "/api/v1/deployments/$1" | jq -r .status)" = "$2" ]; }
+wait_for_deployment() {
+  local deadline=$((SECONDS + $1)) what=$2 id=$3 expected=$4 actual
+  while (( SECONDS < deadline )); do
+    actual=$(call GET "/api/v1/deployments/$id" | jq -r .status)
+    [ "$actual" = "$expected" ] && return 0
+    if [[ $actual == failed || $actual == cancelled ]]; then
+      fail "$what: $actual ($(jq -r '.error // "no details"' "$WORK/body"))"
+      return 1
+    fi
+    sleep 1
+  done
+  fail "timed out: $what"
+}
 db_status_is() { [ "$(call GET "/api/v1/databases/$1" | jq -r .status)" = "$2" ]; }
-via_proxy() { curl -s -o /dev/null -w '%{http_code}' -H "host: $1" "http://127.0.0.1:$HTTP/"; }
+via_proxy() { curl -s -m 5 -o /dev/null -w '%{http_code}' -H "host: $1" "http://127.0.0.1:${2:-$HTTP}/"; }
+proxy_ready() { [ "$(via_proxy "$@")" = 200 ]; }
 
 echo "== build and start"
-cargo build -q -p rig-server -p rig-cli || exit 2
+cargo build -q -p hoplet-server -p hoplet-cli || exit 2
 docker rm -f "$CADDY" >/dev/null 2>&1
 printf '{"admin":{"listen":"%s"}}' "$ADMIN" >"$WORK/caddy.json"
 TS_MOUNT=(); [ -S /run/tailscale/tailscaled.sock ] && TS_MOUNT=(-v /run/tailscale:/run/tailscale)
@@ -101,8 +133,9 @@ for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /e
 done
 cat "$GH/tls.crt" >>"$GH/ca.pem"
 GIT_SSL_CAINFO="$GH/ca.pem" \
-./target/debug/rig-server --data-dir "$WORK/data" --listen 127.0.0.1:7461 \
+./target/debug/hoplet-server --data-dir "$WORK/data" --listen 127.0.0.1:7461 \
   --caddy-admin "http://$ADMIN" --http-port $HTTP --https-port $HTTPS "${ENGINE_FLAGS[@]}" \
+  --allow-private-alerts --allow-private-git \
   --github-api "http://127.0.0.1:$GH_API" --github-web "https://127.0.0.1:$GH_GIT" --poll-interval 10 \
   >"$WORK/out.log" 2>"$WORK/err.log" &
 SERVER_PID=$!
@@ -110,7 +143,7 @@ wait_for 20 "server start" curl -sf "$API/api/v1/setup" || { cat "$WORK/err.log"
 
 echo "== setup and auth"
 # The server only prints its token to a terminal, so ask for one.
-TOKEN=$(./target/debug/rig-server --data-dir "$WORK/data" setup-token 2>/dev/null | tail -1 | tr -d ' ')
+TOKEN=$(./target/debug/hoplet-server --data-dir "$WORK/data" setup-token 2>/dev/null | tail -1 | tr -d ' ')
 call GET /api/v1/auth/me >/dev/null; check "unauthenticated is rejected" "$(status)" 401
 call POST /api/v1/setup '{"token":"wrong","org_name":"Acme","name":"Ada","email":"ada@example.com","password":"correct horse 1"}' >/dev/null
 check "wrong setup token is rejected" "$(status)" 403
@@ -131,19 +164,19 @@ check "app created" "$(status)" 201
 call PUT "/api/v1/apps/$APP/env" '{"key":"API_KEY","value":"s3cret-value","is_secret":true}' >/dev/null
 check "secret is masked in the list" "$(call GET "/api/v1/apps/$APP/env" | jq -r '.[0].value')" null
 check "secret can be revealed" "$(call POST "/api/v1/apps/$APP/env/API_KEY/reveal" | jq -r .value)" s3cret-value
-if grep -aq 's3cret-value' "$WORK"/data/rig.db*; then fail "secret is stored in clear text"; else pass "secret is encrypted on disk"; fi
+if grep -aq 's3cret-value' "$WORK"/data/hoplet.db*; then fail "secret is stored in clear text"; else pass "secret is encrypted on disk"; fi
 call POST "/api/v1/apps/$APP/domains" '{"host":"web.test","tls_mode":"off"}' >/dev/null
 check "domain added" "$(status)" 201
 D1=$(call POST "/api/v1/apps/$APP/deploy" | jq -r .id)
 check "deploy accepted" "$(status)" 202
 call POST "/api/v1/apps/$APP/deploy" >/dev/null; check "second deploy while busy is refused" "$(status)" 409
-wait_for 120 "first deployment running" deployment_status_is "$D1" running
+wait_for_deployment 120 "first deployment running" "$D1" running
 check "app is running" "$(call GET "/api/v1/apps/$APP" | jq -r .status)" running
-wait_for 10 "route reaches the app" test "$(via_proxy web.test)" = 200
+wait_for 10 "route reaches the app" proxy_ready web.test
 check "proxy serves the app" "$(via_proxy web.test)" 200
 LOGS=$(curl -s -N -b "$JAR" "$API/api/v1/deployments/$D1/logs" --max-time 5)
 case $LOGS in *"event: end"*) pass "deployment log stream ends with a result" ;; *) fail "deployment log stream has no end event" ;; esac
-CID=$(docker ps -q -f "label=rig.app=$APP")
+CID=$(docker ps -q -f "label=hoplet.app=$APP")
 check "container gets the secret" "$(docker exec "$CID" printenv API_KEY)" s3cret-value
 check "container port is bound to loopback only" "$(docker port "$CID" 80/tcp | cut -d: -f1 | sort -u)" 127.0.0.1
 
@@ -151,8 +184,9 @@ echo "== network access"
 # Caddy runs on the host network, so it sees each client's real address.
 # Connecting to one of this machine's own addresses uses it as the source.
 LAN_IP=$(ip -4 -o addr show scope global | awk '$2 != "tailscale0" && $2 !~ /^(docker|podman|br-|veth|cni)/ {split($4,a,"/"); print a[1]; exit}')
-TS_IP=$(tailscale ip -4 2>/dev/null | head -1)
-from() { curl -s -o /dev/null -w '%{http_code}' -H "host: $2" "http://$1:$HTTP/"; }
+TS_STATUS=$(tailscale status --json --peers=false 2>/dev/null)
+TS_IP=$(jq -r 'select(.BackendState == "Running") | .TailscaleIPs[]? | select(contains(":") | not)' <<<"$TS_STATUS" | head -1)
+from() { curl -s -m 5 -o /dev/null -w '%{http_code}' -H "host: $2" "http://$1:$HTTP/"; }
 call POST "/api/v1/apps/$APP/domains" '{"host":"lan.test","tls_mode":"off","access":"lan"}' >/dev/null
 check "LAN-only domain added" "$(status)" 201
 call POST "/api/v1/apps/$APP/domains" '{"host":"tail.test","tls_mode":"off","access":"tailscale"}' >/dev/null
@@ -167,7 +201,7 @@ call POST "/api/v1/apps/$APP/domains" '{"host":"port.test","tls_mode":"off","por
 check "a domain on its own port is added" "$(status)" 201
 call POST "/api/v1/apps/$APP/domains" '{"host":"port2.test","tls_mode":"internal","port":28555}' >/dev/null
 check "HTTPS and plain HTTP cannot share a port" "$(status)" 422
-wait_for 10 "port route" test "$(curl -s -o /dev/null -w '%{http_code}' -H 'host: port.test' http://127.0.0.1:28555/)" = 200
+wait_for 10 "port route" proxy_ready port.test 28555
 check "the app answers on its own port" "$(curl -s -o /dev/null -w '%{http_code}' -H 'host: port.test' http://127.0.0.1:28555/)" 200
 check "loopback reaches a LAN-only domain" "$(via_proxy lan.test)" 200
 check "loopback reaches a tailnet-only domain" "$(via_proxy tail.test)" 200
@@ -179,12 +213,13 @@ else echo "  skip  no LAN address"; fi
 if [ -n "$TS_IP" ]; then
   check "the tailnet reaches a tailnet-only domain" "$(from "$TS_IP" tail.test)" 200
   check "the tailnet is refused by a LAN-only domain" "$(from "$TS_IP" lan.test)" 403
-  TS_NAME=$(tailscale status --json --peers=false 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//')
+  TS_NAME=$(jq -r '.Self.DNSName // empty' <<<"$TS_STATUS" | sed 's/\.$//')
   if [ -n "$TS_NAME" ] && [ ${#TS_MOUNT[@]} -gt 0 ] && [ -z "${OFFLINE:-}" ]; then
     call POST "/api/v1/apps/$APP/domains" "{\"host\":\"$TS_NAME\",\"tls_mode\":\"tailscale\",\"access\":\"tailscale\",\"port\":28556}" >/dev/null
     check "a ts.net name on its own port is added" "$(status)" 201
-    ts_https() { curl -s -o /dev/null -w '%{http_code}' --resolve "$TS_NAME:28556:$1" "https://$TS_NAME:28556/"; }
-    wait_for 60 "a trusted ts.net certificate" test "$(ts_https "$TS_IP")" = 200
+    ts_https() { curl -s -m 4 -o /dev/null -w '%{http_code}' --resolve "$TS_NAME:28556:$1" "https://$TS_NAME:28556/"; }
+    ts_ready() { [ "$(ts_https "$TS_IP")" = 200 ]; }
+    wait_for 60 "a trusted ts.net certificate" ts_ready
     check "the tailnet gets HTTPS with a trusted certificate" "$(ts_https "$TS_IP")" 200
   else echo "  skip  ts.net certificate (no MagicDNS name, no tailscaled socket, or OFFLINE)"; fi
 else echo "  skip  no tailnet address"; fi
@@ -193,7 +228,7 @@ call PUT /api/v1/system/dashboard-access '{"access":"lan"}' >/dev/null
 check "dashboard can be limited to the LAN" "$(status)" 200
 check "the limit shows in network info" "$(call GET /api/v1/system/network | jq -r .dashboard_access)" lan
 check "the dashboard still answers on loopback" "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$API/api/v1/auth/me")" 200
-check "console command resets dashboard access" "$(./target/debug/rig-server --data-dir "$WORK/data" dashboard-access public 2>&1 | grep -c 'now public')" 1
+check "console command resets dashboard access" "$(./target/debug/hoplet-server --data-dir "$WORK/data" dashboard-access public 2>&1 | grep -c 'now public')" 1
 call PUT /api/v1/system/dashboard-access '{"access":"public"}' >/dev/null
 check "dashboard is public again" "$(status)" 200
 
@@ -201,21 +236,21 @@ echo "== redeploy without downtime, then roll back"
 ( bad=0; for _ in $(seq 1 60); do [ "$(via_proxy web.test)" = 200 ] || bad=$((bad + 1)); sleep 0.2; done; echo "$bad" >"$WORK/bad" ) &
 PROBE=$!
 D2=$(call POST "/api/v1/apps/$APP/deploy" | jq -r .id)
-wait_for 120 "second deployment running" deployment_status_is "$D2" running
+wait_for_deployment 120 "second deployment running" "$D2" running
 wait "$PROBE"
 check "no failed requests during redeploy" "$(cat "$WORK/bad")" 0
 check "old deployment is superseded" "$(call GET "/api/v1/deployments/$D1" | jq -r .status)" superseded
-check "one container per app" "$(docker ps -q -f "label=rig.app=$APP" | wc -l)" 1
+check "one container per app" "$(docker ps -q -f "label=hoplet.app=$APP" | wc -l)" 1
 # Move the tag to a different image, the way a registry push would. A
 # rollback must still run the image D1 ran. The tag is restored afterwards.
 ORIG_IMAGE=$(docker image inspect -f '{{.Id}}' docker.io/library/nginx:alpine)
 docker tag docker.io/library/caddy:2-alpine docker.io/library/nginx:alpine
 D3=$(call POST "/api/v1/deployments/$D1/rollback" | jq -r .id)
 check "rollback accepted" "$(status)" 202
-wait_for 120 "rollback running" deployment_status_is "$D3" running
+wait_for_deployment 120 "rollback running" "$D3" running
 docker tag "$ORIG_IMAGE" docker.io/library/nginx:alpine
 check "rollback runs the original image, not the moved tag" \
-  "$(docker inspect -f '{{.Image}}' "$(docker ps -q -f "label=rig.deployment=$D3")")" "$ORIG_IMAGE"
+  "$(docker inspect -f '{{.Image}}' "$(docker ps -q -f "label=hoplet.deployment=$D3")")" "$ORIG_IMAGE"
 curl -s -m 10 -b "$JAR" "$API/api/v1/deployments/$D3/logs" >"$WORK/d3.log"
 check "rollback reused the pinned image without pulling" \
   "$(grep -q 'Reusing image' "$WORK/d3.log" && ! grep -q 'Pulling' "$WORK/d3.log" && echo yes)" yes
@@ -240,9 +275,9 @@ check "test alert signed with the channel secret" "$(cat "$SINK/0.sig")" "sha256
 check "delivery recorded" "$(call GET /api/v1/alerts/channels | jq -r '.[0].last_sent_at != null')" true
 
 echo "== a failing deploy keeps the live one"
-call PATCH "/api/v1/apps/$APP" '{"image":"rig-e2e/does-not-exist:nope"}' >/dev/null
+call PATCH "/api/v1/apps/$APP" '{"image":"hoplet-e2e/does-not-exist:nope"}' >/dev/null
 D4=$(call POST "/api/v1/apps/$APP/deploy" | jq -r .id)
-wait_for 120 "bad deployment fails" deployment_status_is "$D4" failed
+wait_for_deployment 120 "bad deployment fails" "$D4" failed
 check "app stays running" "$(call GET "/api/v1/apps/$APP" | jq -r .status)" running
 check "proxy still serves the app" "$(via_proxy web.test)" 200
 alert_sent() { grep -q '"event":"deploy.failed"' "$SINK"/*.body; }
@@ -274,11 +309,11 @@ check "ping acknowledged" "$(hook '{}' -H 'x-github-event: ping' -H "x-hub-signa
 check "signed hook deploys" "$(hook "$PUSH" -H 'x-github-event: push' -H "x-hub-signature-256: sha256=$(sig "$PUSH" "$HOOK_SECRET")")" 202
 D5=$(jq -r .deployment_id "$WORK/hook")
 check "deployment triggered by webhook" "$(call GET "/api/v1/deployments/$D5" | jq -r .trigger)" webhook
-wait_for 120 "webhook deployment runs" deployment_status_is "$D5" running
+wait_for_deployment 120 "webhook deployment runs" "$D5" running
 OLD_SECRET=$HOOK_SECRET
 HOOK_SECRET=$(call POST "/api/v1/apps/$APP/webhook/rotate" | jq -r .secret)
 check "rotated secret differs" "$([ "$HOOK_SECRET" != "$OLD_SECRET" ] && echo yes)" yes
-check "old secret stops working" "$(hook "$PUSH" -H "x-rig-signature: sha256=$(sig "$PUSH" "$OLD_SECRET")")" 401
+check "old secret stops working" "$(hook "$PUSH" -H "x-hoplet-signature: sha256=$(sig "$PUSH" "$OLD_SECRET")")" 401
 check "rotation is audited" "$(call GET '/api/v1/audit?limit=20' | jq -r '[.[] | select(.action=="app.webhook.rotate")] | length')" 1
 
 echo "== roles"
@@ -314,16 +349,16 @@ OWNER_JAR=$JAR; OWNER_CSRF=$CSRF
 JAR=$WORK/jar2; CSRF=
 CSRF=$(call POST /api/v1/auth/login "$(jq -n --arg p "$TEMP_PW" '{email:"grace@example.com",password:$p}')" | jq -r .csrf_token)
 check "member signs in with the temporary password" "$(status)" 200
-call GET /api/v1/members >/dev/null
-check "developer cannot list members" "$(status)" 403
 call POST /api/v1/auth/password "$(jq -n --arg p "$TEMP_PW" '{current_password:"wrong wrong wrong",new_password:"a brand new pass"}')" >/dev/null
 check "wrong current password refused" "$(status)" 422
 call POST /api/v1/auth/password "$(jq -n --arg p "$TEMP_PW" '{current_password:$p,new_password:"short"}')" >/dev/null
 check "weak new password refused" "$(status)" 422
 call POST /api/v1/auth/password "$(jq -n --arg p "$TEMP_PW" '{current_password:$p,new_password:"a brand new pass"}')" >/dev/null
 check "member changes their password" "$(status)" 204
-call GET /api/v1/auth/me >/dev/null
+CSRF=$(call GET /api/v1/auth/me | jq -r .csrf_token)
 check "current session survives the change" "$(status)" 200
+call GET /api/v1/members >/dev/null
+check "developer cannot list members" "$(status)" 403
 MEMBER_TOKEN=$(call POST /api/v1/tokens '{"name":"laptop","role":"developer"}' | jq -r .secret)
 check "password change refused over an API token" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "authorization: Bearer $MEMBER_TOKEN" -H 'content-type: application/json' -d '{"current_password":"a brand new pass","new_password":"yet another pass"}' "$API/api/v1/auth/password")" 403
 MEMBER_JAR=$JAR; MEMBER_CSRF=$CSRF
@@ -352,10 +387,14 @@ d=hmac.new(k,struct.pack(">Q",t),hashlib.sha1).digest(); o=d[-1]&15
 print("%06d"%((struct.unpack(">I",d[o:o+4])[0]&0x7fffffff)%1000000))' "$1" "${2:-0}"
 }
 TFA=$(call POST /api/v1/members '{"name":"Lin","email":"lin@example.com","role":"developer"}')
-TFA_PW=$(echo "$TFA" | jq -r .temporary_password)
+TFA_TEMP_PW=$(echo "$TFA" | jq -r .temporary_password)
+TFA_PW="lin permanent pass 1"
 OWNER_JAR=$JAR; OWNER_CSRF=$CSRF
 JAR=$WORK/jar3; CSRF=
-CSRF=$(call POST /api/v1/auth/login "$(jq -n --arg p "$TFA_PW" '{email:"lin@example.com",password:$p}')" | jq -r .csrf_token)
+CSRF=$(call POST /api/v1/auth/login "$(jq -n --arg p "$TFA_TEMP_PW" '{email:"lin@example.com",password:$p}')" | jq -r .csrf_token)
+call POST /api/v1/auth/password "$(jq -n --arg c "$TFA_TEMP_PW" --arg n "$TFA_PW" '{current_password:$c,new_password:$n}')" >/dev/null
+check "2fa: temporary password replaced" "$(status)" 204
+CSRF=$(call GET /api/v1/auth/me | jq -r .csrf_token)
 check "2fa: off by default" "$(call GET /api/v1/account/totp | jq -r .enabled)" false
 call POST /api/v1/account/totp/setup '{"password":"not it at all"}' >/dev/null
 check "2fa: setup needs the password" "$(status)" 422
@@ -368,7 +407,8 @@ check "2fa: wrong confirming code refused" "$(status)" 422
 CODES=$(call POST /api/v1/account/totp/enable "$(jq -n --arg c "$(totp "$SECRET")" '{code:$c}')")
 check "2fa: enabled with ten recovery codes" "$(echo "$CODES" | jq '.codes | length')" 10
 check "2fa: status shows it on" "$(call GET /api/v1/account/totp | jq -r '"\(.enabled) \(.recovery_codes_left)"')" "true 10"
-check "2fa: session survives enabling" "$(call GET /api/v1/auth/me >/dev/null; status)" 200
+CSRF=$(call GET /api/v1/auth/me | jq -r .csrf_token)
+check "2fa: session survives enabling" "$(status)" 200
 LIN_TOKEN=$(call POST /api/v1/tokens '{"name":"ci","role":"developer"}' | jq -r .secret)
 check "2fa: cannot be turned off over an API token" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "authorization: Bearer $LIN_TOKEN" -H 'content-type: application/json' -d '{"password":"x","code":"000000"}' "$API/api/v1/account/totp/disable")" 403
 JAR=$WORK/jar4; CSRF=
@@ -399,6 +439,8 @@ call POST /api/v1/account/totp/disable "$(jq -n --arg p "$TFA_PW" '{password:$p,
 check "2fa: disabling needs a valid code" "$(status)" 422
 call POST /api/v1/account/totp/disable "$(jq -n --arg p "$TFA_PW" --arg c "$(echo "$CODES" | jq -r '.codes[1]')" '{password:$p,code:$c}')" >/dev/null
 check "2fa: disabled with password and recovery code" "$(status)" 204
+CSRF=$(call GET /api/v1/auth/me | jq -r .csrf_token)
+JAR5_CSRF=$CSRF
 JAR=$WORK/jar4
 check "2fa: disabling signs out other sessions" "$(call GET /api/v1/auth/me >/dev/null; status)" 401
 JAR=$WORK/jar6; CSRF=
@@ -412,7 +454,10 @@ check "2fa: re-enabling with a new secret ignores the old one" "$(status)" 422
 SECRET=$(call POST /api/v1/account/totp/setup "$(jq -n --arg p "$TFA_PW" '{password:$p}')" | jq -r .secret)
 call POST /api/v1/account/totp/enable "$(jq -n --arg c "$(totp "$SECRET")" '{code:$c}')" >/dev/null
 check "2fa: re-enabled" "$(status)" 200
-check "2fa: console reset" "$(./target/debug/rig-server --data-dir "$WORK/data" reset2fa lin@example.com >/dev/null 2>&1; echo $?)" 0
+check "2fa: console reset" "$(./target/debug/hoplet-server --data-dir "$WORK/data" reset2fa lin@example.com >/dev/null 2>&1; echo $?)" 0
+check "2fa: console reset signs out sessions" "$(call GET /api/v1/auth/me >/dev/null; status)" 401
+CSRF=$(call POST /api/v1/auth/login "$(jq -n --arg p "$TFA_PW" '{email:"lin@example.com",password:$p}')" | jq -r .csrf_token)
+check "2fa: password alone works after reset" "$(status)" 200
 check "2fa: off after the console reset" "$(call GET /api/v1/account/totp | jq -r .enabled)" false
 JAR=$OWNER_JAR; CSRF=$OWNER_CSRF
 check "2fa: changes are audited" "$(call GET /api/v1/audit | jq '[.[] | select(.action | startswith("auth.totp"))] | length')" 4
@@ -431,12 +476,12 @@ check "app cannot take a database's name" "$(status)" 409
 wait_for 180 "database running" db_status_is "$DB" running
 URL=$(call POST "/api/v1/databases/$DB/reveal" | jq -r .url)
 PASSWORD=$(jq -r .password "$WORK/body")
-if grep -aq "$PASSWORD" "$WORK"/data/rig.db*; then fail "database password is stored in clear text"; else pass "database password is encrypted on disk"; fi
-NET=$(docker ps -q -f "label=rig.database=$DB" | xargs "$ENGINE" inspect -f '{{range $k, $_ := .NetworkSettings.Networks}}{{$k}}{{end}}')
+if grep -aq "$PASSWORD" "$WORK"/data/hoplet.db*; then fail "database password is stored in clear text"; else pass "database password is encrypted on disk"; fi
+NET=$(docker ps -q -f "label=hoplet.database=$DB" | xargs "$ENGINE" inspect -f '{{range $k, $_ := .NetworkSettings.Networks}}{{$k}}{{end}}')
 check "reachable by name inside the project" \
   "$(docker run --rm --network "$NET" postgres:17-alpine psql "$URL" -Atc 'create table t(v text); insert into t values (1); select count(*) from t' 2>&1 | tail -1)" 1
 call POST "/api/v1/databases/$DB/stop" >/dev/null; check "database stops" "$(status)" 200
-check "its container is gone" "$(docker ps -aq -f "label=rig.database=$DB" | wc -l)" 0
+check "its container is gone" "$(docker ps -aq -f "label=hoplet.database=$DB" | wc -l)" 0
 call POST "/api/v1/databases/$DB/start" >/dev/null; check "database starts again" "$(status)" 202
 wait_for 180 "database running again" db_status_is "$DB" running
 check "data survives a restart" \
@@ -454,7 +499,8 @@ BK_FILE=$(ls "$WORK"/data/backups/"$DB"/*)
 check "backup file is private" "$(stat -c %a "$BK_FILE")" 600
 if grep -aq "$PASSWORD" "$BK_FILE"; then fail "backup holds the password"; else pass "backup holds no password"; fi
 curl -s -b "$JAR" -D "$WORK/headers" -o "$WORK/dump" "$API/api/v1/backups/$BK/download"
-check "download matches the file" "$(cmp -s "$WORK/dump" "$BK_FILE" && echo same)" same
+check "backup has the encrypted file header" "$(head -c 8 "$BK_FILE" | cmp -s - <(printf 'HOPBK1\0\0') && echo yes)" yes
+check "download contains a readable Postgres archive" "$(docker run --rm -i postgres:17-alpine pg_restore --list <"$WORK/dump" >/dev/null && echo yes)" yes
 check "download is an attachment" "$(grep -ci 'content-disposition: attachment' "$WORK/headers")" 1
 check "download needs sign-in" "$(curl -s -o /dev/null -w '%{http_code}' "$API/api/v1/backups/$BK/download")" 401
 call GET "/api/v1/backups/00000000-0000-0000-0000-000000000000/download" >/dev/null
@@ -471,7 +517,7 @@ check "audit records the backup work" \
   "$(call GET /api/v1/audit | jq '[.[] | select(.action | startswith("backup.") or . == "database.backup")] | length >= 4')" true
 
 check "databases get a memory ceiling" \
-  "$(docker inspect -f '{{.HostConfig.Memory}}' "$(docker ps -q -f "label=rig.database=$DB")")" 1073741824
+  "$(docker inspect -f '{{.HostConfig.Memory}}' "$(docker ps -q -f "label=hoplet.database=$DB")")" 1073741824
 
 if [ -z "${OFFLINE:-}" ]; then
   echo "== mongodb"
@@ -480,7 +526,7 @@ if [ -z "${OFFLINE:-}" ]; then
   wait_for 240 "mongodb running" db_status_is "$MDB" running
   MURL=$(call POST "/api/v1/databases/$MDB/reveal" | jq -r .url)
   case "$MURL" in mongodb://*'?authSource=admin') pass "mongodb url has the auth source" ;; *) fail "mongodb url: $MURL" ;; esac
-  MC=$(docker ps -q -f "label=rig.database=$MDB")
+  MC=$(docker ps -q -f "label=hoplet.database=$MDB")
   mongo() { docker exec -e "U=$(echo "$MURL" | sed 's/@[^:]*:[0-9]*/@127.0.0.1:27017/')" "$MC" sh -c "mongosh \"\$U\" --quiet --eval '$1'"; }
   mongo 'db.t.insertOne({n: 1})' >/dev/null
   MBK=$(call POST "/api/v1/databases/$MDB/backups" | jq -r .id)
@@ -502,17 +548,17 @@ check "app with a volume created" "$(status)" 201
 check "volume path normalised" "$(jq -c .volumes "$WORK/body")" '["/data"]'
 check "env set at creation" "$(call GET "/api/v1/apps/$VOL_APP/env" | jq -r '.[0].key')" MODE
 V1=$(call POST "/api/v1/apps/$VOL_APP/deploy" | jq -r .id)
-wait_for 90 "stateful deployment running" deployment_status_is "$V1" running
-docker exec "$(docker ps -q -f "label=rig.app=$VOL_APP")" sh -c 'echo kept > /data/marker'
+wait_for_deployment 90 "stateful deployment running" "$V1" running
+docker exec "$(docker ps -q -f "label=hoplet.app=$VOL_APP")" sh -c 'echo kept > /data/marker'
 V2=$(call POST "/api/v1/apps/$VOL_APP/deploy" | jq -r .id)
-wait_for 90 "stateful redeploy running" deployment_status_is "$V2" running
-check "only one container after a stateful redeploy" "$(docker ps -q -f "label=rig.app=$VOL_APP" | wc -l)" 1
-check "apps get the default memory ceiling" "$(docker inspect -f '{{.HostConfig.Memory}}' "$(docker ps -q -f "label=rig.app=$VOL_APP")")" 536870912
-check "data survives a redeploy" "$(docker exec "$(docker ps -q -f "label=rig.app=$VOL_APP")" cat /data/marker)" kept
+wait_for_deployment 90 "stateful redeploy running" "$V2" running
+check "only one container after a stateful redeploy" "$(docker ps -q -f "label=hoplet.app=$VOL_APP" | wc -l)" 1
+check "apps get the default memory ceiling" "$(docker inspect -f '{{.HostConfig.Memory}}' "$(docker ps -q -f "label=hoplet.app=$VOL_APP")")" 536870912
+check "data survives a redeploy" "$(docker exec "$(docker ps -q -f "label=hoplet.app=$VOL_APP")" cat /data/marker)" kept
 
 echo "== crash watcher"
 check "no crash before one happens" "$(call GET "/api/v1/apps/$VOL_APP" | jq -r .last_crash)" null
-VOL_C=$(docker ps -q -f "label=rig.app=$VOL_APP")
+VOL_C=$(docker ps -q -f "label=hoplet.app=$VOL_APP")
 docker exec "$VOL_C" sh -c 'kill 1'
 wait_for 45 "crash recorded" sh -c "curl -s -b '$JAR' '$API/api/v1/apps/$VOL_APP' | jq -e '.last_crash.restarts >= 1' >/dev/null"
 check "app still running after a restarted crash" "$(call GET "/api/v1/apps/$VOL_APP" | jq -r .status)" running
@@ -520,7 +566,7 @@ docker stop -t 1 "$VOL_C" >/dev/null
 wait_for 60 "stopped container marked failed" app_status_is "$VOL_APP" failed
 check "failure reason recorded" "$(call GET "/api/v1/apps/$VOL_APP" | jq -r '.last_crash.reason | length > 0')" true
 docker start "$VOL_C" >/dev/null
-VOL_NAME=$(docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' "$(docker ps -q -f "label=rig.app=$VOL_APP")")
+VOL_NAME=$(docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' "$(docker ps -q -f "label=hoplet.app=$VOL_APP")")
 call DELETE "/api/v1/apps/$VOL_APP" >/dev/null; check "stateful app deleted" "$(status)" 204
 check "its volume is removed" "$(docker volume ls -q -f "name=^${VOL_NAME}$" | wc -l)" 0
 
@@ -557,7 +603,7 @@ else
   RP_DEP=$(call POST "/api/v1/apps/$RP_APP/deploy" | jq -r .id)
   wait_for 900 "railpack deployment finished" sh -c "curl -s -b '$JAR' '$API/api/v1/deployments/$RP_DEP' | jq -e '.status | test(\"running|failed\")' >/dev/null"
   check "railpack deployment is running" "$(call GET "/api/v1/deployments/$RP_DEP" | jq -r .status)" running
-  check "build log names Railpack" "$(curl -s -m 20 -b "$JAR" "$API/api/v1/deployments/$RP_DEP/logs" | grep -c 'building with Railpack')" 1
+  check "build log names Railpack" "$(curl -s -m 20 -b "$JAR" "$API/api/v1/deployments/$RP_DEP/logs" | grep -c 'strategy: Railpack')" 1
   check "railpack binary cached" "$(test -x "$WORK/data/bin/railpack" -o -n "$(command -v railpack)" && echo yes)" yes
   check "railpack image served through the proxy" "$(via_proxy rp.e2e.test)" 200
   check "railpack build directory removed" "$(find "$WORK/data/builds" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)" 0
@@ -583,10 +629,10 @@ call POST /api/v1/github/manifest/complete '{"code":"abc123","state":"forged"}' 
 check "forged state refused" "$(status)" 422
 call POST /api/v1/github/manifest/complete "{\"code\":\"abc123\",\"state\":\"$GH_STATE\"}" >/dev/null
 check "manifest completed" "$(status)" 200
-check "App is connected" "$(call GET /api/v1/github | jq -r .app.slug)" rig-e2e
+check "App is connected" "$(call GET /api/v1/github | jq -r .app.slug)" hoplet-e2e
 call POST /api/v1/github/manifest/complete "{\"code\":\"abc123\",\"state\":\"$GH_STATE\"}" >/dev/null
 check "state is single use" "$(status)" 422
-check "secrets are not stored in the clear" "$(sqlite3 "$WORK/data/rig.db" "SELECT count(*) FROM github_apps WHERE webhook_secret LIKE '%mock-webhook%' OR private_key LIKE '%PRIVATE KEY%'")" 0
+check "secrets are not stored in the clear" "$(sqlite3 "$WORK/data/hoplet.db" "SELECT count(*) FROM github_apps WHERE webhook_secret LIKE '%mock-webhook%' OR private_key LIKE '%PRIVATE KEY%'")" 0
 check "installed repositories listed" "$(call GET /api/v1/github/repos | jq -r '.[0].full_name')" acme/site
 check "default repository branch listed" "$(call GET /api/v1/github/repos/acme/site/branches | jq -r '.[0] | [.name, .default, .protected] | @tsv')" $'main\ttrue\ttrue'
 GH_APP=$(call POST /api/v1/apps "{\"project_id\":\"$PROJECT\",\"name\":\"Site\",\"source_kind\":\"git\",\"git_url\":\"https://127.0.0.1:$GH_GIT/acme/site.git\",\"port\":80}" | jq -r .id)
@@ -627,42 +673,44 @@ CLI_TOK_JSON=$(call POST /api/v1/tokens '{"name":"e2e-cli","role":"owner"}')
 check "CLI API token created" "$(status)" 200
 CLI_TOK_ID=$(jq -r .token.id <<<"$CLI_TOK_JSON")
 CLI_TOK=$(jq -r .secret <<<"$CLI_TOK_JSON")
-RIG_CONFIG="$CLI_CFG" RIG_TOKEN="$CLI_TOK" "$CLI_BIN" --json login "$API" --name e2e >"$WORK/cli-out.json"
+HOPLET_CONFIG="$CLI_CFG" HOPLET_TOKEN="$CLI_TOK" "$CLI_BIN" --json login "$API" --name e2e >"$WORK/cli-out.json"
 check "cli login succeeds" "$(jq -r .context "$WORK/cli-out.json")" e2e
 check "cli config is private" "$(stat -c %a "$CLI_CFG")" 600
-check "cli status returns org" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json status | jq -r .me.org.name)" Acme
-check "cli projects lists Shop" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json projects | jq -r '[.[].name] | index("Shop") != null')" true
-check "cli apps --project filters server-side" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json apps --project Shop | jq -r '[.[].name] | index("Web") != null')" true
-check "cli apps show works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json apps show Shop/Web | jq -r .id)" "$APP"
-check "cli deployments show works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json deployments show "$D1" | jq -r .id)" "$D1"
-check "cli deployments logs emits NDJSON" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json deployments logs "$D1" | head -1 | jq -r 'has("line")')" true
-check "cli env set works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json env set Shop/Web CLI_VAR=hello --plain | jq -r '.set[0].key')" CLI_VAR
-check "cli env get reveals value" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json env get Shop/Web CLI_VAR | jq -r .value)" hello
+check "cli status returns org" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json status | jq -r .me.org.name)" Acme
+check "cli projects lists Shop" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json projects | jq -r '[.[].name] | index("Shop") != null')" true
+check "cli apps --project filters server-side" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json apps --project Shop | jq -r '[.[].name] | index("Web") != null')" true
+check "cli apps show works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json apps show Shop/Web | jq -r .id)" "$APP"
+check "cli deployments show works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json deployments show "$D1" | jq -r .id)" "$D1"
+check "cli deployments logs emits NDJSON" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json deployments logs "$D1" | head -1 | jq -r 'has("line")')" true
+check "cli env set works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json env set Shop/Web CLI_VAR=hello --plain | jq -r '.set[0].key')" CLI_VAR
+CLI_GET_ERR=$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json env get Shop/Web CLI_VAR 2>&1 >/dev/null); CLI_GET_RC=$?
+check "cli env get forbidden for API token" "$CLI_GET_RC" 3
+check "cli env get explains interactive requirement" "$(grep -cF 'reveal app environment secrets from the dashboard, Hoplet Desktop, or a paired CLI' <<<"$CLI_GET_ERR")" 1
 printf 'BULK_A=one\nBULK_B=two\n' >"$WORK/bulk.env"
-check "cli env import bulk works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json env import Shop/Web "$WORK/bulk.env" --plain | jq -r .imported)" 2
-check "cli env rm deletes key" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json env rm Shop/Web CLI_VAR | jq -r .deleted)" CLI_VAR
-check "cli domains ls works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json domains ls Shop/Web | jq -r 'length >= 1')" true
-check "cli metrics works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json metrics --range 1h | jq -r .range)" 1h
-check "cli logs --no-follow works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" logs Shop/Web --tail 5 --no-follow >/dev/null && echo ok)" ok
-check "cli context current works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" context current)" e2e
+check "cli env import bulk works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json env import Shop/Web "$WORK/bulk.env" --plain | jq -r .imported)" 2
+check "cli env rm deletes key" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json env rm Shop/Web CLI_VAR | jq -r .deleted)" CLI_VAR
+check "cli domains ls works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json domains ls Shop/Web | jq -r 'length >= 1')" true
+check "cli metrics works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json metrics --range 1h | jq -r .range)" 1h
+check "cli logs --no-follow works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" logs Shop/Web --tail 5 --no-follow >/dev/null && echo ok)" ok
+check "cli context current works" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" context current)" e2e
 # Calls run in parallel, so replies are matched by id, not by order.
 mcp_reply() { printf '%s\n' "$MCP_OUT" | jq -r "select(.id == $1) | $2"; }
 MCP_OUT=$(printf '%s\n%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"system_status","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_domains","arguments":{"app":"Shop/Web"}}}' \
-  | RIG_CONFIG="$CLI_CFG" "$CLI_BIN" mcp)
+  | HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" mcp)
 check "cli mcp initialize succeeds" "$(mcp_reply 1 .result.serverInfo.name)" hoplet
 check "cli mcp system_status returns structuredContent" "$(mcp_reply 2 .result.structuredContent.organization.name)" Acme
 check "cli mcp list_domains works" "$(mcp_reply 3 .result.isError)" false
-check "cli logout --revoke removes context and token" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json logout e2e --revoke | jq -r .revoked)" true
+check "cli logout --revoke removes context and token" "$(HOPLET_CONFIG="$CLI_CFG" "$CLI_BIN" --json logout e2e --revoke | jq -r .revoked)" true
 
 echo "== stop and clean up"
 call POST "/api/v1/apps/$APP/stop" >/dev/null; check "app stops" "$(status)" 200
-check "stopped app is not routed" "$(docker ps -q -f "label=rig.app=$APP" | wc -l)" 0
+check "stopped app is not routed" "$(docker ps -q -f "label=hoplet.app=$APP" | wc -l)" 0
 call DELETE "/api/v1/projects/$PROJECT" >/dev/null; check "project with a database needs a choice" "$(status)" 409
 call DELETE "/api/v1/projects/$PROJECT?databases=delete" >/dev/null; check "project deleted" "$(status)" 204
-check "no containers left" "$(docker ps -aq -f "label=rig.app=$APP" -f "label=rig.database=$DB" | wc -l)" 0
+check "no containers left" "$(docker ps -aq -f "label=hoplet.app=$APP" -f "label=hoplet.database=$DB" | wc -l)" 0
 check "no network left" "$(docker network ls -q -f "name=^${NET}$" | wc -l)" 0
 check "audit log recorded the work" "$(call GET /api/v1/audit | jq '[.[] | select(.action == "app.deploy")] | length > 0')" true
 echo "   server memory: $(awk '/VmRSS/ {print $2, $3}' "/proc/$SERVER_PID/status") (debug build)"

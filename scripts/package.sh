@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Builds a release bundle for Linux servers:
 #
-#   scripts/package.sh   ->  dist/rig-<version>-x86_64-linux.tar.gz
+#   scripts/package.sh   ->  dist/hoplet-<version>-x86_64-linux.tar.gz
 #
 # The binaries are built inside Debian 12 so they link against an old glibc
 # and run on every supported distribution (Debian 12+, Ubuntu 24.04+,
 # Fedora/RHEL 9+), whatever this machine runs. Needs docker (or podman, with
 # ENGINE=podman) and pnpm.
 #
-# On the server:  tar xzf rig-*.tar.gz && cd rig-*/ && sudo ./install.sh
+# On the server:  tar xzf hoplet-*.tar.gz && cd hoplet-*/ && sudo ./install.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=$(awk -F'"' '/^version/ { print $2; exit }' Cargo.toml)
-name=rig-$version-x86_64-linux
+name=hoplet-$version-x86_64-linux
 RUST_IMAGE="${RUST_IMAGE:-docker.io/library/rust:1.95-bookworm}"
 ENGINE=${ENGINE:-docker}
 # Rootless Podman maps the container's users onto subordinate IDs; keep-id
@@ -33,13 +33,13 @@ mkdir -p target/bookworm/cargo-home
   -v "$PWD:/src" -w /src \
   -v "$PWD/target/bookworm/cargo-home:/cargo" \
   "$RUST_IMAGE" \
-  cargo build --release --locked --target-dir target/bookworm -p rig-server -p rig-cli
+  cargo build --release --locked --target-dir target/bookworm -p hoplet-server -p hoplet-cli
 
 out=dist/$name
 rm -rf "$out"
 mkdir -p "$out"
-cp target/bookworm/release/rig-server target/bookworm/release/hoplet "$out/"
-cp packaging/install.sh packaging/rig.service "$out/"
+cp target/bookworm/release/hoplet-server target/bookworm/release/hoplet "$out/"
+cp packaging/install.sh packaging/hoplet.service "$out/"
 cp docs/deploy-on-a-server.md "$out/README.md"
 chmod 0755 "$out/install.sh"
 cp packaging/install.sh dist/install.sh

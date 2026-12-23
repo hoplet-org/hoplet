@@ -6,16 +6,16 @@ on:
       - main
     paths:
       - docs/**
-      - crates/rig-cli/src/mcp/**
-      - crates/rig-server/src/routes/**
+      - crates/hoplet-cli/src/mcp/**
+      - crates/hoplet-server/src/routes/**
       - packages/ui/src/lib/catalog.json
       - CHANGELOG.md
       - .github/workflows/docs.yml
   pull_request:
     paths:
       - docs/**
-      - crates/rig-cli/src/mcp/**
-      - crates/rig-server/src/routes/**
+      - crates/hoplet-cli/src/mcp/**
+      - crates/hoplet-server/src/routes/**
       - packages/ui/src/lib/catalog.json
       - CHANGELOG.md
       - .github/workflows/docs.yml

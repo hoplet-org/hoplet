@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DEV="$PWD/.dev"
-CADDY=rig-caddy-dev
+CADDY=hoplet-caddy-dev
 ADMIN=127.0.0.1:27019
 mkdir -p "$DEV"
 # ENGINE=podman scripts/dev.sh runs the dev proxy and server on rootless Podman.
@@ -46,8 +46,8 @@ if [ -z "$(docker ps -q -f "name=^${CADDY}$")" ]; then
     docker.io/library/caddy:2-alpine caddy run --config /etc/caddy/caddy.json >/dev/null
 fi
 
-cargo build -q -p rig-server
-setsid nohup ./target/debug/rig-server --data-dir "$DEV/data" \
+cargo build -q -p hoplet-server
+setsid nohup ./target/debug/hoplet-server --data-dir "$DEV/data" \
   --caddy-admin "http://$ADMIN" --http-port 28080 --https-port 28443 "${ENGINE_FLAGS[@]}" \
   </dev/null >"$DEV/server.out" 2>"$DEV/server.err" &
 echo $! > "$DEV/server.pid"

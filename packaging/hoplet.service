@@ -4,14 +4,14 @@ Documentation=https://github.com/ksaurav24/hoplet
 After=network-online.target
 Wants=network-online.target
 # The engine (Docker or Podman) is wired in by install.sh in
-# rig.service.d/engine.conf.
+# hoplet.service.d/engine.conf.
 
 [Service]
 Type=simple
-User=rig
-Group=rig
-EnvironmentFile=/etc/rig/rig.env
-ExecStart=/usr/local/bin/rig-server serve
+User=hoplet
+Group=hoplet
+EnvironmentFile=/etc/hoplet/hoplet.env
+ExecStart=/usr/local/bin/hoplet-server serve
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
@@ -19,7 +19,7 @@ TimeoutStopSec=30
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/rig
+ReadWritePaths=/var/lib/hoplet
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

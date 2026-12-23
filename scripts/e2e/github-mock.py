@@ -66,8 +66,8 @@ class Api(BaseHTTPRequestHandler):
             with open(APP_KEY) as f:
                 pem = f.read()
             return self.reply(201, {
-                "id": 4242, "slug": "rig-e2e", "name": "Rig e2e",
-                "html_url": f"https://127.0.0.1:{GIT_PORT}/apps/rig-e2e",
+                "id": 4242, "slug": "hoplet-e2e", "name": "Hoplet e2e",
+                "html_url": f"https://127.0.0.1:{GIT_PORT}/apps/hoplet-e2e",
                 "owner": {"login": "acme"}, "client_id": "Iv1.e2e",
                 "client_secret": "mock-client-secret", "webhook_secret": "mock-webhook-secret",
                 "pem": pem,

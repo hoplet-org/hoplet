@@ -78,12 +78,12 @@ jobs:
         run: scripts/package.sh
 
       - name: Smoke-test release tarball in systemd VM container
-        run: scripts/vm-test.sh "dist/rig-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz"
+        run: scripts/vm-test.sh "dist/hoplet-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist/rig-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz
+          subject-path: dist/hoplet-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz
 
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
@@ -94,6 +94,6 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
-            dist/rig-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz
-            dist/rig-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz.sha256
+            dist/hoplet-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz
+            dist/hoplet-${{ steps.meta.outputs.version }}-x86_64-linux.tar.gz.sha256
             dist/install.sh

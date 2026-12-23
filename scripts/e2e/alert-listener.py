@@ -11,7 +11,7 @@ class Sink(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length", 0)))
         n = len(list(out.glob("*.body")))
-        (out / f"{n}.sig").write_text(self.headers.get("x-rig-signature", ""))
+        (out / f"{n}.sig").write_text(self.headers.get("x-hoplet-signature", ""))
         (out / f"{n}.body").write_bytes(body)
         self.send_response(500 if b"fail-me" in self.path.encode() else 204)
         self.end_headers()
