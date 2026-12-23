@@ -67,8 +67,8 @@ export default function DownloadPage() {
           Get Hoplet
         </h1>
         <p className="text-[17px] leading-relaxed text-ash-300">
-          Hoplet is available from source. Build the server package on your laptop, then install it on Linux.
-          The browser dashboard comes with the server. The CLI and desktop app are optional.
+          There’s no ready-made download yet, so you build Hoplet on your laptop and copy it to your server.
+          The dashboard is included. The CLI and desktop app are optional.
         </p>
       </header>
 
@@ -89,8 +89,8 @@ export default function DownloadPage() {
           />
           <p className="text-[14px] leading-relaxed text-ash-400">
             <code className={inlineCodeCls}>install.sh</code> sets up rootless Podman or Docker with Caddy and prints a
-            one-time setup token valid for 30 minutes. Open the printed URL in your browser to claim your server before
-            the token expires.
+            setup token that works once, for 30 minutes. Open the URL it prints to create your account before the token
+            expires.
           </p>
           <dl className="grid gap-px overflow-hidden rounded-lg border border-ink-700 bg-ink-700 text-[14px]">
             {requirements.map(([k, v]) => (
@@ -109,26 +109,25 @@ export default function DownloadPage() {
               <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <Link href={site.claimServerHref} className={secondaryLinkCls}>
-              Claim your server (30-min token)
+              Claim your server
             </Link>
           </div>
         </Block>
 
         <Block id="cli" title="CLI" status="Optional">
           <p className="text-[16px] leading-relaxed text-ash-300">
-            The server installer already puts <code className={inlineCodeCls}>hoplet</code> on your server at{' '}
-            <code className={inlineCodeCls}>/usr/local/bin/hoplet</code>. To deploy from your laptop or run{' '}
-            <code className={inlineCodeCls}>hoplet up</code> on local folders, install it from your checkout with Cargo.
+            Your server already has the <code className={inlineCodeCls}>hoplet</code> command. Install it on your laptop
+            too if you want to deploy local folders with <code className={inlineCodeCls}>hoplet up</code>. You’ll need
+            Cargo.
           </p>
           <CopyCommand
-            context="On your laptop (inside the rig checkout)"
-            command="cargo install --path crates/rig-cli"
+            context="On your laptop (inside the Hoplet checkout)"
+            command="cargo install --path crates/hoplet-cli"
             label="Copy CLI install command"
           />
           <p className="text-[14px] leading-relaxed text-ash-400">
-            Point it at your server with <code className={inlineCodeCls}>hoplet login https://your-server</code>. The same
-            binary also starts the stdio MCP server for coding agents when you run{' '}
-            <code className={inlineCodeCls}>hoplet mcp</code>.
+            Sign in with <code className={inlineCodeCls}>hoplet login https://your-server</code>. Coding agents connect
+            through the same command, using <code className={inlineCodeCls}>hoplet mcp</code>.
           </p>
           <Link href="/docs/cli/" className={linkCls}>
             CLI reference
@@ -138,17 +137,16 @@ export default function DownloadPage() {
 
         <Block id="desktop" title="Desktop" status="Optional · build from source">
           <p className="text-[16px] leading-relaxed text-ash-300">
-            A single-server setup needs no desktop app because the browser dashboard ships inside{' '}
-            <code className={inlineCodeCls}>rig-server</code>. If you manage multiple servers on Linux, macOS, or
-            Windows, build Hoplet Desktop locally from your checkout (signed installers are not published yet).
+            For one server, the browser dashboard is enough. Hoplet Desktop puts several servers in one window on
+            macOS, Windows or Linux. There are no signed installers yet, so you build it yourself.
           </p>
           <CopyCommand
-            context="On your laptop (inside the rig checkout)"
+            context="On your laptop (inside the Hoplet checkout)"
             command="pnpm --dir apps/desktop tauri:build"
             label="Copy desktop build command"
           />
           <a href={site.repository} className={linkCls}>
-            View on GitHub
+            View the source on GitHub
             <ArrowRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
           </a>
         </Block>

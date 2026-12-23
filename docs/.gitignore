@@ -11,3 +11,5 @@ next-env.d.ts
 /public/docs.md
 /public/llms.txt
 /public/llms-full.txt
+# Copied from packaging/ at build time, served at /install.sh
+/public/install.sh

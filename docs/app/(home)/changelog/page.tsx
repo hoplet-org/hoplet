@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
-import { loadChangelog, type Inline } from '@/lib/changelog';
+import { Timeline } from '@/components/ui/timeline';
+import { loadChangelog, type Block, type Inline, type Release } from '@/lib/changelog';
 import { site } from '@/lib/site';
 
 export const metadata: Metadata = {
@@ -44,6 +45,46 @@ function Runs({ parts }: { parts: Inline[] }) {
   );
 }
 
+/** Turns each heading in a release into a stop on the timeline. */
+function timelineEntries(release: Release) {
+  const groups: { title: string; blocks: Block[] }[] = [];
+  for (const block of release.blocks) {
+    if (block.kind === 'h3' || block.kind === 'h4') {
+      const last = groups.at(-1);
+      // "Added" followed straight away by "Server" is one stop, not two.
+      if (last && last.blocks.length === 0) groups.pop();
+      groups.push({ title: block.text.replace(/\s*\(`[^`]+`\)/, '').replaceAll('`', ''), blocks: [] });
+    } else {
+      if (groups.length === 0) groups.push({ title: 'Notes', blocks: [] });
+      groups.at(-1)!.blocks.push(block);
+    }
+  }
+  return groups.map(({ title, blocks }, i) => ({ id: `${release.id}-${i}`, title, content: <Blocks blocks={blocks} /> }));
+}
+
+function Blocks({ blocks }: { blocks: Block[] }) {
+  return blocks.map((b, i) => {
+    if (b.kind === 'p')
+      return (
+        <p key={i} className="my-3 text-[15.5px] leading-relaxed text-ash-300 [overflow-wrap:break-word]">
+          <Runs parts={b.parts} />
+        </p>
+      );
+    if (b.kind === 'ul')
+      return (
+        <ul key={i} className="flex flex-col gap-3.5">
+          {b.items.map((it, j) => (
+            <li key={j} className="relative pl-5 text-[15.5px] leading-relaxed text-ash-300 [overflow-wrap:break-word]">
+              <span aria-hidden="true" className="absolute top-[0.65em] left-0 size-1.5 rounded-full bg-ink-600" />
+              <Runs parts={it} />
+            </li>
+          ))}
+        </ul>
+      );
+    return null;
+  });
+}
+
 export default function ChangelogPage() {
   const releases = loadChangelog();
   return (
@@ -53,73 +94,35 @@ export default function ChangelogPage() {
           Changelog
         </h1>
         <p className="text-[17px] leading-relaxed text-ash-300">
-          Release notes come from{' '}
+          What changed in each release, taken from{' '}
           <a
             href={`${site.repository}/blob/main/CHANGELOG.md`}
             className="rounded-sm text-paper underline underline-offset-4 hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
           >
             CHANGELOG.md
           </a>
-          {' '}in the repository. Historical entries preserve the counts recorded when each entry was written; see the{' '}
+          . Numbers in older entries were right when they were written. For today’s, see the{' '}
           <a
             href="/docs/"
             className="rounded-sm text-paper underline underline-offset-4 hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
           >
             documentation
           </a>
-          {' '}for current totals.
+          .
         </p>
       </header>
 
-      <div className="mt-9 sm:mt-14 flex flex-col">
-        {releases.map((r) => (
-          <article
-            key={r.id}
-            id={r.id}
-            aria-labelledby={`${r.id}-title`}
-            className="grid grid-cols-[minmax(0,1fr)] gap-6 border-t border-ink-700 py-8 md:py-12 md:grid-cols-[200px_minmax(0,1fr)] md:gap-12"
-          >
-            <div className="flex min-w-0 flex-col gap-2 md:sticky md:top-24 md:self-start">
-              <h2 id={`${r.id}-title`} className="font-display text-[26px] leading-none font-semibold text-paper tabular-nums">
-                {r.version}
-              </h2>
-            </div>
-            <div className="flex min-w-0 max-w-[58ch] flex-col">
-              {r.note && <p className="mb-6 min-w-0 text-[16px] text-ash-300 [overflow-wrap:break-word]">{r.note}</p>}
-              {r.blocks.map((b, i) => {
-                if (b.kind === 'h3')
-                  return (
-                    <h3 key={i} className="mt-6 mb-2 font-sans text-[13px] font-semibold text-ash-300 first:mt-0">
-                      {b.text}
-                    </h3>
-                  );
-                if (b.kind === 'h4')
-                  return (
-                    <h4 key={i} className="mt-7 mb-3 min-w-0 font-display text-[19px] font-semibold text-paper [overflow-wrap:break-word]">
-                      <Runs parts={[...b.text.matchAll(/`([^`]+)`|([^`]+)/g)].map((m) => (m[1] ? { kind: 'code' as const, text: m[1] } : { kind: 'text' as const, text: m[2] }))} />
-                    </h4>
-                  );
-                if (b.kind === 'p')
-                  return (
-                    <p key={i} className="my-3 min-w-0 text-[15px] leading-relaxed text-ash-300 [overflow-wrap:break-word]">
-                      <Runs parts={b.parts} />
-                    </p>
-                  );
-                return (
-                  <ul key={i} className="flex min-w-0 flex-col gap-2.5">
-                    {b.items.map((it, j) => (
-                      <li key={j} className="relative min-w-0 pl-5 text-[15px] leading-relaxed text-ash-300 [overflow-wrap:break-word]">
-                        <span aria-hidden="true" className="absolute top-[0.7em] left-0 size-1.5 bg-ink-600" />
-                        <Runs parts={it} />
-                      </li>
-                    ))}
-                  </ul>
-                );
-              })}
-            </div>
-          </article>
-        ))}
-      </div>
+      {releases.map((r) => (
+        <section key={r.id} id={r.id} aria-labelledby={`${r.id}-title`} className="mt-14 sm:mt-24">
+          <div className="mb-12 md:mb-20">
+            <h2 id={`${r.id}-title`} className="font-display text-[clamp(1.75rem,3vw,2.25rem)] font-semibold tracking-[-0.025em] text-paper tabular-nums">
+              {r.version}
+            </h2>
+            {r.note && <p className="mt-2 text-[16px] text-ash-300 [overflow-wrap:break-word]">{r.note}</p>}
+          </div>
+          <Timeline data={timelineEntries(r)} />
+        </section>
+      ))}
     </div>
   );
 }

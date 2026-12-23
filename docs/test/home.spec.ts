@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('explore the server, product screenshots and deploy sources', async ({ page }) => {
+test('explore the health check example and deploy sources', async ({ page }) => {
   await page.goto('/');
   const example = page.locator('figure.deployment');
   await expect(example).toContainText('200 OK');
@@ -10,58 +10,128 @@ test('explore the server, product screenshots and deploy sources', async ({ page
   await example.getByRole('button', { name: 'Check passes' }).click();
   await expect(example).toContainText('switches traffic to v1.5');
 
-  await expect(page.getByRole('radio', { name: 'Overview', exact: true })).toBeChecked();
-  await expect(page.locator('.capture img')).toHaveAttribute('src', '/product/overview.webp');
-  for (const name of ['Databases', 'hoplet.toml', 'Catalog', 'Overview']) {
-    const view = page.getByRole('radio', { name, exact: true });
-    await page.locator('.gallery-bar label').filter({ hasText: name }).click();
-    await expect(view).toBeChecked();
-    await expect(page.locator('.capture img')).toHaveJSProperty('naturalWidth', 1360);
-  }
-  await page.getByRole('radio', { name: 'Overview' }).press('ArrowRight');
-  await expect(page.getByRole('radio', { name: 'Catalog' })).toBeChecked();
-  await page.getByRole('button', { name: 'Expand screenshot' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  const preview = page.locator('.full-capture');
-  expect(await preview.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Zoom in' }).click();
-  await page.getByRole('button', { name: 'Fit to screen' }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Expand screenshot' })).toBeFocused();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
   await expect(page.locator('.source-list li')).toHaveCount(7);
-  await page.getByRole('link', { name: 'Containers already running' }).click();
+  const binary = page.locator('.source-list').getByRole('link', { name: 'Compiled binary' });
+  await binary.focus();
+  await expect(page.locator('.source-detail')).toContainText('hoplet up ./target/release/api');
+  // Focus pauses the rotation, so the choice is still there after the next change was due.
+  await page.waitForTimeout(3500);
+  await expect(binary).toHaveAttribute('data-active', 'true');
+  await page.getByRole('link', { name: 'Running containers' }).click();
   await expect(page).toHaveURL(/\/docs\/platform\/adopt-containers\/$/);
 });
 
-test('the server plot is drawn to scale at every size', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the laptop opens on scroll, and is a plain screenshot with reduced motion', async ({ page }) => {
   await page.goto('/');
-  const plot = page.locator('.plot');
-  for (const gb of [1, 2, 4]) {
-    await page.getByRole('button', { name: `${gb} GB`, exact: true }).click();
-    const area = async (selector: string) => {
-      const box = (await page.locator(selector).first().boundingBox())!;
-      return box.width * box.height;
-    };
-    const total = await area('.plot');
-    await expect.poll(async () => (await area('.plot-hoplet')) / total).toBeCloseTo(16.9 / (gb * 1024), 3);
-    await expect.poll(async () => (await area('.plot-apps li')) / total).toBeCloseTo(256 / (gb * 1024), 1);
-  }
-  await expect(plot).toBeVisible();
+  const shots = page.locator('.launch img[src="/product/dashboard.webp"]');
+  await expect(page.locator('.launch img:visible')).toHaveCount(1);
+  await expect(shots.last()).toHaveJSProperty('naturalWidth', 2400);
+  const closed = (await shots.last().boundingBox())!.height;
+  await page.evaluate(() => scrollTo({ top: 600, behavior: 'instant' }));
+  await expect.poll(async () => (await shots.last().boundingBox())!.height).toBeGreaterThan(closed * 1.3);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(page.locator('.launch img:visible')).toHaveCount(1);
+  await expect(shots.first()).toBeVisible();
 });
 
-test('the example agent change waits for a decision', async ({ page }) => {
+test('the hero words speed up on hover and ease back without a jump', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'There is no hover on touch screens');
   await page.goto('/');
-  const plan = page.locator('.agent-plan');
-  await plan.getByRole('button', { name: 'Approve change' }).click();
-  await expect(plan.locator('.agent-result')).toBeFocused();
-  await expect(plan).toContainText('Approved.');
-  await plan.getByRole('button', { name: 'Start over' }).click();
-  await expect(plan.getByRole('button', { name: 'Approve change' })).toBeFocused();
-  await plan.getByRole('button', { name: 'Reject' }).click();
-  await expect(plan).toContainText('Nothing changed on your server');
+  const words = page.locator('#hero-title canvas + span');
+  const width = () => words.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  await words.hover();
+  await expect.poll(width).toBeLessThan(0.955);
+  await words.evaluate((el) => {
+    el.parentElement!.addEventListener('mouseleave', () => {
+      const seen: number[] = [];
+      const start = performance.now();
+      const sample = () => {
+        seen.push(new DOMMatrix(getComputedStyle(el).transform).a);
+        if (performance.now() - start < 1500) requestAnimationFrame(sample);
+        else document.body.dataset.steps = JSON.stringify(seen);
+      };
+      sample();
+    });
+  });
+  await page.mouse.move(5, 5);
+  await expect(page.locator('body')).toHaveAttribute('data-steps', /./);
+  const seen: number[] = JSON.parse((await page.locator('body').getAttribute('data-steps'))!);
+  expect(seen[0]).toBeLessThan(0.96);
+  expect(seen.at(-1)).toBeCloseTo(1, 2);
+  // Some frames on the way back: it eases rather than snapping.
+  expect(seen.filter((a) => a > 0.955 && a < 0.995).length).toBeGreaterThan(3);
+});
+
+test('the changelog timeline links headings to their release', async ({ page }) => {
+  await page.goto('/changelog/');
+  const release = page.locator('#unreleased');
+  await expect(release.getByRole('heading', { level: 2 })).toHaveText('Unreleased');
+  await expect(release.getByRole('heading', { level: 3, name: 'Known limitations' })).toBeVisible();
+  await expect(release.getByRole('heading', { level: 3, name: 'Added' })).toHaveCount(0);
+});
+
+test('Hoplet is one square of memory at every server size, and apps stop fitting', async ({ page }) => {
+  await page.goto('/');
+  const memory = page.locator('.memory');
+  await memory.scrollIntoViewIfNeeded();
+  // 256 + 128 + 64 MB of apps at about 17 MB a square.
+  await expect(memory.locator('.memory-used')).toHaveCount(26);
+  for (const [gb, squares] of [[1, 60], [2, 119], [4, 240]]) {
+    await memory.getByRole('button', { name: `${gb} GB`, exact: true }).click();
+    await expect(memory.locator('.memory-grid > span')).toHaveCount(squares);
+    await expect(memory.locator('.memory-hoplet')).toHaveCount(1);
+    expect((gb * 1024) / squares).toBeCloseTo(17, 0);
+  }
+
+  await memory.getByRole('button', { name: '1 GB', exact: true }).click();
+  await expect(memory.getByRole('button', { name: 'Add Postgres, 256 MB' })).toBeDisabled();
+  await memory.getByRole('button', { name: 'Remove all apps' }).click();
+  await expect(memory.locator('.memory-used')).toHaveCount(0);
+  await memory.getByRole('button', { name: 'Add Postgres, 256 MB' }).click();
+  await expect(memory).toContainText('Room for 239 MB more');
+  await expect(memory.getByRole('button', { name: 'Add Postgres, 256 MB' })).toBeDisabled();
+});
+
+test('the terminal types the command, then prints the result', async ({ page }) => {
+  await page.goto('/');
+  const terminal = page.getByRole('tabpanel', { name: 'hoplet up' }).locator('.terminal');
+  await terminal.scrollIntoViewIfNeeded();
+  const live = terminal.getByText('Live at https://acme.com');
+  await expect(live).toHaveCSS('opacity', '0');
+  const height = (await terminal.boundingBox())!.height;
+  await expect(live).toHaveCSS('opacity', '1', { timeout: 15_000 });
+  expect((await terminal.boundingBox())!.height).toBe(height);
+});
+
+test('the example agent plays by itself, gets approved and loops', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  const session = page.locator('.agent-session');
+  await session.scrollIntoViewIfNeeded();
+  await expect(session).toContainText('Thinking');
+  await expect(session).toContainText('hoplet_plan_config', { timeout: 15_000 });
+  await expect(session).toContainText('Approve change', { timeout: 15_000 });
+  // Nothing is applied before the approval.
+  await expect(session).not.toContainText('hoplet_apply_config');
+  await expect(session).toContainText('You approved this');
+  await expect(session).toContainText('Applied as revision 5');
+  await expect(session).toContainText('The last deploy of acme/api failed', { timeout: 15_000 });
+  await expect(session).not.toContainText('You approved this');
+
+  await session.getByRole('button', { name: 'Pause example' }).click();
+  const beat = await session.getAttribute('data-beat');
+  await page.waitForTimeout(3000);
+  expect(await session.getAttribute('data-beat')).toBe(beat);
+});
+
+test('the example agent stands still with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const session = page.locator('.agent-session');
+  await expect(session).toContainText('Applied as revision 5');
+  await expect(session.getByRole('button')).toHaveCount(0);
 });
 
 test('homepage fits narrow screens and honors reduced motion', async ({ page }) => {

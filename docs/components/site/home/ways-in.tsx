@@ -3,16 +3,11 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import { BorderBeam } from '@/components/ui/border-beam';
 import { Lede, Section, SectionTitle } from './section';
-import { CopyCommand } from '../copy-command';
+import { Terminal, TomlFile, type TerminalLine } from '@/components/ui/terminal';
+import { CopyButton } from '../copy-command';
 import { cn } from '@/lib/cn';
-
-type Tone = 'cmd' | 'key' | 'str' | 'dim' | 'ok';
-
-type OutputLine = {
-  t: string;
-  tone?: Tone;
-};
 
 type WorkflowExample = {
   id: string;
@@ -22,19 +17,11 @@ type WorkflowExample = {
   note: ReactNode;
   fileLabel: string;
   command: string;
-  outputLabel?: string;
-  outputLines?: OutputLine[];
+  /** What the command prints. Left out for a file. */
+  output?: TerminalLine[];
   copyLabel: string;
   docHref: string;
   docLabel: string;
-};
-
-const toneClass: Record<Tone, string> = {
-  cmd: 'text-white',
-  key: 'text-paper',
-  str: 'text-ash-300',
-  dim: 'text-ash-400',
-  ok: 'text-paper',
 };
 
 const exampleConfig = `version = 2
@@ -60,9 +47,9 @@ const examples: WorkflowExample[] = [
   {
     id: 'deploy',
     label: 'hoplet up',
-    heading: 'Deploy the current folder',
+    heading: 'Deploy the folder you’re in',
     summary:
-      'With a Dockerfile, the image builds on your laptop and only changed layers are uploaded. Traffic switches after the health check.',
+      'If it has a Dockerfile, the image builds on your laptop and only the changed layers are uploaded. That leaves a small server free for your apps.',
     note: (
       <>
         Use the same CLI in CI with <code className="whitespace-nowrap">HOPLET_URL</code> and{' '}
@@ -72,13 +59,15 @@ const examples: WorkflowExample[] = [
     ),
     fileLabel: 'Terminal · acme',
     command: 'hoplet up --node prod --wait-healthy',
-    outputLabel: 'Example output',
-    outputLines: [
-      { t: 'building image locally (docker buildx)', tone: 'dim' },
-      { t: 'uploading 2 changed layers', tone: 'dim' },
-      { t: 'health check passed on :3000 (/health)', tone: 'dim' },
-      { t: '✓ web live at https://acme.com', tone: 'ok' },
-      { t: 'previous release kept for rollback', tone: 'dim' },
+    output: [
+      { out: '  Building OCI image locally with `docker` (Dockerfile)', wait: 200 },
+      { out: '  Hashing image layers for deduplication', wait: 1100 },
+      { out: '  Layer diff: 2 changed, 9 already cached on server', wait: 500 },
+      { out: '  Uploaded layer 1/2 (1.4 MB)', tone: 'dim', wait: 450 },
+      { out: '  Uploaded layer 2/2 (312 KB)', tone: 'dim', wait: 300 },
+      { out: '  Reassembling image on server and starting zero-downtime swap', wait: 350 },
+      { spin: 'Deploying web (7e41b0c2)', wait: 1700 },
+      { out: 'Live at https://acme.com (14s)', tone: 'ok', wait: 100 },
     ],
     copyLabel: 'Copy hoplet up command',
     docHref: '/docs/cli/',
@@ -87,16 +76,18 @@ const examples: WorkflowExample[] = [
   {
     id: 'logs',
     label: 'Logs',
-    heading: 'Read logs, then roll back',
+    heading: 'Find the error, then roll back',
     summary:
-      'Search recent output without leaving your terminal. If a release is broken, hoplet rollback brings back the previous one.',
+      'Search the last few minutes of logs. If the new release is the problem, hoplet rollback brings back the one before it.',
     note: 'Need a closer look? hoplet exec opens a shell in the container.',
     fileLabel: 'Terminal · acme',
     command: 'hoplet logs acme/web --since 15m --grep error',
-    outputLabel: 'Example output',
-    outputLines: [
-      { t: 'error: pool timeout on db:5432', tone: 'str' },
-      { t: 'error: pool timeout on db:5432', tone: 'str' },
+    output: [
+      { out: 'error: pool timeout on db:5432', tone: 'bad', wait: 500 },
+      { out: 'error: pool timeout on db:5432', tone: 'bad', wait: 400 },
+      { cmd: 'hoplet rollback acme/web' },
+      { spin: 'Rolling back web (7e41b0c2)', wait: 1500 },
+      { out: 'Live at https://acme.com (6s)', tone: 'ok', wait: 100 },
     ],
     copyLabel: 'Copy logs command',
     docHref: '/docs/cli/deployments-and-logs/',
@@ -107,8 +98,8 @@ const examples: WorkflowExample[] = [
     label: 'hoplet.toml',
     heading: 'Keep the whole setup in one file',
     summary:
-      'Describe your services, limits and databases, and commit the file. hoplet plan shows what would change before anything does.',
-    note: 'hoplet init writes a first version by looking at your project.',
+      'List your services, databases and memory limits, then commit the file. Run hoplet plan to see what would change before you apply it.',
+    note: 'No file yet? hoplet init looks at your project and writes one.',
     fileLabel: 'hoplet.toml',
     command: exampleConfig,
     copyLabel: 'Copy hoplet.toml',
@@ -144,11 +135,11 @@ export function WaysIn() {
       <div className="flex flex-col gap-4">
         <SectionTitle id="ways-title">Stay in your terminal</SectionTitle>
         <Lede>
-          Deploy, search logs, and keep your settings in a file you can review.
+          Deploy, find an error and roll back without opening the dashboard.
         </Lede>
       </div>
 
-      <div className="mt-10 overflow-hidden rounded-xl border border-ink-700 bg-ink-900">
+      <div className="relative mt-10 overflow-hidden rounded-xl border border-ink-700 bg-ink-900">
         <div
           role="tablist"
           aria-label="CLI and hoplet.toml examples"
@@ -203,22 +194,26 @@ export function WaysIn() {
             </div>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-4 bg-ink-950 p-4 sm:p-5">
-            <CopyCommand key={current.id} context={current.fileLabel} label={current.copyLabel} command={current.command} />
-            {current.outputLines && (
-              <div>
-                <p className="mb-2 text-sm text-ash-300">{current.outputLabel}</p>
-                <pre className="m-0 font-mono text-[13px] leading-[1.68] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {current.outputLines.map((line, idx) => (
-                    <span key={idx} className={cn('block', toneClass[line.tone ?? 'str'])}>
-                      {line.t}
-                    </span>
-                  ))}
-                </pre>
-              </div>
+          <div className="grid min-w-0 lg:min-h-[400px]">
+            {current.output ? (
+              <Terminal
+                key={current.id}
+                title={current.fileLabel}
+                lines={[{ cmd: current.command }, ...current.output]}
+                action={<CopyButton text={current.command} label={current.copyLabel} />}
+                className="rounded-none border-0"
+              />
+            ) : (
+              <TomlFile
+                title={current.fileLabel}
+                source={current.command}
+                action={<CopyButton text={current.command} label={current.copyLabel} />}
+                className="rounded-none border-0"
+              />
             )}
           </div>
         </div>
+        <BorderBeam size={180} duration={9} />
       </div>
     </Section>
   );

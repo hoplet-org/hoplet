@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { Command } from '@/components/ui/terminal';
 import { site } from '@/lib/site';
 import { Lede, Section, SectionTitle } from './section';
 
 const exitPaths = [
   {
     title: 'Run your apps without Hoplet',
-    body: 'Turn hoplet.toml into standard systemd files that Podman runs on its own.',
+    body: 'Turn hoplet.toml into systemd files that Podman can run by itself.',
     code: 'hoplet export quadlet --out ./quadlets',
     href: '/docs/platform/hoplet-toml/#more-commands',
     linkLabel: 'Export command',
@@ -15,7 +16,7 @@ const exitPaths = [
     title: 'Move to another Linux server',
     body: (
       <>
-        Download your projects, databases and secrets as one file and restore it on another server. Hoplet encrypts it with a passphrase you choose.
+        Download your projects, databases and secrets as one file, encrypted with a passphrase you choose. Then restore it on the new server.
       </>
     ),
     code: 'hoplet snapshot download',
@@ -35,9 +36,9 @@ export function Yours() {
       <Section labelledBy="yours-title">
         <div className="grid gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
           <div className="flex flex-col gap-5 lg:sticky lg:top-28 lg:self-start">
-            <SectionTitle id="yours-title">Keep your workloads if you uninstall</SectionTitle>
+            <SectionTitle id="yours-title">Uninstall Hoplet and your apps keep running</SectionTitle>
             <Lede>
-              Uninstalling removes <code>rig-server</code> and detaches the dashboard route. Your running apps and databases stay online, and your data stays on disk.
+              Your containers, databases and HTTPS stay in place, and your data stays on disk. Wake any sleeping apps first, because they can’t wake up without Hoplet.
             </Lede>
             <div>
               <Link href="/docs/operations/upgrade-and-uninstall/#uninstall" className={linkCls}>
@@ -57,9 +58,7 @@ export function Yours() {
                   {item.body}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-                  <code className="min-w-0 font-mono text-[13.5px] text-ash-300 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {item.code}
-                  </code>
+                  <code className="shell-line"><b aria-hidden="true">$ </b><Command text={item.code} /></code>
                   <Link href={item.href} className={linkCls}>
                     {item.linkLabel}
                     <ArrowRight size={13} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
@@ -73,7 +72,7 @@ export function Yours() {
                 Read the source
               </h3>
               <p className="max-w-[54ch] text-[15px] leading-relaxed text-ash-300">
-                Hoplet’s source is public. Check what runs on your server, or change it.
+                See exactly what you’re installing before you put it on your server.
               </p>
               <div className="mt-1">
                 <a

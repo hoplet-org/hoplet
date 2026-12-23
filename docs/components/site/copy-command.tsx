@@ -2,21 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { Command, TerminalFrame } from '@/components/ui/terminal';
 import { cn } from '@/lib/cn';
 
-export function CopyCommand({
-  command,
-  className,
-  label = 'Copy command',
-  context,
-}: {
-  command: string;
-  className?: string;
-  label?: string;
-  context?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(false);
+export function CopyButton({ text, label, onFail }: { text: string; label: string; onFail?: (failed: boolean) => void }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -24,83 +14,62 @@ export function CopyCommand({
   }, []);
 
   async function copy() {
-    if (timer.current) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
-
+    if (timer.current) clearTimeout(timer.current);
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      setFailed(false);
-      timer.current = setTimeout(() => {
-        setCopied(false);
-      }, 2000);
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+      onFail?.(false);
+      timer.current = setTimeout(() => setState('idle'), 2000);
     } catch {
-      setCopied(false);
-      setFailed(true);
+      setState('failed');
+      onFail?.(true);
     }
   }
 
-  const isMultiline = command.includes('\n');
-
+  const Icon = state === 'copied' ? Check : Copy;
   return (
-    <div
-      className={cn(
-        'group flex min-w-0 w-full flex-col overflow-hidden rounded-lg border border-ink-600 bg-ink-950/80 transition-colors duration-150 hover:border-ash-400/50',
-        className,
-      )}
-    >
-      <div className="flex items-center justify-between gap-2 border-b border-ink-700/80 bg-ink-900/60 px-3.5 py-2">
-        <span className="min-w-0 truncate text-[12px] font-medium text-ash-400">
-          {context ?? 'Command'}
-        </span>
-        <button
-          type="button"
-          onClick={copy}
-          aria-label={label}
-          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-ink-600/80 bg-ink-900 px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-ash-300 transition-colors duration-150 hover:border-ash-400/60 hover:bg-ink-800 hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:min-h-8"
-        >
-          {copied ? (
-            <Check className="size-3.5 text-paper" aria-hidden="true" />
-          ) : (
-            <Copy className="size-3.5" aria-hidden="true" />
-          )}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
-      </div>
+    <>
+      <button type="button" onClick={copy} aria-label={label} className="terminal-copy">
+        <Icon size={14} aria-hidden /> {state === 'copied' ? 'Copied' : 'Copy'}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed. Select the text manually.' : ''}
+      </span>
+    </>
+  );
+}
 
-      <div className="flex min-w-0 items-start gap-2.5 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-paper">
-        {!isMultiline && (
-          <span aria-hidden="true" className="shrink-0 select-none text-paper">
-            $
-          </span>
-        )}
-        {isMultiline ? (
-          <code className="min-w-0 flex-1 select-all whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {command}
-          </code>
-        ) : (
-          <div className="min-w-0 flex-1 overflow-x-auto pb-0.5">
-            <code className="block w-max select-all whitespace-pre">
-              {command}
-            </code>
-          </div>
-        )}
-      </div>
-
+export function CopyCommand({
+  command,
+  className,
+  label = 'Copy command',
+  context = 'Terminal',
+}: {
+  command: string;
+  className?: string;
+  label?: string;
+  context?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <TerminalFrame title={context} action={<CopyButton text={command} label={label} onFail={setFailed} />} className={cn('w-full', className)}>
+      <pre>
+        <code className="select-all">
+          {command.split('\n').map((line, i) => (
+            <span key={i} className="terminal-cmd">
+              <b aria-hidden="true" className="select-none">{i === 0 ? '$ ' : '> '}</b>
+              {i === 0 ? <Command text={line} /> : line}
+              {'\n'}
+            </span>
+          ))}
+        </code>
+      </pre>
       {failed && (
-        <p className="border-t border-amber/30 bg-amber/10 px-3.5 py-2 text-[12px] leading-snug text-amber">
+        <p className="border-t border-amber/30 bg-amber/10 px-4 py-2 text-[13px] leading-snug text-amber">
           Copy failed. Select the command manually.
         </p>
       )}
-
-      <span className="sr-only" aria-live="polite">
-        {copied ? 'Copied' : failed ? 'Copy failed. Select the command manually.' : ''}
-      </span>
-    </div>
+    </TerminalFrame>
   );
 }

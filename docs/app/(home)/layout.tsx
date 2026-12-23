@@ -1,10 +1,12 @@
 import '@/components/site/home/landing.css';
 import type { ReactNode } from 'react';
+import { MotionProvider } from '@/components/site/motion-provider';
 import { SiteHeader } from '@/components/site/site-header';
 import { SiteFooter } from '@/components/site/site-footer';
 
 export default function HomeLayout({ children }: { children: ReactNode }) {
   return (
+    <MotionProvider>
     <div className="site flex min-h-screen flex-col bg-black text-paper">
       <a
         href="#main"
@@ -18,5 +20,6 @@ export default function HomeLayout({ children }: { children: ReactNode }) {
       </main>
       <SiteFooter />
     </div>
+    </MotionProvider>
   );
 }

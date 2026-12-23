@@ -47,7 +47,7 @@ export function SiteFooter() {
             <HopletWordmark className="text-[24px]" />
           </Link>
           <p className="max-w-[30ch] text-[14px] leading-relaxed text-ash-400">
-            Deploy apps and run databases on your own Linux server.
+            A light, fast way to run apps and databases on your own Linux server.
           </p>
         </div>
         {columns.map((c) => (

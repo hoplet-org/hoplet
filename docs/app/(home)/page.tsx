@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
 import { site } from '@/lib/site';
 import { Hero } from '@/components/site/home/hero';
-import { Servers } from '@/components/site/home/servers';
 import { Sources } from '@/components/site/home/sources';
+import { Features } from '@/components/site/home/features';
 import { Agents } from '@/components/site/home/agents';
-import { Release } from '@/components/site/home/release';
+import { Memory } from '@/components/site/home/memory';
 import { Included } from '@/components/site/home/included';
-import { ProductGallery } from '@/components/site/home/product-gallery';
-import { Handled } from '@/components/site/home/handled';
 import { WaysIn } from '@/components/site/home/ways-in';
 import { Yours } from '@/components/site/home/yours';
 import { Closing } from '@/components/site/home/closing';
@@ -39,14 +37,12 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <Hero />
-      <ProductGallery />
       <Sources />
-      <Release />
+      <Features />
       <Agents />
+      <Memory />
       <Included />
-      <Handled />
       <WaysIn />
-      <Servers />
       <Yours />
       <Closing />
     </>
