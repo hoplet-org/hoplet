@@ -3,7 +3,7 @@ title: API endpoints
 description: All 143 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
-{/* Generated from crates/rig-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
+{/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
 
 For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).
 
@@ -171,7 +171,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /projects/{id}/secrets` | Viewer | List all vault secret paths and versions in a project (values are never returned here) |
 | `PUT /projects/{id}/secrets/{*path}` | Developer | Set or rotate a vault secret |
 | `DELETE /projects/{id}/secrets/{*path}` | Developer | Delete a vault secret |
-| `POST /projects/{id}/secrets/reveal/{*path}` | Admin, signed in | Audited, interactive, admin-only secret reveal |
+| `POST /projects/{id}/secrets/reveal/{*path}` | Admin, signed in | Read one vault secret value (recorded in the audit log) |
 | `GET /projects/{id}/spec` | Viewer | Get the project as `hoplet.toml` |
 | `GET /projects/{id}/spec/revisions` | Viewer | List past versions |
 | `GET /projects/{id}/spec/revisions/{rev}` | Viewer | Get one past version |

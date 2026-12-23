@@ -10,8 +10,8 @@ Each role can do everything the one before it can.
 | Role | Can |
 | --- | --- |
 | **Viewer** | See apps, logs, metrics and variable names. Secret values stay hidden |
-| **Developer** | Deploy, roll back, change apps, domains and variables, create databases and backups, reveal secrets, open a shell |
-| **Admin** | Delete projects, apps and databases, restore and download backups, manage alerts, GitHub, branding and members, read the audit log |
+| **Developer** | Deploy, roll back, change apps, domains and variables, create databases and backups, reveal app secrets, open a shell |
+| **Admin** | Delete projects, apps and databases, restore and download backups, reveal vault secrets, manage alerts, GitHub, branding and members, read the audit log |
 | **Owner** | Change or remove other admins, make someone an owner, change the dashboard's address and access, export and restore the server |
 
 ## Add someone
@@ -31,7 +31,7 @@ There are two ways to sign in without a browser.
 | | API token | Paired device |
 | --- | --- | --- |
 | Use it for | CI, scripts, coding agents | Your own laptop: the CLI or Hoplet Desktop |
-| How to get one | **Access tokens** in the user menu | `hoplet login --email`, or a pairing code |
+| How to get one | **Access tokens** in the user menu | `hoplet login --email you@example.com`, or a pairing code |
 | Can reveal app secrets, or manage people, tokens and the dashboard address | No | Yes, if your role allows it |
 
 Give each token its own name, the lowest role that works, and an expiry date. A token never has more access than its owner.
@@ -56,4 +56,4 @@ If someone used an API token or a paired device, the entry shows its name too.
 
 ## Make it yours
 
-Set the organization's name, logo, accent color and an environment badge such as "Production" in **Settings → General**. Your own theme, density and time format are on your **Account** page.
+Set the organization's name, logo and an environment badge such as "Production" in **Settings → General**. Your own theme, density and time format are on your **Account** page.

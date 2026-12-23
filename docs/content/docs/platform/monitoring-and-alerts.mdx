@@ -63,6 +63,6 @@ You'll get at most one alert every 10 minutes for the same problem.
 
 ### Send alerts to your own service
 
-Hoplet posts JSON with `event`, `title`, `detail`, `target` and `at`, plus the `text` and `content` fields that Slack and Discord read. In the JSON, event names use a dot, such as `app.crashed`. To check that a request came from Hoplet, compare the `X-Rig-Signature` header with `sha256=` plus the HMAC-SHA256 of the raw body, using the secret shown when you added the channel.
+Hoplet posts JSON with `event`, `title`, `detail`, `target` and `at`, plus the `text` and `content` fields that Slack and Discord read. In the JSON, event names use a dot, such as `app.crashed`. To check that a request came from Hoplet, compare the `X-Hoplet-Signature` header with `sha256=` plus the HMAC-SHA256 of the raw body, using the secret shown when you added the channel.
 
-Hoplet won't call private addresses unless you set `RIG_ALLOW_PRIVATE_ALERTS=true` in `/etc/rig/rig.env`.
+Hoplet won't call private addresses unless you set `HOPLET_ALLOW_PRIVATE_ALERTS=true` in `/etc/hoplet/hoplet.env` and restart Hoplet.

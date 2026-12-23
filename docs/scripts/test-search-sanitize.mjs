@@ -66,7 +66,7 @@ const cleanedData = sanitizeStructuredData({
     },
     {
       heading: 'files',
-      content: '<File name="rig.env" />',
+      content: '<File name="hoplet.env" />',
     },
     {
       heading: 'role',
@@ -82,7 +82,7 @@ assert.deepEqual(cleanedData.contents, [
   },
   {
     heading: 'files',
-    content: 'rig.env',
+    content: 'hoplet.env',
   },
   {
     heading: 'role',

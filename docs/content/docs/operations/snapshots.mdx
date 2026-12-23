@@ -14,12 +14,12 @@ You need the Owner role on both servers.
     ### Export from the old server
 
     ```sh
-    hoplet snapshot --node old download -f rig-backup.rigsnap
+    hoplet snapshot --node old download -f hoplet-backup.hoplet-snapshot.enc
     ```
 
     Hoplet asks you to choose a passphrase. The file holds all your secrets, so keep the passphrase safe: you need it to restore, and nobody can recover it.
 
-    In a script, set `HOPLET_SNAPSHOT_PASSPHRASE` instead.
+    In a script, pass `--passphrase` or set `HOPLET_SNAPSHOT_PASSPHRASE` instead. Leave out `-f` to use the server's default `.hoplet-snapshot.enc` (or `.hoplet-snapshot.tar.zst` with `--unencrypted`) filename.
   </Step>
 
   <Step>
@@ -29,7 +29,7 @@ You need the Owner role on both servers.
 
     ```sh
     export HOPLET_SNAPSHOT_PASSPHRASE='the passphrase you chose'
-    hoplet snapshot --node new inspect rig-backup.rigsnap
+    hoplet snapshot --node new inspect hoplet-backup.hoplet-snapshot.enc
     ```
   </Step>
 
@@ -37,7 +37,7 @@ You need the Owner role on both servers.
     ### Restore
 
     ```sh
-    hoplet snapshot --node new restore rig-backup.rigsnap
+    hoplet snapshot --node new restore hoplet-backup.hoplet-snapshot.enc
     hoplet snapshot --node new status <restore-id>
     ```
 
@@ -67,9 +67,9 @@ People, sessions and paired devices are never copied. The target keeps its own.
 | --- | --- | --- |
 | `--no-databases` | `download` | Leave database contents out of the file |
 | `--no-databases` | `restore` | Save them as backups on the target instead of importing them. The databases stay stopped |
-| `--no-alerts` | Both | Skip alert channels |
+| `--no-alerts` | Both | Skip alert channels (in `--mode replace`, keeps existing target alert channels) |
 | `--unencrypted` | `download` | Save without a passphrase. Anyone with the file can read your secrets |
 | `--include-github` | `download` | Add the GitHub connection, including its private key |
-| `--restore-github` | `restore` | Replace the target's GitHub connection |
+| `--restore-github` | `restore` | Replace the target's GitHub connection (even in merge mode) |
 | `--no-branding` | `restore` | Keep the target's name and logo |
 | `--no-deploy` | `restore` | Don't start apps afterwards |

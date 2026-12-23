@@ -8,7 +8,7 @@ description: Install hoplet, set global flags, read its output from scripts, and
 Run this in a checkout of the Hoplet repository:
 
 ```sh
-cargo install --path crates/rig-cli
+cargo install --path crates/hoplet-cli
 hoplet login https://hoplet.example.com --email you@example.com
 ```
 
@@ -37,7 +37,7 @@ Add `--help` to any command for its full list of options.
 | `--context <name>` | `HOPLET_CONTEXT` | Use another saved server for this command |
 | `--server <url>` | `HOPLET_URL` | Use a server by address |
 | `--json` | | Print JSON. Same as `-o json` |
-| `-o <format>` | | `table`, `json`, `yaml`, or `name` for one name per line |
+| `-o, --output <format>` | | `table`, `json`, `yaml`, or `name` for one name per line |
 | `-y`, `--yes` | | Skip "are you sure?" questions |
 | `--wide` | | Don't shorten table columns |
 | `-v`, `--verbose` | | Print each request and how long it took |
@@ -49,7 +49,7 @@ Set `HOPLET_URL` and `HOPLET_TOKEN` and you don't need to sign in:
 
 ```sh
 export HOPLET_URL="https://hoplet.example.com"
-export HOPLET_TOKEN="rig_..."
+export HOPLET_TOKEN="hoplet_..."
 hoplet deploy production/web --wait-healthy --timeout 10m
 ```
 
@@ -59,7 +59,7 @@ hoplet deploy production/web --wait-healthy --timeout 10m
 hoplet logs production/api --json --no-follow | jq -r 'select(.stream == "stderr") | .line'
 ```
 
-`HOPLET_CONFIG` changes where the CLI keeps its settings. The older `RIG_` variable names still work. `NO_COLOR` turns colors off.
+`HOPLET_CONFIG` changes where the CLI keeps its settings. `NO_COLOR` turns colors off.
 
 ### Exit codes
 

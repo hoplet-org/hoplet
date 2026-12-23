@@ -7,7 +7,7 @@ Hoplet works the same with both. The difference is in how much access Hoplet has
 
 | | Podman | Docker |
 | --- | --- | --- |
-| Runs as | The unprivileged `rig` user | A root service. Membership of its group is as good as root |
+| Runs as | The unprivileged `hoplet` user | A root service. Membership of its group is as good as root |
 | Version | 4.9 or newer | Any current Docker Engine |
 | Choose it when | You're setting up a new server | Docker is already there, or you're on Debian 12 |
 
@@ -17,14 +17,14 @@ Hoplet works the same with both. The difference is in how much access Hoplet has
 
 ```sh
 sudo docker ps
-sudo docker logs rig-caddy
+sudo docker logs hoplet-caddy
 ```
 
-**Podman.** The containers belong to the `rig` user, so plain `podman ps` shows nothing:
+**Podman.** The containers belong to the `hoplet` user, so plain `podman ps` shows nothing:
 
 ```sh
-sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman ps
-sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman logs rig-caddy
+sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman ps
+sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman logs hoplet-caddy
 ```
 
 Look, but don't edit. Hoplet replaces containers on every deploy, so changes made by hand are lost.

@@ -15,7 +15,7 @@ Every client runs the same command, `hoplet mcp`. There are two ways to tell it 
 ```sh
 claude mcp add hoplet \
   -e HOPLET_URL=https://hoplet.example.com \
-  -e HOPLET_TOKEN=rig_your_token \
+  -e HOPLET_TOKEN=hoplet_your_token \
   -- hoplet mcp
 ```
 
@@ -31,7 +31,7 @@ Add this to the client's config file:
       "args": ["mcp"],
       "env": {
         "HOPLET_URL": "https://hoplet.example.com",
-        "HOPLET_TOKEN": "rig_your_token"
+        "HOPLET_TOKEN": "hoplet_your_token"
       }
     }
   }

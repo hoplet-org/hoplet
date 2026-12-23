@@ -37,15 +37,15 @@ To trigger a deploy from a script, sign the request body with the secret:
 
 ```sh
 BODY='{"trigger":"ci"}'
-SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$RIG_WEBHOOK_SECRET" -r | awk '{print $1}')"
+SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$HOPLET_WEBHOOK_SECRET" -r | awk '{print $1}')"
 
 curl -fsSL -X POST "https://hoplet.example.com/api/v1/hooks/apps/$APP_ID" \
   -H "Content-Type: application/json" \
-  -H "X-Rig-Signature: $SIG" \
+  -H "X-Hoplet-Signature: $SIG" \
   -d "$BODY"
 ```
 
-Hoplet accepts `X-Hub-Signature-256` (GitHub, Gitea, Forgejo), `X-Gitlab-Token` (GitLab) and `X-Rig-Signature` (your own scripts).
+Hoplet accepts `X-Hub-Signature-256` (GitHub, Gitea, Forgejo), `X-Gitlab-Token` (GitLab) and `X-Hoplet-Signature` (your own scripts).
 
 If a secret leaks, run `hoplet webhook rotate production/web`. The old one stops working at once.
 
@@ -53,12 +53,12 @@ If a secret leaks, run `hoplet webhook rotate production/web`. The old one stops
 
 Hoplet looks for new commits every two minutes, so deploy on push works on a home network or tailnet with no setup. The app must have been deployed once before.
 
-Change the interval with `RIG_POLL_INTERVAL` in `/etc/rig/rig.env`. The value is in seconds, and `0` turns polling off.
+Change the interval with `HOPLET_POLL_INTERVAL` in `/etc/hoplet/hoplet.env`. The value is in seconds, and `0` turns polling off.
 
 ## Use a Git server on your LAN
 
-Hoplet refuses to clone from private addresses by default. If you host Git yourself, add this to `/etc/rig/rig.env` and restart Hoplet:
+Hoplet refuses to clone from private addresses by default. If you host Git yourself, add this to `/etc/hoplet/hoplet.env` and restart Hoplet:
 
 ```ini
-RIG_ALLOW_PRIVATE_GIT=true
+HOPLET_ALLOW_PRIVATE_GIT=true
 ```

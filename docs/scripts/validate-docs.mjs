@@ -41,7 +41,7 @@ const allMdxText = mdxFiles
   .map((f) => fs.readFileSync(f, 'utf8'))
   .join('\n');
 
-// 1. Verify MCP documentation is strictly synchronized with crates/rig-cli/src/mcp/tools.rs
+// 1. Verify MCP documentation is strictly synchronized with crates/hoplet-cli/src/mcp/tools.rs
 const { tools } = parseRustMcpRegistry(repoRoot);
 const toolNames = tools.map((t) => t.name);
 
@@ -51,7 +51,7 @@ const toolsRefExpected = renderMcpToolsReference(tools);
 if (toolsRefActual !== toolsRefExpected) {
   throw new Error(
     `MCP tools reference drift detected in ${path.relative(repoRoot, toolsRefPath)}.\n` +
-      'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/rig-cli/src/mcp/tools.rs.',
+      'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/hoplet-cli/src/mcp/tools.rs.',
   );
 }
 
@@ -78,7 +78,7 @@ if (missingTools.length > 0) {
   throw new Error(`Undocumented MCP tools: ${missingTools.join(', ')}`);
 }
 console.log(
-  `✓ All ${tools.length} MCP tools, schemas, counts, and annotations are in sync with crates/rig-cli/src/mcp/tools.rs.`,
+  `✓ All ${tools.length} MCP tools, schemas, counts, and annotations are in sync with crates/hoplet-cli/src/mcp/tools.rs.`,
 );
 
 // 2. Verify the endpoint reference matches the Rust route handlers
@@ -87,14 +87,14 @@ const endpointsPath = path.join(contentRoot, 'api', 'endpoints.mdx');
 if (fs.readFileSync(endpointsPath, 'utf8') !== renderApiReference(endpoints)) {
   throw new Error(
     `API endpoint drift detected in ${path.relative(repoRoot, endpointsPath)}.\n` +
-      'Run `node docs/scripts/sync-api-reference.mjs` to regenerate it from crates/rig-server/src/routes.',
+      'Run `node docs/scripts/sync-api-reference.mjs` to regenerate it from crates/hoplet-server/src/routes.',
   );
 }
-console.log(`✓ All ${endpoints.length} API endpoints and roles are in sync with crates/rig-server/src/routes.`);
+console.log(`✓ All ${endpoints.length} API endpoints and roles are in sync with crates/hoplet-server/src/routes.`);
 
 // 3. Verify every top-level CLI subcommand is documented
 const commandEnum = fs
-  .readFileSync(path.join(repoRoot, 'crates/rig-cli/src/commands/mod.rs'), 'utf8')
+  .readFileSync(path.join(repoRoot, 'crates/hoplet-cli/src/commands/mod.rs'), 'utf8')
   .match(/pub enum Command \{([\s\S]*?)\n\}/)[1];
 const expectedCliCommands = [...commandEnum.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map(
   (m) => `hoplet ${m[1].replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`,

@@ -1,47 +1,48 @@
 ---
 title: Server settings
-description: Change how rig-server runs, and use its recovery commands.
+description: Change how hoplet-server runs, and use its recovery commands.
 ---
 
 ## Change a setting
 
-Edit `/etc/rig/rig.env`, then restart. Your apps aren't affected.
+Edit `/etc/hoplet/hoplet.env`, then restart. Your apps aren't affected.
 
 ```sh
-sudo systemctl restart rig
+sudo systemctl restart hoplet
 ```
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `RIG_POLL_INTERVAL` | `120` | Seconds between checks for new Git commits. `0` turns them off |
-| `RIG_ALLOW_PRIVATE_GIT` | `false` | Allow Git servers on private addresses |
-| `RIG_ALLOW_PRIVATE_ALERTS` | `false` | Allow alert webhooks to private addresses |
-| `RIG_MODE` | `full` | `headless` turns off the browser dashboard |
-| `RIG_SECURE_COOKIES` | `false` | Send sign-in cookies over HTTPS only. The installer turns it on with HTTPS |
-| `RIG_ENABLE_API_DOCS` | `false` | Serve an API explorer at `/api/docs` |
-| `RIG_PUBLIC_URL` | From the installer | The address shown in the setup message |
-| `RIG_GITHUB_API`, `RIG_GITHUB_WEB` | github.com | Set both for GitHub Enterprise |
-| `RUST_LOG` | `info` | How much `rig-server` logs |
+| `HOPLET_POLL_INTERVAL` | `120` | Seconds between checks for new Git commits. `0` turns them off |
+| `HOPLET_ALLOW_PRIVATE_GIT` | `false` | Allow Git servers on private addresses |
+| `HOPLET_ALLOW_PRIVATE_ALERTS` | `false` | Allow alert webhooks to private addresses |
+| `HOPLET_MODE` | `full` | `headless` turns off the browser dashboard |
+| `HOPLET_SECURE_COOKIES` | `false` | Send sign-in cookies over HTTPS only. The installer turns it on with HTTPS |
+| `HOPLET_ENABLE_API_DOCS` | `false` | Serve an API explorer at `/api/docs` |
+| `HOPLET_PUBLIC_URL` | From the installer | The address shown in the setup message |
+| `HOPLET_GITHUB_API`, `HOPLET_GITHUB_WEB` | `https://api.github.com`, `https://github.com` | Set both for GitHub Enterprise |
+| `RUST_LOG` | `info,tower_http=warn,sqlx=warn` | How much `hoplet-server` logs |
 
-You'll rarely need these, which the installer sets for you:
+You'll rarely need these, which the installer sets for you (standalone `hoplet-server` defaults to `./data` and `HOPLET_PROXY_DASHBOARD=false`):
 
 | Variable | Set to |
 | --- | --- |
-| `RIG_DATA_DIR` | `/var/lib/rig` |
-| `RIG_LISTEN` | `127.0.0.1:7460` |
-| `RIG_ENGINE_SOCKET` | Detected |
-| `RIG_CADDY_ADMIN` | `http://127.0.0.1:2019` |
-| `RIG_HTTP_PORT`, `RIG_HTTPS_PORT` | `80`, `443` |
-| `RIG_PROXY_DASHBOARD` | `true` |
+| `HOPLET_DATA_DIR` | `/var/lib/hoplet` |
+| `HOPLET_LISTEN` | `127.0.0.1:7460` |
+| `HOPLET_ENGINE` | `podman` or `docker` (used by `install.sh` on upgrades) |
+| `HOPLET_ENGINE_SOCKET` | Detected |
+| `HOPLET_CADDY_ADMIN` | `http://127.0.0.1:2019` |
+| `HOPLET_HTTP_PORT`, `HOPLET_HTTPS_PORT` | `80`, `443` |
+| `HOPLET_PROXY_DASHBOARD` | `true` |
 
-Keep `RIG_LISTEN` on `127.0.0.1` so all traffic goes through Caddy.
+Keep `HOPLET_LISTEN` on `127.0.0.1` so all traffic goes through Caddy.
 
 ## Recovery commands
 
-Run these on the server as the `rig` user. They work without signing in.
+Run these on the server as the `hoplet` user. They work without signing in.
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig <command>
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet <command>
 ```
 
 | Command | What it does |
@@ -52,7 +53,7 @@ sudo -u rig rig-server --data-dir /var/lib/rig <command>
 | `dashboard-domain <host>` | Change the dashboard's address. Add `--tls` to choose the certificate |
 | `dashboard-domain --clear` | Go back to serving it on the server's IP over HTTP |
 | `dashboard-access <scope>` | Set access to `public`, `lan`, `tailscale` or `local` |
-| `devices pair` | Print a pairing code for the CLI or Hoplet Desktop |
+| `devices pair` | Print a pairing code for the CLI or Hoplet Desktop. Accepts `--email`, `--role`, and `--ttl` (60–900s, default 300) |
 | `devices list`, `devices revoke <id>` | List or remove paired devices |
 
 Address and access changes take effect within a minute, or straight away if you restart Hoplet.

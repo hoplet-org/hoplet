@@ -17,7 +17,7 @@ Deleting a project deletes its apps. If it has databases, choose `--databases mo
 ## Apps
 
 ```sh
-hoplet apps                          # list. --project production to filter
+hoplet apps                          # list. --project production, --include-previews to filter
 hoplet apps show production/web      # settings, status, last crash
 hoplet apps rm production/web        # deletes its volumes too
 ```
@@ -29,10 +29,11 @@ hoplet apps create api --project production --git https://github.com/acme/api.gi
 hoplet apps set production/api --memory 1024 --health /healthz
 ```
 
-Changes apply on the next deploy or restart.
+Changes apply on the next deploy (`--auto-deploy` and `--sleep-after` take effect immediately). Runtime settings like memory, CPU, port, health path, and volumes also apply on restart.
 
 | Option | What it sets |
 | --- | --- |
+| `--name <name>` | Rename the app (`apps set` only) |
 | `--git <url>` or `--image <ref>` | Where the app comes from. Pick one |
 | `--branch <name>` | Git branch. Defaults to the repository's own |
 | `--auto-deploy` | Deploy on new commits. Off by default. For `apps set`, add `true` or `false` |
@@ -46,14 +47,14 @@ Changes apply on the next deploy or restart.
 | `--cpu <n>` | `1000` is one core. `0` removes the limit |
 | `--health <path>` | Path to check before switching traffic. `""` checks only the port |
 | `--sleep-after <time>` | [Stop the app](/docs/platform/previews-and-sleep/) when idle |
-| `--volume <path>` | Folder to keep between deploys. Repeat for more |
+| `--volume <path>` | Folder to keep between deploys. Repeat for more (on `apps set`, replaces the existing list) |
 | `--env KEY=VALUE` | A first secret variable. `apps create` only. Repeat for more |
 
 ## Catalog
 
 ```sh
-hoplet catalog ls --search notes
-hoplet catalog deploy memos --project production --name notes
+hoplet catalog ls --search notes                # also --category <name>
+hoplet catalog deploy memos --project production --name notes  # also --memory, --env KEY=VALUE
 ```
 
 ## Domains
@@ -69,8 +70,10 @@ hoplet domains rm production/web app.example.com
 | `--tls <mode>` | `auto` (default), `tailscale`, `internal` or `off` |
 | `--access <scope>` | `public` (default), `lan`, `tailscale` or `local` |
 | `--port <port>` | Listen on another port, 1024 to 65535 |
-| `--path <path>` | Send only this path to the app, such as `/api`. `--strip-path` removes it first |
+| `--path <path>` | Send only this path to the app, such as `/api`. `--strip-path` removes it first, `--internal-path` prepends another prefix |
 | `--service <name>`, `--container-port <port>` | Choose a service in a Compose app |
+
+`hoplet domains rm` also accepts a domain ID, and `--port` / `--path` to disambiguate when multiple routes share a hostname.
 
 See [Domains and HTTPS](/docs/platform/domains-and-networking/) for which to pick.
 

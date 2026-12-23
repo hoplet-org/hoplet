@@ -3,7 +3,7 @@ title: MCP tools
 description: All 48 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
 ---
 
-{/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
+{/* Generated from crates/hoplet-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
 
 `hoplet mcp` has **48 tools**. Unknown arguments are rejected. Results come back as JSON.
 
@@ -70,7 +70,7 @@ description: All 48 tools an agent can call through hoplet mcp, with the role an
 
 ```json
 {
-  "server": "https://rig.example.com",
+  "server": "https://hoplet.example.com",
   "user": { "id": "...", "email": "ada@example.com", "name": "Ada Lovelace" },
   "organization": { "id": "...", "name": "Acme", "slug": "acme", "accent_color": "emerald" },
   "role": "owner",
@@ -376,7 +376,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 | `node` | string | Optional Hoplet server context name or URL (`--node`). |
 | `remote_build` | boolean | Stream a minimal zstd delta tarball and build remotely on the server instead of building locally (default false). |
 | `local_build` | boolean | Force building the container image locally (supports Dockerfile & local Railpack builds). |
-| `force` | boolean | Skip `.rig/cache.json` no-op detection and force a new deployment. |
+| `force` | boolean | Skip `.hoplet/cache.json` no-op detection and force a new deployment. |
 | `preview` | string | Deploy as an ephemeral preview with this name (pass empty string to use the current git branch). |
 | `port` | integer, 1 to 65535 | Optional container port override. |
 | `dockerfile` | string | Optional Dockerfile or Containerfile path relative to context root. |
@@ -461,7 +461,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `file` (required) | string | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `file` (required) | string | Local path to the `.hoplet-snapshot.tar.zst` or `.enc` archive. |
 | `passphrase` | string | Passphrase if the snapshot archive is encrypted. |
 | `node` | string | Optional target Hoplet server context name or URL (`--node`). |
 
@@ -480,7 +480,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `file` (required) | string | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `file` (required) | string | Local path to the `.hoplet-snapshot.tar.zst` or `.enc` archive. |
 | `mode` | string | Restore strategy: `merge` (default; adds missing projects/apps/databases/vault secrets inside matching projects and skips conflicts, while `restore_org`, `restore_alerts`, and `restore_github` apply independently) or `replace` (deletes ALL existing target projects, apps, and databases — including target-only resources — and clears alert channels when `restore_alerts` is true before importing). |
 | `passphrase` | string | Passphrase if the snapshot archive is encrypted. |
 | `restore_org` | boolean | Restore organization name, branding, and logo (default true; applies independently in both merge and replace modes). |

@@ -20,7 +20,7 @@ These work with `deploy`, `up`, `start`, `restart` and `rollback`:
 | `--wait-healthy` | Also confirm that the app is running afterwards |
 | `--timeout 10m` | Stop waiting after this long |
 
-`hoplet deploy --attach` joins a deploy that's already running.
+`hoplet deploy --attach` joins a deploy that's already running. `hoplet deploy` also accepts `--local-build`, `--remote-build`, `--preview [name]`, `--branch <name>`, and `--force` to deploy or preview your local working copy onto an existing app.
 
 ### Options for hoplet up
 
@@ -56,9 +56,9 @@ hoplet rollback production/web 91caec40     # a specific one
 ## Look at deployments
 
 ```sh
-hoplet deployments production/web --limit 20
+hoplet deployments production/web --limit 20     # 1–200; also --before <id>, --full-id
 hoplet deployments show 91caec40
-hoplet deployments logs 91caec40
+hoplet deployments logs 91caec40                 # --no-follow prints current logs and exits
 hoplet deployments cancel 91caec40
 ```
 
@@ -97,8 +97,9 @@ hoplet adopt billing-api --project production
 | Option | What it does |
 | --- | --- |
 | `--node <server>` | Look on another saved server |
-| `--app`, `--port`, `--memory`, `--health-path` | Correct what Hoplet detected. One container at a time |
-| `--domain <host>` | Set the domain. Repeat for more |
+| `--project <name>` | Target project when adopting |
+| `--app`, `--port`, `--domain <host>` | Correct what Hoplet detected. Single container only (`--domain` is repeatable) |
+| `--memory`, `--health-path` | Override detected memory limit (MB) or HTTP health check path |
 | `--secret <key>`, `--plain <key>` | Choose how a variable is stored |
 | `--keep-old`, `--remove-old` | Leave the original running (not if it writes to storage), or delete it. By default it's stopped and kept |
 | `--write-toml <dir>`, `--export-quadlets <dir>` | Save the generated files |

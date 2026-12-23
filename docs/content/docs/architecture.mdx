@@ -9,7 +9,7 @@ description: The five words Hoplet uses, what runs on your server, and what happ
 | --- | --- |
 | **Organization** | Everything on your server. Members, alerts and the GitHub connection live here |
 | **Project** | A group of apps and databases that share a private network |
-| **App** | One thing you deploy: a web service, a static site or a Compose stack. It has to listen on a port |
+| **App** | One thing you deploy: a web service, a static site or a Compose stack. Web services and Compose stacks listen on a port; static sites are served from disk |
 | **Database** | Postgres, MySQL, MariaDB, Redis or MongoDB, run by Hoplet inside a project |
 | **Deployment** | One attempt to put a version of an app live. Hoplet keeps the history so you can roll back |
 
@@ -19,19 +19,19 @@ description: The five words Hoplet uses, what runs on your server, and what happ
  browser, hoplet CLI, Hoplet Desktop, coding agent
                     │ HTTPS
                     ▼
-            Caddy (rig-caddy)
+            Caddy (hoplet-caddy)
              │             │
              ▼             ▼
-        rig-server     your apps ───▶ your databases
+        hoplet-server     your apps ───▶ your databases
              │             ▲
              └── Podman or Docker
 ```
 
-- **`rig-server`** is a single program. It holds the dashboard, the API and the deploy queue, and stores its data in a SQLite file.
+- **`hoplet-server`** is a single program. It holds the dashboard, the API and the deploy queue, and stores its data in a SQLite file.
 - **Caddy** receives all web traffic, handles HTTPS certificates, and passes requests to the right app.
 - **Podman or Docker** runs the containers.
 
-Your apps don't depend on `rig-server` to stay up. If it stops or restarts, they keep serving. The exception is an app that's [asleep](/docs/platform/previews-and-sleep/), which needs Hoplet to wake it.
+Your apps don't depend on `hoplet-server` to stay up. If it stops or restarts, they keep serving. The exception is an app that's [asleep](/docs/platform/previews-and-sleep/), which needs Hoplet to wake it.
 
 ## What happens when you deploy
 
@@ -50,6 +50,6 @@ Inside a project, an app reaches a database by name, for example `main-db:5432`.
 
 ## Where your data lives
 
-Everything is under `/var/lib/rig`: the database file, backups, static sites, and `master.key`. That key encrypts your environment variables, database passwords and backups. Hoplet refuses to start if other users on the server can read it.
+Everything is under `/var/lib/hoplet`: the database file, backups, static sites, and `master.key`. That key encrypts your environment variables, database passwords and backups. Hoplet refuses to start if other users on the server can read it.
 
 To copy all of it to another machine, use a [server snapshot](/docs/operations/snapshots/).

@@ -3,7 +3,7 @@ import path from 'node:path';
 
 /**
  * Section and minimum RBAC role metadata for every MCP tool
- * registered in `crates/rig-cli/src/mcp/tools.rs`.
+ * registered in `crates/hoplet-cli/src/mcp/tools.rs`.
  *
  * Adding or removing a tool in Rust without updating this map (or regenerating
  * `tools-reference.mdx`) fails the drift check in `validate-docs.mjs`.
@@ -27,7 +27,7 @@ export const TOOL_METADATA = {
     extraMarkdown: [
       '```json',
       '{',
-      '  "server": "https://rig.example.com",',
+      '  "server": "https://hoplet.example.com",',
       '  "user": { "id": "...", "email": "ada@example.com", "name": "Ada Lovelace" },',
       '  "organization": { "id": "...", "name": "Acme", "slug": "acme", "accent_color": "emerald" },',
       '  "role": "owner",',
@@ -353,16 +353,16 @@ function parseParamsSlice(expr, constParams) {
 }
 
 /**
- * Parses `crates/rig-cli/src/mcp/tools.rs` and returns the canonical list of
+ * Parses `crates/hoplet-cli/src/mcp/tools.rs` and returns the canonical list of
  * MCP tool definitions declared in `pub static TOOLS`.
  */
 export function parseRustMcpRegistry(repoRoot) {
-  const toolsPath = path.join(repoRoot, 'crates/rig-cli/src/mcp/tools.rs');
+  const toolsPath = path.join(repoRoot, 'crates/hoplet-cli/src/mcp/tools.rs');
   const src = fs.readFileSync(toolsPath, 'utf8');
 
   const headerMatch = src.match(/pub\s+static\s+TOOLS\s*:\s*\[Tool\s*;\s*(\d+)\]\s*=\s*\[/);
   if (!headerMatch) {
-    throw new Error('Could not find `pub static TOOLS: [Tool; N] = [` in crates/rig-cli/src/mcp/tools.rs');
+    throw new Error('Could not find `pub static TOOLS: [Tool; N] = [` in crates/hoplet-cli/src/mcp/tools.rs');
   }
   const declaredCount = Number.parseInt(headerMatch[1], 10);
   const openBracket = src.indexOf('[', headerMatch.index + headerMatch[0].length - 1);
@@ -400,7 +400,7 @@ export function parseRustMcpRegistry(repoRoot) {
 
   if (tools.length !== declaredCount) {
     throw new Error(
-      `Parsed ${tools.length} MCP tools from crates/rig-cli/src/mcp/tools.rs, but TOOLS declares ${declaredCount}.`,
+      `Parsed ${tools.length} MCP tools from crates/hoplet-cli/src/mcp/tools.rs, but TOOLS declares ${declaredCount}.`,
     );
   }
 
@@ -418,19 +418,19 @@ function validateMetadataCoverage(tools) {
 
   if (missingMeta.length > 0) {
     throw new Error(
-      `MCP tools in crates/rig-cli/src/mcp/tools.rs missing metadata in docs/scripts/mcp-registry.mjs: ${missingMeta.join(', ')}`,
+      `MCP tools in crates/hoplet-cli/src/mcp/tools.rs missing metadata in docs/scripts/mcp-registry.mjs: ${missingMeta.join(', ')}`,
     );
   }
   if (extraMeta.length > 0) {
     throw new Error(
-      `Stale MCP tools in docs/scripts/mcp-registry.mjs not present in crates/rig-cli/src/mcp/tools.rs: ${extraMeta.join(', ')}`,
+      `Stale MCP tools in docs/scripts/mcp-registry.mjs not present in crates/hoplet-cli/src/mcp/tools.rs: ${extraMeta.join(', ')}`,
     );
   }
 }
 
 /**
  * Deterministically renders `docs/content/docs/mcp/tools-reference.mdx` from
- * the Rust MCP registry in `crates/rig-cli/src/mcp/tools.rs`.
+ * the Rust MCP registry in `crates/hoplet-cli/src/mcp/tools.rs`.
  */
 export function renderMcpToolsReference(tools) {
   validateMetadataCoverage(tools);
@@ -442,7 +442,7 @@ export function renderMcpToolsReference(tools) {
     `description: All ${tools.length} tools an agent can call through hoplet mcp, with the role and arguments each one needs.`,
     '---',
     '',
-    '{/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
+    '{/* Generated from crates/hoplet-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
     '',
     `\`hoplet mcp\` has **${tools.length} tools**. Unknown arguments are rejected. Results come back as JSON.`,
     '',

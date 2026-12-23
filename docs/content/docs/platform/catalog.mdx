@@ -1,6 +1,6 @@
 ---
 title: App catalog
-description: Deploy one of 18 ready-made apps with ports, storage and passwords already set up.
+description: Deploy one of 33 ready-made apps with ports, storage and passwords already set up.
 ---
 
 Open **Catalog** in the dashboard, pick an app, choose a project, and deploy. Hoplet fills in the port, health check, memory limit and storage, and generates any passwords the app needs.
@@ -14,44 +14,79 @@ hoplet catalog deploy vaultwarden --project production
 
 Generated passwords are in the app's **Environment** tab. Add a domain from the **Domains** tab when it's running.
 
+## Deploy a stack
+
+Search for **Compose** to find apps that include a database or other services. Install Docker Compose or a compatible Podman Compose provider on the server. Desktop needs a server with the `catalog_stacks` capability.
+
+```sh
+hoplet catalog ls --search compose
+hoplet catalog ls --search nextcloud --json
+hoplet catalog deploy nextcloud --project production --env OVERWRITECLIURL=https://cloud.example.com
+```
+
+Use your final HTTPS address without a path or trailing slash. Add the same hostname under **Domains** after deployment. For Nextcloud, Hoplet also sets the trusted hostname. Other templates that need a public URL show the variable in the deployment form or the JSON listing.
+
+Each stack runs as one Hoplet app. The **web** service receives traffic. Other services share a private Compose network. Use the app's service controls to inspect logs or restart one service. Run `hoplet deploy production/nextcloud` to redeploy the bundled recipe without uploading a local directory. A restart reuses the staged recipe.
+
+The memory budget covers all services. Each recipe defines its own per-service limits. Database and cache services in these stacks have their own Compose volumes. Back them up separately from Hoplet managed databases. Keep generated database passwords stable across redeploys. Changing a variable alone won't rotate an existing database password.
+
+Complete first-time setup before sharing a deployment. Change Umami's default password immediately. Open WebUI needs a model provider. Immich uses CPU-based machine learning. The Paperless-ngx stack handles OCR and omits optional Office conversion services.
+
+FileBrowser Quantum replaces the archived File Browser for new deployments. Existing installs and volumes stay in place. Back up your files and migrate separately.
+
+Some image tags track new releases. Check upstream release notes before upgrading.
+
 ## What's in it
 
 ### Monitoring
 
-| App | What it is | Memory | Keeps data |
-| --- | --- | --- | --- |
-| `uptime-kuma` | Self-hosted uptime monitor with status pages and notifications | 512 MB | Yes |
-| `gotify` | Simple server for sending and receiving push notifications over HTTP and WebSocket | 128 MB | Yes |
+| App | What it does | Memory | Deployment | Links |
+| --- | --- | --- | --- | --- |
+| `uptime-kuma` | Self-hosted uptime monitor with status pages and notifications. | 512 MB | Persistent | [Website](https://uptime.kuma.pet) · [Docs](https://github.com/louislam/uptime-kuma/wiki) · [Source](https://github.com/louislam/uptime-kuma) |
+| `gotify` | Simple server for sending and receiving push notifications over HTTP and WebSocket. | 128 MB | Persistent | [Website](https://gotify.net) · [Docs](https://gotify.net/docs/) · [Source](https://github.com/gotify/server) |
+| `grafana` | Dashboards and alerting for metrics, logs and traces. | 512 MB | Persistent | [Website](https://grafana.com) · [Docs](https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/) · [Source](https://github.com/grafana/grafana) |
+| `homarr` | Customizable server dashboard with service widgets and bookmarks. | 512 MB | Persistent | [Website](https://homarr.dev) · [Docs](https://homarr.dev/docs/getting-started/installation/docker/) · [Source](https://github.com/homarr-labs/homarr) |
+| `umami` | Privacy-focused web analytics dashboard backed by PostgreSQL. | 1024 MB | Compose · 2 services | [Website](https://umami.is) · [Docs](https://umami.is/docs) · [Source](https://github.com/umami-software/umami) |
 
 ### Productivity
 
-| App | What it is | Memory | Keeps data |
-| --- | --- | --- | --- |
-| `vaultwarden` | Lightweight server compatible with the Bitwarden client apps | 256 MB | Yes |
-| `memos` | Note-taking service for short text notes, stored in SQLite | 256 MB | Yes |
-| `linkding` | Bookmark manager with tagging and full-text search, stored in SQLite | 256 MB | Yes |
-| `actual-budget` | Local-first personal finance app with an optional sync server | 512 MB | Yes |
-| `freshrss` | Self-hosted RSS feed aggregator and reader | 256 MB | Yes |
-| `mealie` | Recipe manager and meal planner, stored in SQLite | 1024 MB | Yes |
-| `filebrowser` | Web file manager for browsing, uploading and sharing files | 128 MB | Yes |
-| `stirling-pdf` | Web tool for merging, splitting, converting and editing PDF files | 1024 MB | Yes |
-| `excalidraw` | Virtual whiteboard for sketching hand-drawn style diagrams | 128 MB | No |
+| App | What it does | Memory | Deployment | Links |
+| --- | --- | --- | --- | --- |
+| `vaultwarden` | Lightweight server compatible with the Bitwarden client apps. | 256 MB | Persistent | [Docs](https://github.com/dani-garcia/vaultwarden/wiki) · [Source](https://github.com/dani-garcia/vaultwarden) |
+| `memos` | Note-taking service for short text notes, stored in SQLite. | 256 MB | Persistent | [Website](https://usememos.com) · [Docs](https://usememos.com/docs) · [Source](https://github.com/usememos/memos) |
+| `linkding` | Bookmark manager with tagging and full-text search, stored in SQLite. | 256 MB | Persistent | [Website](https://linkding.link) · [Docs](https://linkding.link/installation/) · [Source](https://github.com/sissbruecker/linkding) |
+| `actual-budget` | Local-first personal finance app with an optional sync server. | 512 MB | Persistent | [Website](https://actualbudget.org) · [Docs](https://actualbudget.org/docs/) · [Source](https://github.com/actualbudget/actual) |
+| `freshrss` | Self-hosted RSS feed aggregator and reader. | 256 MB | Persistent | [Website](https://freshrss.org) · [Docs](https://freshrss.github.io/FreshRSS/) · [Source](https://github.com/FreshRSS/FreshRSS) |
+| `mealie` | Recipe manager and meal planner, stored in SQLite. | 1024 MB | Persistent | [Website](https://mealie.io) · [Docs](https://docs.mealie.io/documentation/getting-started/introduction/) · [Source](https://github.com/mealie-recipes/mealie) |
+| `filebrowser-quantum` | Web file manager for browsing, uploading and sharing files. | 256 MB | Compose · 2 services | [Website](https://filebrowserquantum.com) · [Docs](https://filebrowserquantum.com/en/docs/getting-started/docker/) · [Source](https://github.com/gtsteffaniak/filebrowser) |
+| `stirling-pdf` | Web tool for merging, splitting, converting and editing PDF files. | 1024 MB | Persistent | [Website](https://www.stirling.com) · [Docs](https://docs.stirlingpdf.com) · [Source](https://github.com/Stirling-Tools/Stirling-PDF) |
+| `vikunja` | Task manager with lists, Kanban boards, Gantt charts and CalDAV. | 256 MB | Persistent | [Website](https://vikunja.io) · [Docs](https://vikunja.io/docs/installing/) · [Source](https://github.com/go-vikunja/vikunja) |
+| `open-webui` | Self-hosted chat interface for Ollama and OpenAI-compatible models. | 2048 MB | Persistent | [Website](https://openwebui.com) · [Docs](https://docs.openwebui.com/getting-started/quick-start/) · [Source](https://github.com/open-webui/open-webui) |
+| `trilium` | Hierarchical personal knowledge base with syncing and scripting. | 512 MB | Persistent | [Website](https://triliumnotes.org) · [Docs](https://triliumnotes.org/docs/user-guide/setup/installation/server-installation/docker-server-installation) · [Source](https://github.com/TriliumNext/Trilium) |
+| `privatebin` | Zero-knowledge pastebin encrypted in the browser. | 128 MB | Persistent | [Website](https://privatebin.info) · [Docs](https://github.com/PrivateBin/docker-nginx-fpm-alpine) · [Source](https://github.com/PrivateBin/PrivateBin) |
+| `silverbullet` | Markdown knowledge base with Space Lua scripting and offline sync. | 512 MB | Persistent | [Website](https://silverbullet.md) · [Docs](https://docs.silverbullet.md/) · [Source](https://github.com/silverbulletmd/silverbullet) |
+| `excalidraw` | Virtual whiteboard for sketching hand-drawn style diagrams. | 128 MB | Stateless | [Website](https://excalidraw.com) · [Source](https://github.com/excalidraw/excalidraw) |
+| `paperless-ngx` | Document management system with OCR, tagging, and full-text search. | 2048 MB | Compose · 3 services | [Website](https://docs.paperless-ngx.com) · [Docs](https://docs.paperless-ngx.com/setup/) · [Source](https://github.com/paperless-ngx/paperless-ngx) |
+| `nextcloud` | Self-hosted file sync, calendar, contacts, and collaboration platform. | 2048 MB | Compose · 4 services | [Website](https://nextcloud.com) · [Docs](https://docs.nextcloud.com/server/35/admin_manual/) · [Source](https://github.com/nextcloud/server) |
+| `karakeep` | Bookmark manager with full-page archiving, headless Chrome, and Meilisearch. | 2048 MB | Compose · 3 services | [Website](https://karakeep.app) · [Docs](https://docs.karakeep.app) · [Source](https://github.com/karakeep-app/karakeep) |
+| `wordpress` | Web publishing platform and CMS paired with MariaDB. | 1024 MB | Compose · 2 services | [Website](https://wordpress.org) · [Docs](https://developer.wordpress.org/advanced-administration/) · [Source](https://github.com/WordPress/WordPress) |
 
 ### Developer tools
 
-| App | What it is | Memory | Keeps data |
-| --- | --- | --- | --- |
-| `n8n` | Workflow automation tool with a visual editor and many integrations | 1024 MB | Yes |
-| `gitea` | Self-hosted Git service with issues, pull requests and a package registry | 512 MB | Yes |
-| `code-server` | VS Code running on a server and accessed from the browser | 1024 MB | Yes |
-| `it-tools` | Collection of browser-based utilities for developers and sysadmins | 128 MB | No |
+| App | What it does | Memory | Deployment | Links |
+| --- | --- | --- | --- | --- |
+| `n8n` | Workflow automation tool with a visual editor and many integrations. | 1024 MB | Persistent | [Website](https://n8n.io) · [Docs](https://docs.n8n.io) · [Source](https://github.com/n8n-io/n8n) |
+| `gitea` | Self-hosted Git service with issues, pull requests and a package registry. | 512 MB | Persistent | [Website](https://about.gitea.com) · [Docs](https://docs.gitea.com) · [Source](https://github.com/go-gitea/gitea) |
+| `forgejo` | Community-governed Git forge with issues, pull requests and Actions. | 512 MB | Persistent | [Website](https://forgejo.org) · [Docs](https://forgejo.org/docs/latest/admin/installation/docker/) · [Source](https://codeberg.org/forgejo/forgejo) |
+| `code-server` | VS Code running on a server and accessed from the browser. | 1024 MB | Persistent | [Website](https://coder.com) · [Docs](https://coder.com/docs/code-server) · [Source](https://github.com/coder/code-server) |
+| `pocket-id` | Minimal OIDC identity provider with passkey-only authentication. | 256 MB | Persistent | [Website](https://pocket-id.org) · [Docs](https://pocket-id.org/docs/setup/installation) · [Source](https://github.com/pocket-id/pocket-id) |
+| `it-tools` | Collection of browser-based utilities for developers and sysadmins. | 128 MB | Stateless | [Website](https://it-tools.tech) · [Source](https://github.com/CorentinTh/it-tools) |
 
 ### Media
 
-| App | What it is | Memory | Keeps data |
-| --- | --- | --- | --- |
-| `jellyfin` | Media server for streaming movies, shows, music and photos | 1024 MB | Yes |
-| `navidrome` | Music streaming server compatible with Subsonic clients | 256 MB | Yes |
-| `audiobookshelf` | Self-hosted audiobook and podcast server with progress sync | 512 MB | Yes |
-
-Some apps use an image tag that follows new releases, so a later deploy can bring a newer version. Set a fixed tag in the app's settings if you want to choose when to upgrade.
+| App | What it does | Memory | Deployment | Links |
+| --- | --- | --- | --- | --- |
+| `jellyfin` | Media server for streaming movies, shows, music and photos. | 1024 MB | Persistent | [Website](https://jellyfin.org) · [Docs](https://jellyfin.org/docs/) · [Source](https://github.com/jellyfin/jellyfin) |
+| `navidrome` | Music streaming server compatible with Subsonic clients. | 256 MB | Persistent | [Website](https://www.navidrome.org) · [Docs](https://www.navidrome.org/docs/) · [Source](https://github.com/navidrome/navidrome) |
+| `audiobookshelf` | Self-hosted audiobook and podcast server with progress sync. | 512 MB | Persistent | [Website](https://audiobookshelf.org) · [Docs](https://audiobookshelf.org/docs/) · [Source](https://github.com/advplyr/audiobookshelf) |
+| `immich` | Self-hosted photo and video backup library with machine-learning search. | 4096 MB | Compose · 4 services | [Website](https://immich.app) · [Docs](https://docs.immich.app) · [Source](https://github.com/immich-app/immich) |

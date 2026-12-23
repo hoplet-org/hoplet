@@ -3,7 +3,7 @@ import path from 'node:path';
 
 /**
  * Reads the REST API straight from the `#[utoipa::path]` handlers in
- * `crates/rig-server/src/routes`: method, path, first doc sentence, minimum
+ * `crates/hoplet-server/src/routes`: method, path, first doc sentence, minimum
  * role (`Auth<Role>`) and whether API tokens are refused.
  */
 
@@ -47,6 +47,7 @@ const SUMMARIES = {
   'PUT /api/v1/system/dashboard-domain': "Change or clear the dashboard's address",
   'GET /api/v1/media/{id}': 'Get an uploaded logo or avatar. Avatars need a sign-in',
   'POST /api/v1/apps/{id}/wake': 'Wake a sleeping app',
+  'POST /api/v1/projects/{id}/secrets/reveal/{*path}': 'Read one vault secret value (recorded in the audit log)',
 };
 
 // Served outside the generated OpenAPI document.
@@ -93,7 +94,7 @@ function balancedEnd(src, open) {
 }
 
 export function parseRustApi(repoRoot) {
-  const dir = path.join(repoRoot, 'crates/rig-server/src/routes');
+  const dir = path.join(repoRoot, 'crates/hoplet-server/src/routes');
   const endpoints = [];
   for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.rs')).sort()) {
     const src = fs.readFileSync(path.join(dir, file), 'utf8');
@@ -160,7 +161,7 @@ export function renderApiReference(endpoints) {
     `description: All ${endpoints.length} endpoints, the role each one needs, and which refuse API tokens.`,
     '---',
     '',
-    '{/* Generated from crates/rig-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}',
+    '{/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}',
     '',
     'For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).',
     '',

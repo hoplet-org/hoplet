@@ -24,26 +24,27 @@ a bundle from source and copy the tarball to your server:
 git clone https://github.com/ksaurav24/hoplet.git
 cd hoplet
 scripts/package.sh
-# -> dist/rig-0.0.1-x86_64-linux.tar.gz and dist/install.sh
-scp dist/rig-0.0.1-x86_64-linux.tar.gz you@your-vm:
+# -> dist/hoplet-0.0.1-x86_64-linux.tar.gz and dist/install.sh
+scp dist/hoplet-0.0.1-x86_64-linux.tar.gz you@your-vm:
 ssh you@your-vm
-tar xzf rig-0.0.1-x86_64-linux.tar.gz && cd rig-0.0.1-x86_64-linux
+tar xzf hoplet-0.0.1-x86_64-linux.tar.gz && cd hoplet-0.0.1-x86_64-linux
 sudo ./install.sh
 ```
 
-### One-liner installer (once `v0.0.1` is published on GitHub Releases)
+### One-liner installer (needs a published GitHub Release)
 
-Once prebuilt releases are published, you will be able to run the interactive
-installer directly from GitHub Releases:
+Once prebuilt releases are published on GitHub Releases, you can run the
+interactive installer from `https://hoplet.sauravcodes.in/install.sh` (it
+downloads the matching release bundle from GitHub Releases):
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
 ```
 
 Or pass flags directly (for scripted installs or to skip prompts):
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh \
+curl -fsSL https://hoplet.sauravcodes.in/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
 ```
 
@@ -60,22 +61,22 @@ The interactive wizard clears the terminal and walks you through:
 
 ### Installer flags
 
-All choices can also be passed on the command line (or via `RIG_*` environment variables). Partial flags skip those prompts in the wizard; pass `-y` / `--yes` (or run without a TTY) for fully unattended installs.
+All choices can also be passed on the command line (or via `HOPLET_*` environment variables). Partial flags skip those prompts in the wizard; pass `-y` / `--yes` (or run without a TTY) for fully unattended installs.
 
 | Flag | Env var | Description |
 | --- | --- | --- |
-| `--podman` / `--docker` | `RIG_ENGINE` | Select rootless Podman or Docker |
-| `--engine <podman\|docker>` | `RIG_ENGINE` | Explicit container engine |
-| `--domain <host>` | `RIG_DOMAIN` | Dashboard domain or IP |
-| `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | Dashboard HTTPS mode |
-| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | Who may reach the API/dashboard (`local` = loopback only, no Caddy route) |
-| `--mode <full\|headless>` / `--headless` | `RIG_MODE` | Install mode: `full` (API + dashboard) or `headless` (API only) |
-| `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | Skip interactive prompts and use flags/defaults |
-| `--version <ver>` | `RIG_VERSION` | Pin GitHub Release version (default: latest) |
-| `--repo <owner/repo>` | `RIG_REPO` | Override GitHub Releases repository |
-| `--uninstall` | — | Stop and remove Hoplet while keeping running apps, databases, `rig-caddy`, `/var/lib/rig`, and `/etc/rig` online |
+| `--podman` / `--docker` | `HOPLET_ENGINE` | Select rootless Podman or Docker |
+| `--engine <podman\|docker>` | `HOPLET_ENGINE` | Explicit container engine |
+| `--domain <host>` | `HOPLET_DOMAIN` | Dashboard domain or IP |
+| `--tls <auto\|internal\|tailscale\|off>` | `HOPLET_TLS` | Dashboard HTTPS mode |
+| `--access <public\|lan\|tailscale\|local>` | `HOPLET_ACCESS` | Who may reach the API/dashboard (`local` = loopback only, no Caddy route) |
+| `--mode <full\|headless>` / `--headless` | `HOPLET_MODE` | Install mode: `full` (API + dashboard) or `headless` (API only) |
+| `-y`, `--yes`, `--non-interactive` | `HOPLET_YES=1` | Skip interactive prompts and use flags/defaults |
+| `--version <ver>` | `HOPLET_VERSION` | Pin GitHub Release version (default: latest) |
+| `--repo <owner/repo>` | `HOPLET_REPO` | Override GitHub Releases repository |
+| `--uninstall` | — | Stop and remove Hoplet while keeping running apps, databases, `hoplet-caddy`, `/var/lib/hoplet`, and `/etc/hoplet` online |
 
-Running `install.sh` again on an existing server upgrades in place with zero workload downtime after staging the new binaries, pre-pulling any proxy image update, gracefully stopping `rig.service` (checkpointing the SQLite WAL), and backing up `/var/lib/rig/rig.db` to `/var/lib/rig/rig.db.pre-upgrade-<time>`.
+Running `install.sh` again on an existing server upgrades in place with zero workload downtime after staging the new binaries, pre-pulling any proxy image update, gracefully stopping `hoplet.service` (checkpointing the SQLite WAL), and backing up `/var/lib/hoplet/hoplet.db` to `/var/lib/hoplet/hoplet.db.pre-upgrade-<time>`.
 
 ## 2. Create the owner account
 
@@ -90,7 +91,7 @@ hoplet setup https://hoplet.example.com
 Lost the token or it expired?
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig setup-token
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
 ```
 
 ## 3. Change dashboard domain or HTTPS later
@@ -106,20 +107,20 @@ Caddy fetches a Let's Encrypt certificate and the browser moves to
 out (bad DNS, typo)?
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-domain --clear
 ```
 
-It takes effect within a minute, or at once after `sudo systemctl restart rig`.
+It takes effect within a minute, or at once after `sudo systemctl restart hoplet`.
 
 No public domain? Pick **Tailscale** (on a VM in your tailnet) or
 **Private CA** instead.
 
 ## 4. Deploy an app
 
-1. **Projects → New project**, then **New app**.
+1. **Projects → New project**, then **Create service → App**.
 2. Choose a source:
-   - **Image**, e.g. `nginx:alpine` on port 80; or
-   - **Git**, e.g. a public repo with a Dockerfile. Without a Dockerfile Hoplet
+   - **Docker image**, e.g. `nginx:alpine` on port 80; or
+   - **Git URL**, e.g. a public repo with a Dockerfile. Without a Dockerfile Hoplet
      builds it with Railpack, which it downloads (pinned and checksum-checked)
      on first use.
 3. Press **Deploy** and watch the build log.
@@ -131,9 +132,9 @@ No domain for the app? Add one with a **Port** (for example 8081) and open
 
 ## 5. Customize branding and workspace preferences
 
-- **Organization branding (`Settings → General`, Admin/Owner):** Rename your organization, upload a custom logo or link to a hosted image, pick a workspace accent color, and optionally display an environment badge (such as `Production` or `Homelab`) in the sidebar. The organization name, logo, and accent color also brand the sign-in screen, browser tab title, and favicon.
+- **Organization branding (`Settings → General`, Admin/Owner):** Rename your organization, upload a custom logo or link to a hosted image, and optionally display an environment badge (such as `Production` or `Homelab`) in the sidebar. The organization name and logo also brand the sign-in screen, browser tab title, and favicon.
 - **Profile & avatar (`Account` in the user menu):** Update your display name and set your account avatar using built-in presets, an uploaded image, or an image link.
-- **Appearance & operator ergonomics (`Account`):** Toggle light/dark/system theme, personal accent color, compact vs. default UI density, rounded/sharp/pill corner style, classic/floating/inset sidebar with hover-peek, default landing route, timestamp style/timezone/clock format, log & terminal font size and line wrapping, and pin frequently used projects directly to the sidebar.
+- **Appearance & operator ergonomics (`Account`):** Toggle light/dark/system theme, compact vs. default UI density, rounded/sharp/pill corner style, classic/floating/inset sidebar with hover-peek, default landing route, timestamp style/timezone/clock format, log & terminal font size and line wrapping, and pin frequently used projects directly to the sidebar.
 
 ## 6. Full server snapshots & cross-server migration
 
@@ -146,53 +147,53 @@ Hoplet can export a portable full-server snapshot containing organization brandi
 hoplet snapshot download --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 
 # Dry-run inspect a snapshot against another Hoplet server context without modifying anything
-hoplet snapshot inspect ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
+hoplet snapshot inspect ./my-org-snapshot-20261125-120000.hoplet-snapshot.enc \
   --node staging --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 
 # Restore onto any target Hoplet server (merge safely by default, or --mode replace)
-hoplet snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
+hoplet snapshot restore ./my-org-snapshot-20261125-120000.hoplet-snapshot.enc \
   --node staging --mode merge --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 ```
 
 - **Cross-server portability:** Secrets are decrypted on export (protected by your optional passphrase) and automatically re-encrypted under the target server's own `master.key` on restore.
 - **Target account safety:** Target server users, memberships, active sessions, and paired Hoplet Desktop device tokens are always preserved during both `merge` and `replace` restores.
-- **Hoplet Desktop & periodic reminders:** Open **Settings → Backup & Restore** in Hoplet Desktop to download snapshots directly to disk, enable per-server periodic backup reminders (daily, weekly, biweekly, monthly, or custom interval with 24-hour snooze and native OS notifications), and restore snapshots onto any paired server with a dry-run conflict preview.
-- **AI agents (MCP):** `hoplet mcp` exposes `export_server_snapshot`, `inspect_server_snapshot`, and `restore_server_snapshot` (all supporting `--node` server targeting).
+- **Hoplet Desktop & periodic reminders:** Open **Settings → Backup** in Hoplet Desktop to download snapshots directly to disk, enable per-server periodic backup reminders (daily, weekly, biweekly, monthly, or custom interval with 24-hour snooze and native OS notifications), and restore snapshots onto any paired server with a dry-run conflict preview.
+- **AI agents (MCP):** `hoplet mcp` exposes `export_server_snapshot`, `inspect_server_snapshot`, `get_snapshot_restore_status`, and `restore_server_snapshot` (all accepting a `node` parameter to target a server).
 
 ## Day to day
 
 | What | How |
 | --- | --- |
-| Logs | `journalctl -u rig -f` and `docker logs rig-caddy` (or `sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman logs rig-caddy` on Podman) |
-| Restart | `sudo systemctl restart rig` |
-| Settings | `/etc/rig/rig.env`, then restart |
-| Back up (portable snapshot) | `hoplet snapshot download --passphrase ...` or Hoplet Desktop **Settings → Backup & Restore** |
-| Back up (raw data dir) | `/var/lib/rig`; keep `master.key` safe, it decrypts your secrets |
-| CLI | `hoplet login https://hoplet.example.com --email you@example.com` (interactive password + 2FA), `hoplet login https://hoplet.example.com --pair <CODE>`, or `hoplet login https://hoplet.example.com` with a token from **Settings → Access tokens** (use `--tls-pin` or interactive TOFU for `--tls internal` servers) |
+| Logs | `journalctl -u hoplet -f` and `docker logs hoplet-caddy` (or `sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman logs hoplet-caddy` on Podman) |
+| Restart | `sudo systemctl restart hoplet` |
+| Settings | `/etc/hoplet/hoplet.env`, then restart |
+| Back up (portable snapshot) | `hoplet snapshot download --passphrase ...` or Hoplet Desktop **Settings → Backup** |
+| Back up (raw data dir) | `/var/lib/hoplet`; keep `master.key` safe, it decrypts your secrets |
+| CLI | `hoplet login https://hoplet.example.com --email you@example.com` (interactive password + 2FA), `hoplet login https://hoplet.example.com --pair <CODE>`, or `hoplet login https://hoplet.example.com` with a token from **Access tokens** in the user menu (use `--tls-pin` or interactive TOFU for `--tls internal` servers) |
 | Network settings (CLI) | `hoplet network`, `hoplet network access <public\|lan\|tailscale\|local>`, `hoplet network domain <host> --tls auto` |
-| Password reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in via browser, Hoplet Desktop, or `hoplet login`, revokes all sessions and API tokens, and clears login rate limits) |
-| Two-factor reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset2fa you@example.com` (disables TOTP, removes recovery codes, and signs out all active sessions) |
-| Clear dashboard domain | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear` (applied within 60s, or immediately on restart) |
-| Reset dashboard access | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public` (applied within 60s, or immediately on restart) |
-| Uninstall | `sudo ./install.sh --uninstall` (detaches the dashboard route and removes `rig.service` and binaries while leaving running apps, databases, `rig-caddy`, and `/var/lib/rig` untouched) |
+| Password reset | `sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in via browser, Hoplet Desktop, or `hoplet login`, revokes all sessions and API tokens, and clears login rate limits) |
+| Two-factor reset | `sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet reset2fa you@example.com` (disables TOTP, removes recovery codes, and signs out all active sessions) |
+| Clear dashboard domain | `sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-domain --clear` (applied within 60s, or immediately on restart) |
+| Reset dashboard access | `sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-access public` (applied within 60s, or immediately on restart) |
+| Uninstall | `sudo ./install.sh --uninstall` (detaches the dashboard route and removes `hoplet.service` and binaries while leaving running apps, databases, `hoplet-caddy`, and `/var/lib/hoplet` untouched) |
 
 ## Security notes
 
 - Hoplet's own port (7460) only listens on localhost. Caddy is the only public
   entry point.
-- On Podman, `rig` runs its own rootless Podman instance in a private
+- On Podman, `hoplet` runs its own rootless Podman instance in a private
   subordinate UID/GID range, with no root-equivalent group membership.
-- On Docker, the `rig` user belongs to the `docker` group, which is equivalent
+- On Docker, the `hoplet` user belongs to the `docker` group, which is equivalent
   to root on that machine. Treat dashboard owner and admin accounts
   accordingly. Apps never get the engine socket.
 - Managed app and database containers run with `no-new-privileges`, `NET_RAW`
   dropped, and a default 512 PID ceiling (`pids_limit`). Local container bridge
   subnets (`docker*`, `br-*`, `podman*`, `cni*`) are automatically excluded from
   LAN and Tailscale access checks.
-- Database backups written to `/var/lib/rig/backups/` are encrypted at rest with
+- Database backups written to `/var/lib/hoplet/backups/` are encrypted at rest with
   chunked XChaCha20-Poly1305 using `master.key` and decrypted on the fly during
   download or restore.
-- The installer mounts `/run/tailscale` into `rig-caddy` only when Tailscale
+- The installer mounts `/run/tailscale` into `hoplet-caddy` only when Tailscale
   TLS or Tailscale access mode is selected.
 - The systemd unit runs Hoplet without capabilities, with a read-only system
-  and `/var/lib/rig` as the only writable path.
+  and `/var/lib/hoplet` as the only writable path.

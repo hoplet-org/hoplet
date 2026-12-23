@@ -27,7 +27,7 @@ The first two pair this computer with your account. You can revoke it later with
 hoplet setup https://hoplet.example.com
 ```
 
-It asks for the setup token and your details, then signs you in. Use this for `headless` servers.
+It asks for the setup token and your details, then signs you in. Use this for `headless` servers. For scripts, pass `--token`, `--org`, `--name`, `--email`, `--password`, `--context-name`, and `--tls-pin` directly.
 
 ### Sign out
 
@@ -54,7 +54,7 @@ When more than one setting could apply, the first match wins:
 
 `HOPLET_TOKEN` replaces the saved token in every case.
 
-Saved servers and tokens are in `~/.config/hoplet/config.toml` on Linux and `~/Library/Application Support/hoplet/config.toml` on macOS. If you signed in before the rename, they stay in the old `rig` folder. Only you can read the file.
+Saved servers and tokens are in `~/.config/hoplet/config.toml` on Linux and `~/Library/Application Support/hoplet/config.toml` on macOS. Only you can read the file.
 
 ## Link a folder to an app
 
@@ -74,7 +74,7 @@ health_path = "/health"
 memory_mb = 512
 ```
 
-There are no secrets in it, so commit it if you like.
+There are no secrets in it, so commit it if you like. If a folder already has a full (v2) `hoplet.toml`, `hoplet link` refuses to overwrite it unless you pass `--force`.
 
 ## Work with hoplet.toml
 
@@ -82,15 +82,15 @@ These commands manage a [full project file](/docs/platform/hoplet-toml/).
 
 | Command | What it does |
 | --- | --- |
-| `hoplet init` | Write a file by looking at your project. `--from <project>` copies one from the server |
+| `hoplet init` | Write a file by looking at your project. `--from <project>` copies one from the server. Supports `--project`, `--service`, and `--force` |
 | `hoplet plan` | Show what would change. `--fix` moves pasted secrets to the vault. `--detailed-exitcode` exits with `11` if there are changes |
 | `hoplet apply` | Make the change. `--plan <id>` applies a saved plan. `--acknowledge-warnings` accepts a memory warning |
 | `hoplet pull` | Bring server changes into the file. `--dry-run` only shows them |
 | `hoplet drift` | Compare the file, the server and what's running |
-| `hoplet plans ls` | List plans waiting for approval. Then `hoplet plans approve <id>` or `reject <id>` |
-| `hoplet revisions ls` | List past versions. Then `hoplet revisions show <n>` or `revert <n>` |
+| `hoplet plans ls` | List plans waiting for approval. Then `hoplet plans approve <id>` (add `--apply` to apply immediately) or `reject <id>`. Pass `--project` outside a linked folder |
+| `hoplet revisions ls` | List past versions. Then `hoplet revisions show <n>` or `revert <n>` (`--acknowledge-warnings` accepts memory warnings). Pass `--project` outside a linked folder |
 | `hoplet config validate` | Check the file offline |
 | `hoplet config migrate` | Show the file converted to version 2. `--write` saves it |
 | `hoplet config schema` | Print the JSON Schema for your editor |
-| `hoplet export quadlet` | Print systemd units for Podman. `--out <dir>` writes files |
+| `hoplet export quadlet [service]` | Print systemd units for Podman. `--out <dir>` writes files |
 | `hoplet cache prune` | Make the next `hoplet up` check every file again |

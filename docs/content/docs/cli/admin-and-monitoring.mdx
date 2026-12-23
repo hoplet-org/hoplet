@@ -7,15 +7,15 @@ description: Commands for server health, network access, people, tokens, alerts 
 
 ```sh
 hoplet status                             # who you are, and how the server is doing
-hoplet top                                # live view. --once prints it and exits
+hoplet top                                # live view (--interval <s>, default 2). --once prints it and exits
 hoplet metrics                            # the server
 hoplet metrics production/web --range 6h  # an app: 1h, 6h or 24h
-hoplet metrics production/main-db --db    # a database
+hoplet metrics production/main-db --db    # a database (or db:production/main-db)
 ```
 
 ## Dashboard address and access
 
-You need the Owner role to change these.
+You need the Owner role and an interactive sign-in (API tokens are blocked) to change these.
 
 ```sh
 hoplet network
@@ -46,7 +46,7 @@ hoplet tokens create ci --role developer --expires-days 90
 hoplet tokens revoke ci
 
 hoplet devices
-hoplet devices pair --role developer      # print a one-time code
+hoplet devices pair --role developer      # print a one-time code (--ttl 60–900, default 300)
 hoplet devices revoke old-laptop
 ```
 
@@ -68,6 +68,8 @@ You need the Admin role.
 
 ## Alerts
 
+You need the Admin role.
+
 ```sh
 hoplet alerts
 hoplet alerts add ops https://hooks.slack.com/services/T00/B00/X00 --events deploy_failed,app_down
@@ -79,6 +81,8 @@ hoplet alerts rm ops
 Leave out `--events` to get [all of them](/docs/platform/monitoring-and-alerts/#get-alerts).
 
 ## Webhooks and GitHub
+
+Webhook commands need the Developer role.
 
 ```sh
 hoplet webhook show production/web

@@ -34,7 +34,7 @@ With `auto`, Hoplet uses your Dockerfile if there is one. If not, it uses [Railp
 
 ## Set the port and health check
 
-Your app must listen on the port you enter, on `0.0.0.0` rather than `127.0.0.1`. Hoplet also passes the port in as `PORT`.
+Your app must listen on the port you enter, on `0.0.0.0` rather than `127.0.0.1`. Hoplet also passes the port in as `PORT` (except for Compose apps).
 
 Add a health check path such as `/healthz` if you have one. Hoplet waits for a `2xx` or `3xx` answer before it sends traffic. Without a path, it only checks that the port accepts connections.
 

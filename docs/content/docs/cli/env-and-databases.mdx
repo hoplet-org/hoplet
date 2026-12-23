@@ -9,9 +9,9 @@ description: Commands for environment variables, vault secrets, databases, backu
 | --- | --- |
 | `hoplet env ls [app]` | List names. Secret values are hidden |
 | `hoplet env set [app] KEY=value …` | Add or change. `--plain` stores a readable value. `KEY=-` reads it from a pipe |
-| `hoplet env get [app] KEY` | Print one value. Recorded in the audit log. Doesn't work with an API token |
+| `hoplet env get [app] KEY` | Print one value. Recorded in the audit log. Blocked for API tokens (paired CLI devices work) |
 | `hoplet env rm [app] KEY` | Delete one |
-| `hoplet env import [app] <file>` | Load a `.env` file. `--replace` deletes variables that aren't in it |
+| `hoplet env import [app] <file>` | Load a `.env` file (`-` for stdin). `--plain` stores readable values, `--replace` deletes variables that aren't in it |
 | `hoplet env pull [app]` | Print as `.env`. `--file` saves it, `--reveal` includes secret values |
 | `hoplet env diff [app] <file>` | Compare with a local file. `--reveal` compares secret values too |
 
@@ -51,20 +51,22 @@ Outside a folder with a `hoplet.toml`, add `--project production`.
 | `hoplet backup create <db>` | Start a backup. `--wait` waits for it |
 | `hoplet backup ls <db>` | List them |
 | `hoplet backup download <id>` | Save the file. `-f` sets the name |
-| `hoplet backup restore <id>` | Write it over the live database |
+| `hoplet backup restore <id>` | Restore the dump (`pg_restore --clean`, SQL replay, or `mongorestore --drop`), overwriting objects in the backup. Objects created later can remain |
 | `hoplet backup rm <id>` | Delete it |
 
-Developers can create and list backups. The rest needs the Admin role.
+Viewers can list backups, Developers can create them, and Admins can download, restore, or delete them.
 
 ## Snapshots
 
-`download` asks for a passphrase to encrypt the file. For the other commands, and in scripts, set `HOPLET_SNAPSHOT_PASSPHRASE`.
+`download` asks for a passphrase to encrypt the file. For the other commands and scripts, pass `--passphrase` or set `HOPLET_SNAPSHOT_PASSPHRASE`.
 
 ```sh
-hoplet snapshot --node old download -f rig-backup.rigsnap
-hoplet snapshot --node new inspect rig-backup.rigsnap
-hoplet snapshot --node new restore rig-backup.rigsnap
+hoplet snapshot --node old download -f hoplet-backup.hoplet-snapshot.enc
+hoplet snapshot --node new inspect hoplet-backup.hoplet-snapshot.enc
+hoplet snapshot --node new restore hoplet-backup.hoplet-snapshot.enc
 hoplet snapshot --node new status <restore-id>
 ```
+
+Leave out `-f` on `download` to use the server's default `.hoplet-snapshot.enc` (or `.hoplet-snapshot.tar.zst` with `--unencrypted`) filename.
 
 You need the Owner role. An Admin can run `inspect` and `status`. Read [Move or copy a server](/docs/operations/snapshots/) before you restore.

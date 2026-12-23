@@ -14,7 +14,7 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
     Token expired? Print a new one on the server:
 
     ```sh
-    sudo -u rig rig-server --data-dir /var/lib/rig setup-token
+    sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
     ```
   </Step>
 
@@ -34,12 +34,12 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
     | Field | Value |
     | --- | --- |
     | Name | `web` |
-    | Source | Image, `nginx:alpine` |
+    | Source | Docker image, `nginx:alpine` |
     | Port | `80` |
 
     Hoplet pulls the image, starts it, and waits for it to answer before marking it as running.
 
-    To deploy your own code, choose **Git** and paste the repository URL. Set the port to the one your app listens on. You don't need a Dockerfile: Hoplet works out how to build most projects.
+    To deploy your own code, choose **Git URL** and paste the repository URL. Set the port to the one your app listens on. You don't need a Dockerfile: Hoplet works out how to build most projects.
   </Step>
 
   <Step>
@@ -56,7 +56,7 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
     From the Hoplet checkout on your laptop:
 
     ```sh
-    cargo install --path crates/rig-cli
+    cargo install --path crates/hoplet-cli
     hoplet login https://hoplet.example.com --email you@example.com
     hoplet status
     ```

@@ -14,7 +14,7 @@ curl -fsSL https://hoplet.example.com/api/v1/apps \
   -H "Authorization: Bearer $HOPLET_TOKEN"
 ```
 
-A token has the role you gave it, and never more than its owner has. API tokens can't manage people, tokens, two-factor sign-in, GitHub or the dashboard's address, and can't reveal app secrets. The [endpoint list](/docs/api/endpoints/) marks those as "signed in".
+A token has the role you gave it, and never more than its owner has. API tokens can list and revoke their own tokens, but can't create tokens, pair or revoke devices, manage members, change your password, profile, avatar, sessions or two-factor sign-in, change the MCP policy or dashboard address/access, reveal app or vault secrets, approve plans, or manage GitHub connections. The [endpoint list](/docs/api/endpoints/) marks those as "signed in".
 
 ## Get the OpenAPI file
 
@@ -25,7 +25,7 @@ curl -fsSL https://hoplet.example.com/api/openapi.json \
   -H "Authorization: Bearer $HOPLET_TOKEN" > openapi.json
 ```
 
-`rig-server openapi` prints the same file on the server. To browse it instead, set `RIG_ENABLE_API_DOCS=true` in the [server settings](/docs/operations/server-cli-and-config/) and open `/api/docs`.
+`hoplet-server openapi` prints the same file on the server. To browse it instead, set `HOPLET_ENABLE_API_DOCS=true` in the [server settings](/docs/operations/server-cli-and-config/) and open `/api/docs`.
 
 ## Errors
 
@@ -45,13 +45,16 @@ Check `code` in your program, allow for ones you don't know, and show `message` 
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 401 | `unauthorized` | The token is missing, wrong or expired |
+| 401 | `invalid_pairing_code` | The pairing code is wrong, expired or already used |
 | 401 | `second_factor_required` | The password was right, and a 2FA code is needed |
+| 401 | `challenge_expired` | The 2FA sign-in step expired. Enter your password again |
+| 403 | `password_change_required` | You must change your temporary password before continuing |
 | 403 | `forbidden` | The role is too low, or the endpoint refuses API tokens |
 | 404 | `not_found` | It doesn't exist in your organization |
 | 409 | `conflict` | Something else is in progress, such as another deploy |
 | 409 | `spec_conflict` | `hoplet.toml` clashes with a newer change. The body lists the fields |
 | 422 | `validation` | A value isn't allowed. The message says which |
-| 429 | `rate_limited` | Too many sign-in attempts. Wait 15 minutes |
+| 429 | `rate_limited` | Too many attempts. Wait 15 minutes |
 | 500 | `internal` | Something broke on the server. Check its log |
 | 503 | `unavailable` | Something Hoplet depends on isn't available |
 
@@ -72,4 +75,4 @@ Lines arrive as `log` events, and an `end` event closes the stream. For deployme
 
 ## Use a browser session
 
-The API also accepts the `rig_session` cookie from `POST /api/v1/auth/login`. Requests that change something then need the `csrf_token` from the sign-in response in an `x-rig-csrf` header. For scripts, a token is simpler.
+The API also accepts the `hoplet_session` cookie from `POST /api/v1/auth/login`. Requests that change something then need the `csrf_token` from the sign-in response in an `x-hoplet-csrf` header. For scripts, a token is simpler.

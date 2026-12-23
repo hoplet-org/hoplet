@@ -36,7 +36,7 @@ For automatic HTTPS, point a domain at the server first. You can also use Tailsc
     ### Copy it to your server
 
     ```sh
-    scp dist/rig-0.0.1-x86_64-linux.tar.gz dist/rig-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
+    scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
     ```
   </Step>
 
@@ -46,9 +46,9 @@ For automatic HTTPS, point a domain at the server first. You can also use Tailsc
     Connect with `ssh you@your-server`, then run:
 
     ```sh
-    sha256sum -c rig-0.0.1-x86_64-linux.tar.gz.sha256 &&
-      tar xzf rig-0.0.1-x86_64-linux.tar.gz &&
-      cd rig-0.0.1-x86_64-linux &&
+    sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
+      tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
+      cd hoplet-0.0.1-x86_64-linux &&
       sudo ./install.sh
     ```
   </Step>
@@ -108,20 +108,20 @@ Pass `--yes` and the choices as flags. Run these inside the unpacked bundle.
 
 | Flag | Variable | Default |
 | --- | --- | --- |
-| `--podman`, `--docker`, `--engine <name>` | `RIG_ENGINE` | Detected |
-| `--domain <host>` | `RIG_DOMAIN` | None |
-| `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | `auto` with a domain, otherwise `off` |
-| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
-| `--mode <full\|headless>` | `RIG_MODE` | `full` |
-| `--yes` | `RIG_YES=1` | Off |
+| `--podman`, `--docker`, `--engine <name>` | `HOPLET_ENGINE` | Detected |
+| `--domain <host>` | `HOPLET_DOMAIN` | None |
+| `--tls <auto\|internal\|tailscale\|off>` | `HOPLET_TLS` | `auto` with a domain, otherwise `off` |
+| `--access <public\|lan\|tailscale\|local>` | `HOPLET_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
+| `--mode <full\|headless>` | `HOPLET_MODE` | `full` |
+| `--yes` | `HOPLET_YES=1` | Off |
 | `--uninstall` | | [Removes Hoplet, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
 
 ## What changes on your server
 
-- `/usr/local/bin` gets `rig-server` and `hoplet`.
-- `/etc/rig/rig.env` holds the settings.
-- `/var/lib/rig` holds the database, backups and encryption key. **Keep a copy of `master.key` somewhere safe.** Without it, nobody can read your stored secrets or backups.
-- A `rig` system user runs the `rig` service.
-- A container named `rig-caddy` listens on ports 80 and 443.
+- `/usr/local/bin` gets `hoplet-server` and `hoplet`.
+- `/etc/hoplet/hoplet.env` holds the settings.
+- `/var/lib/hoplet` holds the database, backups and encryption key. **Keep a copy of `master.key` somewhere safe.** Without it, nobody can read your stored secrets or backups.
+- A `hoplet` system user runs the `hoplet` service.
+- A container named `hoplet-caddy` listens on ports 80 and 443.
 
 Next: [deploy your first app](/docs/quickstart/).

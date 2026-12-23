@@ -10,8 +10,8 @@ Commands that start with `sudo` run on your server over SSH. The rest run anywhe
 **The domain doesn't work.** Clear it and use the server's IP over plain HTTP:
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear
-sudo systemctl restart rig
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-domain --clear
+sudo systemctl restart hoplet
 ```
 
 If you can load the page but can't sign in over HTTP, use a tunnel. Run `ssh -L 7460:127.0.0.1:7460 you@your-server` and open `http://localhost:7460`.
@@ -19,22 +19,22 @@ If you can load the page but can't sign in over HTTP, use a tunnel. Run `ssh -L 
 **You see "This Hoplet server only answers on the local network" or "on its tailnet".** Connect from that network, or open access again:
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public
-sudo systemctl restart rig
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-access public
+sudo systemctl restart hoplet
 ```
 
 **Nothing loads at all.** Check that Hoplet is running:
 
 ```sh
-systemctl status rig
-journalctl -u rig -n 100
+systemctl status hoplet
+journalctl -u hoplet -n 100
 ```
 
 ## I lost my password or authenticator
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com
-sudo -u rig rig-server --data-dir /var/lib/rig reset2fa you@example.com
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet reset-password you@example.com
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet reset2fa you@example.com
 ```
 
 The first prints a temporary password and also clears "too many attempts" lockouts. It signs you out everywhere and cancels your API tokens.
@@ -42,7 +42,7 @@ The first prints a temporary password and also clears "too many attempts" lockou
 ## My setup token expired
 
 ```sh
-sudo -u rig rig-server --data-dir /var/lib/rig setup-token
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
 ```
 
 ## The deploy fails its health check
@@ -78,7 +78,7 @@ If it keeps climbing after you raise the limit, the app is probably leaking memo
 Hoplet pauses them below 1 GB of free space.
 
 ```sh
-df -h /var/lib/rig
+df -h /var/lib/hoplet
 hoplet backup rm <backup-id>
 ```
 
@@ -86,7 +86,7 @@ Then clear unused images:
 
 ```sh
 sudo docker image prune
-sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman image prune
+sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman image prune
 ```
 
 ## "Caddy unreachable"
@@ -94,8 +94,8 @@ sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman image prune
 Caddy has stopped, so no domain answers. Your apps are still running. Start it again:
 
 ```sh
-sudo docker start rig-caddy
-sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman start rig-caddy
+sudo docker start hoplet-caddy
+sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman start hoplet-caddy
 ```
 
 Use the line for your engine. Hoplet puts all the routes back within a minute.
@@ -104,4 +104,4 @@ Use the line for your engine. Hoplet puts all the routes back within a minute.
 
 - Does the DNS record point at this server?
 - Are ports 80 and 443 open in your cloud firewall?
-- Look for the reason in Caddy's log: `sudo docker logs rig-caddy`.
+- Look for the reason in Caddy's log: `sudo docker logs hoplet-caddy` (or `sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman logs hoplet-caddy` on Podman).

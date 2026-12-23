@@ -20,18 +20,18 @@ An agent changes `hoplet.toml` in two steps. It makes a plan, then applies that 
 
 | Policy | What happens |
 | --- | --- |
-| Require approval (default) | A person approves every plan an agent makes |
-| Allow safe | Plans apply straight away, unless they remove a database or a service with volumes |
-| Deny all | Agents can't apply project changes. API tokens also can't create or delete databases |
+| Require approval (default) | A person approves every plan an agent makes. Direct MCP tools that change config or topology (`set_env`, `add_domain`, `remove_domain`, `create_database`, `delete_database`, `adopt_container`) are blocked; the agent has to use `hoplet_plan_config` and `hoplet_apply_config` instead |
+| Allow safe | Plans apply straight away, unless they remove a database or a service with volumes. The six direct tools above run without waiting for approval |
+| Deny all | Agents can't apply project changes or run the six direct tools above. API tokens also can't create or delete databases |
 
-An Admin approves plans in the dashboard, in Hoplet Desktop, or with `hoplet plans approve <id>`. An API token can't approve anything.
+An Admin approves plans in the dashboard, in Hoplet Desktop, or with `hoplet plans approve <id>` (pass `--project <name>` outside a folder with `hoplet.toml`). An API token can't approve anything.
 
 <Callout type="warn" title="Give the agent a token, not your sign-in">
   An agent that uses your own sign-in and can run shell commands could approve its own plan. With an API token, it can't.
 </Callout>
 
-<Callout type="warn" title="This covers hoplet.toml only">
-  Direct tools such as `stop_app`, `set_env` and `delete_database` don't go through approval. The token's role is what limits those, along with any confirmation your agent asks you for.
+<Callout type="warn" title="Some direct tools bypass approval">
+  The policy covers `hoplet.toml` plans and the six direct tools listed above. Operational tools such as `deploy_app`, `stop_app`, `rollback_app`, `start_database`, `stop_database`, `restore_backup`, `delete_backup`, `delete_preview`, and `restore_server_snapshot` don't go through approval. The token's role is what limits those, along with any confirmation your agent asks you for.
 </Callout>
 
 ## Secrets stay on the server
