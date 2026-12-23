@@ -13,6 +13,9 @@ master.key
 .DS_Store
 /.dev
 .codegraph/
+.interface-design/
+.impeccable/
+.mlai/
 apps/desktop/src-tauri/gen/
 *.tsbuildinfo
 __pycache__/
