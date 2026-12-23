@@ -645,14 +645,16 @@ check "cli domains ls works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json domains 
 check "cli metrics works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json metrics --range 1h | jq -r .range)" 1h
 check "cli logs --no-follow works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" logs Shop/Web --tail 5 --no-follow >/dev/null && echo ok)" ok
 check "cli context current works" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" context current)" e2e
+# Calls run in parallel, so replies are matched by id, not by order.
+mcp_reply() { printf '%s\n' "$MCP_OUT" | jq -r "select(.id == $1) | $2"; }
 MCP_OUT=$(printf '%s\n%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"system_status","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_domains","arguments":{"app":"Shop/Web"}}}' \
   | RIG_CONFIG="$CLI_CFG" "$CLI_BIN" mcp)
-check "cli mcp initialize succeeds" "$(printf '%s\n' "$MCP_OUT" | sed -n '1p' | jq -r .result.serverInfo.name)" hoplet
-check "cli mcp system_status returns structuredContent" "$(printf '%s\n' "$MCP_OUT" | sed -n '2p' | jq -r .result.structuredContent.organization.name)" Acme
-check "cli mcp list_domains works" "$(printf '%s\n' "$MCP_OUT" | sed -n '3p' | jq -r .result.isError)" false
+check "cli mcp initialize succeeds" "$(mcp_reply 1 .result.serverInfo.name)" hoplet
+check "cli mcp system_status returns structuredContent" "$(mcp_reply 2 .result.structuredContent.organization.name)" Acme
+check "cli mcp list_domains works" "$(mcp_reply 3 .result.isError)" false
 check "cli logout --revoke removes context and token" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json logout e2e --revoke | jq -r .revoked)" true
 
 echo "== stop and clean up"
