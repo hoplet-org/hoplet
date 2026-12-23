@@ -1,4 +1,4 @@
-//! `rig completions <shell>`.
+//! `hoplet completions <shell>`.
 
 use clap::{Args, CommandFactory};
 use clap_complete::{Shell, generate};

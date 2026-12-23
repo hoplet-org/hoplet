@@ -28,7 +28,7 @@ const STOP_GRACE_SECS: u32 = 30;
 /// the whole server down.
 pub const DEFAULT_DATABASE_MEMORY_MB: u32 = 1024;
 
-/// What Rig knows about running one engine.
+/// What Hoplet knows about running one engine.
 pub struct EngineSpec {
     pub engine: DatabaseEngine,
     pub label: &'static str,
@@ -433,7 +433,7 @@ pub async fn recover(state: &AppState) -> Result<()> {
             sqlx::query(
                 "UPDATE databases
                     SET status = 'failed',
-                        error = 'Rig restarted while this database was starting. Start it again.'
+                        error = 'Hoplet restarted while this database was starting. Start it again.'
                   WHERE id = ? AND status = 'creating'",
             )
             .bind(&id)

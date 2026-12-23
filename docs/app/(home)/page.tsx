@@ -4,7 +4,9 @@ import { Hero } from '@/components/site/home/hero';
 import { Servers } from '@/components/site/home/servers';
 import { Sources } from '@/components/site/home/sources';
 import { Agents } from '@/components/site/home/agents';
-import { Light } from '@/components/site/home/light';
+import { Release } from '@/components/site/home/release';
+import { Included } from '@/components/site/home/included';
+import { ProductGallery } from '@/components/site/home/product-gallery';
 import { Handled } from '@/components/site/home/handled';
 import { WaysIn } from '@/components/site/home/ways-in';
 import { Yours } from '@/components/site/home/yours';
@@ -24,7 +26,6 @@ const jsonLd = {
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Linux',
   softwareVersion: site.version,
-  license: `https://spdx.org/licenses/${site.license}.html`,
   codeRepository: site.repository,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
 };
@@ -38,10 +39,12 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <Hero />
+      <ProductGallery />
       <Sources />
+      <Release />
       <Agents />
+      <Included />
       <Handled />
-      <Light />
       <WaysIn />
       <Servers />
       <Yours />

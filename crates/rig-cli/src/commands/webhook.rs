@@ -1,4 +1,4 @@
-//! `rig webhook show|rotate [app]`.
+//! `hoplet webhook show|rotate [app]`.
 
 use clap::{Args, Subcommand};
 use serde_json::json;
@@ -18,12 +18,12 @@ pub struct WebhookArgs {
 pub enum WebhookCommand {
     /// Show an app's push-to-deploy webhook URL and signing secret (audited).
     Show {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
     /// Rotate an app's webhook secret (old signatures stop working immediately).
     Rotate {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
 }

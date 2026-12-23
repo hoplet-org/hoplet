@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Validates Rig documentation completeness, Rust MCP registry synchronization,
+// Validates Hoplet documentation completeness, Rust MCP registry synchronization,
 // search index sanitization, and link/anchor integrity against the static export.
 
 import fs from 'node:fs';
@@ -60,7 +60,7 @@ const countCheckFiles = [
   ...walk(path.join(contentRoot, 'mcp'), '.mdx'),
   path.join(contentRoot, 'index.mdx'),
 ];
-const countPattern = /\b(\d+)[-\s]+(?:schema-validated\s+)?(?:(?:Rig\s+)?MCP\s+)?tools?\b/gi;
+const countPattern = /\b(\d+)[-\s]+(?:schema-validated\s+)?(?:(?:Hoplet\s+)?MCP\s+)?tools?\b/gi;
 for (const file of countCheckFiles) {
   const text = fs.readFileSync(file, 'utf8');
   for (const match of text.matchAll(countPattern)) {
@@ -97,7 +97,7 @@ const commandEnum = fs
   .readFileSync(path.join(repoRoot, 'crates/rig-cli/src/commands/mod.rs'), 'utf8')
   .match(/pub enum Command \{([\s\S]*?)\n\}/)[1];
 const expectedCliCommands = [...commandEnum.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map(
-  (m) => `rig ${m[1].replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`,
+  (m) => `hoplet ${m[1].replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`,
 );
 if (expectedCliCommands.length < 40) {
   throw new Error(`Only found ${expectedCliCommands.length} CLI commands. Has the Command enum moved?`);

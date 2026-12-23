@@ -1,23 +1,18 @@
 import { useEffect } from 'react'
-import { isAccentPreset, usePreferences } from '@/lib/preferences'
 
 export interface BrandingTarget {
   orgName?: string | null
   logoUrl?: string | null
-  accentColor?: string | null
 }
 
 const DEFAULT_FAVICON = '/favicon.svg'
 
 /**
- * Mirrors organization branding (title, favicon, and org default accent) into
- * the document head and preferences context.
+ * Mirrors organization branding (title and favicon) into the document head.
  */
 export function useSyncBranding(branding: BrandingTarget | null | undefined) {
-  const { setOrgAccent } = usePreferences()
-  const orgName = branding?.orgName?.trim() || 'Rig'
+  const orgName = branding?.orgName?.trim() || 'Hoplet'
   const logoUrl = branding?.logoUrl?.trim() || ''
-  const accentColor = branding?.accentColor
 
   useEffect(() => {
     document.title = orgName
@@ -38,10 +33,4 @@ export function useSyncBranding(branding: BrandingTarget | null | undefined) {
       link.href = DEFAULT_FAVICON
     }
   }, [logoUrl])
-
-  useEffect(() => {
-    if (isAccentPreset(accentColor)) {
-      setOrgAccent(accentColor)
-    }
-  }, [accentColor, setOrgAccent])
 }

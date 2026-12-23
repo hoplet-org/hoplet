@@ -1,4 +1,4 @@
-//! HTTP routes for local folder/binary deploys (`rig up`):
+//! HTTP routes for local folder/binary deploys (`hoplet up`):
 //! - Content-addressed blob cache check & zstd streaming uploads
 //! - Local OCI image deploy (reassemble from cached+uploaded layers -> `Runtime::load_image`)
 //! - Remote delta source deploy (materialize context -> build Dockerfile/Containerfile/Railpack)
@@ -35,7 +35,7 @@ use crate::{
 
 const MAX_UPLOAD_BODY_BYTES: usize = 512 * 1024 * 1024;
 
-/// JSON endpoints for `rig up` (covered by the standard 2 MiB JSON limit).
+/// JSON endpoints for `hoplet up` (covered by the standard 2 MiB JSON limit).
 pub fn json_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(check_blobs))

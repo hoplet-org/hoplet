@@ -7,7 +7,7 @@
 | 0.1.x | Yes |
 | Anything older or unreleased branches | No |
 
-Rig is pre-1.0. Fixes land on the latest 0.1.x release.
+Hoplet is pre-1.0. Fixes land on the latest 0.1.x release.
 
 ## Reporting a vulnerability
 
@@ -37,14 +37,14 @@ Please give us a reasonable chance to ship a fix before public disclosure.
 In scope:
 
 - `rig-server` (API, auth, vault, proxy/Caddy configuration, builds, previews, snapshots)
-- `rig-cli`, including the `rig mcp` MCP server
-- Rig Desktop (`apps/desktop`)
+- `rig-cli`, including the `hoplet mcp` MCP server
+- Hoplet Desktop (`apps/desktop`)
 - `install.sh` and the release bundle / systemd unit
 
 Out of scope:
 
-- Vulnerabilities in third-party software Rig drives or bundles (Caddy, Docker, Podman, Railpack) that you can reproduce without Rig. Report those upstream.
-- Applications and databases you deploy with Rig.
+- Vulnerabilities in third-party software Hoplet drives or bundles (Caddy, Docker, Podman, Railpack) that you can reproduce without Hoplet. Report those upstream.
+- Applications and databases you deploy with Hoplet.
 - Attacks that need prior root or admin access to the host or to an Owner account.
 - Denial of service through resource exhaustion by an authenticated user within their granted role.
 - Findings that depend on deliberately weakened settings (for example `--tls off`, or `--access public` without a firewall).
@@ -52,7 +52,7 @@ Out of scope:
 
 ## Security properties
 
-A summary of what the code implements today. It is not a guarantee, and Rig
+A summary of what the code implements today. It is not a guarantee, and Hoplet
 has not had an independent third-party audit. An internal pre-release review
 is in [docs/security-audit-2026-11-22.md](docs/security-audit-2026-11-22.md).
 
@@ -60,6 +60,6 @@ is in [docs/security-audit-2026-11-22.md](docs/security-audit-2026-11-22.md).
 - **Passwords and 2FA:** Argon2id password hashing; optional TOTP two-factor authentication with recovery codes.
 - **Access control:** role-based access (`Viewer`, `Developer`, `Admin`, `Owner`) enforced per endpoint. Cookie sessions require a CSRF header. Device and API tokens are revalidated on long-lived streams, so revoking a token ends its streams.
 - **Desktop:** bearer tokens are kept in the OS keychain, all network calls run in the native Rust core (not the webview), and LAN or internal-CA servers use pinned TLS certificate fingerprints, with a mismatch surfaced as an explicit error rather than silently accepted.
-- **MCP:** the server-wide MCP apply policy defaults to `approval`, so `rig.toml` plans created by AI agents wait for human approval. Admins and Owners can change it to `allow` or `deny`.
+- **MCP:** the server-wide MCP apply policy defaults to `approval`, so `hoplet.toml` plans created by AI agents wait for human approval. Admins and Owners can change it to `allow` or `deny`.
 - **Host hardening:** the shipped systemd unit sets `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome` and `PrivateTmp`. The installer verifies the release tarball against its published SHA-256 before installing.
 - **Server snapshots:** can be wrapped in an Argon2id + XChaCha20-Poly1305 envelope with a passphrase. Plaintext snapshots contain decrypted secrets, so protect them accordingly.

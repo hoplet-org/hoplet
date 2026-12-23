@@ -8,9 +8,10 @@ export const alt = site.title;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-const font = (w: number) =>
-  readFileSync(join(process.cwd(), 'node_modules/@fontsource/barlow/files', `barlow-latin-${w}-normal.woff`));
+const font = readFileSync(join(process.cwd(), 'assets/schibsted-grotesk-750.woff'));
+const mark = `data:image/svg+xml;base64,${readFileSync(join(process.cwd(), 'public/brand/hoplet-mark-inverse.svg')).toString('base64')}`;
 
+/** The home page's idea: a server drawn to scale, with Hoplet on its small white square. */
 export default function OpengraphImage() {
   return new ImageResponse(
     (
@@ -19,35 +20,22 @@ export default function OpengraphImage() {
           width: '100%',
           height: '100%',
           display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          background: '#12151c',
-          color: '#edf1f6',
-          padding: '72px 80px',
-          fontFamily: 'Barlow',
+          position: 'relative',
+          background: '#000',
+          color: '#fff',
+          fontFamily: 'Schibsted Grotesk',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-          <svg width="44" height="44" viewBox="0 0 8 8">
-            <path d="M0 0H8V1H1V8H0Z" fill="#edf1f6" />
-            <rect x="2" y="2" width="2" height="2" fill="#c45d86" />
-          </svg>
-          <span style={{ fontSize: 52, fontWeight: 600, letterSpacing: '-0.01em' }}>rig</span>
+        <div style={{ position: 'absolute', left: 64, top: 56, width: 1000, fontSize: 84, lineHeight: 1, letterSpacing: '-0.04em' }}>
+          {site.tagline}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <div style={{ fontSize: 96, fontWeight: 600, lineHeight: 0.98, letterSpacing: '-0.03em', maxWidth: 980 }}>
-            {site.tagline}
-          </div>
-          <div style={{ fontSize: 30, color: '#b4bccb', fontWeight: 600 }}>
-            Connect a Git repository or run rig up from your laptop.
-          </div>
-        </div>
-        <div style={{ display: 'flex', height: 6, width: 120, background: '#c45d86' }} />
+        <div style={{ position: 'absolute', left: 0, bottom: 0, width: 1200, height: 230, background: '#1a1a1a' }} />
+        <div style={{ position: 'absolute', left: 64, bottom: 0, width: 82, height: 82, background: '#fff' }} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={mark} alt="" width={113} height={59} style={{ position: 'absolute', left: 50, bottom: 81 }} />
+        <div style={{ position: 'absolute', right: 64, bottom: 40, fontSize: 60, letterSpacing: '-0.045em' }}>hoplet</div>
       </div>
     ),
-    {
-      ...size,
-      fonts: [{ name: 'Barlow', data: font(600), weight: 600, style: 'normal' }],
-    },
+    { ...size, fonts: [{ name: 'Schibsted Grotesk', data: font, weight: 700, style: 'normal' }] },
   );
 }

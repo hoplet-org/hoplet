@@ -1,5 +1,5 @@
 //! Content-addressed blob cache, delta context staging, local OCI image
-//! reassembly, and zero-Dockerfile Linux binary image wrapping for `rig up`.
+//! reassembly, and zero-Dockerfile Linux binary image wrapping for `hoplet up`.
 
 use std::{
     collections::HashMap,
@@ -689,7 +689,7 @@ pub fn build_scratch_binary_tar(
         },
         "history": [
             {
-                "created_by": "rig up --binary (FROM scratch)",
+                "created_by": "hoplet up --binary (FROM scratch)",
             }
         ],
     });
@@ -893,7 +893,7 @@ mod tests {
     #[test]
     fn blob_store_zstd_dedup_and_checksum_verification() {
         let dir = tempfile::tempdir().unwrap();
-        let payload = b"hello world from rig up blob store!";
+        let payload = b"hello world from hoplet up blob store!";
         let digest = hex::encode(Sha256::digest(payload));
 
         let (present, missing) = check_blobs(dir.path(), std::slice::from_ref(&digest)).unwrap();

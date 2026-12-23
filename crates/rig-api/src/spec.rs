@@ -1,4 +1,4 @@
-//! Wire types for zero-config source detection, `rig.toml` v2 project specs,
+//! Wire types for zero-config source detection, `hoplet.toml` v2 project specs,
 //! three-way sync, plan/apply transactions, RAM budgets, vault secrets, and previews.
 
 use std::collections::BTreeMap;
@@ -121,7 +121,7 @@ pub struct DetectHint {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct DetectReport {
-    /// Stable framework identifier written into `rig.toml`, e.g. `"nextjs"`, `"vite"`, `"django"`.
+    /// Stable framework identifier written into `hoplet.toml`, e.g. `"nextjs"`, `"vite"`, `"django"`.
     pub framework_id: String,
     /// Human-readable framework label, e.g. `"Next.js 15"`, `"Vite"`, `"FastAPI"`.
     pub framework_label: String,
@@ -177,7 +177,7 @@ pub struct DetectFilesRequest {
     pub files: BTreeMap<String, String>,
 }
 
-// ------------------------------------------------------ rig.toml v2 Spec
+// ------------------------------------------------------ hoplet.toml v2 Spec
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -414,7 +414,7 @@ impl Default for SyncSpec {
     }
 }
 
-/// Canonical `rig.toml` v2 project topology specification.
+/// Canonical `hoplet.toml` v2 project topology specification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct ProjectSpec {

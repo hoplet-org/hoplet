@@ -1,4 +1,4 @@
-//! `rig projects [ls|create|rename|rm]`.
+//! `hoplet projects [ls|create|rename|rm]`.
 
 use clap::{Args, Subcommand, ValueEnum};
 use rig_api::{CreateProjectRequest, UpdateProjectRequest};
@@ -74,7 +74,7 @@ pub async fn run(api: &Client, args: ProjectsArgs, out: OutputOpts) -> CliResult
             table(
                 &["NAME", "APPS", "ID"],
                 rows,
-                Some("No projects yet. Create one with: rig projects create <name>"),
+                Some("No projects yet. Create one with: hoplet projects create <name>"),
                 out.wide,
             );
             Ok(())

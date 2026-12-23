@@ -1,5 +1,5 @@
 //! Deployment resolution, rollback target selection, and resumable log streaming
-//! shared between CLI commands and `rig mcp`.
+//! shared between CLI commands and `hoplet mcp`.
 
 use std::collections::VecDeque;
 use std::time::Duration;

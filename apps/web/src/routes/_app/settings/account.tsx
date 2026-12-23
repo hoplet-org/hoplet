@@ -57,8 +57,6 @@ import { formatSessionAgent, isTokenExpired, safeAccountSection, type AccountSec
 import { fullDate, timeAgo } from '@/lib/format'
 import { hasRole, ROLES } from '@/lib/nav'
 import {
-  ACCENT_PRESETS,
-  type AccentChoice,
   type DefaultHomeRoute,
   type HourCycleMode,
   type LogFontSize,
@@ -404,11 +402,8 @@ function SettingRow({
 }
 
 function AppearancePanel() {
-  const { theme, setTheme, resolved } = useTheme()
-  const { prefs, orgAccent, updatePrefs } = usePreferences()
-
-  const orgPreset = ACCENT_PRESETS.find((a) => a.value === orgAccent) ?? ACCENT_PRESETS[0]
-  const orgSwatch = resolved === 'dark' ? orgPreset.swatchDark : orgPreset.swatchLight
+  const { theme, setTheme } = useTheme()
+  const { prefs, updatePrefs } = usePreferences()
 
   return (
     <Panel title="Appearance" flush>
@@ -424,63 +419,6 @@ function AppearancePanel() {
             />
           }
         />
-
-        <div className="px-4 py-3.5">
-          <div className="min-w-0">
-            <span className="text-body font-medium text-foreground">Accent color</span>
-            <p className="mt-0.5 text-caption text-muted-foreground">
-              Overrides the organization default ({orgPreset.label}).
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Accent color">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={prefs.accent === 'org'}
-                onClick={() => updatePrefs({ accent: 'org' })}
-                className={cn(
-                  'inline-flex h-8 items-center gap-2 rounded-full border px-3 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  prefs.accent === 'org'
-                    ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
-                    : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <span
-                  className="size-3 rounded-full ring-1 ring-border/60"
-                  style={{ backgroundColor: orgSwatch }}
-                />
-                Org default
-              </button>
-              {ACCENT_PRESETS.map((preset) => {
-                const active = prefs.accent === preset.value
-                const swatch = resolved === 'dark' ? preset.swatchDark : preset.swatchLight
-                return (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    title={preset.label}
-                    onClick={() => updatePrefs({ accent: preset.value as AccentChoice })}
-                    className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'border-primary bg-primary/[0.08] font-medium text-foreground'
-                        : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <span
-                      className="grid size-3.5 place-items-center rounded-full"
-                      style={{ backgroundColor: swatch }}
-                    >
-                      {active ? <Check className="size-2.5 text-white mix-blend-difference" /> : null}
-                    </span>
-                    {preset.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
 
         <SettingRow
           title="UI density"
@@ -730,7 +668,7 @@ function PairedDevicesPanel() {
               </div>
               <SecretValue
                 label="CLI command"
-                value={`rig login ${window.location.origin} --pair ${pairing.code}`}
+                value={`hoplet login ${window.location.origin} --pair ${pairing.code}`}
               />
             </div>
           </div>
@@ -745,7 +683,7 @@ function PairedDevicesPanel() {
           <div className="px-4 py-4 text-body text-fail">{devices.error.message}</div>
         ) : devices.data.length === 0 ? (
           <div className="px-4 py-6 text-body text-muted-foreground">
-            No paired Rig Desktop or CLI devices yet.
+            No paired Hoplet Desktop or CLI devices yet.
           </div>
         ) : (
           <div className="divide-y divide-border/80">
@@ -804,7 +742,7 @@ function PairedDevicesPanel() {
             <DialogHeader>
               <DialogTitle>Pair a device</DialogTitle>
               <DialogDescription>
-                Generate a single-use code for Rig Desktop or the Rig CLI.
+                Generate a single-use code for Hoplet Desktop or the Hoplet CLI.
               </DialogDescription>
             </DialogHeader>
             <FieldGroup>
@@ -1430,8 +1368,8 @@ function CodesStep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
         <Button
           variant="outline"
           onClick={() => {
-            const url = URL.createObjectURL(new Blob([`Rig recovery codes\n\n${text}\n`], { type: 'text/plain' }))
-            const a = Object.assign(document.createElement('a'), { href: url, download: 'rig-recovery-codes.txt' })
+            const url = URL.createObjectURL(new Blob([`Hoplet recovery codes\n\n${text}\n`], { type: 'text/plain' }))
+            const a = Object.assign(document.createElement('a'), { href: url, download: 'hoplet-recovery-codes.txt' })
             a.click()
             URL.revokeObjectURL(url)
           }}

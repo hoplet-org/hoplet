@@ -16,7 +16,7 @@ Each role can do everything the one before it can.
 
 ## Add someone
 
-Open **Settings → Team**. Rig gives you a temporary password to pass on. It works for 7 days, and they choose their own when they first sign in.
+Open **Settings → Team**. Hoplet gives you a temporary password to pass on. It works for 7 days, and they choose their own when they first sign in.
 
 ## Turn on two-factor sign-in
 
@@ -30,16 +30,16 @@ There are two ways to sign in without a browser.
 
 | | API token | Paired device |
 | --- | --- | --- |
-| Use it for | CI, scripts, coding agents | Your own laptop: the CLI or Rig Desktop |
-| How to get one | **Access tokens** in the user menu | `rig login --email`, or a pairing code |
+| Use it for | CI, scripts, coding agents | Your own laptop: the CLI or Hoplet Desktop |
+| How to get one | **Access tokens** in the user menu | `hoplet login --email`, or a pairing code |
 | Can reveal app secrets, or manage people, tokens and the dashboard address | No | Yes, if your role allows it |
 
 Give each token its own name, the lowest role that works, and an expiry date. A token never has more access than its owner.
 
 ```sh
-rig tokens                     # list yours
-rig devices                    # list paired devices
-rig devices revoke old-laptop  # sign one out
+hoplet tokens                     # list yours
+hoplet devices                    # list paired devices
+hoplet devices revoke old-laptop  # sign one out
 ```
 
 ## See who did what
@@ -47,9 +47,9 @@ rig devices revoke old-laptop  # sign one out
 Deploys, reveals, sign-ins and settings changes are recorded under **Settings → Audit log**. Admins can search it from the terminal:
 
 ```sh
-rig audit --action reveal --since 7d
-rig audit --actor ada@example.com
-rig audit --actor ci-token
+hoplet audit --action reveal --since 7d
+hoplet audit --actor ada@example.com
+hoplet audit --actor ci-token
 ```
 
 If someone used an API token or a paired device, the entry shows its name too.

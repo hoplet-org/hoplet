@@ -1,10 +1,10 @@
-# Rig Desktop (`apps/desktop`) — Agent & Developer Guide
+# Hoplet Desktop (`apps/desktop`) — Agent & Developer Guide
 
-Rig Desktop is a Tauri 2 native multi-server control app for Rig (Linux, macOS, Windows), backed by `crates/rig-client` and `crates/rig-api`.
+Hoplet Desktop is a Tauri 2 native multi-server control app for Hoplet (Linux, macOS, Windows), backed by `crates/rig-client` and `crates/rig-api`.
 
 ## Architectural Rules (Do Not Violate)
 
-1. **Zero HTTP in the Webview**: `src/` NEVER calls `fetch()` or opens browser `WebSocket`s directly against Rig servers, and NEVER touches bearer tokens. All network calls (including authenticated `/api/v1/media/*` image fetches via `fetch_media_data_url`, streaming backup downloads, and full server snapshot export/inspect/restore) go through `src/lib/ipc.ts` -> `src-tauri/src/commands.rs` -> `crates/rig-client`.
+1. **Zero HTTP in the Webview**: `src/` NEVER calls `fetch()` or opens browser `WebSocket`s directly against Hoplet servers, and NEVER touches bearer tokens. All network calls (including authenticated `/api/v1/media/*` image fetches via `fetch_media_data_url`, streaming backup downloads, and full server snapshot export/inspect/restore) go through `src/lib/ipc.ts` -> `src-tauri/src/commands.rs` -> `crates/rig-client`.
 2. **Tokens Stay in the OS Keychain**: Device tokens live in `src-tauri/src/keychain.rs` (Keychain / Credential Manager / Secret Service). `servers.json` (`src-tauri/src/registry.rs`) stores only non-secret metadata, TLS pins, per-server `BackupReminder` schedules/history, and cached read-only snapshots.
 3. **Heavy Work Stays in Native Rust**:
    - Log ring buffers (50k lines/stream), zero-regex ANSI SGR parsing, and search live in `src-tauri/src/log_engine.rs`.

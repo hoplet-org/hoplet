@@ -20,37 +20,37 @@
    - Extra dark surface tone presets (obsidian, oled, slate)
    - Viewport-locked shell layout */
 :root {
-  --rail: oklch(0.942 0.004 75);
-  --terminal-bg: oklch(0.155 0.004 70);
-  --terminal-fg: oklch(0.92 0.004 75);
-  --terminal-muted: oklch(0.62 0.006 70);
+  --rail: oklch(0.942 0 0);
+  --terminal-bg: oklch(0.155 0 0);
+  --terminal-fg: oklch(0.92 0 0);
+  --terminal-muted: oklch(0.62 0 0);
   --density-pad-y: 0.75rem;
   --density-pad-x: 1rem;
 }
 
 .dark {
-  --rail: oklch(0.112 0.004 70);
-  --terminal-bg: oklch(0.118 0.0035 70);
-  --terminal-fg: oklch(0.92 0.004 75);
-  --terminal-muted: oklch(0.58 0.006 70);
+  --rail: oklch(0.112 0 0);
+  --terminal-bg: oklch(0.118 0 0);
+  --terminal-fg: oklch(0.92 0 0);
+  --terminal-muted: oklch(0.58 0 0);
 }
 
 .dark[data-surface="obsidian"] {
-  --background: oklch(0.13 0.005 260);
-  --surface: oklch(0.105 0.005 260);
-  --rail: oklch(0.09 0.005 260);
-  --terminal-bg: oklch(0.088 0.005 260);
-  --card: oklch(0.19 0.006 260);
-  --popover: oklch(0.23 0.007 260);
-  --sidebar: oklch(0.105 0.005 260);
-  --surface-1: oklch(0.13 0.005 260);
-  --surface-2: oklch(0.165 0.006 260);
-  --surface-3: oklch(0.19 0.006 260);
-  --surface-4: oklch(0.22 0.007 260);
-  --surface-5: oklch(0.245 0.007 260);
-  --surface-6: oklch(0.27 0.008 260);
-  --surface-7: oklch(0.295 0.008 260);
-  --surface-8: oklch(0.32 0.008 260);
+  --background: oklch(0.13 0 0);
+  --surface: oklch(0.105 0 0);
+  --rail: oklch(0.09 0 0);
+  --terminal-bg: oklch(0.088 0 0);
+  --card: oklch(0.19 0 0);
+  --popover: oklch(0.23 0 0);
+  --sidebar: oklch(0.105 0 0);
+  --surface-1: oklch(0.13 0 0);
+  --surface-2: oklch(0.165 0 0);
+  --surface-3: oklch(0.19 0 0);
+  --surface-4: oklch(0.22 0 0);
+  --surface-5: oklch(0.245 0 0);
+  --surface-6: oklch(0.27 0 0);
+  --surface-7: oklch(0.295 0 0);
+  --surface-8: oklch(0.32 0 0);
 }
 
 .dark[data-surface="oled"] {
@@ -58,38 +58,38 @@
   --surface: oklch(0.02 0 0);
   --rail: oklch(0.01 0 0);
   --terminal-bg: oklch(0.015 0 0);
-  --card: oklch(0.14 0.002 70);
-  --popover: oklch(0.18 0.003 70);
+  --card: oklch(0.14 0 0);
+  --popover: oklch(0.18 0 0);
   --sidebar: oklch(0.03 0 0);
-  --border: oklch(0.25 0.003 70);
+  --border: oklch(0.25 0 0);
   --surface-1: oklch(0.04 0 0);
-  --surface-2: oklch(0.11 0.002 70);
-  --surface-3: oklch(0.14 0.003 70);
-  --surface-4: oklch(0.175 0.003 70);
-  --surface-5: oklch(0.205 0.004 70);
-  --surface-6: oklch(0.235 0.004 70);
-  --surface-7: oklch(0.265 0.004 70);
-  --surface-8: oklch(0.295 0.004 70);
+  --surface-2: oklch(0.11 0 0);
+  --surface-3: oklch(0.14 0 0);
+  --surface-4: oklch(0.175 0 0);
+  --surface-5: oklch(0.205 0 0);
+  --surface-6: oklch(0.235 0 0);
+  --surface-7: oklch(0.265 0 0);
+  --surface-8: oklch(0.295 0 0);
 }
 
 .dark[data-surface="slate"] {
-  --background: oklch(0.155 0.024 258);
-  --surface: oklch(0.13 0.022 258);
-  --rail: oklch(0.112 0.02 258);
-  --terminal-bg: oklch(0.108 0.02 258);
-  --card: oklch(0.21 0.026 258);
-  --popover: oklch(0.245 0.028 258);
-  --sidebar: oklch(0.13 0.022 258);
-  --border: oklch(0.32 0.025 258);
-  --input: oklch(0.37 0.028 258);
-  --surface-1: oklch(0.155 0.024 258);
-  --surface-2: oklch(0.185 0.025 258);
-  --surface-3: oklch(0.215 0.027 258);
-  --surface-4: oklch(0.24 0.028 258);
-  --surface-5: oklch(0.265 0.028 258);
-  --surface-6: oklch(0.29 0.028 258);
-  --surface-7: oklch(0.315 0.028 258);
-  --surface-8: oklch(0.34 0.028 258);
+  --background: oklch(0.155 0 0);
+  --surface: oklch(0.13 0 0);
+  --rail: oklch(0.112 0 0);
+  --terminal-bg: oklch(0.108 0 0);
+  --card: oklch(0.21 0 0);
+  --popover: oklch(0.245 0 0);
+  --sidebar: oklch(0.13 0 0);
+  --border: oklch(0.32 0 0);
+  --input: oklch(0.37 0 0);
+  --surface-1: oklch(0.155 0 0);
+  --surface-2: oklch(0.185 0 0);
+  --surface-3: oklch(0.215 0 0);
+  --surface-4: oklch(0.24 0 0);
+  --surface-5: oklch(0.265 0 0);
+  --surface-6: oklch(0.29 0 0);
+  --surface-7: oklch(0.315 0 0);
+  --surface-8: oklch(0.34 0 0);
 }
 
 /* Scale type and spacing tokens without mutating html root font-size, so rem

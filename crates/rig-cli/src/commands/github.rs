@@ -1,4 +1,4 @@
-//! `rig github [status|repos|branches]`.
+//! `hoplet github [status|repos|branches]`.
 
 use clap::{Args, Subcommand};
 
@@ -47,7 +47,7 @@ pub async fn run(api: &Client, args: GithubArgs, out: OutputOpts) -> CliResult<(
                 }
                 None => {
                     println!(
-                        "No GitHub App connected. Connect one in the Rig dashboard or Rig Desktop."
+                        "No GitHub App connected. Connect one in the Hoplet dashboard or Hoplet Desktop."
                     );
                 }
             }

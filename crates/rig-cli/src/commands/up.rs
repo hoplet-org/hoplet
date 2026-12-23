@@ -1,4 +1,4 @@
-//! `rig up`: deploy a local project directory or pre-compiled Linux binary without Git.
+//! `hoplet up`: deploy a local project directory or pre-compiled Linux binary without Git.
 
 use std::path::PathBuf;
 
@@ -16,13 +16,13 @@ use crate::{
 pub struct UpArgs {
     /// Local directory or pre-compiled Linux binary to deploy (defaults to `.`).
     pub path: Option<PathBuf>,
-    /// Target Rig server/VM (saved context name or server URL).
+    /// Target Hoplet server/VM (saved context name or server URL).
     #[arg(long, value_name = "VM")]
     pub node: Option<String>,
-    /// Target app name, `project/app`, or id. Defaults to `rig.toml` or folder/binary name.
+    /// Target app name, `project/app`, or id. Defaults to `hoplet.toml` or folder/binary name.
     #[arg(long)]
     pub app: Option<String>,
-    /// Project name, slug, or id (used when creating a new local app on first `rig up`).
+    /// Project name, slug, or id (used when creating a new local app on first `hoplet up`).
     #[arg(long)]
     pub project: Option<String>,
     /// Deploy a pre-compiled Linux ELF binary directly with zero Dockerfile required.
@@ -136,7 +136,7 @@ pub async fn run(api: &Client, args: UpArgs, out: OutputOpts) -> CliResult<()> {
                 return out.print_value(&summary);
             }
             println!(
-                "✔ Nothing to deploy for preview {} (working tree and rig.toml unchanged since last deploy; pass --force to override)",
+                "✔ Nothing to deploy for preview {} (working tree and hoplet.toml unchanged since last deploy; pass --force to override)",
                 prev.preview_name
             );
             return Ok(());
@@ -185,7 +185,7 @@ pub async fn run(api: &Client, args: UpArgs, out: OutputOpts) -> CliResult<()> {
         if out.is_structured() {
             out.print_value(&summary)?;
         } else {
-            println!("✔ Nothing to deploy (working tree and rig.toml unchanged since last deploy; pass --force to override)");
+            println!("✔ Nothing to deploy (working tree and hoplet.toml unchanged since last deploy; pass --force to override)");
         }
         return Ok(());
     }

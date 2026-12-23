@@ -6,11 +6,11 @@ description: Commands for server health, network access, people, tokens, alerts 
 ## Server health
 
 ```sh
-rig status                             # who you are, and how the server is doing
-rig top                                # live view. --once prints it and exits
-rig metrics                            # the server
-rig metrics production/web --range 6h  # an app: 1h, 6h or 24h
-rig metrics production/main-db --db    # a database
+hoplet status                             # who you are, and how the server is doing
+hoplet top                                # live view. --once prints it and exits
+hoplet metrics                            # the server
+hoplet metrics production/web --range 6h  # an app: 1h, 6h or 24h
+hoplet metrics production/main-db --db    # a database
 ```
 
 ## Dashboard address and access
@@ -18,10 +18,10 @@ rig metrics production/main-db --db    # a database
 You need the Owner role to change these.
 
 ```sh
-rig network
-rig network domain rig.example.com --tls auto
-rig network domain --clear
-rig network access tailscale
+hoplet network
+hoplet network domain hoplet.example.com --tls auto
+hoplet network domain --clear
+hoplet network access tailscale
 ```
 
 ## People
@@ -29,11 +29,11 @@ rig network access tailscale
 You need the Admin role.
 
 ```sh
-rig members
-rig members add "Grace Hopper" grace@example.com --role developer
-rig members role grace@example.com viewer
-rig members reset-password grace@example.com
-rig members rm grace@example.com
+hoplet members
+hoplet members add "Grace Hopper" grace@example.com --role developer
+hoplet members role grace@example.com viewer
+hoplet members reset-password grace@example.com
+hoplet members rm grace@example.com
 ```
 
 Adding someone and resetting a password both print a temporary password once.
@@ -41,27 +41,27 @@ Adding someone and resetting a password both print a temporary password once.
 ## Tokens and devices
 
 ```sh
-rig tokens
-rig tokens create ci --role developer --expires-days 90
-rig tokens revoke ci
+hoplet tokens
+hoplet tokens create ci --role developer --expires-days 90
+hoplet tokens revoke ci
 
-rig devices
-rig devices pair --role developer      # print a one-time code
-rig devices revoke old-laptop
+hoplet devices
+hoplet devices pair --role developer      # print a one-time code
+hoplet devices revoke old-laptop
 ```
 
 The secret for a new token is shown once. Without `--role`, a token gets the Developer role.
 
 <Callout type="info" title="An API token can't manage people or other tokens">
-  This keeps a leaked CI token from creating more. Sign in with `rig login --email` or a pairing code to do these.
+  This keeps a leaked CI token from creating more. Sign in with `hoplet login --email` or a pairing code to do these.
 </Callout>
 
 ## Audit log
 
 ```sh
-rig audit --action reveal --limit 20
-rig audit --actor ada@example.com --since 7d
-rig audit --search production
+hoplet audit --action reveal --limit 20
+hoplet audit --actor ada@example.com --since 7d
+hoplet audit --search production
 ```
 
 You need the Admin role.
@@ -69,11 +69,11 @@ You need the Admin role.
 ## Alerts
 
 ```sh
-rig alerts
-rig alerts add ops https://hooks.slack.com/services/T00/B00/X00 --events deploy_failed,app_down
-rig alerts test ops
-rig alerts set ops --disable
-rig alerts rm ops
+hoplet alerts
+hoplet alerts add ops https://hooks.slack.com/services/T00/B00/X00 --events deploy_failed,app_down
+hoplet alerts test ops
+hoplet alerts set ops --disable
+hoplet alerts rm ops
 ```
 
 Leave out `--events` to get [all of them](/docs/platform/monitoring-and-alerts/#get-alerts).
@@ -81,10 +81,10 @@ Leave out `--events` to get [all of them](/docs/platform/monitoring-and-alerts/#
 ## Webhooks and GitHub
 
 ```sh
-rig webhook show production/web
-rig webhook rotate production/web      # the old secret stops working at once
+hoplet webhook show production/web
+hoplet webhook rotate production/web      # the old secret stops working at once
 
-rig github                             # connection status
-rig github repos
-rig github branches acme/web
+hoplet github                             # connection status
+hoplet github repos
+hoplet github branches acme/web
 ```

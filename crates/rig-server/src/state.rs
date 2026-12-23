@@ -104,7 +104,7 @@ pub struct Config {
     pub enable_api_docs: bool,
     /// `full` serves the embedded dashboard alongside the API; `headless` serves the API only.
     pub mode: ServerMode,
-    /// Loopback port Rig itself listens on (used for activator and Caddy TLS ask callbacks).
+    /// Loopback port Hoplet itself listens on (used for activator and Caddy TLS ask callbacks).
     pub listen_port: u16,
 }
 

@@ -1,4 +1,4 @@
-//! OS Keychain token storage for Rig Desktop.
+//! OS Keychain token storage for Hoplet Desktop.
 //!
 //! Uses Keychain (macOS), Credential Manager (Windows), and Secret Service /
 //! libsecret (Linux) via `keyring`. Tokens never enter the webview or JS heap.

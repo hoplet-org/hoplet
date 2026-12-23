@@ -1,6 +1,6 @@
-# Running Rig on a server
+# Running Hoplet on a server
 
-This puts Rig on a fresh Linux VM (any cloud, or a box at home) and deploys a
+This puts Hoplet on a fresh Linux VM (any cloud, or a box at home) and deploys a
 first app. It takes about five minutes.
 
 ## What you need
@@ -9,7 +9,7 @@ first app. It takes about five minutes.
   with 1 GB of memory or more and 10 GB of free disk.
 - Root access (`sudo`).
 - Ports **80** and **443** open in the provider's firewall. Nothing else
-  needs to be exposed: Rig itself listens on `127.0.0.1:7460` and is reached
+  needs to be exposed: Hoplet itself listens on `127.0.0.1:7460` and is reached
   through its proxy.
 - Optional: a domain whose DNS you control, for HTTPS.
 
@@ -25,7 +25,7 @@ Or pass flags directly (for scripted installs or to skip prompts):
 
 ```sh
 curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
-  | sudo bash -s -- --podman --domain rig.example.com --tls auto --access public
+  | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
 ```
 
 ### Or build a bundle yourself (from source)
@@ -42,9 +42,9 @@ sudo ./install.sh
 The interactive wizard clears the terminal and walks you through:
 
 - **Container engine:** rootless Podman (4.9+) or Docker. Missing packages are installed from your distro automatically, existing Docker installs are detected and pre-selected, older installed Podman (`< 4.9`) is upgraded when your distro ships `4.9+`, and unavailable options stay visible with clear guidance (e.g. `[upgrade needed]` on Debian 12's Podman 4.3).
-- **Mode:** Full (API + web dashboard) or Headless (API only, managed from Rig Desktop or `rig` CLI).
+- **Mode:** Full (API + web dashboard) or Headless (API only, managed from Hoplet Desktop or `hoplet` CLI).
 - **Dashboard address & HTTPS:** configure HTTPS right during installation so your initial password never crosses the network unencrypted:
-  - **Custom domain + Let's Encrypt (`--domain rig.example.com --tls auto`)** with live DNS verification and retry;
+  - **Custom domain + Let's Encrypt (`--domain hoplet.example.com --tls auto`)** with live DNS verification and retry;
   - **Tailscale HTTPS (`--tls tailscale`)** when Tailscale is installed and connected (shown as `[not installed]` or `[not connected]` otherwise);
   - **Self-signed HTTPS (`--tls internal`)** on your server IP or LAN hostname; or
   - **Plain HTTP (`--tls off`)** with an SSH tunnel tip.
@@ -65,18 +65,18 @@ All choices can also be passed on the command line (or via `RIG_*` environment v
 | `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | Skip interactive prompts and use flags/defaults |
 | `--version <ver>` | `RIG_VERSION` | Pin GitHub Release version (default: latest) |
 | `--repo <owner/repo>` | `RIG_REPO` | Override GitHub Releases repository |
-| `--uninstall` | — | Stop and remove Rig while keeping running apps, databases, `rig-caddy`, `/var/lib/rig`, and `/etc/rig` online |
+| `--uninstall` | — | Stop and remove Hoplet while keeping running apps, databases, `rig-caddy`, `/var/lib/rig`, and `/etc/rig` online |
 
 Running `install.sh` again on an existing server upgrades in place with zero workload downtime after staging the new binaries, pre-pulling any proxy image update, gracefully stopping `rig.service` (checkpointing the SQLite WAL), and backing up `/var/lib/rig/rig.db` to `/var/lib/rig/rig.db.pre-upgrade-<time>`.
 
 ## 2. Create the owner account
 
-For `--mode full` installs, open the printed address (`https://rig.example.com` or `https://<vm-ip>`), paste the one-time setup token (valid 30 minutes), and choose an email and password.
+For `--mode full` installs, open the printed address (`https://hoplet.example.com` or `https://<vm-ip>`), paste the one-time setup token (valid 30 minutes), and choose an email and password.
 
-For `--mode headless` or `--access local` installs (or to initialize from your terminal), run `rig setup` (which automatically prompts to pin self-signed `--tls internal` certificates, or accepts `--tls-pin <sha256>`):
+For `--mode headless` or `--access local` installs (or to initialize from your terminal), run `hoplet setup` (which automatically prompts to pin self-signed `--tls internal` certificates, or accepts `--tls-pin <sha256>`):
 
 ```sh
-rig setup https://rig.example.com
+hoplet setup https://hoplet.example.com
 ```
 
 Lost the token or it expired?
@@ -89,12 +89,12 @@ sudo -u rig rig-server --data-dir /var/lib/rig setup-token
 
 If you skipped HTTPS during installation (or want to change domains later):
 
-1. Add a DNS **A** record such as `rig.example.com` pointing at the VM.
+1. Add a DNS **A** record such as `hoplet.example.com` pointing at the VM.
 2. In the dashboard, open **Settings → Network → Dashboard address**, enter
    the name, keep HTTPS on **Automatic** and save.
 
 Caddy fetches a Let's Encrypt certificate and the browser moves to
-`https://rig.example.com`. Sessions are then marked secure. Locked yourself
+`https://hoplet.example.com`. Sessions are then marked secure. Locked yourself
 out (bad DNS, typo)?
 
 ```sh
@@ -111,7 +111,7 @@ No public domain? Pick **Tailscale** (on a VM in your tailnet) or
 1. **Projects → New project**, then **New app**.
 2. Choose a source:
    - **Image**, e.g. `nginx:alpine` on port 80; or
-   - **Git**, e.g. a public repo with a Dockerfile. Without a Dockerfile Rig
+   - **Git**, e.g. a public repo with a Dockerfile. Without a Dockerfile Hoplet
      builds it with Railpack, which it downloads (pinned and checksum-checked)
      on first use.
 3. Press **Deploy** and watch the build log.
@@ -129,27 +129,27 @@ No domain for the app? Add one with a **Port** (for example 8081) and open
 
 ## 6. Full server snapshots & cross-server migration
 
-Rig can export a portable full-server snapshot containing organization branding & media, projects, apps, env vars/secrets, webhook secrets, persistent volume specs, domains, alert channels, live database dumps, and (optionally) the connected GitHub App.
+Hoplet can export a portable full-server snapshot containing organization branding & media, projects, apps, env vars/secrets, webhook secrets, persistent volume specs, domains, alert channels, live database dumps, and (optionally) the connected GitHub App.
 
-### Via CLI (`rig snapshot`)
+### Via CLI (`hoplet snapshot`)
 
 ```sh
 # Download an encrypted full-server snapshot (Argon2id + XChaCha20-Poly1305)
-rig snapshot download --passphrase "$RIG_SNAPSHOT_PASSPHRASE"
+hoplet snapshot download --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 
-# Dry-run inspect a snapshot against another Rig server context without modifying anything
-rig snapshot inspect ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
-  --node staging --passphrase "$RIG_SNAPSHOT_PASSPHRASE"
+# Dry-run inspect a snapshot against another Hoplet server context without modifying anything
+hoplet snapshot inspect ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
+  --node staging --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 
-# Restore onto any target Rig server (merge safely by default, or --mode replace)
-rig snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
-  --node staging --mode merge --passphrase "$RIG_SNAPSHOT_PASSPHRASE"
+# Restore onto any target Hoplet server (merge safely by default, or --mode replace)
+hoplet snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
+  --node staging --mode merge --passphrase "$HOPLET_SNAPSHOT_PASSPHRASE"
 ```
 
 - **Cross-server portability:** Secrets are decrypted on export (protected by your optional passphrase) and automatically re-encrypted under the target server's own `master.key` on restore.
-- **Target account safety:** Target server users, memberships, active sessions, and paired Rig Desktop device tokens are always preserved during both `merge` and `replace` restores.
-- **Rig Desktop & periodic reminders:** Open **Settings → Backup & Restore** in Rig Desktop to download snapshots directly to disk, enable per-server periodic backup reminders (daily, weekly, biweekly, monthly, or custom interval with 24-hour snooze and native OS notifications), and restore snapshots onto any paired server with a dry-run conflict preview.
-- **AI agents (MCP):** `rig mcp` exposes `export_server_snapshot`, `inspect_server_snapshot`, and `restore_server_snapshot` (all supporting `--node` server targeting).
+- **Target account safety:** Target server users, memberships, active sessions, and paired Hoplet Desktop device tokens are always preserved during both `merge` and `replace` restores.
+- **Hoplet Desktop & periodic reminders:** Open **Settings → Backup & Restore** in Hoplet Desktop to download snapshots directly to disk, enable per-server periodic backup reminders (daily, weekly, biweekly, monthly, or custom interval with 24-hour snooze and native OS notifications), and restore snapshots onto any paired server with a dry-run conflict preview.
+- **AI agents (MCP):** `hoplet mcp` exposes `export_server_snapshot`, `inspect_server_snapshot`, and `restore_server_snapshot` (all supporting `--node` server targeting).
 
 ## Day to day
 
@@ -158,11 +158,11 @@ rig snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
 | Logs | `journalctl -u rig -f` and `docker logs rig-caddy` (or `sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman logs rig-caddy` on Podman) |
 | Restart | `sudo systemctl restart rig` |
 | Settings | `/etc/rig/rig.env`, then restart |
-| Back up (portable snapshot) | `rig snapshot download --passphrase ...` or Rig Desktop **Settings → Backup & Restore** |
+| Back up (portable snapshot) | `hoplet snapshot download --passphrase ...` or Hoplet Desktop **Settings → Backup & Restore** |
 | Back up (raw data dir) | `/var/lib/rig`; keep `master.key` safe, it decrypts your secrets |
-| CLI | `rig login https://rig.example.com --email you@example.com` (interactive password + 2FA), `rig login https://rig.example.com --pair <CODE>`, or `rig login https://rig.example.com` with a token from **Settings → Access tokens** (use `--tls-pin` or interactive TOFU for `--tls internal` servers) |
-| Network settings (CLI) | `rig network`, `rig network access <public\|lan\|tailscale\|local>`, `rig network domain <host> --tls auto` |
-| Password reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in via browser, Rig Desktop, or `rig login`, revokes all sessions and API tokens, and clears login rate limits) |
+| CLI | `hoplet login https://hoplet.example.com --email you@example.com` (interactive password + 2FA), `hoplet login https://hoplet.example.com --pair <CODE>`, or `hoplet login https://hoplet.example.com` with a token from **Settings → Access tokens** (use `--tls-pin` or interactive TOFU for `--tls internal` servers) |
+| Network settings (CLI) | `hoplet network`, `hoplet network access <public\|lan\|tailscale\|local>`, `hoplet network domain <host> --tls auto` |
+| Password reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset-password you@example.com` (generates a 7-day temporary password requiring change on next sign-in via browser, Hoplet Desktop, or `hoplet login`, revokes all sessions and API tokens, and clears login rate limits) |
 | Two-factor reset | `sudo -u rig rig-server --data-dir /var/lib/rig reset2fa you@example.com` (disables TOTP, removes recovery codes, and signs out all active sessions) |
 | Clear dashboard domain | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear` (applied within 60s, or immediately on restart) |
 | Reset dashboard access | `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public` (applied within 60s, or immediately on restart) |
@@ -170,7 +170,7 @@ rig snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
 
 ## Security notes
 
-- Rig's own port (7460) only listens on localhost. Caddy is the only public
+- Hoplet's own port (7460) only listens on localhost. Caddy is the only public
   entry point.
 - On Podman, `rig` runs its own rootless Podman instance in a private
   subordinate UID/GID range, with no root-equivalent group membership.
@@ -186,5 +186,5 @@ rig snapshot restore ./my-org-2026-11-25.rig-snapshot.tar.zst.enc \
   download or restore.
 - The installer mounts `/run/tailscale` into `rig-caddy` only when Tailscale
   TLS or Tailscale access mode is selected.
-- The systemd unit runs Rig without capabilities, with a read-only system
+- The systemd unit runs Hoplet without capabilities, with a read-only system
   and `/var/lib/rig` as the only writable path.

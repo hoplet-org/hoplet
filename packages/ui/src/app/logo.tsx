@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react'
 import { cn } from '../lib/utils'
+import { HopletIcon } from './hoplet-mark'
 
-/** The Rig corner mark on its app tile (32-unit grid: arm 16, stroke 2, square 4). */
+/** The compact Hoplet mark on a tile that inverts with the theme. */
 export function Logo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('size-6', className)}>
-      <rect width="32" height="32" rx="7" fill="oklch(0.18 0.008 70)" />
-      <path d="M8 8H24V10H10V24H8Z" fill="oklch(0.955 0.004 75)" />
-      <rect x="12" y="12" width="4" height="4" fill="oklch(0.74 0.135 164)" />
-    </svg>
+    <span
+      aria-hidden="true"
+      className={cn(
+        'inline-grid size-6 shrink-0 place-items-center rounded-[22%] bg-foreground text-background',
+        className,
+      )}
+    >
+      <HopletIcon className="size-[74%]" />
+    </span>
   )
 }
 
 /**
  * Renders the organization's uploaded/linked logo when set, falling back cleanly
- * to the default Rig mark if unset or if an external link fails to load.
+ * to the default Hoplet mark if unset or if an external link fails to load.
  */
 export function OrgMark({
   logoUrl,

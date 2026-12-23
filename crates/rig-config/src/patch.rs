@@ -1,4 +1,4 @@
-//! Comment- and format-preserving `rig.toml` patching powered by `toml_edit`.
+//! Comment- and format-preserving `hoplet.toml` patching powered by `toml_edit`.
 //!
 //! Guarantees:
 //! - `patch_toml(src, &[], None) == src` byte-for-byte.
@@ -37,7 +37,7 @@ pub fn patch_toml(
 
     let mut doc: DocumentMut = normalized_src
         .parse()
-        .map_err(|e| anyhow!("invalid rig.toml syntax: {e}"))?;
+        .map_err(|e| anyhow!("invalid hoplet.toml syntax: {e}"))?;
 
     let annotate_enabled = doc
         .get("sync")

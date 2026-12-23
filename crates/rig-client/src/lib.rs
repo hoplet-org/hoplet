@@ -1,6 +1,6 @@
-//! Shared typed HTTP, SSE, and WebSocket client for the Rig API.
+//! Shared typed HTTP, SSE, and WebSocket client for the Hoplet API.
 //!
-//! Used by `rig` (CLI + MCP) and `Rig Desktop` (Tauri Rust core), keeping auth
+//! Used by `hoplet` (CLI + MCP) and `Hoplet Desktop` (Tauri Rust core), keeping auth
 //! headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate
 //! pinning, and version negotiation in a single crate.
 
@@ -195,7 +195,7 @@ impl Client {
         }
         if !self.skew_warned.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "rig: warning: client version {cli_version} differs from server version {server_version}"
+                "hoplet: warning: client version {cli_version} differs from server version {server_version}"
             );
         }
     }
@@ -234,7 +234,7 @@ impl Client {
             let clean = e.without_url();
             if self.verbose {
                 eprintln!(
-                    "rig: debug: {} {} -> error ({}ms): {clean}",
+                    "hoplet: debug: {} {} -> error ({}ms): {clean}",
                     method,
                     path,
                     started.elapsed().as_millis(),
@@ -251,7 +251,7 @@ impl Client {
         })?;
         if self.verbose {
             eprintln!(
-                "rig: debug: {} {} -> {} ({}ms)",
+                "hoplet: debug: {} {} -> {} ({}ms)",
                 method,
                 path,
                 res.status().as_u16(),
@@ -357,7 +357,7 @@ impl Client {
         })?;
         if self.verbose {
             eprintln!(
-                "rig: debug: {} {} -> {} ({}ms)",
+                "hoplet: debug: {} {} -> {} ({}ms)",
                 method,
                 path,
                 res.status().as_u16(),
@@ -596,7 +596,7 @@ impl Client {
         })?;
         if self.verbose {
             eprintln!(
-                "rig: debug: {} {} -> {} ({}ms)",
+                "hoplet: debug: {} {} -> {} ({}ms)",
                 method,
                 path,
                 res.status().as_u16(),
@@ -1004,7 +1004,7 @@ impl Client {
     /// Fetches a public external `https://` raster image (PNG, JPEG, WebP, GIF)
     /// with strict SSRF protection (global IPs only, DNS-pinned per hop, max 3
     /// validated redirects, 768 KB size cap, and raster magic-byte verification).
-    /// Used by Rig Desktop so external avatars/logos render under strict webview CSP.
+    /// Used by Hoplet Desktop so external avatars/logos render under strict webview CSP.
     pub async fn fetch_external_image(raw_url: &str) -> ClientResult<(String, Vec<u8>)> {
         const MAX_IMAGE_BYTES: usize = 768 * 1024;
         const MAX_REDIRECTS: usize = 3;
@@ -1131,7 +1131,7 @@ impl Client {
         })?;
         if self.verbose {
             eprintln!(
-                "rig: debug: POST {path} -> {} ({}ms)",
+                "hoplet: debug: POST {path} -> {} ({}ms)",
                 res.status().as_u16(),
                 started.elapsed().as_millis()
             );
@@ -1359,7 +1359,7 @@ impl Client {
         if legacy_window {
             if query.before.is_some() || query.since.is_some() || query.until.is_some() {
                 return Err(ClientError::message(
-                    "Update Rig Server to filter audit history by date or cursor.",
+                    "Update Hoplet Server to filter audit history by date or cursor.",
                 ));
             }
             filter_legacy_audit(&mut entries, query);

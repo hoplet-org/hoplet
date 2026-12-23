@@ -245,7 +245,7 @@ fn detect_from_map_inner(files: &BTreeMap<String, String>, has_dockerfile: bool)
         reason: if has_dockerfile {
             None
         } else {
-            Some("could not detect a known framework; add a Dockerfile or set `start` in rig.toml".into())
+            Some("could not detect a known framework; add a Dockerfile or set `start` in hoplet.toml".into())
         },
         has_dockerfile,
         ..Default::default()
@@ -712,7 +712,7 @@ fn detect_js_ts(
         parse_procfile_web(files.get("Procfile"))
     };
     let reason = if start_cmd.is_none() && !has_dockerfile {
-        Some("no `start` script in package.json and no `main` field → set `start` in rig.toml".into())
+        Some("no `start` script in package.json and no `main` field → set `start` in hoplet.toml".into())
     } else {
         None
     };
@@ -781,7 +781,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
         if !deps_blob.contains("whitenoise") {
             hints.push(DetectHint {
                 code: "django_static".into(),
-                message: "Django static files: Rig injects ALLOWED_HOSTS & CSRF_TRUSTED_ORIGINS automatically; install `whitenoise` or mount a static volume for Caddy".into(),
+                message: "Django static files: Hoplet injects ALLOWED_HOSTS & CSRF_TRUSTED_ORIGINS automatically; install `whitenoise` or mount a static volume for Caddy".into(),
                 severity: "info".into(),
             });
         }
@@ -789,7 +789,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
         if !has_gunicorn {
             hints.push(DetectHint {
                 code: "missing_gunicorn".into(),
-                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in rig.toml".into(),
+                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in hoplet.toml".into(),
                 severity: "warning".into(),
             });
         }
@@ -860,7 +860,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
         if !has_gunicorn {
             hints.push(DetectHint {
                 code: "missing_gunicorn".into(),
-                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in rig.toml".into(),
+                message: "gunicorn not found in Python dependencies; add `gunicorn` for production WSGI serving or set `start` in hoplet.toml".into(),
                 severity: "warning".into(),
             });
         }
@@ -906,7 +906,7 @@ fn detect_python(files: &BTreeMap<String, String>, has_dockerfile: bool) -> Dete
         }
     });
     let reason = if start.is_none() && !has_dockerfile {
-        Some("could not determine Python entrypoint → set `start` in rig.toml".into())
+        Some("could not determine Python entrypoint → set `start` in hoplet.toml".into())
     } else {
         None
     };
@@ -1070,7 +1070,7 @@ fn parse_procfile_web(procfile: Option<&String>) -> Option<String> {
     None
 }
 
-/// Convert a [`DetectReport`] into a `rig.toml` v2 [`ServiceSpec`].
+/// Convert a [`DetectReport`] into a `hoplet.toml` v2 [`ServiceSpec`].
 pub fn report_to_service_spec(report: &DetectReport, source_path: &str) -> ServiceSpec {
     let mut svc = ServiceSpec {
         source: Some(ServiceSourceSpec::Local {

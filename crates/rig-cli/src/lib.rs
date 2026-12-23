@@ -1,7 +1,7 @@
-//! `rig`: operate a Rig server from the terminal.
+//! `hoplet`: operate a Hoplet server from the terminal.
 //!
 //! The CLI is a thin client over the same HTTP API the dashboard uses. Both
-//! interactive subcommands and `rig mcp` share [`api`] and [`ops`].
+//! interactive subcommands and `hoplet mcp` share [`api`] and [`ops`].
 
 pub mod api;
 pub mod commands;
@@ -23,19 +23,19 @@ use output::{OutputFormat, OutputOpts};
 
 #[derive(Parser)]
 #[command(
-    name = "rig",
+    name = "hoplet",
     version,
-    about = "Operate a Rig server from the terminal"
+    about = "Operate a Hoplet server from the terminal"
 )]
 pub struct Cli {
     /// Use this saved context instead of the current one.
-    #[arg(long, global = true, env = "RIG_CONTEXT")]
+    #[arg(long, global = true, env = "HOPLET_CONTEXT")]
     pub context: Option<String>,
-    /// Target this server URL directly (pair with RIG_TOKEN for stateless CI use).
-    #[arg(long, global = true, env = "RIG_URL")]
+    /// Target this server URL directly (pair with HOPLET_TOKEN for stateless CI use).
+    #[arg(long, global = true, env = "HOPLET_URL")]
     pub server: Option<String>,
     /// Allow plain http:// to a server that is not on this machine.
-    #[arg(long, global = true, env = "RIG_INSECURE")]
+    #[arg(long, global = true, env = "HOPLET_INSECURE")]
     pub insecure: bool,
     /// Print JSON instead of tables (shorthand for `-o json`).
     #[arg(long, global = true)]
@@ -87,7 +87,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
             commands::spec::run_init(None, args, out).await
         }
         Command::Mcp => {
-            let token = std::env::var("RIG_TOKEN").ok();
+            let token = std::env::var("HOPLET_TOKEN").ok();
             mcp::serve(ClientSource {
                 context: cli.context,
                 server: cli.server,
@@ -114,7 +114,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
         }
         command => {
             let config = Config::load()?;
-            let env_token = std::env::var("RIG_TOKEN").ok();
+            let env_token = std::env::var("HOPLET_TOKEN").ok();
             let node_override = match &command {
                 Command::Up(a) => a.node.as_deref(),
                 Command::Adopt(a) => a.node.as_deref(),

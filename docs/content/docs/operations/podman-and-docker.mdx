@@ -3,7 +3,7 @@ title: Podman or Docker
 description: What differs between the two engines, and how to inspect containers yourself.
 ---
 
-Rig works the same with both. The difference is in how much access Rig has to your server.
+Hoplet works the same with both. The difference is in how much access Hoplet has to your server.
 
 | | Podman | Docker |
 | --- | --- | --- |
@@ -27,11 +27,11 @@ sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman ps
 sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman logs rig-caddy
 ```
 
-Look, but don't edit. Rig replaces containers on every deploy, so changes made by hand are lost.
+Look, but don't edit. Hoplet replaces containers on every deploy, so changes made by hand are lost.
 
-## How Rig limits containers
+## How Hoplet limits containers
 
-- Rig publishes ports on `127.0.0.1` only, so traffic from outside goes through Caddy. `ports` lines in your own Compose file aren't changed.
+- Hoplet publishes ports on `127.0.0.1` only, so traffic from outside goes through Caddy. `ports` lines in your own Compose file aren't changed.
 - Containers can't gain extra privileges, send raw network packets, or start more than 512 processes.
 - The engine's control socket is never shared with your apps.
 - App volumes are named volumes. You can't mount a folder from the server, except by [adopting a container](/docs/platform/adopt-containers/) that already has one.

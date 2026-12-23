@@ -48,7 +48,6 @@ function LoginPage() {
   useSyncBranding({
     orgName: branding?.org_name,
     logoUrl: branding?.logo_url,
-    accentColor: branding?.accent_color,
   })
 
   const login = useMutation({

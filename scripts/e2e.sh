@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end check against the local container engine.
 #
-# Starts a throwaway Rig (own data dir, own Caddy container on high ports),
+# Starts a throwaway Hoplet (own data dir, own Caddy container on high ports),
 # then drives the HTTP API the way the dashboard does: setup, deploy an image,
 # reach it through the proxy, redeploy without downtime, roll back, manage a
 # database, and clean up. Needs docker, curl and jq.
@@ -20,9 +20,9 @@ done
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/rig-e2e.XXXXXX")
 ENGINE_FLAGS=()
 if [ "$ENGINE" = podman ]; then
-  # Every docker call below goes to Podman, and Rig talks to its API socket.
+  # Every docker call below goes to Podman, and Hoplet talks to its API socket.
   docker() { command podman "$@"; }
-  # The script's own helper containers use short names; Rig must not need this.
+  # The script's own helper containers use short names; Hoplet must not need this.
   printf 'unqualified-search-registries = ["docker.io"]\n' >"$WORK/registries.conf"
   export CONTAINERS_REGISTRIES_CONF=$WORK/registries.conf
   ENGINE_FLAGS=(--engine-socket "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock")
@@ -109,7 +109,8 @@ SERVER_PID=$!
 wait_for 20 "server start" curl -sf "$API/api/v1/setup" || { cat "$WORK/err.log"; exit 1; }
 
 echo "== setup and auth"
-TOKEN=$(grep -oE '^ {6}\S+' "$WORK/err.log" | tr -d ' ')
+# The server only prints its token to a terminal, so ask for one.
+TOKEN=$(./target/debug/rig-server --data-dir "$WORK/data" setup-token 2>/dev/null | tail -1 | tr -d ' ')
 call GET /api/v1/auth/me >/dev/null; check "unauthenticated is rejected" "$(status)" 401
 call POST /api/v1/setup '{"token":"wrong","org_name":"Acme","name":"Ada","email":"ada@example.com","password":"correct horse 1"}' >/dev/null
 check "wrong setup token is rejected" "$(status)" 403
@@ -620,7 +621,7 @@ call DELETE /api/v1/github >/dev/null; check "App disconnected" "$(status)" 204
 check "hook refuses once disconnected" "$(gh_push push d-3 "$GH_EVENT")" 401
 
 echo "== cli and mcp"
-CLI_BIN=./target/debug/rig
+CLI_BIN=./target/debug/hoplet
 CLI_CFG="$WORK/cli-config.toml"
 CLI_TOK_JSON=$(call POST /api/v1/tokens '{"name":"e2e-cli","role":"owner"}')
 check "CLI API token created" "$(status)" 200
@@ -649,7 +650,7 @@ MCP_OUT=$(printf '%s\n%s\n%s\n' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"system_status","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_domains","arguments":{"app":"Shop/Web"}}}' \
   | RIG_CONFIG="$CLI_CFG" "$CLI_BIN" mcp)
-check "cli mcp initialize succeeds" "$(printf '%s\n' "$MCP_OUT" | sed -n '1p' | jq -r .result.serverInfo.name)" rig
+check "cli mcp initialize succeeds" "$(printf '%s\n' "$MCP_OUT" | sed -n '1p' | jq -r .result.serverInfo.name)" hoplet
 check "cli mcp system_status returns structuredContent" "$(printf '%s\n' "$MCP_OUT" | sed -n '2p' | jq -r .result.structuredContent.organization.name)" Acme
 check "cli mcp list_domains works" "$(printf '%s\n' "$MCP_OUT" | sed -n '3p' | jq -r .result.isError)" false
 check "cli logout --revoke removes context and token" "$(RIG_CONFIG="$CLI_CFG" "$CLI_BIN" --json logout e2e --revoke | jq -r .revoked)" true

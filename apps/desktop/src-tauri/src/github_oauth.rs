@@ -1,9 +1,9 @@
-//! Native loopback HTTP flow for connecting a GitHub App from Rig Desktop.
+//! Native loopback HTTP flow for connecting a GitHub App from Hoplet Desktop.
 //!
 //! Spins up an ephemeral `127.0.0.1:<port>` listener, opens `/start` in the
 //! user's system browser (which auto-submits the manifest POST form to GitHub),
 //! catches GitHub's `/callback?code=...&state=...` redirect, and finishes the
-//! manifest conversion against the Rig server using the OS-keychain device token.
+//! manifest conversion against the Hoplet server using the OS-keychain device token.
 
 use std::time::Duration;
 
@@ -109,7 +109,7 @@ pub async fn run_github_connect(
                 let html = render_result_page(
                     false,
                     "Missing GitHub authorization parameters",
-                    "GitHub did not return a code and state. Close this tab and try again from Rig Desktop.",
+                    "GitHub did not return a code and state. Close this tab and try again from Hoplet Desktop.",
                     None,
                 );
                 let _ = write_html_response(&mut stream, "400 Bad Request", &html).await;
@@ -125,7 +125,7 @@ pub async fn run_github_connect(
                     let html = render_result_page(
                         true,
                         "GitHub App Connected",
-                        "Your GitHub App is connected to this Rig server. Install it on the repositories you want to deploy, then return to Rig Desktop.",
+                        "Your GitHub App is connected to this Hoplet server. Install it on the repositories you want to deploy, then return to Hoplet Desktop.",
                         install_url,
                     );
                     let _ = write_html_response(&mut stream, "200 OK", &html).await;
@@ -231,7 +231,7 @@ fn render_manifest_form_page(post_url: &str, manifest_json: &str) -> String {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Connect GitHub — Rig Desktop</title>
+<title>Connect GitHub — Hoplet Desktop</title>
 <style>
   body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#181715; color:#f4f3ef; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }}
   .card {{ max-width:420px; width:90%; background:#22211e; border:1px solid #35332e; border-radius:14px; padding:28px; text-align:center; box-shadow:0 12px 32px rgba(0,0,0,.45); }}
@@ -244,7 +244,7 @@ fn render_manifest_form_page(post_url: &str, manifest_json: &str) -> String {
 <body>
   <div class="card">
     <h1>Redirecting to GitHub…</h1>
-    <p>Registering a private GitHub App for your Rig server. Click below if you are not redirected automatically.</p>
+    <p>Registering a private GitHub App for your Hoplet server. Click below if you are not redirected automatically.</p>
     <form id="rig-gh-form" method="post" action="{action}">
       <input type="hidden" name="manifest" value="{manifest}" />
       <button type="submit">Continue to GitHub</button>
@@ -273,7 +273,7 @@ fn render_result_page(ok: bool, title: &str, message: &str, install_url: Option<
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>{t} — Rig Desktop</title>
+<title>{t} — Hoplet Desktop</title>
 <style>
   body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#181715; color:#f4f3ef; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }}
   .card {{ max-width:440px; width:90%; background:#22211e; border:1px solid #35332e; border-radius:14px; padding:28px; text-align:center; box-shadow:0 12px 32px rgba(0,0,0,.45); }}
@@ -291,7 +291,7 @@ fn render_result_page(ok: bool, title: &str, message: &str, install_url: Option<
     <h1>{t}</h1>
     <p>{m}</p>
     {action_html}
-    <div class="hint">You can close this tab and return to Rig Desktop.</div>
+    <div class="hint">You can close this tab and return to Hoplet Desktop.</div>
   </div>
 </body>
 </html>"#

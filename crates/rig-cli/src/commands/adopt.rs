@@ -1,5 +1,5 @@
-//! `rig adopt`: discover and adopt running Docker/Podman containers, Compose stacks,
-//! Coolify, or Dokploy workloads into Rig with zero downtime and automatic rollback.
+//! `hoplet adopt`: discover and adopt running Docker/Podman containers, Compose stacks,
+//! Coolify, or Dokploy workloads into Hoplet with zero downtime and automatic rollback.
 
 use std::{
     io::IsTerminal,
@@ -27,10 +27,10 @@ use crate::{
 pub struct AdoptArgs {
     /// Container names, IDs, or Compose stack names to adopt. Omit to select interactively.
     pub containers: Vec<String>,
-    /// Target Rig server/VM (saved context name or server URL).
+    /// Target Hoplet server/VM (saved context name or server URL).
     #[arg(long, value_name = "VM")]
     pub node: Option<String>,
-    /// Target Rig project (name, slug, or id) to register adopted services under.
+    /// Target Hoplet project (name, slug, or id) to register adopted services under.
     #[arg(long)]
     pub project: Option<String>,
     /// Override app name (only when adopting a single container).
@@ -54,14 +54,14 @@ pub struct AdoptArgs {
     /// Force specific environment variable keys to be stored unmasked (repeatable).
     #[arg(long = "plain", value_name = "KEY")]
     pub plain_keys: Vec<String>,
-    /// Preview generated `rig.toml` and Quadlet files without modifying anything.
+    /// Preview generated `hoplet.toml` and Quadlet files without modifying anything.
     #[arg(long)]
     pub dry_run: bool,
     /// Write generated Podman Quadlet `.container` and `.network` files to this directory.
     #[arg(long, value_name = "DIR")]
     pub export_quadlets: Option<PathBuf>,
-    /// Write generated `rig.toml` file(s) to this directory.
-    #[arg(long, value_name = "DIR")]
+    /// Write generated `hoplet.toml` file(s) to this directory.
+    #[arg(long = "write-toml", alias = "write-rig-toml", value_name = "DIR")]
     pub write_rig_toml: Option<PathBuf>,
     /// Keep the old container running alongside the adopted one after cutover.
     #[arg(long)]
@@ -151,7 +151,7 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
             write_rig_toml_file(dir, &p.app_name, previews.len() > 1, &p.rig_toml)?;
         }
         if !out.is_structured() {
-            println!("Wrote rig.toml preview(s) to {}", dir.display());
+            println!("Wrote hoplet.toml preview(s) to {}", dir.display());
         }
     }
 
@@ -175,7 +175,7 @@ pub async fn run(api: &Client, args: AdoptArgs, out: OutputOpts) -> CliResult<()
 
     let project = project.ok_or_else(|| {
         CliError::message(
-            "specify a target project with --project <name>, or create one with: rig projects create <name>",
+            "specify a target project with --project <name>, or create one with: hoplet projects create <name>",
         )
     })?;
 
@@ -420,7 +420,7 @@ fn select_containers<'a>(
         ));
     }
 
-    let mut prompt = cliclack::multiselect("Select container(s) to adopt into Rig");
+    let mut prompt = cliclack::multiselect("Select container(s) to adopt into Hoplet");
     for (idx, c) in discovered.iter().enumerate() {
         let hint = format!(
             "{} · {} · port {}",
@@ -451,11 +451,11 @@ async fn resolve_target_project(
         1 => Ok(projects.into_iter().next()),
         _ if dry_run => Ok(None),
         0 => Err(CliError::message(
-            "no projects exist on this server yet. Create one with: rig projects create <name>",
+            "no projects exist on this server yet. Create one with: hoplet projects create <name>",
         )),
         _ => {
             if std::io::stdin().is_terminal() {
-                let mut sel = cliclack::select("Choose the target Rig project");
+                let mut sel = cliclack::select("Choose the target Hoplet project");
                 for (i, p) in projects.iter().enumerate() {
                     sel = sel.item(i, &p.name, &p.slug);
                 }
@@ -517,7 +517,7 @@ fn print_preview(p: &AdoptPreview) {
             println!("    ! {w}");
         }
     }
-    println!("\n--- rig.toml ---\n{}", p.rig_toml.trim_end());
+    println!("\n--- hoplet.toml ---\n{}", p.rig_toml.trim_end());
     println!(
         "\n--- Podman Quadlet (.container) ---\n{}",
         p.quadlet_container.trim_end()
@@ -575,9 +575,9 @@ fn write_rig_toml_file(dir: &Path, name: &str, multi: bool, content: &str) -> Cl
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        format!("rig-{safe}.toml")
+        format!("hoplet-{safe}.toml")
     } else {
-        "rig.toml".to_string()
+        "hoplet.toml".to_string()
     };
     std::fs::write(dir.join(filename), content)?;
     Ok(())

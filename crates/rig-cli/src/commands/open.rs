@@ -1,4 +1,4 @@
-//! `rig open [app]` — open an app's URL (or the server dashboard) in the browser.
+//! `hoplet open [app]` — open an app's URL (or the server dashboard) in the browser.
 
 use clap::Args;
 use serde_json::json;
@@ -10,9 +10,9 @@ use crate::output::{OutputOpts, domain_url, print_structured};
 
 #[derive(Args)]
 pub struct OpenArgs {
-    /// App name, `project/app`, or id. Omit to open the linked app (if `rig.toml` exists) or the server dashboard.
+    /// App name, `project/app`, or id. Omit to open the linked app (if `hoplet.toml` exists) or the server dashboard.
     pub app: Option<String>,
-    /// Open the Rig dashboard instead of the linked app.
+    /// Open the Hoplet dashboard instead of the linked app.
     #[arg(long)]
     pub dashboard: bool,
     /// Print the URL instead of launching a browser.
@@ -45,7 +45,7 @@ pub async fn run(api: &Client, args: OpenArgs, out: OutputOpts) -> CliResult<()>
             format!("http://127.0.0.1:{hp}")
         } else {
             return Err(CliError::not_found(format!(
-                "{} has no domain or running port yet. Add one with: rig domains add {} <host>",
+                "{} has no domain or running port yet. Add one with: hoplet domains add {} <host>",
                 app.name, app.name
             )));
         }

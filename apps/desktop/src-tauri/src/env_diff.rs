@@ -1,7 +1,7 @@
 //! Local `.env` parser and diff engine for drag-and-drop import (§9.2).
 //!
 //! Runs completely locally in Rust using the shared quote-aware multiline `.env`
-//! parser in `rig-config`. Existing secret values are NEVER returned by the Rig
+//! parser in `rig-config`. Existing secret values are NEVER returned by the Hoplet
 //! server, so diffs mark overwriting an existing secret explicitly while keeping
 //! secret values masked in previews.
 

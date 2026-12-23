@@ -1,4 +1,4 @@
-//! `rig exec [app]` — interactive raw-TTY WebSocket shell into a running container.
+//! `hoplet exec [app]` — interactive raw-TTY WebSocket shell into a running container.
 
 use std::io::IsTerminal;
 
@@ -18,7 +18,7 @@ use crate::ops;
 
 #[derive(Args)]
 pub struct ExecArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Override initial terminal columns.
     #[arg(long)]

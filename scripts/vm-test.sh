@@ -34,7 +34,7 @@ pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); return 1; }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', wanted '$3')"; fi; }
 vm() { docker exec "$VM" "$@"; }
-# The engine's CLI inside the VM, as Rig uses it.
+# The engine's CLI inside the VM, as Hoplet uses it.
 vm_engine() {
   if [ "$VM_ENGINE" = podman ]; then
     vm sh -c 'cd / && runuser -u rig -- env XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman "$@"' podman "$@"
@@ -96,7 +96,7 @@ check "rig service active" "$(vm systemctl is-active rig)" active
 check "runs as the rig user" "$(vm ps -o user= -C rig-server | head -1 | tr -d ' ')" rig
 check "data dir is private" "$(vm stat -c %a /var/lib/rig)" 700
 check "master key is private" "$(vm stat -c %a /var/lib/rig/master.key)" 600
-check "Rig listens on localhost only" "$(vm ss -Hltn 'sport = :7460' | awk '{ print $4 }')" 127.0.0.1:7460
+check "Hoplet listens on localhost only" "$(vm ss -Hltn 'sport = :7460' | awk '{ print $4 }')" 127.0.0.1:7460
 check "installer picked $VM_ENGINE" "$(vm sed -n 's/^RIG_ENGINE=//p' /etc/rig/rig.env)" "$VM_ENGINE"
 other=docker; [ "$VM_ENGINE" = docker ] && other=podman
 check "the other engine was not installed" "$(vm sh -c "command -v $other" | wc -l)" 0
@@ -118,7 +118,7 @@ call() { # method path [body]
 }
 check "signed in" "$(call GET /api/v1/auth/me | jq -r .user.email)" owner@example.com
 check "sessions not marked secure over plain HTTP" "$(grep -c '#HttpOnly_.*TRUE.*rig_session' "$JAR")" 0
-check "Rig reports $VM_ENGINE as its engine" "$(call GET /api/v1/system | jq -r .engine)" "$VM_ENGINE"
+check "Hoplet reports $VM_ENGINE as its engine" "$(call GET /api/v1/system | jq -r .engine)" "$VM_ENGINE"
 
 echo "== deploy an app"
 PROJECT=$(call POST /api/v1/projects '{"name":"Demo"}' | jq -r .id)

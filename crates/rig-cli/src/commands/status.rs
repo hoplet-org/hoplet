@@ -1,4 +1,4 @@
-//! `rig status`.
+//! `hoplet status`.
 
 use serde_json::json;
 
@@ -34,7 +34,7 @@ pub async fn run(api: &Client, out: OutputOpts) -> CliResult<()> {
         me.org.name,
         label(&me.role)
     );
-    println!("Server   {} · Rig {}", api.base(), sys.version);
+    println!("Server   {} · Hoplet {}", api.base(), sys.version);
     let mode_str = snap.meta.as_ref().and_then(|m| m.mode).map(|m| m.as_str());
     let access_str = snap
         .meta

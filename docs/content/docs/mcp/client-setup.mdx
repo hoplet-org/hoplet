@@ -3,20 +3,20 @@ title: Set up your client
 description: Copy the configuration for Claude Code, Claude Desktop, Cursor, Windsurf or VS Code.
 ---
 
-You need the [`rig` CLI](/docs/cli/#install) on the same computer as the agent.
+You need the [`hoplet` CLI](/docs/cli/#install) on the same computer as the agent.
 
-Every client runs the same command, `rig mcp`. There are two ways to tell it which server to use:
+Every client runs the same command, `hoplet mcp`. There are two ways to tell it which server to use:
 
-- **A token in the config** (`RIG_URL` and `RIG_TOKEN`). The agent gets its own identity and limits. Recommended.
+- **A token in the config** (`HOPLET_URL` and `HOPLET_TOKEN`). The agent gets its own identity and limits. Recommended.
 - **Your own sign-in.** Leave both out, and the agent uses the server you're signed in to, **with your permissions**.
 
 ## Claude Code
 
 ```sh
-claude mcp add rig \
-  -e RIG_URL=https://rig.example.com \
-  -e RIG_TOKEN=rig_your_token \
-  -- rig mcp
+claude mcp add hoplet \
+  -e HOPLET_URL=https://hoplet.example.com \
+  -e HOPLET_TOKEN=rig_your_token \
+  -- hoplet mcp
 ```
 
 ## Cursor, Windsurf and Claude Desktop
@@ -26,12 +26,12 @@ Add this to the client's config file:
 ```json
 {
   "mcpServers": {
-    "rig": {
-      "command": "rig",
+    "hoplet": {
+      "command": "hoplet",
       "args": ["mcp"],
       "env": {
-        "RIG_URL": "https://rig.example.com",
-        "RIG_TOKEN": "rig_your_token"
+        "HOPLET_URL": "https://hoplet.example.com",
+        "HOPLET_TOKEN": "rig_your_token"
       }
     }
   }
@@ -44,7 +44,7 @@ Add this to the client's config file:
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
-If the client can't find `rig`, use its full path. `which rig` prints it.
+If the client can't find `hoplet`, use its full path. `which hoplet` prints it.
 
 <Callout type="warn" title="Don't commit the token">
   If the config file is inside a project, keep it out of Git.
@@ -57,9 +57,9 @@ Add this to `.vscode/mcp.json`. VS Code uses `servers` instead of `mcpServers`:
 ```json
 {
   "servers": {
-    "rig": {
+    "hoplet": {
       "type": "stdio",
-      "command": "rig",
+      "command": "hoplet",
       "args": ["mcp"]
     }
   }
@@ -70,13 +70,13 @@ This uses your own sign-in.
 
 ## More than one server
 
-Add one entry for each saved server. `rig context` lists the names.
+Add one entry for each saved server. `hoplet context` lists the names.
 
 ```json
 {
   "mcpServers": {
-    "rig-prod": { "command": "rig", "args": ["--context", "prod", "mcp"] },
-    "rig-staging": { "command": "rig", "args": ["--context", "staging", "mcp"] }
+    "hoplet-prod": { "command": "hoplet", "args": ["--context", "prod", "mcp"] },
+    "hoplet-staging": { "command": "hoplet", "args": ["--context", "staging", "mcp"] }
   }
 }
 ```
@@ -89,7 +89,7 @@ This prints the server's name and tool list without involving an agent:
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | rig mcp
+  | hoplet mcp
 ```
 
-Tools show up even when you aren't signed in. If calling one fails with "not signed in", check `RIG_URL` and `RIG_TOKEN`.
+Tools show up even when you aren't signed in. If calling one fails with "not signed in", check `HOPLET_URL` and `HOPLET_TOKEN`.

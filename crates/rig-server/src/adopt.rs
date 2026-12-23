@@ -1,11 +1,11 @@
 //! One-click adoption of existing Docker/Podman containers, Compose stacks,
-//! Coolify, and Dokploy workloads into Rig (`rig adopt`).
+//! Coolify, and Dokploy workloads into Hoplet (`hoplet adopt`).
 //!
 //! Safety guarantees:
 //! - Discovery never leaks suspected secret values in plaintext.
 //! - Dry-run previews touch nothing on disk, in SQLite, or in the container engine.
 //! - Host bind mounts and existing named volumes keep their exact paths/names
-//!   (`owned = 0`), so no data is ever moved, copied, or deleted by Rig.
+//!   (`owned = 0`), so no data is ever moved, copied, or deleted by Hoplet.
 //! - Cutover performs automatic rollback if the newly adopted container fails
 //!   its health check (restarting the old container if it had to be paused for
 //!   writable mounts, and cleaning up all created DB rows).
@@ -413,7 +413,7 @@ fn is_standard_runtime_env(key: &str) -> bool {
     )
 }
 
-/// Heuristic classifier identifying env vars that should be encrypted as secrets in Rig's vault.
+/// Heuristic classifier identifying env vars that should be encrypted as secrets in Hoplet's vault.
 pub fn classify_secret_env(key: &str, value: &str) -> Option<&'static str> {
     rig_config::classify_secret_env(key, value)
 }
@@ -525,7 +525,7 @@ pub fn build_adopt_spec(
     }
 }
 
-/// Generate a `rig.toml` v2 preview for an adopted service via `rig-config`.
+/// Generate a `hoplet.toml` v2 preview for an adopted service via `rig-config`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rig_toml(
     spec: &rig_api::ProjectSpec,
@@ -600,7 +600,7 @@ pub async fn preview_adopt(
         .ok_or(ApiError::NotFound("container"))?;
     if is_rig_internal(&raw) {
         return Err(ApiError::validation(
-            "this container is a Rig system or managed container and cannot be adopted",
+            "this container is a Hoplet system or managed container and cannot be adopted",
         ));
     }
 
@@ -688,13 +688,13 @@ pub async fn preview_adopt(
     let mut warnings = Vec::new();
     if discovered.state != "running" {
         warnings.push(format!(
-            "Source container is currently `{}`; adopting will start a fresh Rig-managed container.",
+            "Source container is currently `{}`; adopting will start a fresh Hoplet-managed container.",
             discovered.state
         ));
     }
     if has_writable_mounts {
         warnings.push(
-            "Container has writable mounts: Rig will briefly stop the old container before starting the adopted one to prevent concurrent writes, and automatically restart the old container if health checks fail."
+            "Container has writable mounts: Hoplet will briefly stop the old container before starting the adopted one to prevent concurrent writes, and automatically restart the old container if health checks fail."
                 .into(),
         );
         if !req.stop_old {
@@ -706,19 +706,19 @@ pub async fn preview_adopt(
     }
     if override_memory_mb.is_none() && discovered.memory_mb.is_none() {
         warnings.push(format!(
-            "Source container has no memory limit; Rig will apply a default {DEFAULT_APP_MEMORY_MB} MB cap unless overridden with --memory."
+            "Source container has no memory limit; Hoplet will apply a default {DEFAULT_APP_MEMORY_MB} MB cap unless overridden with --memory."
         ));
     }
     let bind_count = discovered.mounts.iter().filter(|m| m.kind == "bind").count();
     if bind_count > 0 {
         warnings.push(format!(
-            "{bind_count} host bind mount(s) will be preserved in-place at their exact host paths (Rig will never move or delete host bind data)."
+            "{bind_count} host bind mount(s) will be preserved in-place at their exact host paths (Hoplet will never move or delete host bind data)."
         ));
     }
     let secret_count = env_keys.iter().filter(|e| e.is_secret).count();
     if secret_count > 0 {
         warnings.push(format!(
-            "{secret_count} environment variable(s) flagged as secrets will be encrypted into Rig's XChaCha20-Poly1305 vault."
+            "{secret_count} environment variable(s) flagged as secrets will be encrypted into Hoplet's XChaCha20-Poly1305 vault."
         ));
     }
     if discovered.detected_port.is_none() && req.port.is_none() {
@@ -727,7 +727,7 @@ pub async fn preview_adopt(
                 .into(),
         );
     }
-    // Check if any discovered domain already exists in Rig.
+    // Check if any discovered domain already exists in Hoplet.
     for d in &domains {
         if let Ok(h) = validate_host(&d.host) {
             let taken: Option<i64> = sqlx::query_scalar(
@@ -739,7 +739,7 @@ pub async fn preview_adopt(
             .await?;
             if taken.is_some() {
                 warnings.push(format!(
-                    "Domain `{h}` is already registered in Rig; it will be skipped unless changed."
+                    "Domain `{h}` is already registered in Hoplet; it will be skipped unless changed."
                 ));
             }
         }
@@ -793,7 +793,7 @@ pub async fn preview_adopt(
     })
 }
 
-/// Execute safe adoption of an existing container into Rig with health check
+/// Execute safe adoption of an existing container into Hoplet with health check
 /// verification, atomic Caddy cutover, and automatic rollback on failure.
 pub async fn execute_adopt(
     state: &AppState,
@@ -808,7 +808,7 @@ pub async fn execute_adopt(
         .ok_or(ApiError::NotFound("container"))?;
     if is_rig_internal(&raw) {
         return Err(ApiError::validation(
-            "this container is a Rig system or managed container and cannot be adopted",
+            "this container is a Hoplet system or managed container and cannot be adopted",
         ));
     }
 

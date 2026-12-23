@@ -1,30 +1,30 @@
 ---
 title: CLI reference
-description: Install rig, set global flags, read its output from scripts, and find every command.
+description: Install hoplet, set global flags, read its output from scripts, and find every command.
 ---
 
 ## Install
 
-Run this in a checkout of the Rig repository:
+Run this in a checkout of the Hoplet repository:
 
 ```sh
 cargo install --path crates/rig-cli
-rig login https://rig.example.com --email you@example.com
+hoplet login https://hoplet.example.com --email you@example.com
 ```
 
-Your server already has it: the installer puts `rig` in `/usr/local/bin`.
+Your server already has it: the installer puts `hoplet` in `/usr/local/bin`.
 
 ## Commands
 
 | To | Use |
 | --- | --- |
-| Sign in and switch servers | [`rig setup`, `rig login`, `rig logout`, `rig context`](/docs/cli/auth-and-contexts/) |
-| Work from a file | [`rig link`, `rig init`, `rig plan`, `rig apply`, `rig pull`, `rig drift`, `rig plans`, `rig revisions`, `rig config`, `rig export`, `rig cache`](/docs/cli/auth-and-contexts/#work-with-rigtoml) |
-| Manage apps | [`rig projects`, `rig apps`, `rig catalog`, `rig domains`, `rig previews`, `rig open`](/docs/cli/projects-and-apps/) |
-| Deploy and debug | [`rig up`, `rig deploy`, `rig rollback`, `rig start`, `rig stop`, `rig restart`, `rig wake`, `rig adopt`, `rig deployments`, `rig logs`, `rig exec`](/docs/cli/deployments-and-logs/) |
-| Manage data | [`rig env`, `rig secrets`, `rig db`, `rig backup`, `rig snapshot`](/docs/cli/env-and-databases/) |
-| Run the server | [`rig status`, `rig network`, `rig top`, `rig metrics`, `rig alerts`, `rig members`, `rig tokens`, `rig devices`, `rig audit`, `rig webhook`, `rig github`](/docs/cli/admin-and-monitoring/) |
-| Connect a coding agent | [`rig mcp`](/docs/mcp/) |
+| Sign in and switch servers | [`hoplet setup`, `hoplet login`, `hoplet logout`, `hoplet context`](/docs/cli/auth-and-contexts/) |
+| Work from a file | [`hoplet link`, `hoplet init`, `hoplet plan`, `hoplet apply`, `hoplet pull`, `hoplet drift`, `hoplet plans`, `hoplet revisions`, `hoplet config`, `hoplet export`, `hoplet cache`](/docs/cli/auth-and-contexts/#work-with-hoplettoml) |
+| Manage apps | [`hoplet projects`, `hoplet apps`, `hoplet catalog`, `hoplet domains`, `hoplet previews`, `hoplet open`](/docs/cli/projects-and-apps/) |
+| Deploy and debug | [`hoplet up`, `hoplet deploy`, `hoplet rollback`, `hoplet start`, `hoplet stop`, `hoplet restart`, `hoplet wake`, `hoplet adopt`, `hoplet deployments`, `hoplet logs`, `hoplet exec`](/docs/cli/deployments-and-logs/) |
+| Manage data | [`hoplet env`, `hoplet secrets`, `hoplet db`, `hoplet backup`, `hoplet snapshot`](/docs/cli/env-and-databases/) |
+| Run the server | [`hoplet status`, `hoplet network`, `hoplet top`, `hoplet metrics`, `hoplet alerts`, `hoplet members`, `hoplet tokens`, `hoplet devices`, `hoplet audit`, `hoplet webhook`, `hoplet github`](/docs/cli/admin-and-monitoring/) |
+| Connect a coding agent | [`hoplet mcp`](/docs/mcp/) |
 
 Add `--help` to any command for its full list of options.
 
@@ -34,32 +34,32 @@ Add `--help` to any command for its full list of options.
 
 | Flag | Variable | What it does |
 | --- | --- | --- |
-| `--context <name>` | `RIG_CONTEXT` | Use another saved server for this command |
-| `--server <url>` | `RIG_URL` | Use a server by address |
+| `--context <name>` | `HOPLET_CONTEXT` | Use another saved server for this command |
+| `--server <url>` | `HOPLET_URL` | Use a server by address |
 | `--json` | | Print JSON. Same as `-o json` |
 | `-o <format>` | | `table`, `json`, `yaml`, or `name` for one name per line |
 | `-y`, `--yes` | | Skip "are you sure?" questions |
 | `--wide` | | Don't shorten table columns |
 | `-v`, `--verbose` | | Print each request and how long it took |
-| `--insecure` | `RIG_INSECURE` | Allow plain `http://` to another machine |
+| `--insecure` | `HOPLET_INSECURE` | Allow plain `http://` to another machine |
 
 ## Use it in scripts and CI
 
-Set `RIG_URL` and `RIG_TOKEN` and you don't need to sign in:
+Set `HOPLET_URL` and `HOPLET_TOKEN` and you don't need to sign in:
 
 ```sh
-export RIG_URL="https://rig.example.com"
-export RIG_TOKEN="rig_..."
-rig deploy production/web --wait-healthy --timeout 10m
+export HOPLET_URL="https://hoplet.example.com"
+export HOPLET_TOKEN="rig_..."
+hoplet deploy production/web --wait-healthy --timeout 10m
 ```
 
 `--json` prints only JSON. Log commands print one JSON object per line:
 
 ```sh
-rig logs production/api --json --no-follow | jq -r 'select(.stream == "stderr") | .line'
+hoplet logs production/api --json --no-follow | jq -r 'select(.stream == "stderr") | .line'
 ```
 
-`RIG_CONFIG` changes where the CLI keeps its settings. `NO_COLOR` turns colors off.
+`HOPLET_CONFIG` changes where the CLI keeps its settings. The older `RIG_` variable names still work. `NO_COLOR` turns colors off.
 
 ### Exit codes
 
@@ -72,17 +72,17 @@ rig logs production/api --json --no-follow | jq -r 'select(.stream == "stderr") 
 | `4` | Not found |
 | `5` | Couldn't reach the server, or timed out |
 | `10` | The deployment failed or was cancelled |
-| `11` | `rig plan --detailed-exitcode` found changes |
-| `12` | `rig.toml` conflicts with a change on the server |
-| `13` | The memory limits in `rig.toml` don't fit on the server |
+| `11` | `hoplet plan --detailed-exitcode` found changes |
+| `12` | `hoplet.toml` conflicts with a change on the server |
+| `13` | The memory limits in `hoplet.toml` don't fit on the server |
 | `130` | You pressed `Ctrl-C`. A deployment keeps going on the server |
 
 ## Tab completion
 
 ```sh
-rig completions bash > ~/.local/share/bash-completion/completions/rig
-rig completions zsh > ~/.zsh/completions/_rig
-rig completions fish > ~/.config/fish/completions/rig.fish
+hoplet completions bash > ~/.local/share/bash-completion/completions/hoplet
+hoplet completions zsh > ~/.zsh/completions/_hoplet
+hoplet completions fish > ~/.config/fish/completions/hoplet.fish
 ```
 
 `powershell` and `elvish` work too.

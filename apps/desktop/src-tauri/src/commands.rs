@@ -1,4 +1,4 @@
-//! Tauri IPC command boundary for Rig Desktop (§5.1).
+//! Tauri IPC command boundary for Hoplet Desktop (§5.1).
 //!
 //! The React webview NEVER performs direct HTTP requests or touches bearer tokens.
 //! Every command validates inputs, delegates to `rig-client` or native Rust
@@ -247,13 +247,13 @@ fn default_device_name() -> String {
         .or_else(|_| std::env::var("COMPUTERNAME"))
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "desktop".into());
-    format!("{host} · Rig Desktop")
+    format!("{host} · Hoplet Desktop")
 }
 
 fn normalize_server_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
-        return Err("Enter a server URL (e.g. https://rig.example.com)".into());
+        return Err("Enter a server URL (e.g. https://hoplet.example.com)".into());
     }
     let with_scheme = if trimmed.contains("://") {
         trimmed.to_owned()
@@ -380,7 +380,7 @@ pub async fn probe_server(
         (Err(ClientError::NotFound(_)), Ok(s)) => (None, Some(s)),
         (Err(ClientError::NotFound(_)), Err(err)) => {
             return Err(format!(
-                "Could not verify a Rig server at {normalized_url}: {err}"
+                "Could not verify a Hoplet server at {normalized_url}: {err}"
             ));
         }
         (Err(err), _) => return Err(err.to_string()),
@@ -390,13 +390,13 @@ pub async fn probe_server(
         Some(m) if m.api_version < MIN_API_VERSION => (
             false,
             Some(format!(
-                "Server API v{} is older than the minimum supported API v{MIN_API_VERSION}. Upgrade Rig on this server.",
+                "Server API v{} is older than the minimum supported API v{MIN_API_VERSION}. Upgrade Hoplet on this server.",
                 m.api_version
             )),
         ),
         None => (
             true,
-            Some("Server did not expose /api/v1/meta (older Rig version). Some desktop features may be unavailable.".into()),
+            Some("Server did not expose /api/v1/meta (older Hoplet version). Some desktop features may be unavailable.".into()),
         ),
         _ => (true, None),
     };
@@ -412,7 +412,7 @@ pub async fn probe_server(
     })
 }
 
-/// Initializes a brand-new (or headless) Rig server and pairs this desktop app automatically.
+/// Initializes a brand-new (or headless) Hoplet server and pairs this desktop app automatically.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn init_server_setup(
@@ -478,7 +478,7 @@ pub async fn init_server_setup(
     .await
 }
 
-/// Exchanges a one-time pairing code (`rig devices pair`) for a device token and saves the server.
+/// Exchanges a one-time pairing code (`hoplet devices pair`) for a device token and saves the server.
 #[tauri::command]
 pub async fn pair_server(
     app: AppHandle,
@@ -539,7 +539,7 @@ pub enum DeviceLoginResult {
 }
 
 /// Password (+ optional TOTP / temporary password replacement) sign-in that mints
-/// a device token for Rig Desktop.
+/// a device token for Hoplet Desktop.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn login_server(
@@ -654,7 +654,7 @@ async fn finish_add_server(
                     url::Url::parse(&normalized_url)
                         .ok()
                         .and_then(|u| u.host_str().map(str::to_owned))
-                        .unwrap_or_else(|| "Rig Server".into())
+                        .unwrap_or_else(|| "Hoplet Server".into())
                 }
             });
 
@@ -1841,7 +1841,12 @@ pub async fn get_perf_diagnostics(state: State<'_, DesktopState>) -> Result<Perf
 }
 
 fn find_cli_binary() -> Option<std::path::PathBuf> {
-    let bin_name = if cfg!(windows) { "rig.exe" } else { "rig" };
+    // The command was called `rig` before the rename.
+    find_binary("hoplet").or_else(|| find_binary("rig"))
+}
+
+fn find_binary(name: &str) -> Option<std::path::PathBuf> {
+    let bin_name = &format!("{name}{}", std::env::consts::EXE_SUFFIX);
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             let candidate = dir.join(bin_name);
@@ -1861,13 +1866,15 @@ fn find_cli_binary() -> Option<std::path::PathBuf> {
 }
 
 fn inspect_cli_config() -> (String, bool, Option<String>, usize) {
-    let path = std::env::var_os("RIG_CONFIG")
+    let path = std::env::var_os("HOPLET_CONFIG")
+        .or_else(|| std::env::var_os("RIG_CONFIG"))
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            dirs::config_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join("rig")
-                .join("config.toml")
+            let dir = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+            let current = dir.join("hoplet").join("config.toml");
+            // Sign-ins saved before the rename stay in the old folder.
+            let legacy = dir.join("rig").join("config.toml");
+            if !current.is_file() && legacy.is_file() { legacy } else { current }
         });
     let path_str = path.display().to_string();
     let Ok(raw) = std::fs::read_to_string(&path) else {
@@ -2592,7 +2599,7 @@ pub async fn delete_org_logo(
 
 /// Fetches a server-hosted `/api/v1/media/{id}` asset through `rig-client`
 /// (honoring auth & TLS pinning) and returns a `data:<ct>;base64,...` URL
-/// safe to render under Rig Desktop's strict CSP.
+/// safe to render under Hoplet Desktop's strict CSP.
 #[tauri::command]
 pub async fn fetch_media_data_url(
     state: State<'_, DesktopState>,
@@ -2609,7 +2616,7 @@ pub async fn fetch_media_data_url(
 
 /// Fetches a public external `https://` raster image through `rig-client`
 /// (HTTPS-only, SSRF-guarded, DNS-pinned, 768 KB max, magic-byte validated)
-/// and returns a `data:<ct>;base64,...` URL safe under Rig Desktop's strict CSP.
+/// and returns a `data:<ct>;base64,...` URL safe under Hoplet Desktop's strict CSP.
 #[tauri::command]
 pub async fn fetch_external_image_data_url(url: String) -> Result<String, String> {
     let (ct, bytes) = Client::fetch_external_image(&url)
@@ -2889,7 +2896,7 @@ pub async fn snooze_backup_reminder(
         .ok_or_else(|| "Server not found".to_string())
 }
 
-// -------------------------------------- rig.toml v2, spec sync, secrets, previews & budget
+// -------------------------------------- hoplet.toml v2, spec sync, secrets, previews & budget
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
@@ -3349,7 +3356,7 @@ pub async fn wake_app(
     client.wake_app(&app_id).await.map_err(|e| e.to_string())
 }
 
-// -------------------------------------------- adopt existing containers (`rig adopt`)
+// -------------------------------------------- adopt existing containers (`hoplet adopt`)
 
 #[tauri::command]
 pub async fn list_adoptable_containers(

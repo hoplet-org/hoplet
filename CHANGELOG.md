@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First release (0.1.0). Not yet tagged.
 
+### Changed
+
+- Rig is now called Hoplet, with a new grasshopper logo and a black, white and grey look. The command is `hoplet` and the project file is `hoplet.toml`. The old `rig` command, `rig.toml`, `.rigignore`, `RIG_*` client variables, saved sign-ins and `rig_*` MCP tool names still work. `rig-server`, its service and its data folder keep their names, so existing servers need no migration.
+- Removed accent colors.
+
 ### Added
 
 #### Server (`rig-server`)

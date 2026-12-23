@@ -2,8 +2,6 @@ import { createContext, use, useCallback, useEffect, useMemo, useState, type Rea
 import { useShapeContext, type ShapeVariant } from '@rig/ui/lib/shape-context'
 import { useSizeContext, type SizeVariant } from '@rig/ui/lib/size-context'
 
-export type AccentPreset = 'emerald' | 'indigo' | 'sky' | 'violet' | 'amber' | 'rose' | 'graphite'
-export type AccentChoice = 'org' | AccentPreset
 export type SidebarStyleVariant = 'sidebar' | 'floating' | 'inset'
 export type SidebarPeekMode = 'none' | 'hover'
 export type TimeStyle = 'relative' | 'exact'
@@ -12,16 +10,6 @@ export type HourCycleMode = 'auto' | '12h' | '24h'
 export type DefaultHomeRoute = '/' | '/projects' | '/databases'
 export type LogFontSize = 12 | 13 | 14
 export type EnvBadgeColor = 'emerald' | 'amber' | 'red' | 'blue' | 'purple' | 'gray'
-
-export const ACCENT_PRESETS: { value: AccentPreset; label: string; swatchLight: string; swatchDark: string }[] = [
-  { value: 'emerald', label: 'Emerald', swatchLight: 'oklch(0.5 0.115 158)', swatchDark: 'oklch(0.74 0.135 158)' },
-  { value: 'indigo', label: 'Indigo', swatchLight: 'oklch(0.49 0.165 264)', swatchDark: 'oklch(0.72 0.145 264)' },
-  { value: 'sky', label: 'Sky', swatchLight: 'oklch(0.51 0.135 230)', swatchDark: 'oklch(0.75 0.125 225)' },
-  { value: 'violet', label: 'Violet', swatchLight: 'oklch(0.50 0.175 295)', swatchDark: 'oklch(0.74 0.155 295)' },
-  { value: 'amber', label: 'Amber', swatchLight: 'oklch(0.56 0.145 62)', swatchDark: 'oklch(0.79 0.14 70)' },
-  { value: 'rose', label: 'Rose', swatchLight: 'oklch(0.52 0.18 12)', swatchDark: 'oklch(0.72 0.165 14)' },
-  { value: 'graphite', label: 'Graphite', swatchLight: 'oklch(0.24 0.008 70)', swatchDark: 'oklch(0.91 0.006 75)' },
-]
 
 export const ENV_COLORS: { value: EnvBadgeColor; label: string; dot: string }[] = [
   { value: 'emerald', label: 'Emerald', dot: 'bg-emerald-500' },
@@ -33,7 +21,6 @@ export const ENV_COLORS: { value: EnvBadgeColor; label: string; dot: string }[] 
 ]
 
 export interface UserPreferences {
-  accent: AccentChoice
   density: SizeVariant
   shape: ShapeVariant
   sidebarVariant: SidebarStyleVariant
@@ -48,7 +35,6 @@ export interface UserPreferences {
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
-  accent: 'org',
   density: 'default',
   shape: 'rounded',
   sidebarVariant: 'sidebar',
@@ -63,13 +49,6 @@ export const DEFAULT_PREFS: UserPreferences = {
 }
 
 const STORAGE_KEY = 'rig-prefs'
-const RESOLVED_ACCENT_KEY = 'rig-accent-resolved'
-
-const VALID_ACCENTS = new Set<string>(ACCENT_PRESETS.map((a) => a.value))
-
-export function isAccentPreset(v: unknown): v is AccentPreset {
-  return typeof v === 'string' && VALID_ACCENTS.has(v)
-}
 
 export function isEnvBadgeColor(v: unknown): v is EnvBadgeColor {
   return typeof v === 'string' && ENV_COLORS.some((c) => c.value === v)
@@ -81,7 +60,6 @@ function parsePrefs(): UserPreferences {
     if (!raw) return DEFAULT_PREFS
     const p = JSON.parse(raw) as Partial<UserPreferences>
     return {
-      accent: p.accent === 'org' || isAccentPreset(p.accent) ? p.accent : DEFAULT_PREFS.accent,
       density: p.density === 'compact' || p.density === 'default' ? p.density : DEFAULT_PREFS.density,
       shape: p.shape === 'rounded' || p.shape === 'sharp' || p.shape === 'pill' ? p.shape : DEFAULT_PREFS.shape,
       sidebarVariant:
@@ -125,25 +103,8 @@ export function getDefaultHome(): DefaultHomeRoute {
   return liveSnapshot.defaultHome
 }
 
-function applyAccent(accent: AccentPreset) {
-  const root = document.documentElement
-  if (accent === 'emerald') {
-    root.removeAttribute('data-accent')
-  } else {
-    root.setAttribute('data-accent', accent)
-  }
-  try {
-    localStorage.setItem(RESOLVED_ACCENT_KEY, accent)
-  } catch {
-    // Ignore private browsing quota errors.
-  }
-}
-
 interface PreferencesContextValue {
   prefs: UserPreferences
-  orgAccent: AccentPreset
-  effectiveAccent: AccentPreset
-  setOrgAccent: (accent: AccentPreset) => void
   updatePrefs: (patch: Partial<UserPreferences>) => void
   togglePinnedProject: (projectId: string) => void
   isProjectPinned: (projectId: string) => boolean
@@ -154,7 +115,6 @@ const Context = createContext<PreferencesContextValue | null>(null)
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<UserPreferences>(parsePrefs)
-  const [orgAccent, setOrgAccentState] = useState<AccentPreset>('emerald')
 
   liveSnapshot = prefs
 
@@ -203,10 +163,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     persist(DEFAULT_PREFS)
   }, [persist])
 
-  const setOrgAccent = useCallback((accent: AccentPreset) => {
-    setOrgAccentState((prev) => (prev === accent ? prev : accent))
-  }, [])
-
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY) {
@@ -219,24 +175,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  const effectiveAccent: AccentPreset = prefs.accent === 'org' ? orgAccent : prefs.accent
-
-  useEffect(() => {
-    applyAccent(effectiveAccent)
-  }, [effectiveAccent])
-
   const value = useMemo<PreferencesContextValue>(
     () => ({
       prefs,
-      orgAccent,
-      effectiveAccent,
-      setOrgAccent,
       updatePrefs,
       togglePinnedProject,
       isProjectPinned,
       resetPrefs,
     }),
-    [prefs, orgAccent, effectiveAccent, setOrgAccent, updatePrefs, togglePinnedProject, isProjectPinned, resetPrefs],
+    [prefs, updatePrefs, togglePinnedProject, isProjectPinned, resetPrefs],
   )
 
   return <Context value={value}>{children}</Context>

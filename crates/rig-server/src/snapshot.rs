@@ -4,7 +4,7 @@
 //! `media/*`, `databases/*`), optionally wrapped in a passphrase-encrypted
 //! `RIGSNAP1` AEAD envelope (Argon2id + XChaCha20-Poly1305).
 //!
-//! Because every Rig server has its own `master.key`, secrets (app env vars,
+//! Because every Hoplet server has its own `master.key`, secrets (app env vars,
 //! webhook secrets, database passwords, alert URLs/secrets, GitHub App keys)
 //! are decrypted under the source server's `Vault` during export and freshly
 //! re-encrypted under the target server's `Vault` during restore.
@@ -557,7 +557,7 @@ fn extract_snapshot_archive(
         serde_json::from_str(&manifest_raw).context("parsing snapshot manifest.json")?;
     if manifest.format_version > SNAPSHOT_FORMAT_VERSION {
         bail!(
-            "snapshot format v{} is newer than this Rig server supports (v{SNAPSHOT_FORMAT_VERSION})",
+            "snapshot format v{} is newer than this Hoplet server supports (v{SNAPSHOT_FORMAT_VERSION})",
             manifest.format_version
         );
     }
@@ -1265,7 +1265,7 @@ pub async fn inspect_snapshot(
         .map(|a| {
             if a.source_kind == SourceKind::Local {
                 warnings.push(format!(
-                    "App `{}` uses local source deploys; config, env vars, and domains will be restored, then re-push code via `rig up` or Local Git.",
+                    "App `{}` uses local source deploys; config, env vars, and domains will be restored, then re-push code via `hoplet up` or Local Git.",
                     a.name
                 ));
             }
@@ -1506,7 +1506,7 @@ pub async fn get_restore_status(
     Ok(Some(report))
 }
 
-/// Encrypts a plaintext snapshot dump file into Rig's standard `RIGBK1\0\0` chunked AEAD
+/// Encrypts a plaintext snapshot dump file into Hoplet's standard `RIGBK1\0\0` chunked AEAD
 /// backup file under `data_dir/backups/{database_id}/{backup_id}.{ext}`.
 fn stage_encrypted_backup_file_sync(
     vault: &Vault,
@@ -2765,7 +2765,7 @@ pub async fn restore_snapshot(
             }
             SourceKind::Local => {
                 warnings.push(format!(
-                    "App `{name}` is a local-source app and cannot auto-deploy from snapshot; push its source with `rig up` or Local Git."
+                    "App `{name}` is a local-source app and cannot auto-deploy from snapshot; push its source with `hoplet up` or Local Git."
                 ));
             }
         }

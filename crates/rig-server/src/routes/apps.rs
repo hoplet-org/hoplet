@@ -1490,7 +1490,7 @@ async fn deploy_app(
     let app = load_app(&state, &auth.org_id, &id).await?;
     if app.source_kind == SourceKind::Local {
         return Err(ApiError::validation(
-            "Local apps must be deployed from your workstation via 'rig up' or Rig Desktop.",
+            "Local apps must be deployed from your workstation via 'hoplet up' or Hoplet Desktop.",
         ));
     }
     let trigger = if auth.via == crate::auth::Via::ApiToken {
@@ -2936,7 +2936,7 @@ async fn reveal_env(
     auth: Auth<Developer>,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult<Json<RevealedEnvVar>> {
-    auth.require_interactive("reveal app environment secrets from the dashboard, Rig Desktop, or a paired CLI")?;
+    auth.require_interactive("reveal app environment secrets from the dashboard, Hoplet Desktop, or a paired CLI")?;
     let enc: Option<String> = sqlx::query_scalar(
         "SELECT value_enc FROM env_vars WHERE app_id = ? AND org_id = ? AND key = ?",
     )
@@ -3183,7 +3183,7 @@ pub(crate) async fn check_domain(state: &AppState, d: &Domain) -> ApiResult<()> 
             .as_ref()
             .is_some_and(|dash| dash.host.eq_ignore_ascii_case(&d.host))
     {
-        return bad("this name serves the Rig dashboard; pick another");
+        return bad("this name serves the Hoplet dashboard; pick another");
     }
     if d.tls_mode == TlsMode::Auto && d.host.parse::<std::net::IpAddr>().is_ok() {
         return bad(
@@ -3231,7 +3231,7 @@ pub(crate) async fn check_domain(state: &AppState, d: &Domain) -> ApiResult<()> 
         return bad("That port is the proxy's own; leave the port empty to use it");
     }
     if port == state.config.listen_port {
-        return bad("That port is used by the Rig server; pick another");
+        return bad("That port is used by the Hoplet server; pick another");
     }
     if state.proxy.admin_port() == Some(port) {
         return bad("That port is used by Caddy's admin endpoint; pick another");
@@ -5039,7 +5039,7 @@ mod tests {
             .unwrap();
         assert_eq!(comp_rb.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
-        // RIG-SEC-03 self-revoke: API token CAN revoke itself (rig logout --revoke).
+        // RIG-SEC-03 self-revoke: API token CAN revoke itself (hoplet logout --revoke).
         assert_eq!(
             http.delete(format!("{base}/api/v1/tokens/tok1"))
                 .bearer_auth(api_token)
@@ -5356,7 +5356,7 @@ mod tests {
         assert_eq!(count_rolled_back, 0);
         reject_flag.store(false, Ordering::Relaxed);
 
-        // P0-4: rig.toml plan rejects dashboard_domain hijack.
+        // P0-4: hoplet.toml plan rejects dashboard_domain hijack.
         crate::proxy::store_dashboard_domain(&db, Some("dash.example.test"), rig_api::TlsMode::Auto)
             .await
             .unwrap();

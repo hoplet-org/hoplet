@@ -504,7 +504,7 @@ export function OverviewView({
                         )}
                       </div>
                       <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground tabular-nums">
-                        {app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}
+                        {app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
                         {!isSpa ? ` · :${app.port}` : ' · static'}
                         {app.git_branch ? ` · ${app.git_branch}` : ''}
                         {primaryDomain ? ` · ${primaryDomain}` : ''}

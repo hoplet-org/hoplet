@@ -76,7 +76,7 @@ pub struct ResolvedApp {
     pub via: ResolveSource,
 }
 
-/// Resolves an explicit `<app>` argument, nearest `rig.toml`, or exact Git `origin`
+/// Resolves an explicit `<app>` argument, nearest `hoplet.toml`, or exact Git `origin`
 /// remote match against deployed non-preview apps on the active server.
 pub async fn resolve_app_or_linked_detailed(
     api: &Client,
@@ -107,15 +107,15 @@ pub async fn resolve_app_or_linked_detailed(
             });
         }
         return Err(CliError::message(format!(
-            "no app on this server matches git origin `{origin_url}`. Specify an app, or link this directory with: rig link <app>"
+            "no app on this server matches git origin `{origin_url}`. Specify an app, or link this directory with: hoplet link <app>"
         )));
     }
     Err(CliError::message(
-        "specify an app, or link this directory with: rig link <app>",
+        "specify an app, or link this directory with: hoplet link <app>",
     ))
 }
 
-/// Resolves an explicit `<app>` argument, nearest `rig.toml`, or exact Git `origin` match.
+/// Resolves an explicit `<app>` argument, nearest `hoplet.toml`, or exact Git `origin` match.
 pub async fn resolve_app_or_linked(api: &Client, wanted: Option<&str>) -> CliResult<App> {
     Ok(resolve_app_or_linked_detailed(api, wanted).await?.app)
 }
@@ -169,7 +169,7 @@ pub fn match_app_by_git_origin(
         })
         .collect();
     Err(CliError::message(format!(
-        "git origin `{want}` matches several apps: {}. Run `rig link <project/app>` or pass the app name explicitly",
+        "git origin `{want}` matches several apps: {}. Run `hoplet link <project/app>` or pass the app name explicitly",
         names.join(", ")
     )))
 }
@@ -192,7 +192,7 @@ pub fn match_app(apps: Vec<App>, wanted: &str) -> CliResult<App> {
         .collect();
     match hits.len() {
         0 => Err(CliError::not_found(format!(
-            "no app called {wanted}. List them with: rig apps"
+            "no app called {wanted}. List them with: hoplet apps"
         ))),
         1 => Ok(hits.remove(0)),
         _ => {

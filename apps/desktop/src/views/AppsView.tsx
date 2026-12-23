@@ -969,7 +969,7 @@ export function AppsView({
                         {app.source_kind !== 'image' && buildTypeLabel(app.build_type)
                           ? `${buildTypeLabel(app.build_type)} · `
                           : ''}
-                        {app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}
+                        {app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
                         {!isSpaApp ? ` · port ${app.port}` : ''}
                         {!isSpaApp && app.host_port ? ` → :${app.host_port}` : ''}
                         {app.image ? ` · ${app.image}` : ''}
@@ -1134,7 +1134,7 @@ export function AppsView({
             </BannerTitle>
             <BannerDescription>
               {app.source_kind === 'local' && (isSpaApp || app.status !== 'running')
-                ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with rig up to apply.'
+                ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with hoplet up to apply.'
                 : 'Environment variables or vault secrets changed since the last deploy.'}
             </BannerDescription>
             {canDeploy &&
@@ -3293,7 +3293,7 @@ export function AppsView({
                     <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground tabular-nums">
                       <span>{app.project_name}</span>
                       <span>·</span>
-                      <span>{app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}</span>
+                      <span>{app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}</span>
                       {!isSpa && (
                         <>
                           <span>·</span>

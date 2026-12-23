@@ -1,7 +1,7 @@
 use std::process::Command;
 
 fn rig_bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_rig"))
+    Command::new(env!("CARGO_BIN_EXE_hoplet"))
 }
 
 #[test]
@@ -25,10 +25,10 @@ fn init_validate_schema_and_export_quadlet() {
         .unwrap();
     assert!(
         out.status.success(),
-        "rig init failed: {}",
+        "hoplet init failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let toml = std::fs::read_to_string(dir.path().join("rig.toml")).unwrap();
+    let toml = std::fs::read_to_string(dir.path().join("hoplet.toml")).unwrap();
     assert!(toml.contains("version = 2"));
     assert!(toml.contains("framework = \"nextjs\""));
 
@@ -39,7 +39,7 @@ fn init_validate_schema_and_export_quadlet() {
         .unwrap();
     assert!(
         out.status.success(),
-        "rig config validate failed: {}",
+        "hoplet config validate failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
 
@@ -66,7 +66,7 @@ fn init_validate_schema_and_export_quadlet() {
 fn config_migrate_preserves_comments() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
-        dir.path().join("rig.toml"),
+        dir.path().join("hoplet.toml"),
         "# keep this header\napp = \"web\"\nproject = \"prod\"\nport = 3000\n",
     )
     .unwrap();
@@ -78,10 +78,10 @@ fn config_migrate_preserves_comments() {
         .unwrap();
     assert!(
         out.status.success(),
-        "rig config migrate failed: {}",
+        "hoplet config migrate failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let migrated = std::fs::read_to_string(dir.path().join("rig.toml")).unwrap();
+    let migrated = std::fs::read_to_string(dir.path().join("hoplet.toml")).unwrap();
     assert!(migrated.contains("# keep this header"));
     assert!(migrated.contains("version = 2"));
 }

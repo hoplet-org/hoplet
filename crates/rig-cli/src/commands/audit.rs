@@ -1,4 +1,4 @@
-//! `rig audit [--limit N] [--action A] [--actor U] [--search Q] [--since T] [--until T] [--before CURSOR]`.
+//! `hoplet audit [--limit N] [--action A] [--actor U] [--search Q] [--since T] [--until T] [--before CURSOR]`.
 
 use clap::Args;
 use rig_api::AuditQuery;

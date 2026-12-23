@@ -3,7 +3,7 @@
 //!
 //! The same ranges drive Caddy's `remote_ip` matcher (for app domains) and
 //! the dashboard's own check, so the two can never disagree. Both look at the
-//! direct peer only. A connection that reaches Rig through another proxy on a
+//! direct peer only. A connection that reaches Hoplet through another proxy on a
 //! different machine shows that proxy's address, so access modes are only
 //! meaningful when clients connect to this machine directly.
 
@@ -160,7 +160,7 @@ pub async fn resolve_and_validate_host(
 }
 
 /// Whether a host network interface is a container engine bridge whose subnets
-/// must not be treated as trusted LAN peers by Caddy or Rig.
+/// must not be treated as trusted LAN peers by Caddy or Hoplet.
 fn is_container_bridge_interface(name: &str) -> bool {
     ["docker", "br-", "podman", "cni"]
         .iter()
@@ -382,9 +382,9 @@ pub async fn guard(State(state): State<AppState>, req: Request, next: Next) -> R
         let blocked = state.access.blocked_bridges();
         if !peer.is_some_and(|ip| allows_with_blocked(mode, ip, &blocked)) {
             let msg = match mode {
-                Access::Lan => "This Rig server only answers on the local network.",
-                Access::Local => "This Rig server only answers on loopback (local mode).",
-                _ => "This Rig server only answers on its tailnet.",
+                Access::Lan => "This Hoplet server only answers on the local network.",
+                Access::Local => "This Hoplet server only answers on loopback (local mode).",
+                _ => "This Hoplet server only answers on its tailnet.",
             };
             return (axum::http::StatusCode::FORBIDDEN, msg).into_response();
         }

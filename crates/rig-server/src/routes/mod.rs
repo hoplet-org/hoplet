@@ -49,7 +49,7 @@ use crate::{
 const SCALAR_HTML: &str = r#"<!doctype html>
 <html>
 <head>
-  <title>Rig API Reference</title>
+  <title>Hoplet API Reference</title>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
 </head>
@@ -83,7 +83,7 @@ async fn hsts_middleware(State(state): State<AppState>, req: Request, next: Next
 #[openapi(
     components(schemas(rig_api::LogLine, rig_api::ServerEvent)),
     info(
-        title = "Rig API",
+        title = "Hoplet API",
         description = "Self-hosted deployment platform. Authenticate with the session cookie \
                    (plus `x-rig-csrf` on writes) or `Authorization: Bearer rig_...`."
     )
@@ -184,7 +184,7 @@ pub fn app(state: AppState) -> Router {
             get(|| async {
                 (
                     axum::http::StatusCode::NOT_FOUND,
-                    "Rig headless API — connect via rig CLI or Rig Desktop.\n",
+                    "Hoplet headless API — connect via rig CLI or Hoplet Desktop.\n",
                 )
             }),
         )

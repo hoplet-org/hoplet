@@ -65,7 +65,7 @@ async fn update_profile(
     auth: Auth<Viewer>,
     Json(req): Json<UpdateProfileRequest>,
 ) -> ApiResult<Json<User>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your profile")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to update your profile")?;
     let current = load_user(&state, &auth.user_id).await?;
 
     let next_name = match req.name {
@@ -108,7 +108,7 @@ async fn upload_avatar(
     auth: Auth<Viewer>,
     Json(req): Json<UploadImageRequest>,
 ) -> ApiResult<Json<User>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your avatar")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to update your avatar")?;
     let (content_type, bytes) = validate_and_decode_image(&req)?;
     let current = load_user(&state, &auth.user_id).await?;
 
@@ -134,7 +134,7 @@ async fn delete_avatar(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<User>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to update your avatar")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to update your avatar")?;
     let current = load_user(&state, &auth.user_id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE users SET avatar_url = NULL WHERE id = ?")
@@ -156,7 +156,7 @@ const TOTP_PENDING_TTL_MINS: i64 = 15;
 /// Second-factor changes need an interactive browser session or paired desktop/mobile
 /// device token (plus password/code confirmation); non-interactive API/CI tokens are blocked.
 fn interactive_only(auth: &Auth<Viewer>) -> ApiResult<()> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to change two-factor settings")
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to change two-factor settings")
 }
 
 /// Vault-keyed HMAC-SHA256 hash of a recovery code (`v2:<hex>`), defeating
@@ -313,7 +313,7 @@ async fn list_sessions(
     State(state): State<AppState>,
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<Vec<SessionInfo>>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to view active sessions")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to view active sessions")?;
     let rows = sqlx::query(
         "SELECT token_hash, user_agent, ip, created_at, last_active_at, expires_at
          FROM sessions
@@ -351,7 +351,7 @@ async fn revoke_session(
     auth: Auth<Viewer>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to revoke sessions")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to revoke sessions")?;
     if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(ApiError::NotFound("session"));
     }
@@ -434,8 +434,8 @@ async fn totp_setup(
             .fetch_optional(&state.db)
             .await?;
     let issuer = match org_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        Some(name) => format!("Rig ({name})"),
-        None => "Rig".to_string(),
+        Some(name) => format!("Hoplet ({name})"),
+        None => "Hoplet".to_string(),
     };
     let uri = totp::otpauth_uri(&issuer, &auth.email, &secret);
     let qr_svg = totp::qr_svg(&uri)?;

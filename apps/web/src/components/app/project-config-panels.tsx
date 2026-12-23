@@ -87,13 +87,13 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
   if (head.isPending) return <Skeleton className="h-64 w-full" />
   if (head.isError) return <ErrorState error={head.error} onRetry={() => void head.refetch()} />
 
-  const text = head.data.source_text ?? '# No rig.toml rendered yet\n'
+  const text = head.data.source_text ?? '# No hoplet.toml rendered yet\n'
   function downloadToml() {
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${projectSlug}-rig.toml`
+    a.download = `${projectSlug}-hoplet.toml`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -101,7 +101,7 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
   return (
     <Panel
       flush
-      title={`rig.toml · rev ${head.data.revision}`}
+      title={`hoplet.toml · rev ${head.data.revision}`}
       description={`Hash ${head.data.hash.slice(0, 12)}`}
       actions={
         <div className="flex items-center gap-2">
@@ -111,7 +111,7 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
             size="sm"
             onClick={() => {
               void navigator.clipboard.writeText(text)
-              toast.success('Copied rig.toml')
+              toast.success('Copied hoplet.toml')
             }}
           >
             <Copy data-icon="inline-start" />
@@ -206,7 +206,7 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
       <Panel title="Revision history" flush>
         {items.length === 0 ? (
           <EmptyState icon={History} title="No revisions recorded yet">
-            Edits to services, databases, or rig.toml appear here with full attribution.
+            Edits to services, databases, or hoplet.toml appear here with full attribution.
           </EmptyState>
         ) : (
           <ul className="divide-y divide-border/80">
@@ -597,7 +597,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
   if (items.length === 0) {
     return (
       <EmptyState bordered icon={ShieldCheck} title="No pending approvals">
-        Plans queued by MCP agents or destructive rig.toml updates appear here for review.
+        Plans queued by MCP agents or destructive hoplet.toml updates appear here for review.
       </EmptyState>
     )
   }
@@ -841,7 +841,7 @@ export function ProjectDriftTab({
       <Banner status="success">
         <BannerTitle>Runtime matches rev {drift.data.head_revision}</BannerTitle>
         <BannerDescription>
-          No configuration drift detected between rig.toml spec and live containers.
+          No configuration drift detected between hoplet.toml spec and live containers.
         </BannerDescription>
       </Banner>
     )

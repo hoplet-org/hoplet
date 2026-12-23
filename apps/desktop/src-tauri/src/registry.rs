@@ -1,4 +1,4 @@
-//! Persistent multi-server registry for Rig Desktop.
+//! Persistent multi-server registry for Hoplet Desktop.
 //!
 //! Stores non-secret server metadata, display order, pinned TLS certificate
 //! fingerprints, and read-only cached snapshots in `<config_dir>/rig-desktop/servers.json`.
@@ -144,7 +144,7 @@ impl BackupReminder {
     }
 }
 
-/// One paired Rig server entry in the left switcher rail.
+/// One paired Hoplet server entry in the left switcher rail.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerEntry {
     pub id: String,

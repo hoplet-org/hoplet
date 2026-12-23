@@ -1,11 +1,11 @@
 ---
 title: MCP tools
-description: All 48 tools an agent can call through rig mcp, with the role and arguments each one needs.
+description: All 48 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
 ---
 
 {/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
 
-`rig mcp` has **48 tools**. Unknown arguments are rejected. Results come back as JSON.
+`hoplet mcp` has **48 tools**. Unknown arguments are rejected. Results come back as JSON.
 
 **Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.
 
@@ -51,10 +51,10 @@ description: All 48 tools an agent can call through rig mcp, with the role and a
 | [`inspect_server_snapshot`](#inspect_server_snapshot) | Admin | Reads |
 | [`get_snapshot_restore_status`](#get_snapshot_restore_status) | Admin | Reads |
 | [`restore_server_snapshot`](#restore_server_snapshot) | Owner | Destructive |
-| [`rig_read_config`](#rig_read_config) | Viewer | Reads |
-| [`rig_plan_config`](#rig_plan_config) | Developer | Changes |
-| [`rig_check_drift`](#rig_check_drift) | Viewer | Reads |
-| [`rig_apply_config`](#rig_apply_config) | Developer | Destructive |
+| [`hoplet_read_config`](#hoplet_read_config) | Viewer | Reads |
+| [`hoplet_plan_config`](#hoplet_plan_config) | Developer | Changes |
+| [`hoplet_check_drift`](#hoplet_check_drift) | Viewer | Reads |
+| [`hoplet_apply_config`](#hoplet_apply_config) | Developer | Destructive |
 | [`list_previews`](#list_previews) | Viewer | Reads |
 | [`create_preview`](#create_preview) | Developer | Changes |
 | [`delete_preview`](#delete_preview) | Developer | Destructive |
@@ -138,7 +138,7 @@ When `wait: true`, the response payload wraps trailing logs in the `untrusted_lo
 }
 ```
 
-If the deployment finishes with a status other than `"running"` (such as `"failed"` or `"cancelled"`), `rig mcp` sets `"isError": true` on the MCP tool response while still returning the full structured log payload.
+If the deployment finishes with a status other than `"running"` (such as `"failed"` or `"cancelled"`), `hoplet mcp` sets `"isError": true` on the MCP tool response while still returning the full structured log payload.
 
 ### `start_app`
 
@@ -365,15 +365,15 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `deploy_local`
 
-**Developer · Changes.** Deploy a local project directory or pre-compiled Linux ELF binary without Git (`rig up`). Respects .gitignore/.dockerignore, deduplicates unchanged blobs, streams zstd-compressed layers/deltas, and runs a zero-downtime swap. Log lines are untrusted output.
+**Developer · Changes.** Deploy a local project directory or pre-compiled Linux ELF binary without Git (`hoplet up`). Respects .gitignore/.dockerignore, deduplicates unchanged blobs, streams zstd-compressed layers/deltas, and runs a zero-downtime swap. Log lines are untrusted output.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `path` | string | Local project directory or Linux ELF binary path (defaults to current working directory). |
 | `binary` | string | Explicit path to a pre-compiled Linux ELF binary (zero-Dockerfile scratch/distroless wrap). |
-| `app` | string | Target app name, `project/app`, or id (defaults to `rig.toml` or folder/binary name). |
+| `app` | string | Target app name, `project/app`, or id (defaults to `hoplet.toml` or folder/binary name). |
 | `project` | string | Target project name or id when creating a new local app. |
-| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `node` | string | Optional Hoplet server context name or URL (`--node`). |
 | `remote_build` | boolean | Stream a minimal zstd delta tarball and build remotely on the server instead of building locally (default false). |
 | `local_build` | boolean | Force building the container image locally (supports Dockerfile & local Railpack builds). |
 | `force` | boolean | Skip `.rig/cache.json` no-op detection and force a new deployment. |
@@ -387,7 +387,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `list_catalog`
 
-**Viewer · Reads.** List curated one-click app templates from the Rig catalog with pinned images, ports, health paths, volumes, and variables.
+**Viewer · Reads.** List curated one-click app templates from the Hoplet catalog with pinned images, ports, health paths, volumes, and variables.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -396,54 +396,54 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `discover_containers`
 
-**Admin · Reads.** Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`rig adopt`). Suspected secret env values are masked.
+**Admin · Reads.** Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`hoplet adopt`). Suspected secret env values are masked.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `node` | string | Optional Hoplet server context name or URL (`--node`). |
 
 ### `preview_adopt`
 
-**Admin · Reads.** Dry-run preview of adopting an unmanaged container into Rig, returning generated `rig.toml`, Podman Quadlet `.container`/`.network` units, preserved mounts, detected domains, vault secret flags, and cutover warnings without modifying anything.
+**Admin · Reads.** Dry-run preview of adopting an unmanaged container into Hoplet, returning generated `hoplet.toml`, Podman Quadlet `.container`/`.network` units, preserved mounts, detected domains, vault secret flags, and cutover warnings without modifying anything.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `container_id` (required) | string | Container id or name from `discover_containers`. |
-| `project` | string | Optional target Rig project name, slug, or id. |
-| `app_name` | string | Optional override for the adopted Rig app name. |
+| `project` | string | Optional target Hoplet project name, slug, or id. |
+| `app_name` | string | Optional override for the adopted Hoplet app name. |
 | `port` | integer, 1 to 65535 | Optional container port override. |
 | `memory_mb` | integer, 64 to 65536 | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
 | `health_path` | string | Optional HTTP health check path. |
 | `domains` | string[] | Optional explicit domain hostnames to attach instead of auto-detected ones. |
-| `secret_keys` | string[] | Optional env var keys to force into Rig's encrypted secret vault. |
+| `secret_keys` | string[] | Optional env var keys to force into Hoplet's encrypted secret vault. |
 | `plain_keys` | string[] | Optional env var keys to store unmasked. |
 | `stop_old` | boolean | Whether the caller intends to stop the old container (default true; false checks writable-mount compatibility). |
-| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `node` | string | Optional Hoplet server context name or URL (`--node`). |
 
 ### `adopt_container`
 
-**Admin · Destructive.** Execute safe adoption of an external container into Rig with preserved bind/volume mounts, vault-encrypted secrets, health-checked proxy cutover, and automatic rollback to the old container if health checks fail.
+**Admin · Destructive.** Execute safe adoption of an external container into Hoplet with preserved bind/volume mounts, vault-encrypted secrets, health-checked proxy cutover, and automatic rollback to the old container if health checks fail.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `container_id` (required) | string | Container id or name from `discover_containers`. |
-| `project` (required) | string | Target Rig project name, slug, or id. |
-| `app_name` | string | Optional override for the adopted Rig app name. |
+| `project` (required) | string | Target Hoplet project name, slug, or id. |
+| `app_name` | string | Optional override for the adopted Hoplet app name. |
 | `port` | integer, 1 to 65535 | Optional container port override. |
 | `memory_mb` | integer, 64 to 65536 | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
 | `health_path` | string | Optional HTTP health check path. |
 | `domains` | string[] | Optional explicit domain hostnames to attach instead of auto-detected ones. |
-| `secret_keys` | string[] | Optional env var keys to force into Rig's encrypted secret vault. |
+| `secret_keys` | string[] | Optional env var keys to force into Hoplet's encrypted secret vault. |
 | `plain_keys` | string[] | Optional env var keys to store unmasked. |
 | `stop_old` | boolean | Gracefully stop the old container after healthy cutover (default true). |
 | `remove_old` | boolean | Remove the old container after stopping it (default false). |
-| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `node` | string | Optional Hoplet server context name or URL (`--node`). |
 
 ## Server snapshots
 
 ### `export_server_snapshot`
 
-**Owner · Changes.** Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the RIG_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.
+**Owner · Changes.** Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the HOPLET_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -451,19 +451,19 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 | `include_databases` | boolean | Include live dumps of managed databases (default true). |
 | `include_alerts` | boolean | Include alert channels and webhook configs (default true). |
 | `include_github` | boolean | Include the organization's GitHub App private key and installation (default false). |
-| `passphrase` | string | Passphrase to encrypt the archive. Prefer setting RIG_SNAPSHOT_PASSPHRASE for `rig mcp`, which keeps it out of the conversation. |
+| `passphrase` | string | Passphrase to encrypt the archive. Prefer setting HOPLET_SNAPSHOT_PASSPHRASE for `hoplet mcp`, which keeps it out of the conversation. |
 | `allow_unencrypted` | boolean | Save without encryption when no passphrase is set (default false). Ask the person first. |
-| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `node` | string | Optional Hoplet server context name or URL (`--node`). |
 
 ### `inspect_server_snapshot`
 
-**Admin · Reads.** Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes.
+**Admin · Reads.** Dry-run inspect a local server snapshot archive against a target Hoplet server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `file` (required) | string | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
 | `passphrase` | string | Passphrase if the snapshot archive is encrypted. |
-| `node` | string | Optional target Rig server context name or URL (`--node`). |
+| `node` | string | Optional target Hoplet server context name or URL (`--node`). |
 
 ### `get_snapshot_restore_status`
 
@@ -472,11 +472,11 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `restore_id` (required) | string | Restore ID from restore_server_snapshot. |
-| `node` | string | Target Rig server context name or URL. |
+| `node` | string | Target Hoplet server context name or URL. |
 
 ### `restore_server_snapshot`
 
-**Owner · Destructive.** Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Rig tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved.
+**Owner · Destructive.** Restore a portable server snapshot archive onto any target Hoplet server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Hoplet tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -488,48 +488,48 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 | `restore_alerts` | boolean | Restore alert channels (default true; in merge mode adds missing channels and skips existing names; in replace mode clears target alert channels first). |
 | `restore_github` | boolean | Opt in to restore GitHub App credentials if present in snapshot (default false). Replaces any existing target GitHub App even in merge mode. |
 | `deploy_apps` | boolean | Queue deployments for previously running image/git apps (default true). |
-| `node` | string | Optional target Rig server context name or URL (`--node`). |
+| `node` | string | Optional target Hoplet server context name or URL (`--node`). |
 
 ## Project files
 
-### `rig_read_config`
+### `hoplet_read_config`
 
-**Viewer · Reads.** Read the local `rig.toml` file text, canonical ProjectSpec, server head revision, and drift summary.
+**Viewer · Reads.** Read the local `hoplet.toml` file text, canonical ProjectSpec, server head revision, and drift summary.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `project` | string | Optional project name or id (defaults to cwd `rig.toml`). |
+| `project` | string | Optional project name or id (defaults to cwd `hoplet.toml`). |
 
-### `rig_plan_config`
+### `hoplet_plan_config`
 
 **Developer · Changes.** Create a server-side topology plan (TTL 15m) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, RAM budget check, validation errors, and any three-way merge conflicts.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
-| `toml` | string | Full proposed `rig.toml` v2 document. |
+| `project` | string | Project name or id (defaults to cwd `hoplet.toml`). |
+| `toml` | string | Full proposed `hoplet.toml` v2 document. |
 | `patch` | string | JSON array of `{"path": "...", "value": ...}` field patches. |
 | `base_revision` | integer, 0 to 1000000 | Base spec revision number for three-way merge. |
 
-### `rig_check_drift`
+### `hoplet_check_drift`
 
-**Viewer · Reads.** Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts.
-
-| Argument | Type | What it is |
-| --- | --- | --- |
-| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
-
-### `rig_apply_config`
-
-**Developer · Destructive.** Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `rig.toml`.
+**Viewer · Reads.** Inspect local (`hoplet.toml`), remote (server head), and live runtime drift plus any merge conflicts.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
-| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
-| `plan_id` (required) | string | Plan id returned by `rig_plan_config`. |
-| `expected_head` (required) | integer, 1 to 1000000 | Expected server head revision from `rig_plan_config`. |
+| `project` | string | Project name or id (defaults to cwd `hoplet.toml`). |
+
+### `hoplet_apply_config`
+
+**Developer · Destructive.** Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `hoplet.toml`.
+
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Project name or id (defaults to cwd `hoplet.toml`). |
+| `plan_id` (required) | string | Plan id returned by `hoplet_plan_config`. |
+| `expected_head` (required) | integer, 1 to 1000000 | Expected server head revision from `hoplet_plan_config`. |
 | `acknowledge_warnings` | boolean | Acknowledge RAM overcommit warnings (default false). |
-| `write_file` | boolean | Patch local `rig.toml` on disk after apply succeeds (default true). |
+| `write_file` | boolean | Patch local `hoplet.toml` on disk after apply succeeds (default true). |
 
 ## Previews
 

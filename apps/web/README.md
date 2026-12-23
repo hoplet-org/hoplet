@@ -1,4 +1,4 @@
-# Rig Web Dashboard (`apps/web`)
+# Hoplet Web Dashboard (`apps/web`)
 
 Single-server React + Vite + TanStack Router dashboard compiled into `rig-server` at build time (`crates/rig-server/build.rs` pre-compresses `apps/web/dist` into Brotli/Gzip assets for `--mode full`).
 
@@ -21,5 +21,5 @@ pnpm build:web       # Typecheck and bundle into apps/web/dist
 pnpm typecheck:web   # TypeScript check only
 pnpm lint:web        # Oxlint check
 pnpm gen:api         # Regenerate openapi.json and src/api/schema.d.ts from rig-server
-pnpm test:web        # Run Playwright UI flow tests against a running Rig instance
+pnpm test:web        # Run Playwright UI flow tests against a running Hoplet instance
 ```

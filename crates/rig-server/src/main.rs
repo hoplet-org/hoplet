@@ -48,7 +48,7 @@ use crate::state::{AppState, Config};
 #[command(
     name = "rig-server",
     version,
-    about = "Rig: a lightweight self-hosted deployment platform"
+    about = "Hoplet: a lightweight self-hosted deployment platform"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -120,7 +120,7 @@ struct Cli {
     #[arg(long, env = "RIG_PROXY_DASHBOARD", global = true)]
     proxy_dashboard: bool,
 
-    /// The address people open Rig on, used in the setup message.
+    /// The address people open Hoplet on, used in the setup message.
     #[arg(long, env = "RIG_PUBLIC_URL", global = true)]
     public_url: Option<String>,
 
@@ -149,7 +149,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum DevicesCommand {
-    /// Generate a short-lived one-time pairing code for Rig Desktop or mobile.
+    /// Generate a short-lived one-time pairing code for Hoplet Desktop or mobile.
     Pair {
         /// User email to pair as. Defaults to the first owner account.
         #[arg(long)]
@@ -176,13 +176,13 @@ enum Command {
     /// Print the OpenAPI document as JSON and exit.
     Openapi,
     /// Turn off two-factor sign-in for a user who lost their authenticator
-    /// and recovery codes. Run it on the server, as the user Rig runs as.
+    /// and recovery codes. Run it on the server, as the user Hoplet runs as.
     Reset2fa {
         /// The user's email address.
         email: String,
     },
     /// Generate a new random password for a user and sign them out everywhere.
-    /// Run it on the server, as the user Rig runs as.
+    /// Run it on the server, as the user Hoplet runs as.
     ResetPassword {
         /// The user's email address.
         email: String,
@@ -202,14 +202,14 @@ enum Command {
         #[command(subcommand)]
         action: DevicesCommand,
     },
-    /// Print a fresh one-time setup token (valid 30 minutes) while Rig has
+    /// Print a fresh one-time setup token (valid 30 minutes) while Hoplet has
     /// no owner yet. Works while the server is running.
     SetupToken,
     /// Serve the dashboard on a domain of its own, or `--clear` to serve it
     /// on the machine's addresses over plain HTTP again. Applied within a
     /// minute by a running server.
     DashboardDomain {
-        /// The hostname, e.g. rig.example.com.
+        /// The hostname, e.g. hoplet.example.com.
         #[arg(required_unless_present = "clear")]
         host: Option<String>,
         /// auto (public certificate), internal, tailscale or off.
@@ -268,7 +268,7 @@ async fn main() -> Result<()> {
         match setup::issue_token_if_needed(&db).await? {
             Some(token) => println!("{token}"),
             None => {
-                eprintln!("Rig is already set up; sign in instead.");
+                eprintln!("Hoplet is already set up; sign in instead.");
                 std::process::exit(1);
             }
         }
@@ -291,7 +291,7 @@ async fn main() -> Result<()> {
     }
     if let Some(Command::DashboardAccess { mode }) = &cli.command {
         access::store(&db, access::parse(mode)).await?;
-        println!("Dashboard access is now {mode}. Applied within a minute by a running server (or immediately after restarting Rig).");
+        println!("Dashboard access is now {mode}. Applied within a minute by a running server (or immediately after restarting Hoplet).");
         return Ok(());
     }
     if let Some(Command::Devices { action }) = &cli.command {
@@ -393,13 +393,13 @@ async fn main() -> Result<()> {
         // systemd never captures it into journald.
         if std::io::stderr().is_terminal() {
             eprintln!(
-                "\n  Rig is not set up yet.\n  Open {url} and enter this one-time setup token \
+                "\n  Hoplet is not set up yet.\n  Open {url} and enter this one-time setup token \
                  (valid 30 minutes; `rig-server setup-token` prints a new one):\n\n      {token}\n",
             );
         } else {
             tracing::info!(
                 %url,
-                "Rig is not set up yet; run `rig-server setup-token` on the server to print a one-time setup token"
+                "Hoplet is not set up yet; run `rig-server setup-token` on the server to print a one-time setup token"
             );
         }
     }
@@ -590,7 +590,7 @@ async fn run_devices_command(db: &sqlx::SqlitePool, action: &DevicesCommand) -> 
                 )
                 .fetch_optional(db)
                 .await?
-                .context("Rig is not set up yet; complete first-run setup first")?
+                .context("Hoplet is not set up yet; complete first-run setup first")?
             };
             let user_id: String = row.get("user_id");
             let user_email: String = row.get("email");
@@ -618,7 +618,7 @@ async fn run_devices_command(db: &sqlx::SqlitePool, action: &DevicesCommand) -> 
             )
             .await?;
             println!(
-                "\n  Device pairing code for {user_email} ({}):\n\n      {}\n\n  Valid until {} (single use).\n  Enter this code in Rig Desktop -> Add server.\n",
+                "\n  Device pairing code for {user_email} ({}):\n\n      {}\n\n  Valid until {} (single use).\n  Enter this code in Hoplet Desktop -> Add server.\n",
                 pairing.role.as_str(),
                 pairing.code,
                 pairing.expires_at

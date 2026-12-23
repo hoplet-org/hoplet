@@ -9,32 +9,32 @@ web
 ## Users
 
 - **Solo developers and indie builders** deploying web apps, workers, static sites, Compose stacks, and managed databases on their own VPS or homelab.
-- **Small engineering teams** operating multiple Rig servers across environments (production, staging, homelab) with role-based access control (`viewer`, `developer`, `admin`, `owner`), audit logs, and shared organization branding.
-- **AI-assisted developers** driving deployments and infrastructure changes through `rig` CLI and `rig mcp` stdio tools while reviewing and approving `rig.toml` config plans in Rig Desktop or the web dashboard.
+- **Small engineering teams** operating multiple Hoplet servers across environments (production, staging, homelab) with role-based access control (`viewer`, `developer`, `admin`, `owner`), audit logs, and shared organization branding.
+- **AI-assisted developers** driving deployments and infrastructure changes through `hoplet` CLI and `hoplet mcp` stdio tools while reviewing and approving `hoplet.toml` config plans in Hoplet Desktop or the web dashboard.
 
 ## Product Purpose
 
-Rig is a self-hosted control plane for deploying and operating applications and managed databases on your own Linux servers. It ships as one Rust server binary (`rig-server`) with SQLite and Caddy for automatic domains and TLS, alongside an embedded single-server web dashboard (`apps/web`), a Tauri 2 native multi-server desktop app (`apps/desktop`), and a unified CLI + MCP server (`rig-cli`).
+Hoplet is a self-hosted control plane for deploying and operating applications and managed databases on your own Linux servers. It ships as one Rust server binary (`rig-server`) with SQLite and Caddy for automatic domains and TLS, alongside an embedded single-server web dashboard (`apps/web`), a Tauri 2 native multi-server desktop app (`apps/desktop`), and a unified CLI + MCP server (`rig-cli`).
 
-Success means a developer can deploy from GitHub, a local folder (`rig up`), a pre-compiled binary, a container image, or a Docker Compose file with zero downtime, diagnose live container logs and shells without latency, and move or recover an entire server cleanly across machines.
+Success means a developer can deploy from GitHub, a local folder (`hoplet up`), a pre-compiled binary, a container image, or a Docker Compose file with zero downtime, diagnose live container logs and shells without latency, and move or recover an entire server cleanly across machines.
 
 ## Positioning
 
 - **Single-binary Rust control plane with native desktop ergonomics:** Minimal control-plane footprint on the server (`rig-server` + SQLite + Caddy) paired with a fast Tauri 2 multi-server desktop app (`< 1s` cold start, `< 150MB` idle RAM, `< 100ms` cached server switching, `>= 5,000 lines/s` virtualized log streaming).
-- **Security and cross-server portability built into the core:** All client transport lives in `rig-client`; Rig Desktop never makes direct HTTP/WebSocket calls from the webview, stores device tokens exclusively in the OS keychain, supports leaf TLS SHA-256 pinning for LAN/internal CA servers, gates AI agent `rig.toml` changes through configurable MCP approval policies, and exports passphrase-encrypted portable server snapshots (`RIGSNAP1` Argon2id + XChaCha20-Poly1305) restorable onto any Rig server.
-- **Zero-downtime container ops and one-click adoption:** Supports both Docker and Podman (including Quadlet units) with health-checked swaps, zero workload downtime across Rig upgrades/reboots, and non-destructive `rig adopt` migration for existing Docker/Podman containers, Compose stacks, and Coolify/Dokploy workloads with automatic rollback on health-check failure.
+- **Security and cross-server portability built into the core:** All client transport lives in `rig-client`; Hoplet Desktop never makes direct HTTP/WebSocket calls from the webview, stores device tokens exclusively in the OS keychain, supports leaf TLS SHA-256 pinning for LAN/internal CA servers, gates AI agent `hoplet.toml` changes through configurable MCP approval policies, and exports passphrase-encrypted portable server snapshots (`RIGSNAP1` Argon2id + XChaCha20-Poly1305) restorable onto any Hoplet server.
+- **Zero-downtime container ops and one-click adoption:** Supports both Docker and Podman (including Quadlet units) with health-checked swaps, zero workload downtime across Hoplet upgrades/reboots, and non-destructive `hoplet adopt` migration for existing Docker/Podman containers, Compose stacks, and Coolify/Dokploy workloads with automatic rollback on health-check failure.
 
 ## Operating Context
 
-- **Multi-surface workflow:** Developers move seamlessly between terminal (`rig up`, `rig deploy`, `rig logs`, `rig snapshot`), AI coding agents (`rig mcp`), the embedded server web dashboard (`--mode full`), and Rig Desktop managing multiple paired servers (`public`, `lan`, `tailscale`, or `local` loopback access modes).
-- **Declarative and live topology:** Projects reconcile between local `rig.toml` files and live server revisions with 3-way conflict resolution, vault secret references (`vault:SECRET_NAME`), host RAM budget tracking, scale-to-zero idle sleep, and runtime drift detection.
+- **Multi-surface workflow:** Developers move seamlessly between terminal (`hoplet up`, `hoplet deploy`, `hoplet logs`, `hoplet snapshot`), AI coding agents (`hoplet mcp`), the embedded server web dashboard (`--mode full`), and Hoplet Desktop managing multiple paired servers (`public`, `lan`, `tailscale`, or `local` loopback access modes).
+- **Declarative and live topology:** Projects reconcile between local `hoplet.toml` files and live server revisions with 3-way conflict resolution, vault secret references (`vault:SECRET_NAME`), host RAM budget tracking, scale-to-zero idle sleep, and runtime drift detection.
 - **Data lifecycle:** Managed databases (`PostgreSQL`, `MySQL`, `MariaDB`, `Redis`, `MongoDB`) support on-demand backups, streaming local downloads, restores, and periodic full-server snapshot reminders with native desktop notifications.
 
 ## Capabilities and Constraints
 
 - **Confirmed architecture invariants:**
   - Shared wire types in `crates/rig-api` and shared client transport in `crates/rig-client`.
-  - Desktop webview (`apps/desktop/src/`) never calls `fetch()`, never opens browser WebSockets to Rig servers, and never handles bearer tokens; all network/log/terminal/Git/env-diff work runs in native Rust (`apps/desktop/src-tauri/`).
+  - Desktop webview (`apps/desktop/src/`) never calls `fetch()`, never opens browser WebSockets to Hoplet servers, and never handles bearer tokens; all network/log/terminal/Git/env-diff work runs in native Rust (`apps/desktop/src-tauri/`).
   - Heavy UI lists and logs must stay smooth on Linux WebKitGTK (virtualized logs via `@tanstack/react-virtual`, lightweight SVG charts, minimal CSS animations, no `backdrop-filter` blur on scrolling panes).
   - Strict 5-tier scope boundaries across Desktop App Local, Server/Workspace, Personal Account, Project, and Resource (App/Database) settings.
 - **Terminology:** Consistent user-facing labels across surfaces: `Overview`, `Apps`, `Databases`, `Topology`, `Local Repos`, `Catalog`, `Settings`, `App Settings`.
@@ -42,9 +42,9 @@ Success means a developer can deploy from GitHub, a local folder (`rig up`), a p
 
 ## Brand Commitments
 
-- **Name:** Rig (`Rig Desktop`, `rig` CLI, `rig-server`).
+- **Name:** Hoplet (`Hoplet Desktop`, `hoplet` CLI, `rig-server`).
 - **Voice:** Direct, technical, signal-only operational language. Explain non-obvious constraints, consequences, and recovery steps plainly; avoid marketing fluff, hype, or filler prose.
-- **Shared primitives:** Web dashboard and Rig Desktop share `@rig/ui` (`packages/ui`) and workspace branding (organization name, custom logo, environment badge).
+- **Shared primitives:** Web dashboard and Hoplet Desktop share `@rig/ui` (`packages/ui`) and workspace branding (organization name, custom logo, environment badge).
 
 ## Evidence on Hand
 

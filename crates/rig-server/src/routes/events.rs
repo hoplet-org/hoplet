@@ -1,7 +1,7 @@
 //! Lightweight resumable SSE stream of server-wide events for an organization.
 //!
 //! Drives multi-server health dots, live deploy updates, crash alerts and
-//! native notifications in Rig Desktop without polling.
+//! native notifications in Hoplet Desktop without polling.
 
 use std::{convert::Infallible, time::Duration};
 

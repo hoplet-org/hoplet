@@ -1,6 +1,6 @@
 //! Shared plaintext secret classifier and build-env public-prefix guard.
 //!
-//! Used by `rig-config` validation (`rig plan`, `rig apply`, `rig config validate`)
+//! Used by `rig-config` validation (`hoplet plan`, `hoplet apply`, `hoplet config validate`)
 //! and `rig-server` container adoption (`adopt.rs`).
 
 /// Public build-time environment variable prefixes whose values are compiled into
@@ -77,7 +77,7 @@ pub fn is_pure_reference_value(value: &str) -> bool {
 }
 
 /// Heuristic classifier identifying env vars that look like plaintext secrets.
-/// Returns `Some(reason)` when the entry should be stored in Rig's vault instead of `rig.toml`.
+/// Returns `Some(reason)` when the entry should be stored in Hoplet's vault instead of `hoplet.toml`.
 pub fn classify_secret_env(key: &str, value: &str) -> Option<&'static str> {
     if value.trim().is_empty() || is_reference_value(value) {
         return None;

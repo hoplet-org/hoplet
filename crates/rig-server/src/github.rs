@@ -809,7 +809,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO github_apps (org_id, app_id, slug, name, html_url, owner, client_id,
                                       client_secret, webhook_secret, private_key)
-             VALUES ('org', 1, 'rig', 'Rig', 'https://github.com/apps/rig', 'acme', 'client', '', ?, ?)",
+             VALUES ('org', 1, 'rig', 'Hoplet', 'https://github.com/apps/rig', 'acme', 'client', '', ?, ?)",
         )
         .bind(state.vault.encrypt("hook").unwrap())
         .bind(state.vault.encrypt(TEST_KEY).unwrap())

@@ -142,7 +142,6 @@ function AppLayout() {
   useSyncBranding({
     orgName: me.org.name,
     logoUrl: me.org.logo_url,
-    accentColor: me.org.accent_color,
   })
   useServerEvents(!me.must_change_password)
 

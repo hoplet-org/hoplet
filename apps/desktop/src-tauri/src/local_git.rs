@@ -2,7 +2,7 @@
 //!
 //! Lets the user pick a local Git repository folder, see its branch, HEAD
 //! commit, remote URL, uncommitted changes, and unpushed commits, then deploy
-//! directly to a Rig app via Rig's content-addressed local source upload API.
+//! directly to a Hoplet app via Hoplet's content-addressed local source upload API.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -79,10 +79,10 @@ pub struct DiscoveredRepo {
     pub rig_toml_project: Option<String>,
 }
 
-/// Parses `rig.toml` (v1 or v2) inside `dir` to extract linked `(app, project)` hints
-/// so Desktop stays synchronized with `rig link` / declarative `rig.toml`.
+/// Parses `hoplet.toml` (v1 or v2) inside `dir` to extract linked `(app, project)` hints
+/// so Desktop stays synchronized with `hoplet link` / declarative `hoplet.toml`.
 pub(crate) fn read_rig_toml_hint(dir: &Path) -> (Option<String>, Option<String>) {
-    let path = dir.join("rig.toml");
+    let path = rig_config::spec_file_in(dir);
     let Ok(text) = std::fs::read_to_string(&path) else {
         return (None, None);
     };
@@ -162,7 +162,7 @@ struct RepoCandidate {
     modified_epoch: u64,
 }
 
-/// Returns the existing default developer directories under `$HOME` scanned by Rig Desktop.
+/// Returns the existing default developer directories under `$HOME` scanned by Hoplet Desktop.
 pub fn default_scan_roots() -> Vec<String> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
@@ -578,7 +578,7 @@ pub fn inspect_repo_diff(path: &str) -> Result<LocalGitDiff> {
 }
 
 /// Uploads the local checkout (honoring `.gitignore` & `.dockerignore`, skipping `.git`
-/// and symlinks) using Rig's deduplicated content-addressed blob API, streaming the
+/// and symlinks) using Hoplet's deduplicated content-addressed blob API, streaming the
 /// zstd delta tarball from disk with live progress, and triggers a deployment.
 pub async fn deploy_local_checkout<F>(
     client: &Client,
@@ -613,7 +613,7 @@ where
         on_progress(LocalBuildProgress {
             stage: "upload".into(),
             line: format!(
-                "Skipped top-level build dirs: {} (add .rigignore to customize)",
+                "Skipped top-level build dirs: {} (add .hopletignore to customize)",
                 skipped_dirs.join(", ")
             ),
         });
@@ -919,7 +919,7 @@ pub(crate) fn collect_source_entries(
     root: &Path,
     explicit_dockerfile: Option<&str>,
 ) -> Result<(Vec<ContextFileEntry>, HashMap<String, PathBuf>, Vec<String>)> {
-    let has_rigignore = root.join(".rigignore").is_file();
+    let has_rigignore = rig_config::ignore_file_in(root).is_file();
     let skipped_top_dirs = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let skipped_for_filter = Arc::clone(&skipped_top_dirs);
 
@@ -930,7 +930,8 @@ pub(crate) fn collect_source_entries(
         .git_exclude(true)
         .follow_links(false)
         .add_custom_ignore_filename(".dockerignore")
-        .add_custom_ignore_filename(".rigignore")
+        .add_custom_ignore_filename(rig_config::LEGACY_IGNORE_FILE)
+        .add_custom_ignore_filename(rig_config::IGNORE_FILE)
         .filter_entry(move |e| {
             let name = e.file_name().to_string_lossy();
             if name == ".git" || name == ".rig" {
@@ -1570,7 +1571,7 @@ fn write_sidecar_dockerignore(context_dir: &Path, dockerfile_path: &Path) {
     let mut sidecar = dockerfile_path.as_os_str().to_os_string();
     sidecar.push(".dockerignore");
     let sidecar_path = PathBuf::from(sidecar);
-    let rigignore = context_dir.join(".rigignore");
+    let rigignore = rig_config::ignore_file_in(context_dir);
     let contents = if rigignore.is_file() {
         std::fs::read_to_string(&rigignore).unwrap_or_else(|_| DEFAULT_LOCAL_DOCKERIGNORE.into())
     } else {
@@ -1611,7 +1612,7 @@ fn format_human_bytes(bytes: u64) -> String {
 
 /// Builds the project OCI image locally (via Dockerfile/Containerfile with Docker Buildx/Podman,
 /// or via Railpack + Docker Buildx when no Dockerfile is present), deduplicates layers
-/// against the target Rig server, uploads only changed layers concurrently, and triggers
+/// against the target Hoplet server, uploads only changed layers concurrently, and triggers
 /// a zero-downtime deployment.
 pub async fn build_and_deploy_local<F>(
     client: &Client,
@@ -2004,7 +2005,7 @@ pub(crate) fn parse_github_owner_repo(raw: &str) -> Option<(String, String)> {
 /// - When `local_path` is provided and exists on disk, builds directly from that local
 ///   checkout (instant — zero cloning and preserves Docker Buildx cache locality).
 /// - Otherwise performs a shallow single-branch clone into a temporary directory
-///   (requesting a short-lived read-only GitHub App clone token from Rig Server when
+///   (requesting a short-lived read-only GitHub App clone token from Hoplet Server when
 ///   cloning a connected GitHub repo, passed solely via `GIT_CONFIG_*` env vars so the
 ///   token never touches argv, disk, or logs), builds locally, uploads changed layers,
 ///   and deletes the temporary directory on exit.
@@ -2033,7 +2034,7 @@ where
     let clone_dest = tmp_clone.path().join("repo");
 
     // For connected GitHub repos (including GitHub Enterprise / custom `--github-web`),
-    // ask Rig Server for a short-lived read-only clone token (silently falls back to
+    // ask Hoplet Server for a short-lived read-only clone token (silently falls back to
     // unauthenticated / local git credentials for public or non-GitHub repos).
     let mut clone_url = raw_url.to_string();
     let mut auth_header: Option<(String, String)> = None;
@@ -2355,7 +2356,7 @@ mod tests {
     fn read_rig_toml_hint_parses_v1_and_v2() {
         let v1 = tempfile::tempdir().unwrap();
         std::fs::write(
-            v1.path().join("rig.toml"),
+            v1.path().join("hoplet.toml"),
             "app = \"billing-api\"\nproject = \"Acme\"\n",
         )
         .unwrap();
@@ -2366,7 +2367,7 @@ mod tests {
 
         let v2 = tempfile::tempdir().unwrap();
         std::fs::write(
-            v2.path().join("rig.toml"),
+            v2.path().join("hoplet.toml"),
             "[project]\nname = \"Acme\"\n\n[services.web]\nport = 3000\n",
         )
         .unwrap();

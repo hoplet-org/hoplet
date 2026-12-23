@@ -1,4 +1,4 @@
-//! `rig.toml` v2 workflow commands:
+//! `hoplet.toml` v2 workflow commands:
 //! `init`, `plan`, `apply`, `pull`, `drift`, `secrets`, `previews`, `config`, `export`, `cache`.
 
 use std::{
@@ -17,18 +17,18 @@ use crate::{
     api::Client,
     error::{CliError, CliResult},
     link::{
-        FILE_NAME, LocalSyncState, atomic_write_toml, ensure_rig_gitignored, find_from, load_state,
+        LocalSyncState, atomic_write_toml, ensure_rig_gitignored, find_from, load_state, spec_file_in,
         save_state,
     },
     ops,
     output::OutputOpts,
 };
 
-// ------------------------------------------------------------------ rig init
+// ------------------------------------------------------------------ hoplet init
 
 #[derive(Args)]
 pub struct InitArgs {
-    /// Pull an existing project or app from the server into a new `rig.toml`.
+    /// Pull an existing project or app from the server into a new `hoplet.toml`.
     #[arg(long)]
     pub from: Option<String>,
     /// Project name (defaults to directory name).
@@ -37,22 +37,22 @@ pub struct InitArgs {
     /// Service name (defaults to `web` or directory name).
     #[arg(long)]
     pub service: Option<String>,
-    /// Overwrite an existing `rig.toml`.
+    /// Overwrite an existing `hoplet.toml`.
     #[arg(long)]
     pub force: bool,
 }
 
 pub async fn run_init(api: Option<&Client>, args: InitArgs, out: OutputOpts) -> CliResult<()> {
     let cwd = std::env::current_dir()?;
-    let target = cwd.join(FILE_NAME);
+    let target = spec_file_in(&cwd);
     if target.exists() && !args.force {
         return Err(CliError::conflict(
-            "rig.toml already exists (use --force to overwrite or `rig config migrate` for v1 files)",
+            "hoplet.toml already exists (use --force to overwrite or `hoplet config migrate` for v1 files)",
         ));
     }
 
     if let Some(from_ref) = args.from.as_deref() {
-        let api = api.ok_or_else(|| CliError::auth("sign in first (`rig login`) to use --from"))?;
+        let api = api.ok_or_else(|| CliError::auth("sign in first (`hoplet login`) to use --from"))?;
         let projects = api.list_projects().await?;
         let project = projects
             .into_iter()
@@ -84,7 +84,7 @@ pub async fn run_init(api: Option<&Client>, args: InitArgs, out: OutputOpts) -> 
         } else {
             println!("◆ Pulled    {} (rev {})", project.name, head.revision);
             println!(
-                "◆ Wrote     rig.toml{}",
+                "◆ Wrote     hoplet.toml{}",
                 if added_ig {
                     "  · added .rig/ to .gitignore"
                 } else {
@@ -148,7 +148,7 @@ pub async fn run_init(api: Option<&Client>, args: InitArgs, out: OutputOpts) -> 
             println!("⚠ Note      {reason}");
         }
         println!(
-            "◆ Wrote     rig.toml (service `{service_name}`)  {}",
+            "◆ Wrote     hoplet.toml (service `{service_name}`)  {}",
             if added_ig {
                 "· added .rig/ to .gitignore"
             } else {
@@ -159,11 +159,11 @@ pub async fn run_init(api: Option<&Client>, args: InitArgs, out: OutputOpts) -> 
     Ok(())
 }
 
-// ------------------------------------------------------------------ rig plan
+// ------------------------------------------------------------------ hoplet plan
 
 #[derive(Args)]
 pub struct PlanArgs {
-    /// Move any detected plaintext secrets in `rig.toml` into the project vault and rewrite to `vault:` refs.
+    /// Move any detected plaintext secrets in `hoplet.toml` into the project vault and rewrite to `vault:` refs.
     #[arg(long)]
     pub fix: bool,
     /// Exit with code 11 when the plan has pending changes (for CI gating).
@@ -180,7 +180,7 @@ pub async fn run_plan(api: &Client, args: PlanArgs, out: OutputOpts) -> CliResul
     let project_id =
         resolve_existing_project_id(api, &project_dir, &parsed.spec.project.name).await?;
 
-    // `--fix`: seal plaintext secrets into vault and rewrite rig.toml in place via toml_edit.
+    // `--fix`: seal plaintext secrets into vault and rewrite hoplet.toml in place via toml_edit.
     if args.fix {
         let scope = parsed
             .spec
@@ -278,7 +278,7 @@ pub async fn run_plan(api: &Client, args: PlanArgs, out: OutputOpts) -> CliResul
     Ok(())
 }
 
-// ------------------------------------------------------------------ rig apply
+// ------------------------------------------------------------------ hoplet apply
 
 #[derive(Args)]
 pub struct ApplyArgs {
@@ -399,7 +399,7 @@ pub async fn run_apply(api: &Client, args: ApplyArgs, out: OutputOpts) -> CliRes
         out.print_value(&res)?;
     } else if res.status == "pending_approval" {
         println!(
-            "◆ Pending   plan {} requires human approval in Rig Desktop or the web dashboard.",
+            "◆ Pending   plan {} requires human approval in Hoplet Desktop or the web dashboard.",
             res.plan_id
         );
     } else {
@@ -418,11 +418,11 @@ pub async fn run_apply(api: &Client, args: ApplyArgs, out: OutputOpts) -> CliRes
     Ok(())
 }
 
-// ------------------------------------------------------------------ rig pull
+// ------------------------------------------------------------------ hoplet pull
 
 #[derive(Args)]
 pub struct PullArgs {
-    /// Preview the format-preserving patch without modifying `rig.toml`.
+    /// Preview the format-preserving patch without modifying `hoplet.toml`.
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -484,7 +484,7 @@ pub async fn run_pull(api: &Client, args: PullArgs, out: OutputOpts) -> CliResul
         if out.is_structured() {
             out.print_value(&serde_json::json!({ "status": "in_sync", "revision": head.revision }))?;
         } else {
-            println!("✔ rig.toml is already up to date (rev {}).", head.revision);
+            println!("✔ hoplet.toml is already up to date (rev {}).", head.revision);
         }
         return Ok(());
     }
@@ -526,12 +526,12 @@ pub async fn run_pull(api: &Client, args: PullArgs, out: OutputOpts) -> CliResul
         }))?;
     } else {
         println!("{}", rig_config::render_diff(&changes));
-        println!("✔ Patched   rig.toml to rev {}", head.revision);
+        println!("✔ Patched   hoplet.toml to rev {}", head.revision);
     }
     Ok(())
 }
 
-// ------------------------------------------------------------------ rig drift
+// ------------------------------------------------------------------ hoplet drift
 
 #[derive(Args)]
 pub struct DriftArgs {}
@@ -569,7 +569,7 @@ pub async fn run_drift(api: &Client, _args: DriftArgs, out: OutputOpts) -> CliRe
         return Ok(());
     }
     if !report.local_drift.is_empty() {
-        println!("\nLocal drift (rig.toml vs server head):");
+        println!("\nLocal drift (hoplet.toml vs server head):");
         println!("{}", rig_config::render_diff(&report.local_drift));
     }
     if !report.remote_drift.is_empty() {
@@ -588,7 +588,7 @@ pub async fn run_drift(api: &Client, _args: DriftArgs, out: OutputOpts) -> CliRe
     Ok(())
 }
 
-// ------------------------------------------------------------------ rig secrets
+// ------------------------------------------------------------------ hoplet secrets
 
 #[derive(Args)]
 pub struct SecretsArgs {
@@ -602,7 +602,7 @@ pub enum SecretsCommand {
     Set {
         /// Secret path, e.g. `prod/stripe_key`.
         path: String,
-        /// Project name or id (defaults to `rig.toml`).
+        /// Project name or id (defaults to `hoplet.toml`).
         #[arg(long)]
         project: Option<String>,
     },
@@ -688,7 +688,7 @@ pub async fn run_secrets(api: &Client, args: SecretsArgs, out: OutputOpts) -> Cl
     }
 }
 
-// ------------------------------------------------------------------ rig previews
+// ------------------------------------------------------------------ hoplet previews
 
 #[derive(Args)]
 pub struct PreviewsArgs {
@@ -779,7 +779,7 @@ pub async fn run_previews(api: &Client, args: PreviewsArgs, out: OutputOpts) -> 
     }
 }
 
-// ------------------------------------------------------------------ rig config
+// ------------------------------------------------------------------ hoplet config
 
 #[derive(Args)]
 pub struct ConfigArgs {
@@ -789,15 +789,15 @@ pub struct ConfigArgs {
 
 #[derive(Subcommand)]
 pub enum ConfigCommand {
-    /// Migrate a legacy v1 `rig.toml` to v2, preserving comments.
+    /// Migrate a legacy v1 `hoplet.toml` to v2, preserving comments.
     Migrate {
-        /// Write migrated TOML back to `rig.toml` (without `--write`, prints preview to stdout).
+        /// Write migrated TOML back to `hoplet.toml` (without `--write`, prints preview to stdout).
         #[arg(long)]
         write: bool,
     },
-    /// Validate `rig.toml` locally (schema, refs, plaintext secret guard, runtime allowlist).
+    /// Validate `hoplet.toml` locally (schema, refs, plaintext secret guard, runtime allowlist).
     Validate,
-    /// Print the JSON Schema for `rig.toml` v2 (for Taplo / VS Code completion).
+    /// Print the JSON Schema for `hoplet.toml` v2 (for Taplo / VS Code completion).
     Schema,
 }
 
@@ -836,7 +836,7 @@ pub fn run_config(args: ConfigArgs, out: OutputOpts) -> CliResult<()> {
                 }
             }
             if issues.iter().any(|i| i.severity == "error") {
-                return Err(CliError::message("rig.toml validation failed"));
+                return Err(CliError::message("hoplet.toml validation failed"));
             }
             Ok(())
         }
@@ -847,7 +847,7 @@ pub fn run_config(args: ConfigArgs, out: OutputOpts) -> CliResult<()> {
                 .map_err(|e| CliError::message(e.to_string()))?;
             if write {
                 atomic_write_toml(&path, &migrated, mtime)?;
-                println!("✔ Migrated  {} to rig.toml v2", path.display());
+                println!("✔ Migrated  {} to hoplet.toml v2", path.display());
             } else {
                 print!("{migrated}");
             }
@@ -856,7 +856,7 @@ pub fn run_config(args: ConfigArgs, out: OutputOpts) -> CliResult<()> {
     }
 }
 
-// ------------------------------------------------------------------ rig export
+// ------------------------------------------------------------------ hoplet export
 
 #[derive(Args)]
 pub struct ExportArgs {
@@ -866,7 +866,7 @@ pub struct ExportArgs {
 
 #[derive(Subcommand)]
 pub enum ExportCommand {
-    /// Render systemd Podman Quadlet (`.container`, `.network`, `.volume`) unit files from `rig.toml`.
+    /// Render systemd Podman Quadlet (`.container`, `.network`, `.volume`) unit files from `hoplet.toml`.
     Quadlet {
         /// Optional single service name to export.
         service: Option<String>,
@@ -906,7 +906,7 @@ pub fn run_export(args: ExportArgs, out: OutputOpts) -> CliResult<()> {
     }
 }
 
-// ------------------------------------------------------------------ rig cache
+// ------------------------------------------------------------------ hoplet cache
 
 #[derive(Args)]
 pub struct CacheArgs {
@@ -916,7 +916,7 @@ pub struct CacheArgs {
 
 #[derive(Subcommand)]
 pub enum CacheCommand {
-    /// Remove local `.rig/cache.json` so the next `rig up` forces a fresh build/upload check.
+    /// Remove local `.rig/cache.json` so the next `hoplet up` forces a fresh build/upload check.
     Prune,
 }
 
@@ -948,7 +948,7 @@ pub fn run_cache(args: CacheArgs, out: OutputOpts) -> CliResult<()> {
 pub fn load_local_toml() -> CliResult<(PathBuf, PathBuf, String)> {
     let cwd = std::env::current_dir()?;
     let path = find_from(&cwd).ok_or_else(|| {
-        CliError::not_found("no rig.toml found in this directory or parents (run `rig init` first)")
+        CliError::not_found("no hoplet.toml found in this directory or parents (run `hoplet init` first)")
     })?;
     let dir = path.parent().unwrap_or(&cwd).to_path_buf();
     let text = std::fs::read_to_string(&path)?;
@@ -974,7 +974,7 @@ fn resolve_app_ref(explicit: Option<&str>) -> CliResult<String> {
         return Ok(a.to_string());
     }
     let Some((_, link)) = crate::link::discover()? else {
-        return Err(CliError::message("pass an app name or run inside a directory with rig.toml"));
+        return Err(CliError::message("pass an app name or run inside a directory with hoplet.toml"));
     };
     Ok(link.app_ref())
 }
@@ -997,7 +997,7 @@ pub async fn resolve_existing_project_id(
         .map(|p| p.id)
         .ok_or_else(|| {
             CliError::not_found(format!(
-                "project `{project_name}` does not exist on the server yet; run `rig apply` or `rig projects create {project_name}` first"
+                "project `{project_name}` does not exist on the server yet; run `hoplet apply` or `hoplet projects create {project_name}` first"
             ))
         })
 }
@@ -1041,7 +1041,7 @@ pub async fn resolve_base_revision(
     {
         return Some(st.base_revision);
     }
-    // Fresh clone: ask server for a revision whose hash matches the committed rig.toml hash.
+    // Fresh clone: ask server for a revision whose hash matches the committed hoplet.toml hash.
     let hash = rig_config::spec_hash(local_spec);
     if let Ok(revs) = api.list_spec_revisions(project_id, None, Some(&hash)).await
         && let Some(first) = revs.first()
@@ -1053,7 +1053,7 @@ pub async fn resolve_base_revision(
 
 fn print_plan_human(project_name: &str, plan: &rig_api::SpecPlan) {
     println!(
-        "rig plan — {project_name}   revision {} → {}\n",
+        "hoplet plan — {project_name}   revision {} → {}\n",
         plan.head_revision, plan.target_revision
     );
     println!("{}", plan.rendered_diff);
@@ -1175,11 +1175,11 @@ fn format_conflict_value(path: &str, value: Option<&serde_json::Value>) -> Strin
     }
 }
 
-// ------------------------------------------------ rig plans / rig revisions
+// ------------------------------------------------ hoplet plans / hoplet revisions
 
 #[derive(Args)]
 pub struct PlansArgs {
-    /// Target project name or id (defaults to `rig.toml` in the current directory).
+    /// Target project name or id (defaults to `hoplet.toml` in the current directory).
     #[arg(long)]
     pub project: Option<String>,
     #[command(subcommand)]
@@ -1291,7 +1291,7 @@ pub async fn run_plans(api: &Client, args: PlansArgs, out: OutputOpts) -> CliRes
 
 #[derive(Args)]
 pub struct RevisionsArgs {
-    /// Target project name or id (defaults to `rig.toml` in the current directory).
+    /// Target project name or id (defaults to `hoplet.toml` in the current directory).
     #[arg(long)]
     pub project: Option<String>,
     #[command(subcommand)]
@@ -1303,7 +1303,7 @@ pub enum RevisionsAction {
     /// List recorded spec revisions.
     #[command(alias = "list")]
     Ls,
-    /// Print the rendered `rig.toml` for a specific revision.
+    /// Print the rendered `hoplet.toml` for a specific revision.
     Show {
         /// Revision number.
         revision: i64,

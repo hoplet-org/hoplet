@@ -18,7 +18,7 @@ pub async fn resolve_project(api: &Client, wanted: &str) -> CliResult<Project> {
         })
         .ok_or_else(|| {
             CliError::not_found(format!(
-                "no project called {wanted}. List them with: rig projects"
+                "no project called {wanted}. List them with: hoplet projects"
             ))
         })
 }

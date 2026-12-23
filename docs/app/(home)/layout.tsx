@@ -5,10 +5,10 @@ import { SiteFooter } from '@/components/site/site-footer';
 
 export default function HomeLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="site flex min-h-screen flex-col bg-black text-porcelain">
+    <div className="site flex min-h-screen flex-col bg-black text-paper">
       <a
         href="#main"
-        className="sr-only z-[60] rounded-md bg-porcelain px-4 py-2 text-basalt-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-[60] rounded-md bg-paper px-4 py-2 text-ink-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to content
       </a>

@@ -1,4 +1,4 @@
-//! `rig network` — inspect and manage server addresses, dashboard domain, and access mode.
+//! `hoplet network` — inspect and manage server addresses, dashboard domain, and access mode.
 
 use clap::{Args, Subcommand};
 use rig_api::{Access, DashboardAccessRequest, DashboardDomainRequest, NetworkInfo, TlsMode};
@@ -24,7 +24,7 @@ pub enum NetworkAction {
     },
     /// Set or clear the dashboard's custom domain and HTTPS mode.
     Domain {
-        /// Hostname or IP (e.g. rig.example.com). Omit with `--clear`.
+        /// Hostname or IP (e.g. hoplet.example.com). Omit with `--clear`.
         #[arg(required_unless_present = "clear")]
         host: Option<String>,
         /// HTTPS mode: auto, internal, tailscale, or off.

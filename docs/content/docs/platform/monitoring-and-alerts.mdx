@@ -6,19 +6,19 @@ description: See what an app is doing, find out why it crashed, and get told whe
 ## Read logs
 
 ```sh
-rig logs production/web                               # follow live
-rig logs production/web --since 15m --grep error      # search recent output
-rig deployments logs <deployment-id>                  # the build and deploy log
+hoplet logs production/web                               # follow live
+hoplet logs production/web --since 15m --grep error      # search recent output
+hoplet deployments logs <deployment-id>                  # the build and deploy log
 ```
 
 The dashboard has the same in the app's **Logs** and **Deployments** tabs.
 
-Runtime logs come from the running container, so they're gone once it's replaced. Rig keeps build logs for the last 30 deployments of each app.
+Runtime logs come from the running container, so they're gone once it's replaced. Hoplet keeps build logs for the last 30 deployments of each app.
 
 ## Open a shell
 
 ```sh
-rig exec production/web
+hoplet exec production/web
 ```
 
 Or use the app's **Terminal** tab. You need the Developer role. Sessions close after 30 idle minutes and are recorded in the audit log.
@@ -26,18 +26,18 @@ Or use the app's **Terminal** tab. You need the Developer role. Sessions close a
 ## Check resource use
 
 ```sh
-rig top                                # live view
-rig metrics production/web --range 6h  # one app
-rig metrics                            # the whole server
+hoplet top                                # live view
+hoplet metrics production/web --range 6h  # one app
+hoplet metrics                            # the whole server
 ```
 
-Rig samples every 30 seconds and keeps 24 hours. For an app, 100% CPU means one full core.
+Hoplet samples every 30 seconds and keeps 24 hours. For an app, 100% CPU means one full core.
 
 ## Find out why an app crashed
 
 The app's page shows the last crash and the reason. The two you'll see most:
 
-- **Ran out of memory.** Raise the limit: `rig apps set production/web --memory 1024`, then restart.
+- **Ran out of memory.** Raise the limit: `hoplet apps set production/web --memory 1024`, then restart.
 - **Exited with a code.** The app stopped itself. Its logs usually say why.
 
 ## Get alerts
@@ -45,8 +45,8 @@ The app's page shows the last crash and the reason. The two you'll see most:
 You need the Admin role. Add a webhook under **Settings → Alerts**, or:
 
 ```sh
-rig alerts add ops https://hooks.slack.com/services/T00/B00/X00
-rig alerts test ops
+hoplet alerts add ops https://hooks.slack.com/services/T00/B00/X00
+hoplet alerts test ops
 ```
 
 Slack and Discord webhook addresses work as they are.
@@ -63,6 +63,6 @@ You'll get at most one alert every 10 minutes for the same problem.
 
 ### Send alerts to your own service
 
-Rig posts JSON with `event`, `title`, `detail`, `target` and `at`, plus the `text` and `content` fields that Slack and Discord read. In the JSON, event names use a dot, such as `app.crashed`. To check that a request came from Rig, compare the `X-Rig-Signature` header with `sha256=` plus the HMAC-SHA256 of the raw body, using the secret shown when you added the channel.
+Hoplet posts JSON with `event`, `title`, `detail`, `target` and `at`, plus the `text` and `content` fields that Slack and Discord read. In the JSON, event names use a dot, such as `app.crashed`. To check that a request came from Hoplet, compare the `X-Rig-Signature` header with `sha256=` plus the HMAC-SHA256 of the raw body, using the secret shown when you added the channel.
 
-Rig won't call private addresses unless you set `RIG_ALLOW_PRIVATE_ALERTS=true` in `/etc/rig/rig.env`.
+Hoplet won't call private addresses unless you set `RIG_ALLOW_PRIVATE_ALERTS=true` in `/etc/rig/rig.env`.

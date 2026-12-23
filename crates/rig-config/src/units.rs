@@ -1,4 +1,4 @@
-//! Human-readable byte size and duration parsing/formatting used in `rig.toml`.
+//! Human-readable byte size and duration parsing/formatting used in `hoplet.toml`.
 
 use anyhow::{Result, bail};
 

@@ -1,4 +1,4 @@
-//! `rig catalog`: browse and deploy curated one-click apps from the server catalog.
+//! `hoplet catalog`: browse and deploy curated one-click apps from the server catalog.
 
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ pub enum CatalogCommand {
     Deploy {
         /// Catalog template id (e.g. `uptime-kuma`, `gotify`, `vaultwarden`).
         template: String,
-        /// Target Rig project (name, slug, or id).
+        /// Target Hoplet project (name, slug, or id).
         #[arg(long)]
         project: String,
         /// Override app name (defaults to template id).
@@ -114,7 +114,7 @@ pub async fn run(api: &Client, args: CatalogArgs, out: OutputOpts) -> CliResult<
                 .find(|t| t.id.eq_ignore_ascii_case(template.trim()))
                 .ok_or_else(|| {
                     CliError::not_found(format!(
-                        "no catalog template `{}` (run `rig catalog ls` to see available templates)",
+                        "no catalog template `{}` (run `hoplet catalog ls` to see available templates)",
                         template.trim()
                     ))
                 })?;
@@ -240,7 +240,7 @@ pub async fn run(api: &Client, args: CatalogArgs, out: OutputOpts) -> CliResult<
                 }
             }
             if !generated_secrets.is_empty() {
-                println!("Generated secrets (saved encrypted in Rig):");
+                println!("Generated secrets (saved encrypted in Hoplet):");
                 for (k, v) in generated_secrets {
                     println!("  {k}={v}");
                 }

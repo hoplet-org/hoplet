@@ -1,4 +1,4 @@
-//! `rig login` and `rig logout [--revoke]`.
+//! `hoplet login` and `hoplet logout [--revoke]`.
 
 use std::io::{IsTerminal, Write};
 
@@ -14,7 +14,7 @@ use crate::output::{OutputOpts, label, print_structured};
 
 #[derive(Args)]
 pub struct LoginArgs {
-    /// Server address, e.g. https://rig.example.com
+    /// Server address, e.g. https://hoplet.example.com
     #[arg(value_name = "URL", required_unless_present = "url_flag")]
     pub url: Option<String>,
     /// Server address (alias for positional <URL>).
@@ -26,14 +26,14 @@ pub struct LoginArgs {
     /// Sign in with email and password (mints a revocable device token; prompts for password/2FA).
     #[arg(long, conflicts_with_all = ["token", "pair"])]
     pub email: Option<String>,
-    /// Exchange a one-time pairing code (from `rig devices pair` or `rig-server devices pair`).
+    /// Exchange a one-time pairing code (from `hoplet devices pair` or `rig-server devices pair`).
     #[arg(long, value_name = "CODE", conflicts_with_all = ["token", "email"])]
     pub pair: Option<String>,
     /// Label for this CLI device when signing in with email/password or `--pair`.
     #[arg(long)]
     pub device_name: Option<String>,
-    /// API token. Prefer RIG_TOKEN or interactive sign-in, which keep secrets out of shell history.
-    #[arg(long, env = "RIG_TOKEN", hide_env_values = true)]
+    /// API token. Prefer HOPLET_TOKEN or interactive sign-in, which keep secrets out of shell history.
+    #[arg(long, env = "HOPLET_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
     /// Pin a self-signed / Private CA TLS certificate SHA-256 fingerprint (for `--tls internal` servers).
     #[arg(long)]
@@ -100,7 +100,7 @@ async fn login_with_password(
 ) -> CliResult<rig_api::PairedDevice> {
     if !std::io::stdin().is_terminal() {
         return Err(CliError::auth(
-            "password sign-in requires an interactive terminal. For CI, set RIG_TOKEN or pass --pair <code>",
+            "password sign-in requires an interactive terminal. For CI, set HOPLET_TOKEN or pass --pair <code>",
         ));
     }
     let email = match initial_email {
@@ -238,7 +238,7 @@ pub async fn run_login(
     } else {
         if !std::io::stdin().is_terminal() {
             return Err(CliError::auth(
-                "no credentials given. Set RIG_TOKEN, pass --pair <code>, or run in a terminal to sign in interactively",
+                "no credentials given. Set HOPLET_TOKEN, pass --pair <code>, or run in a terminal to sign in interactively",
             ));
         }
         eprintln!("Sign in to {}:", url.as_str().trim_end_matches('/'));
@@ -393,12 +393,12 @@ pub async fn run_logout(
                     }
                     [] => {
                         return Err(CliError::not_found(
-                            "could not match this credential on the server to revoke it; inspect with: rig tokens ls / rig devices ls",
+                            "could not match this credential on the server to revoke it; inspect with: hoplet tokens ls / hoplet devices ls",
                         ));
                     }
                     _ => {
                         return Err(CliError::message(
-                            "multiple server credentials share this prefix; revoke manually with: rig tokens revoke <id> or rig devices revoke <id>",
+                            "multiple server credentials share this prefix; revoke manually with: hoplet tokens revoke <id> or hoplet devices revoke <id>",
                         ));
                     }
                 }
@@ -445,19 +445,19 @@ mod tests {
     fn login_accepts_positional_url_and_url_flag() {
         let pos = TestCli::try_parse_from([
             "login",
-            "https://rig.example.com",
+            "https://hoplet.example.com",
             "--token",
             "rig_abc",
         ])
         .unwrap();
-        assert_eq!(pos.login.url.as_deref(), Some("https://rig.example.com"));
+        assert_eq!(pos.login.url.as_deref(), Some("https://hoplet.example.com"));
         assert_eq!(pos.login.url_flag, None);
         assert_eq!(pos.login.token.as_deref(), Some("rig_abc"));
 
         let flag = TestCli::try_parse_from([
             "login",
             "--url",
-            "https://rig.example.com",
+            "https://hoplet.example.com",
             "--token",
             "rig_abc",
         ])
@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(flag.login.url, None);
         assert_eq!(
             flag.login.url_flag.as_deref(),
-            Some("https://rig.example.com")
+            Some("https://hoplet.example.com")
         );
         assert_eq!(flag.login.token.as_deref(), Some("rig_abc"));
     }
@@ -474,7 +474,7 @@ mod tests {
     fn login_accepts_email_and_pair_modes() {
         let email = TestCli::try_parse_from([
             "login",
-            "https://rig.example.com",
+            "https://hoplet.example.com",
             "--email",
             "dev@example.com",
         ])
@@ -483,7 +483,7 @@ mod tests {
 
         let pair = TestCli::try_parse_from([
             "login",
-            "https://rig.example.com",
+            "https://hoplet.example.com",
             "--pair",
             "ABCD-EFGH",
         ])
@@ -493,7 +493,7 @@ mod tests {
         assert!(
             TestCli::try_parse_from([
                 "login",
-                "https://rig.example.com",
+                "https://hoplet.example.com",
                 "--pair",
                 "ABCD-EFGH",
                 "--token",

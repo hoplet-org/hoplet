@@ -99,7 +99,7 @@ export function GithubConnectPanel({
             </BannerTitle>
             <BannerDescription>
               {legacyServerError
-                ? 'This server is running an older rig-server version that only accepts browser sessions for GitHub App setup. Update rig-server to connect directly from Rig Desktop, or connect once in the web dashboard.'
+                ? 'This server is running an older rig-server version that only accepts browser sessions for GitHub App setup. Update rig-server to connect directly from Hoplet Desktop, or connect once in the web dashboard.'
                 : error}
             </BannerDescription>
             {legacyServerError && dashboardGithubUrl && (
@@ -191,7 +191,7 @@ export function GithubConnectPanel({
           </BannerTitle>
           <BannerDescription>
             {legacyServerError
-              ? 'This server is running an older rig-server build that only accepts web dashboard sessions for GitHub App setup. Upgrade and restart rig-server on the host to connect directly from Rig Desktop, or connect once in the web dashboard and refresh.'
+              ? 'This server is running an older rig-server build that only accepts web dashboard sessions for GitHub App setup. Upgrade and restart rig-server on the host to connect directly from Hoplet Desktop, or connect once in the web dashboard and refresh.'
               : error}
           </BannerDescription>
           {legacyServerError && dashboardGithubUrl && (
@@ -211,7 +211,7 @@ export function GithubConnectPanel({
         <p className="text-body leading-relaxed text-muted-foreground">
           Opens GitHub in your browser to register a private App with read-only code and push
           webhook permissions. Once installed on your repositories, you can pick branches and
-          auto-deploy on push from Rig Desktop.
+          auto-deploy on push from Hoplet Desktop.
         </p>
 
         <form onSubmit={handleConnect} className="space-y-3 border-t border-border/80 pt-4">
@@ -223,7 +223,7 @@ export function GithubConnectPanel({
                   Waiting for GitHub callback…
                 </div>
                 <p className="mt-0.5 text-caption text-muted-foreground">
-                  Complete the form in your browser. Rig Desktop will capture the callback
+                  Complete the form in your browser. Hoplet Desktop will capture the callback
                   automatically.
                 </p>
               </div>

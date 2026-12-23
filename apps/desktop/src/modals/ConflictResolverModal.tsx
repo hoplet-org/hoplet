@@ -104,7 +104,7 @@ export function ConflictResolverModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="size-4 text-warn-text" />
-            Resolve rig.toml conflict
+            Resolve hoplet.toml conflict
           </DialogTitle>
           <DialogDescription className="tabular-nums">
             Local file is based on rev {conflict.base_revision}, while server is at rev{' '}
@@ -185,7 +185,7 @@ export function ConflictResolverModal({
                   </div>
                   {(
                     [
-                      { key: 'local', label: 'Local rig.toml', val: item.local },
+                      { key: 'local', label: 'Local hoplet.toml', val: item.local },
                       {
                         key: 'remote',
                         label: `Server (rev ${conflict.head_revision})`,

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Check, Tag } from 'lucide-react'
+import { Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
@@ -15,17 +15,14 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { hasRole } from '@/lib/nav'
 import {
-  ACCENT_PRESETS,
   ENV_COLORS,
   isEnvBadgeColor,
-  type AccentPreset,
   type EnvBadgeColor,
 } from '@/lib/preferences'
-import { useTheme } from '@/lib/theme'
 import { cn } from '@rig/ui/lib/utils'
 
 const snapshotCommand =
-  'RIG_SNAPSHOT_PASSPHRASE="${RIG_SNAPSHOT_PASSPHRASE:?Set a snapshot passphrase}" rig snapshot download'
+  'HOPLET_SNAPSHOT_PASSPHRASE="${HOPLET_SNAPSHOT_PASSPHRASE:?Set a snapshot passphrase}" hoplet snapshot download'
 
 const MCP_POLICY_LABELS: Record<string, string> = {
   allow: 'Allow safe',
@@ -52,7 +49,6 @@ function GeneralSettingsPage() {
       queryClient.setQueryData(mcpPolicyQuery.queryKey, data)
     },
   })
-  const { resolved } = useTheme()
   const org = me?.org
 
   const [name, setName] = useState(org?.name ?? '')
@@ -124,8 +120,6 @@ function GeneralSettingsPage() {
       (envLabel.trim() !== '' && envColor !== (org.env_color ?? 'emerald')))
 
   const busy = updateOrg.isPending || uploadLogo.isPending || removeLogo.isPending
-  const currentAccent = ACCENT_PRESETS.find((p) => p.value === (org?.accent_color ?? 'emerald')) ?? ACCENT_PRESETS[0]
-  const currentAccentSwatch = resolved === 'dark' ? currentAccent.swatchDark : currentAccent.swatchLight
   const currentPolicy = mcpPolicy.data?.mcp_apply ?? 'approval'
   const orgEnvColor: EnvBadgeColor = isEnvBadgeColor(org?.env_color) ? org.env_color : 'emerald'
 
@@ -245,71 +239,20 @@ function GeneralSettingsPage() {
               ) : null}
             </div>
           </form>
-        ) : (
-          <dl className="mt-4 grid gap-x-6 gap-y-2.5 text-body sm:grid-cols-[11rem_1fr]">
-            <dt className="text-muted-foreground">Brand accent</dt>
-            <dd className="inline-flex flex-wrap items-center gap-2 text-foreground">
-              <span
-                className="size-3.5 shrink-0 rounded-full ring-1 ring-border/60"
-                style={{ backgroundColor: currentAccentSwatch }}
-                aria-hidden
-              />
-              <span>{currentAccent.label}</span>
-              <span className="text-caption text-muted-foreground">· override in Account settings</span>
-            </dd>
-          </dl>
-        )}
+        ) : null}
       </Panel>
 
       {isAdmin ? (
-        <>
-          <Panel title="Organization logo" description="Used as favicon and on sign-in.">
-            <ImagePicker
-              currentUrl={org?.logo_url}
-              pending={uploadLogo.isPending || removeLogo.isPending || updateOrg.isPending}
-              onUpload={(payload) => uploadLogo.mutate(payload)}
-              onSetUrl={(logo_url) => updateOrg.mutate({ logo_url })}
-              onRemove={() => removeLogo.mutate()}
-              removeLabel="Reset to Rig mark"
-            />
-          </Panel>
-
-          <Panel
-            title="Brand accent color"
-            description="Org default; applies immediately. Members can override in Account settings."
-          >
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Brand accent color">
-              {ACCENT_PRESETS.map((preset) => {
-                const active = (org?.accent_color ?? 'emerald') === preset.value
-                const swatch = resolved === 'dark' ? preset.swatchDark : preset.swatchLight
-                return (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    disabled={updateOrg.isPending}
-                    aria-pressed={active}
-                    onClick={() => updateOrg.mutate({ accent_color: preset.value as AccentPreset })}
-                    className={cn(
-                      'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      active
-                        ? 'border-primary bg-primary/[0.08] text-foreground shadow-[0_0_0_1px_var(--primary)]'
-                        : 'border-border/80 bg-card text-foreground hover:bg-hover',
-                    )}
-                  >
-                    <span
-                      className="grid size-4 shrink-0 place-items-center rounded-full shadow-xs"
-                      style={{ backgroundColor: swatch }}
-                      aria-hidden
-                    >
-                      {active ? <Check className="size-2.5 text-white mix-blend-difference" /> : null}
-                    </span>
-                    <span className="text-body font-medium">{preset.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </Panel>
-        </>
+        <Panel title="Organization logo" description="Used as favicon and on sign-in.">
+          <ImagePicker
+            currentUrl={org?.logo_url}
+            pending={uploadLogo.isPending || removeLogo.isPending || updateOrg.isPending}
+            onUpload={(payload) => uploadLogo.mutate(payload)}
+            onSetUrl={(logo_url) => updateOrg.mutate({ logo_url })}
+            onRemove={() => removeLogo.mutate()}
+            removeLabel="Reset to Hoplet mark"
+          />
+        </Panel>
       ) : null}
 
       <Panel
@@ -354,12 +297,12 @@ function GeneralSettingsPage() {
         <Panel title="Server snapshots" flush>
           <div className="divide-y divide-border/80 text-body">
             <div className="px-4 py-3 text-muted-foreground">
-              Portable archives stream directly to local disk via Rig Desktop or the CLI.
+              Portable archives stream directly to local disk via Hoplet Desktop or the CLI.
               {!isOwner ? ' Owner role is required to export or restore; Admins can inspect.' : ''}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0">
-                <div className="font-medium text-foreground">Rig Desktop</div>
+                <div className="font-medium text-foreground">Hoplet Desktop</div>
                 <div className="text-caption text-muted-foreground">
                   Encrypted exports, dry-run inspection, cross-server restore, and local reminders.
                 </div>
@@ -369,9 +312,9 @@ function GeneralSettingsPage() {
               </span>
             </div>
             <div className="space-y-2 px-4 py-3">
-              <div className="font-medium text-foreground">Rig CLI</div>
+              <div className="font-medium text-foreground">Hoplet CLI</div>
               <p className="text-caption text-muted-foreground">
-                Set <code className="font-mono">RIG_SNAPSHOT_PASSPHRASE</code> in your shell to encrypt the archive.
+                Set <code className="font-mono">HOPLET_SNAPSHOT_PASSPHRASE</code> in your shell to encrypt the archive.
               </p>
               <CommandPill
                 command={snapshotCommand}
@@ -380,10 +323,10 @@ function GeneralSettingsPage() {
               />
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
                 <span>
-                  Inspect: <code className="font-mono text-foreground">rig snapshot inspect &lt;file&gt;</code>
+                  Inspect: <code className="font-mono text-foreground">hoplet snapshot inspect &lt;file&gt;</code>
                 </span>
                 <span>
-                  Restore: <code className="font-mono text-foreground">rig snapshot restore &lt;file&gt;</code>
+                  Restore: <code className="font-mono text-foreground">hoplet snapshot restore &lt;file&gt;</code>
                 </span>
               </div>
             </div>

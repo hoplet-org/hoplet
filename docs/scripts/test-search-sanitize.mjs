@@ -51,9 +51,9 @@ assert.equal(
 
 assert.equal(
   sanitizeSearchText(
-    '<Card\n  href="/docs/mcp/client-setup/"\n  title="Client configuration"\n  description="Connect rig mcp to Claude Code."\n/>',
+    '<Card\n  href="/docs/mcp/client-setup/"\n  title="Client configuration"\n  description="Connect hoplet mcp to Claude Code."\n/>',
   ),
-  'Client configuration — Connect rig mcp to Claude Code.',
+  'Client configuration — Connect hoplet mcp to Claude Code.',
 );
 
 const cleanedData = sanitizeStructuredData({
@@ -95,7 +95,7 @@ const built = await buildSanitizedSearchIndex({
   url: '/docs/mcp',
   data: {
     title: 'MCP Overview & Architecture',
-    description: 'Expose your Rig server via rig mcp.',
+    description: 'Expose your Hoplet server via hoplet mcp.',
     structuredData: {
       headings: [{ id: 'section-guide', content: 'Section guide' }],
       contents: [

@@ -50,22 +50,22 @@ export function CopyCommand({
   return (
     <div
       className={cn(
-        'group flex min-w-0 w-full flex-col overflow-hidden rounded-lg border border-basalt-600 bg-basalt-950/80 transition-colors duration-150 hover:border-mist-400/50',
+        'group flex min-w-0 w-full flex-col overflow-hidden rounded-lg border border-ink-600 bg-ink-950/80 transition-colors duration-150 hover:border-ash-400/50',
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-basalt-700/80 bg-basalt-900/60 px-3.5 py-2">
-        <span className="min-w-0 truncate text-[12px] font-medium text-mist-400">
+      <div className="flex items-center justify-between gap-2 border-b border-ink-700/80 bg-ink-900/60 px-3.5 py-2">
+        <span className="min-w-0 truncate text-[12px] font-medium text-ash-400">
           {context ?? 'Command'}
         </span>
         <button
           type="button"
           onClick={copy}
           aria-label={label}
-          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-basalt-600/80 bg-basalt-900 px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-mist-300 transition-colors duration-150 hover:border-mist-400/60 hover:bg-basalt-800 hover:text-porcelain focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mulberry-soft sm:min-h-8"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-ink-600/80 bg-ink-900 px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-ash-300 transition-colors duration-150 hover:border-ash-400/60 hover:bg-ink-800 hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:min-h-8"
         >
           {copied ? (
-            <Check className="size-3.5 text-sage" aria-hidden="true" />
+            <Check className="size-3.5 text-paper" aria-hidden="true" />
           ) : (
             <Copy className="size-3.5" aria-hidden="true" />
           )}
@@ -73,9 +73,9 @@ export function CopyCommand({
         </button>
       </div>
 
-      <div className="flex min-w-0 items-start gap-2.5 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-porcelain">
+      <div className="flex min-w-0 items-start gap-2.5 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-paper">
         {!isMultiline && (
-          <span aria-hidden="true" className="shrink-0 select-none text-mulberry-soft">
+          <span aria-hidden="true" className="shrink-0 select-none text-paper">
             $
           </span>
         )}

@@ -36,7 +36,7 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Initialize a freshly installed (or headless) Rig server without a browser.
+    /// Initialize a freshly installed (or headless) Hoplet server without a browser.
     Setup(setup::SetupArgs),
     /// Save a server and API token as a context, and switch to it.
     Login(auth::LoginArgs),
@@ -44,15 +44,15 @@ pub enum Command {
     Logout(auth::LogoutArgs),
     /// Manage saved server contexts (`use`, `current`, `rename`).
     Context(context::ContextArgs),
-    /// Link the current directory to a Rig app via `rig.toml`.
+    /// Link the current directory to a Hoplet app via `hoplet.toml`.
     Link(link::LinkArgs),
-    /// Detect framework/runtime and write a `rig.toml` v2 topology file (or pull an existing project with `--from`).
+    /// Detect framework/runtime and write a `hoplet.toml` v2 topology file (or pull an existing project with `--from`).
     Init(spec::InitArgs),
-    /// Show the planned diff, RAM budget, and validation checks for `rig.toml`.
+    /// Show the planned diff, RAM budget, and validation checks for `hoplet.toml`.
     Plan(spec::PlanArgs),
-    /// Apply `rig.toml` changes to the server transactionally.
+    /// Apply `hoplet.toml` changes to the server transactionally.
     Apply(spec::ApplyArgs),
-    /// Pull server topology changes back into `rig.toml` preserving comments and formatting.
+    /// Pull server topology changes back into `hoplet.toml` preserving comments and formatting.
     Pull(spec::PullArgs),
     /// Show local, remote, and live runtime drift for this project.
     Drift(spec::DriftArgs),
@@ -64,13 +64,13 @@ pub enum Command {
     Secrets(spec::SecretsArgs),
     /// Manage ephemeral preview deployments (`ls`, `open`, `rm`).
     Previews(spec::PreviewsArgs),
-    /// Validate, migrate (v1 → v2), or print the JSON Schema for `rig.toml`.
+    /// Validate, migrate (v1 → v2), or print the JSON Schema for `hoplet.toml`.
     Config(spec::ConfigArgs),
-    /// Export portable artifacts from `rig.toml` (`quadlet`).
+    /// Export portable artifacts from `hoplet.toml` (`quadlet`).
     Export(spec::ExportArgs),
     /// Manage local deploy caches (`prune`).
     Cache(spec::CacheArgs),
-    /// Open an app's URL (or the Rig dashboard) in your browser.
+    /// Open an app's URL (or the Hoplet dashboard) in your browser.
     Open(open::OpenArgs),
     /// Show who you are and how the server is doing.
     Status,
@@ -84,7 +84,7 @@ pub enum Command {
     Deploy(deploy::DeployArgs),
     /// Deploy a local directory or pre-compiled Linux binary directly without Git.
     Up(up::UpArgs),
-    /// Discover and adopt running Docker/Podman containers into Rig with zero downtime.
+    /// Discover and adopt running Docker/Podman containers into Hoplet with zero downtime.
     Adopt(adopt::AdoptArgs),
     /// Browse and deploy curated one-click apps (`ls`, `deploy`).
     Catalog(catalog::CatalogArgs),
@@ -114,7 +114,7 @@ pub enum Command {
     /// Manage database backups (`ls`, `create`, `download`, `restore`, `rm`).
     #[command(alias = "backups")]
     Backup(backup::BackupArgs),
-    /// Export, inspect, or restore a full portable snapshot of a Rig server.
+    /// Export, inspect, or restore a full portable snapshot of a Hoplet server.
     Snapshot(snapshot::SnapshotArgs),
     /// Show CPU, memory, and network metrics for the server, an app, or a database.
     Metrics(metrics::MetricsArgs),
@@ -122,7 +122,7 @@ pub enum Command {
     Top(metrics::TopArgs),
     /// Manage your API tokens (`ls`, `create`, `revoke`).
     Tokens(tokens::TokensArgs),
-    /// Pair and manage Rig Desktop / mobile devices (`pair`, `ls`, `revoke`).
+    /// Pair and manage Hoplet Desktop / mobile devices (`pair`, `ls`, `revoke`).
     Devices(devices::DevicesArgs),
     /// Manage organization members and roles (`ls`, `add`, `role`, `rm`, `reset-password`).
     Members(members::MembersArgs),

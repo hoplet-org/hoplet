@@ -9,7 +9,7 @@
     "platform/apps-and-deployments",
     "platform/local-deploys",
     "platform/git-and-webhooks",
-    "platform/rig-toml",
+    "platform/hoplet-toml",
     "platform/previews-and-sleep",
     "platform/adopt-containers",
     "platform/catalog",

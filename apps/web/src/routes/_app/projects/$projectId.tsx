@@ -205,7 +205,7 @@ function ProjectPage() {
 
   const projectTabs = [
     { id: 'services' as const, label: 'Services' },
-    { id: 'toml' as const, label: 'rig.toml' },
+    { id: 'toml' as const, label: 'hoplet.toml' },
     { id: 'revisions' as const, label: 'Revisions' },
     { id: 'secrets' as const, label: 'Secrets' },
     {
@@ -233,7 +233,7 @@ function ProjectPage() {
                 search={{ tab: 'toml' }}
                 className="font-mono text-caption text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
               >
-                rig.toml · rev {specHead.data.revision}
+                hoplet.toml · rev {specHead.data.revision}
               </Link>
             ) : null}
           </span>
@@ -494,7 +494,7 @@ function AppRow({ app }: { app: App }) {
         ? `${app.git_url.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, '').replace(/\.git$/, '')}${app.git_branch ? ` · ${app.git_branch}` : ''}`
         : ''
       : app.source_kind === 'local'
-        ? 'Local upload (rig up)'
+        ? 'Local upload (hoplet up)'
         : (app.image ?? '')
   return (
     <li>

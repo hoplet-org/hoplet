@@ -1,6 +1,6 @@
 ---
 title: Upgrade or uninstall
-description: Update Rig in place, or remove it and leave your apps running.
+description: Update Hoplet in place, or remove it and leave your apps running.
 ---
 
 ## Upgrade
@@ -21,11 +21,11 @@ sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
   sudo ./install.sh
 ```
 
-It sees the existing install, skips the questions and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Rig restarts.
+It sees the existing install, skips the questions and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
 
 Before it switches versions, the installer copies the database to `/var/lib/rig/rig.db.pre-upgrade-<timestamp>`.
 
-Don't pass `--domain`, `--tls` or `--access` when upgrading. [Change those in Rig](/docs/platform/domains-and-networking/#change-the-dashboards-address) instead.
+Don't pass `--domain`, `--tls` or `--access` when upgrading. [Change those in Hoplet](/docs/platform/domains-and-networking/#change-the-dashboards-address) instead.
 
 ## Uninstall
 
@@ -33,10 +33,10 @@ Don't pass `--domain`, `--tls` or `--access` when upgrading. [Change those in Ri
 sudo ./install.sh --uninstall
 ```
 
-This removes `rig-server`, the `rig` command and the service. Your apps, databases and HTTPS keep working, because the containers and Caddy stay in place. Your data stays in `/var/lib/rig`.
+This removes `rig-server`, the `hoplet` command and the service. Your apps, databases and HTTPS keep working, because the containers and Caddy stay in place. Your data stays in `/var/lib/rig`.
 
 <Callout type="warn" title="Wake sleeping apps first">
-  An app that's asleep can't wake up once Rig is gone. Run `rig wake <app>` and turn off its idle time before you uninstall.
+  An app that's asleep can't wake up once Hoplet is gone. Run `hoplet wake <app>` and turn off its idle time before you uninstall.
 </Callout>
 
-You can no longer deploy or change anything through Rig after this. The installer prints the commands for removing the containers and data too, if that's what you want.
+You can no longer deploy or change anything through Hoplet after this. The installer prints the commands for removing the containers and data too, if that's what you want.

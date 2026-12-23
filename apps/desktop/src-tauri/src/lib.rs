@@ -1,4 +1,4 @@
-//! Rig Desktop native Rust core (Tauri 2).
+//! Hoplet Desktop native Rust core (Tauri 2).
 //!
 //! Responsibilities:
 //! - Multi-server registry & read-only cache (`registry`)
@@ -83,12 +83,12 @@ pub fn run() {
         })
         .setup(move |app| {
             // System tray / menu-bar icon with Show & Quit actions (§8).
-            if let Ok(show_item) = MenuItem::with_id(app, "show", "Show Rig Desktop", true, None::<&str>)
-                && let Ok(quit_item) = MenuItem::with_id(app, "quit", "Quit Rig", true, None::<&str>)
+            if let Ok(show_item) = MenuItem::with_id(app, "show", "Show Hoplet Desktop", true, None::<&str>)
+                && let Ok(quit_item) = MenuItem::with_id(app, "quit", "Quit Hoplet", true, None::<&str>)
                 && let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item])
             {
                 let mut builder = TrayIconBuilder::with_id("rig-tray")
-                    .tooltip("Rig Desktop")
+                    .tooltip("Hoplet Desktop")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id.as_ref() {
@@ -211,7 +211,7 @@ pub fn run() {
                         let _ = reminder_handle
                             .notification()
                             .builder()
-                            .title(format!("Rig Backup Reminder · {server_name}"))
+                            .title(format!("Hoplet Backup Reminder · {server_name}"))
                             .body(&body)
                             .action_type_id("rig-backup-reminder")
                             .extra("kind", "backup-reminder")
@@ -384,5 +384,5 @@ pub fn run() {
             commands::execute_adopt,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Rig Desktop");
+        .expect("error while running Hoplet Desktop");
 }

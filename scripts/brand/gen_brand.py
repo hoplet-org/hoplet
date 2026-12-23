@@ -1,31 +1,75 @@
-"""Usage: pip install fonttools pillow && python scripts/brand/gen_brand.py (needs resvg).
-Then: pnpm --dir apps/desktop tauri icon <TMP>/desktop-1024.png -o src-tauri/icons
+"""Generate every Hoplet brand asset from the two grasshopper drawings below.
 
-Generate Rig brand assets from the corner-mark grid (arm 8, stroke 1, gap 1, square 2)."""
-import io, os, subprocess, sys
-from fontTools.ttLib import TTFont
+Usage: pip install fonttools brotli pillow && python scripts/brand/gen_brand.py  (needs resvg)
+Then:  pnpm --dir apps/desktop tauri icon <printed path> -o src-tauri/icons
+"""
+import glob, io, os, subprocess, tempfile
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-TMP = __import__('tempfile').mkdtemp()
-FONT = ROOT + '/docs/node_modules/.pnpm/@fontsource+barlow@5.3.1/node_modules/@fontsource/barlow/files/barlow-latin-600-normal.woff'
-BASALT, PORCELAIN, MULBERRY = '#12151C', '#EDF1F6', '#C45D86'
+TMP = tempfile.mkdtemp()
+BLACK, WHITE = '#0A0A0A', '#FFFFFF'
 BRAND = ROOT + '/docs/public/brand'
 os.makedirs(BRAND, exist_ok=True)
+os.makedirs(ROOT + '/docs/assets', exist_ok=True)
+
+# Full mark, 112x58, for anything wider than about 40px.
+THIGH = 'M29.6 3C38 9.5 48.5 18 54.3 24.8C59.5 31 62 37 60 40C57.5 43.2 50 38.5 44.8 32.3C38 24.5 30.5 14 26.4 6.8C25 3.2 27.2 1 29.600 3Z'
+MARK = {
+    'box': (0, -2, 112, 58),
+    'cut': f'<path d="{THIGH}" stroke="#000" strokeWidth="3.4" /><path d="M27.5 5L20 51" stroke="#000" strokeWidth="6.8" /><ellipse cx="89" cy="25" rx="1.8" ry="2.3" fill="#000" />',
+    'body': 'M3 38C17 28.5 40 22.8 64.3 21C62.5 27 62.5 33 65 39.3C44 43.8 18 43.6 3 38Z'
+            'M66.4 20.8L79 19.4Q81.2 19.2 81.2 21.5C81 26 81.6 30 82.2 33.5Q82.6 36 80.5 37.2C76.5 39.3 72 39.8 67.2 38.9C64.5 33 64.5 27 66.4 20.8Z'
+            'M83.3 20.5C85.5 16.5 94.3 17.3 94.8 24.500C95.2 31 91.8 39.2 88 39.2C84.2 39.2 83 30 83.3 20.5Z',
+    'solid': THIGH + 'M26 4.8L30 5.6L23.2 49.5Q22.8 52.8 19.5 52.8H13.8A1.5 1.5 0 0 1 13.8 49.8H17Q18.900 49.8 19.3 47.8Z',
+    'lines': [('3.2', 'M69 41.5L62.5 45L59.5 51.2H54.5M78.5 40L85 43.5L89 51.2H94.5'),
+              ('1.9', 'M90 16.3C92.5 10 96 5 101 1.5M93.3 18.2C97.5 13 102.5 10 109 8.8')],
+}
+# Compact mark, 64x64, for favicons, app icons and small square slots.
+SMALL_THIGH = 'M20.5 8.5C27.5 14.5 33.5 21.5 37 28C41 35.5 42.5 41.5 39.8 44.3C36.5 47 30.5 42.3 26.5 35.8C22 28.5 18 20 15 12.5C13.8 8 17.5 5.6 20.5 8.5Z'
+SMALL = {
+    'box': (0, 0, 64, 64),
+    'cut': f'<path d="{SMALL_THIGH}" stroke="#000" strokeWidth="5.2" /><ellipse cx="57.5" cy="31" rx="2.3" ry="2.9" fill="#000" />',
+    'body': 'M17 47.5C23 37 32 28.5 47 27L48 45.5C38 48.5 27 49 17 47.5Z'
+            'M50 27.5C51 22 62.5 22 63 30C63.400 38 60 47 55.5 47C51 47 49.5 38 50 27.5Z',
+    'solid': SMALL_THIGH,
+    'lines': [('5', 'M17 10L9.5 57.5M46 47L51.5 57.5'), ('3.6', 'M54.5 21.5C54 14.5 57 9 62 6.5')],
+}
 
 
-def mark(x, y, u, bar, sq):
-    """Corner mark at (x, y) with grid unit u (arm = 8u)."""
-    f = lambda v: f'{v:g}'
-    return (f'<path d="M{f(x)} {f(y)}H{f(x+8*u)}V{f(y+u)}H{f(x+u)}V{f(y+8*u)}H{f(x)}Z" fill="{bar}"/>'
-            f'<rect x="{f(x+2*u)}" y="{f(y+2*u)}" width="{f(2*u)}" height="{f(2*u)}" fill="{sq}"/>')
+def jsx(m, mask_id):
+    x, y, w, h = m['box']
+    lines = ''.join(f'\n        <path strokeWidth="{sw}" d="{d}" />' for sw, d in m['lines'])
+    return f'''<mask id={mask_id} maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">
+        <rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff" />
+        {m['cut']}
+      </mask>
+      <path mask={{`url(#${{{mask_id.strip('{}')}}})`}} d="{m['body']}" />
+      <path d="{m['solid']}" />
+      <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">{lines}
+      </g>'''
 
 
-def svg(w, h, body, title='Rig'):
+def raw(m, color, x0=0.0, y0=0.0, scale=1.0, uid='m'):
+    """The mark as plain SVG, placed with its box's top-left corner at (x0, y0)."""
+    x, y, w, h = m['box']
+    cut = m['cut'].replace('strokeWidth', 'stroke-width')
+    lines = ''.join(f'<path stroke-width="{sw}" d="{d}"/>' for sw, d in m['lines'])
+    return (f'<g transform="translate({x0:g} {y0:g}) scale({scale:g}) translate({-x:g} {-y:g})" fill="{color}">'
+            f'<mask id="{uid}" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff"/>{cut}</mask>'
+            f'<path mask="url(#{uid})" d="{m["body"]}"/><path d="{m["solid"]}"/>'
+            f'<g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round">{lines}</g></g>')
+
+
+def svg(w, h, body):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" width="{w:g}" height="{h:g}" '
-            f'role="img" aria-label="{title}"><title>{title}</title>{body}</svg>\n')
+            f'role="img" aria-label="Hoplet"><title>Hoplet</title>{body}</svg>\n')
 
 
 def write(path, text):
@@ -34,97 +78,99 @@ def write(path, text):
     print('wrote', os.path.relpath(path, ROOT))
 
 
-def png(src, out, w, h=None):
-    h = h or w
-    subprocess.run(['resvg', '-w', str(w), '-h', str(h), src, out], check=True)
-    print('wrote', os.path.relpath(out, ROOT), f'{w}x{h}')
+def png(src, out, w):
+    subprocess.run(['resvg', '-w', str(w), src, out], check=True)
+    print('wrote', os.path.relpath(out, ROOT), w)
 
 
-# --- marks: 64-unit canvas, no padding beyond the mark itself ---------------
-marks = {
-    'rig-mark.svg': (BASALT, MULBERRY),           # on light backgrounds
-    'rig-mark-inverse.svg': (PORCELAIN, MULBERRY),  # on dark backgrounds
-    'rig-mark-mono-dark.svg': (BASALT, BASALT),
-    'rig-mark-mono-light.svg': (PORCELAIN, PORCELAIN),
-}
-for name, (bar, sq) in marks.items():
-    write(f'{BRAND}/{name}', svg(64, 64, mark(0, 0, 8, bar, sq)))
+# --- React components, one copy per pnpm workspace ---------------------------
+COMPONENT = f'''// Generated by scripts/brand/gen_brand.py. Edit the drawings there.
+import {{ useId }} from 'react'
 
-# --- icons: 32-unit grid so 16/32/48 px land on whole pixels -----------------
-APP_ICON = svg(32, 32, f'<rect width="32" height="32" rx="7" fill="{BASALT}"/>' + mark(8, 8, 2, PORCELAIN, MULBERRY))
-write(f'{BRAND}/rig-app-icon.svg', APP_ICON)
-write(f'{BRAND}/rig-icon-mulberry.svg', svg(32, 32, f'<rect width="32" height="32" fill="{MULBERRY}"/>' + mark(8, 8, 2, PORCELAIN, PORCELAIN)))
-FULL_BLEED = svg(32, 32, f'<rect width="32" height="32" fill="{BASALT}"/>' + mark(8, 8, 2, PORCELAIN, MULBERRY))
-write(f'{BRAND}/rig-icon-square.svg', FULL_BLEED)
+const maskId = (id: string) => `hoplet-${{id.replace(/[^a-zA-Z0-9_-]/g, '')}}`
 
-# --- lockups: mark + "rig" in Barlow 600 as outlines -------------------------
-font = TTFont(FONT)
-gs, cmap = font.getGlyphSet(), font.getBestCmap()
-upm = font['head'].unitsPerEm
-xh = font['OS/2'].sxHeight
-H = 64                        # mark height
-size = 0.56 * H / xh * upm    # x-height ~0.56 of the mark, as in the reference
-s = size / upm
-GAP = 12                      # 1.5 grid units: the open arm end already reads as space
-baseline = 0.8 * H              # descender of g lands near the mark's foot
+/** The full grasshopper. Use it anywhere wider than about 40px. */
+export function HopletMark({{ className }}: {{ className?: string }}) {{
+  const id = maskId(useId())
+  return (
+    <svg viewBox="0 -2 112 58" aria-hidden="true" fill="currentColor" className={{className}}>
+      {jsx(MARK, '{id}')}
+    </svg>
+  )
+}}
+
+/** The compact grasshopper for small square slots. */
+export function HopletIcon({{ className }}: {{ className?: string }}) {{
+  const id = maskId(useId())
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" fill="currentColor" className={{className}}>
+      {jsx(SMALL, '{id}')}
+    </svg>
+  )
+}}
+'''
+for folder in ('packages/ui/src/app', 'docs/components'):
+    write(f'{ROOT}/{folder}/hoplet-mark.tsx', COMPONENT)
+
+# --- marks and app icon -------------------------------------------------------
+write(f'{BRAND}/hoplet-mark.svg', svg(112, 58, raw(MARK, BLACK)))
+write(f'{BRAND}/hoplet-mark-inverse.svg', svg(112, 58, raw(MARK, WHITE)))
+tile = lambda r, pad: svg(64, 64, f'<rect width="64" height="64" rx="{r}" fill="{BLACK}"/>' + raw(SMALL, WHITE, pad, pad, (64 - 2 * pad) / 64))
+APP_ICON = tile(14, 9)
+write(f'{BRAND}/hoplet-app-icon.svg', APP_ICON)
+write(f'{BRAND}/hoplet-icon-square.svg', tile(0, 12))
+
+# --- lockups: full mark and "hoplet" in Schibsted Grotesk, as outlines --------
+woff = glob.glob(ROOT + '/docs/node_modules/@fontsource-variable/schibsted-grotesk/files/*-latin-wght-normal.woff2')[0]
+font = TTFont(woff)
+font.flavor = None
+buf = io.BytesIO()
+font.save(buf)
+font = instantiateVariableFont(TTFont(io.BytesIO(buf.getvalue())), {'wght': 750})
+font.flavor = 'woff'
+font.save(ROOT + '/docs/assets/schibsted-grotesk-750.woff')  # og-font: next/og cannot read variable fonts
+glyphs, cmap, upm = font.getGlyphSet(), font.getBestCmap(), font['head'].unitsPerEm
+SIZE, TRACK, BASE, START = 50, -0.045, 50.8, 122
 
 
-from fontTools.pens.boundsPen import BoundsPen
-
-
-def word(color, x0):
-    """Outline "rig"; returns (svg path, tight bounds)."""
-    lsb = font['hmtx'][cmap[ord('r')]][1] * s
-    out, x, bp = [], x0 - lsb, BoundsPen(gs)
-    for ch in 'rig':
-        g = cmap[ord(ch)]
-        pen = SVGPathPen(gs)
-        t = (s, 0, 0, -s, x, baseline)
-        gs[g].draw(TransformPen(pen, t))
-        gs[g].draw(TransformPen(bp, t))
+def word(color):
+    s, x, out, bounds = SIZE / upm, START, [], BoundsPen(glyphs)
+    for ch in 'hoplet':
+        name, t = cmap[ord(ch)], (SIZE / upm, 0, 0, -SIZE / upm, x, BASE)
+        pen = SVGPathPen(glyphs, ntos=lambda v: f'{v:.2f}'.rstrip('0').rstrip('.'))
+        glyphs[name].draw(TransformPen(pen, t))
+        glyphs[name].draw(TransformPen(bounds, t))
         out.append(pen.getCommands())
-        x += gs[g].width * s
-    return f'<path d="{" ".join(out)}" fill="{color}"/>', bp.bounds
+        x += glyphs[name].width * s + TRACK * SIZE
+    return f'<path d="{"".join(out)}" fill="{color}"/>', bounds.bounds
 
 
-for name, (bar, sq, ink) in {
-    'rig-lockup.svg': (BASALT, MULBERRY, BASALT),
-    'rig-lockup-inverse.svg': (PORCELAIN, MULBERRY, PORCELAIN),
-}.items():
-    text, (bx0, by0, bx1, by1) = word(ink, H + GAP)
-    w, h = round(bx1 + 0.5), max(H, round(by1 + 0.5))
-    write(f'{BRAND}/{name}', svg(w, h, mark(0, 0, 8, bar, sq) + text))
+for name, color in {'hoplet-lockup': BLACK, 'hoplet-lockup-inverse': WHITE}.items():
+    text, (_, _, right, bottom) = word(color)
+    write(f'{BRAND}/{name}.svg', svg(round(right + 1), round(max(58, bottom + 1)), raw(MARK, color) + text))
+    png(f'{BRAND}/{name}.svg', f'{BRAND}/{name}.png', 1000)
 
-# --- rasters ----------------------------------------------------------------
+# --- rasters ------------------------------------------------------------------
+app, square, pub = f'{BRAND}/hoplet-app-icon.svg', f'{BRAND}/hoplet-icon-square.svg', ROOT + '/docs/public'
 for n in (256, 512, 1024):
-    png(f'{BRAND}/rig-app-icon.svg', f'{BRAND}/rig-app-icon-{n}.png', n)
-for name in ('rig-lockup', 'rig-lockup-inverse'):
-    subprocess.run(['resvg', '-z', '4', f'{BRAND}/{name}.svg', f'{BRAND}/{name}.png'], check=True)
-    print('wrote', f'docs/public/brand/{name}.png')
-
-# Next.js app-dir conventions (docs site)
+    png(app, f'{BRAND}/hoplet-app-icon-{n}.png', n)
 write(ROOT + '/docs/app/icon.svg', APP_ICON)
-png(f'{BRAND}/rig-icon-square.svg', ROOT + '/docs/app/apple-icon.png', 180)
-pub = ROOT + '/docs/public'
-png(f'{BRAND}/rig-app-icon.svg', f'{pub}/icon-192.png', 192)
-png(f'{BRAND}/rig-app-icon.svg', f'{pub}/icon-512.png', 512)
-# maskable: full bleed, mark already inside the 80% safe zone
-png(f'{BRAND}/rig-icon-square.svg', f'{pub}/icon-maskable-512.png', 512)
+png(square, ROOT + '/docs/app/apple-icon.png', 180)
+png(app, f'{pub}/icon-192.png', 192)
+png(app, f'{pub}/icon-512.png', 512)
+png(square, f'{pub}/icon-maskable-512.png', 512)
+write(ROOT + '/apps/web/public/favicon.svg', APP_ICON)
+png(square, ROOT + '/apps/web/public/apple-touch-icon.png', 180)
 
-# favicon.ico with pixel-exact 16/32/48 frames
 frames = []
 for n in (16, 32, 48):
-    tmp = f'{TMP}/fav-{n}.png'
-    subprocess.run(['resvg', '-w', str(n), '-h', str(n), f'{BRAND}/rig-app-icon.svg', tmp], check=True)
-    frames.append(Image.open(tmp).convert('RGBA'))
+    # Tighter padding at 16px, where every pixel of the drawing counts.
+    write(f'{TMP}/fav.svg', tile(12, 5 if n == 16 else 8))
+    subprocess.run(['resvg', '-w', str(n), f'{TMP}/fav.svg', f'{TMP}/fav-{n}.png'], check=True)
+    frames.append(Image.open(f'{TMP}/fav-{n}.png').convert('RGBA'))
 for target in (ROOT + '/docs/app/favicon.ico', ROOT + '/apps/web/public/favicon.ico'):
     frames[-1].save(target, format='ICO', sizes=[(16, 16), (32, 32), (48, 48)], append_images=frames[:-1])
     print('wrote', os.path.relpath(target, ROOT))
 
-# web dashboard
-write(ROOT + '/apps/web/public/favicon.svg', APP_ICON)
-png(f'{BRAND}/rig-icon-square.svg', ROOT + '/apps/web/public/apple-touch-icon.png', 180)
-
-# desktop source icon for `tauri icon`
-png(f'{BRAND}/rig-app-icon.svg', TMP + '/desktop-1024.png', 1024)
-print('desktop source icon:', TMP + '/desktop-1024.png')
+png(app, f'{TMP}/desktop-1024.png', 1024)
+print('desktop source icon:', f'{TMP}/desktop-1024.png')

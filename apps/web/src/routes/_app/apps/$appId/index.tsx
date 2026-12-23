@@ -115,7 +115,7 @@ function AppOverview() {
         app.source_kind === 'git'
           ? 'Git repository'
           : app.source_kind === 'local'
-            ? 'Local upload (rig up)'
+            ? 'Local upload (hoplet up)'
             : 'Container image',
     },
     ...(app.source_kind !== 'image'
@@ -295,13 +295,13 @@ function AppOverview() {
           <EmptyState icon={Play} title="Not deployed yet">
             <div className="flex flex-col items-center gap-2">
               <span>
-                Run this from your project folder, or deploy via Rig Desktop → Local Repos.
+                Run this from your project folder, or deploy via Hoplet Desktop → Local Repos.
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-caption text-foreground">
-                <span>rig up --app {app.project_name}/{app.slug}</span>
+                <span>hoplet up --app {app.project_name}/{app.slug}</span>
                 <CopyButton
-                  value={`rig up --app ${app.project_name}/${app.slug}`}
-                  label="Copy rig up command"
+                  value={`hoplet up --app ${app.project_name}/${app.slug}`}
+                  label="Copy hoplet up command"
                 />
               </span>
             </div>
@@ -415,7 +415,7 @@ function ComposeStackOverview({
 
   const stackConfigRows: { label: string; value: ReactNode }[] = [
     { label: 'Project', value: app.project_name },
-    { label: 'Source', value: app.source_kind === 'git' ? 'Git repository' : 'Local upload (rig up)' },
+    { label: 'Source', value: app.source_kind === 'git' ? 'Git repository' : 'Local upload (hoplet up)' },
     { label: 'Build type', value: 'Docker Compose' },
     ...(app.source_kind === 'git' ? [{ label: 'Branch', value: app.git_branch ?? 'Default branch' }] : []),
     {

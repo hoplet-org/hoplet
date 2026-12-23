@@ -1,6 +1,6 @@
 ---
 title: Deploy an app
-description: Choose a source, let Rig build it, and roll back when something goes wrong.
+description: Choose a source, let Hoplet build it, and roll back when something goes wrong.
 ---
 
 ## Choose where the app comes from
@@ -8,21 +8,21 @@ description: Choose a source, let Rig build it, and roll back when something goe
 | You have | Use | How |
 | --- | --- | --- |
 | A Git repository | **Git** | Paste an `https://` or `ssh://` URL, or [connect GitHub](/docs/platform/git-and-webhooks/) |
-| A folder or binary on your laptop | **Local** | Run [`rig up`](/docs/platform/local-deploys/) |
+| A folder or binary on your laptop | **Local** | Run [`hoplet up`](/docs/platform/local-deploys/) |
 | An image in a registry | **Image** | Enter a name such as `ghcr.io/acme/api:1.4` |
-| Containers already running | **Adopt** | Run [`rig adopt`](/docs/platform/adopt-containers/) |
+| Containers already running | **Adopt** | Run [`hoplet adopt`](/docs/platform/adopt-containers/) |
 
 In a project, choose **Create service → App**, or use the terminal:
 
 ```sh
-rig apps create api --project production \
+hoplet apps create api --project production \
   --git https://github.com/acme/api.git --port 8080 --health /healthz
-rig deploy production/api
+hoplet deploy production/api
 ```
 
 ## Choose how it's built
 
-With `auto`, Rig uses your Dockerfile if there is one. If not, it uses [Railpack](https://railpack.com), which builds most projects without one. Pick another type yourself for static sites and Compose stacks.
+With `auto`, Hoplet uses your Dockerfile if there is one. If not, it uses [Railpack](https://railpack.com), which builds most projects without one. Pick another type yourself for static sites and Compose stacks.
 
 | Build type | Use it for |
 | --- | --- |
@@ -34,9 +34,9 @@ With `auto`, Rig uses your Dockerfile if there is one. If not, it uses [Railpack
 
 ## Set the port and health check
 
-Your app must listen on the port you enter, on `0.0.0.0` rather than `127.0.0.1`. Rig also passes the port in as `PORT`.
+Your app must listen on the port you enter, on `0.0.0.0` rather than `127.0.0.1`. Hoplet also passes the port in as `PORT`.
 
-Add a health check path such as `/healthz` if you have one. Rig waits for a `2xx` or `3xx` answer before it sends traffic. Without a path, it only checks that the port accepts connections.
+Add a health check path such as `/healthz` if you have one. Hoplet waits for a `2xx` or `3xx` answer before it sends traffic. Without a path, it only checks that the port accepts connections.
 
 ## Set limits and storage
 
@@ -47,20 +47,20 @@ Add a health check path such as `/healthz` if you have one. Rig waits for a `2xx
 | Volumes | None | Paths to keep between deploys, such as `/data` |
 
 ```sh
-rig apps set production/api --memory 1024 --cpu 500
-rig restart production/api
+hoplet apps set production/api --memory 1024 --cpu 500
+hoplet restart production/api
 ```
 
-Anything written outside these paths is lost on the next deploy. If the image has a `VOLUME` line, Rig keeps that path for you too. Adding a volume also means a [short gap during deploys](/docs/architecture/#what-happens-when-you-deploy).
+Anything written outside these paths is lost on the next deploy. If the image has a `VOLUME` line, Hoplet keeps that path for you too. Adding a volume also means a [short gap during deploys](/docs/architecture/#what-happens-when-you-deploy).
 
 ## Roll back
 
-A rollback reuses the image that was already built. If that image has been cleaned up, Rig pulls or builds it again.
+A rollback reuses the image that was already built. If that image has been cleaned up, Hoplet pulls or builds it again.
 
 ```sh
-rig rollback production/api              # the previous version
-rig deployments production/api           # list versions
-rig rollback production/api 91caec40     # a specific one
+hoplet rollback production/api              # the previous version
+hoplet deployments production/api           # list versions
+hoplet rollback production/api 91caec40     # a specific one
 ```
 
 Rolling back doesn't undo database migrations or environment variable changes.
@@ -78,7 +78,7 @@ Rolling back doesn't undo database migrations or environment variable changes.
 
 - One deployment runs per app at a time. A second request gets a "conflict" answer until the first ends.
 - Several apps can deploy at once, up to four. On a server with little free memory, builds wait their turn.
-- Rig won't start a deploy with less than 1 GB of free disk.
+- Hoplet won't start a deploy with less than 1 GB of free disk.
 - A deployment that takes longer than 30 minutes is stopped.
 
 Deploy failing? See [Troubleshooting](/docs/operations/troubleshooting/).

@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
-  Check,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -58,7 +57,6 @@ import { Switch } from '@rig/ui/switch'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { formatFullTimestamp, isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
-import { ACCENT_PRESETS, usePreferences } from '@/lib/preferences'
 import {
   canAccessAudit,
   canManageAlerts,
@@ -191,7 +189,6 @@ export function SettingsView({
   onRefreshServer,
 }: SettingsViewProps) {
   const qc = useQueryClient()
-  const { resolvedTheme } = usePreferences()
   const setTab = onTabChange
   const [pairing, setPairing] = useState<PairingCode | null>(null)
   const [pairRole, setPairRole] = useState<Role | null>(null)
@@ -208,9 +205,8 @@ export function SettingsView({
   })
   const [savingMcpPolicy, setSavingMcpPolicy] = useState(false)
 
-  // Org settings (valid preset accent names + env badge color)
+  // Org settings (env badge color)
   const [orgName, setOrgName] = useState('')
-  const [accentColor, setAccentColor] = useState('emerald')
   const [envLabel, setEnvLabel] = useState('')
   const [envColor, setEnvColor] = useState('emerald')
   const [orgDirty, setOrgDirty] = useState(false)
@@ -325,8 +321,6 @@ export function SettingsView({
   useEffect(() => {
     if (!data?.me?.org || orgDirty) return
     setOrgName(data.me.org.name)
-    const presetMatch = ACCENT_PRESETS.some((p) => p.value === data.me?.org.accent_color)
-    setAccentColor(presetMatch ? data.me.org.accent_color : 'emerald')
     setEnvLabel(data.me.org.env_label ?? '')
     const envMatch = ENV_COLORS.some((c) => c.value === data.me?.org.env_color)
     setEnvColor(envMatch && data.me.org.env_color ? data.me.org.env_color : 'emerald')
@@ -355,7 +349,6 @@ export function SettingsView({
       const trimmedEnv = envLabel.trim()
       await desktopApi.updateOrganization(server.id, {
         name: orgName.trim() || undefined,
-        accent_color: accentColor,
         env_label: trimmedEnv,
         env_color: trimmedEnv ? envColor : '',
       })
@@ -737,43 +730,6 @@ export function SettingsView({
                 </Field>
               )}
 
-              <Field>
-                <FieldLabel>Organization Accent Color</FieldLabel>
-                <div className="flex flex-wrap gap-1.5">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const active = accentColor === preset.value
-                    const swatch =
-                      resolvedTheme === 'dark' ? preset.swatchDark : preset.swatchLight
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => {
-                          setAccentColor(preset.value)
-                          setOrgDirty(true)
-                        }}
-                        className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors duration-80',
-                          active
-                            ? 'border-primary bg-primary/12 text-foreground'
-                            : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
-                        )}
-                      >
-                        <span
-                          className="flex size-3.5 items-center justify-center rounded-full"
-                          style={{ backgroundColor: swatch }}
-                        >
-                          {active && (
-                            <Check className="size-2.5 text-primary-foreground" strokeWidth={2.5} />
-                          )}
-                        </span>
-                        {preset.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </Field>
-
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3.5">
                 <span className="truncate text-caption text-muted-foreground">
                   Signed in as{' '}
@@ -813,22 +769,6 @@ export function SettingsView({
                     )}
                   </dd>
                 </div>
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-caption text-muted-foreground">Accent Color</dt>
-                  <dd className="flex items-center gap-2 capitalize text-foreground">
-                    <span
-                      className="size-3 rounded-full"
-                      style={{
-                        backgroundColor:
-                          (resolvedTheme === 'dark'
-                            ? ACCENT_PRESETS.find((p) => p.value === accentColor)?.swatchDark
-                            : ACCENT_PRESETS.find((p) => p.value === accentColor)?.swatchLight) ??
-                          '#10b981',
-                      }}
-                    />
-                    {accentColor}
-                  </dd>
-                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-caption text-muted-foreground">
                   <span>
                     Signed in as{' '}
@@ -847,12 +787,12 @@ export function SettingsView({
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3.5">
               <div className="min-w-0">
                 <div className="text-body font-medium text-foreground">
-                  Default policy for <code className="font-mono text-caption">rig_apply_config</code>
+                  Default policy for <code className="font-mono text-caption">hoplet_apply_config</code>
                 </div>
                 <div className="mt-0.5 text-caption text-muted-foreground">
                   {(mcpPolicyQuery.data?.mcp_apply ?? 'approval') === 'deny'
                     ? 'All MCP and non-interactive config changes are blocked.'
-                    : 'Destructive rig.toml operations always require approval.'}
+                    : 'Destructive hoplet.toml operations always require approval.'}
                   {!isAdmin && ' · Admin role required to change.'}
                 </div>
               </div>
@@ -1227,7 +1167,7 @@ export function SettingsView({
               <BannerTitle>Webhooks &amp; Private Network Polling</BannerTitle>
               <BannerDescription>
                 {data.github.poll_interval > 0
-                  ? `Rig polls deploy-on-push branches every ${data.github.poll_interval}s when GitHub webhooks cannot reach this server.`
+                  ? `Hoplet polls deploy-on-push branches every ${data.github.poll_interval}s when GitHub webhooks cannot reach this server.`
                   : 'Branch polling is disabled on this server (--poll-interval 0).'}
                 {webhookFullUrl && (
                   <div className="mt-2 min-w-0">
@@ -1256,7 +1196,7 @@ export function SettingsView({
                     setConfirmState({
                       title: 'Disconnect GitHub App',
                       description:
-                        'Removes the GitHub App keys from this Rig server. Private repositories will stop cloning and push-to-deploy webhooks will stop until reconnected. Delete the App on GitHub too if no longer needed.',
+                        'Removes the GitHub App keys from this Hoplet server. Private repositories will stop cloning and push-to-deploy webhooks will stop until reconnected. Delete the App on GitHub too if no longer needed.',
                       target: `${ghApp.name} (${ghApp.owner})`,
                       confirmLabel: 'Disconnect GitHub',
                       tone: 'danger',
@@ -1468,7 +1408,7 @@ export function SettingsView({
                                 setConfirmState({
                                   title: 'Remove Team Member',
                                   description:
-                                    'Revokes this user’s access to the Rig server immediately.',
+                                    'Revokes this user’s access to the Hoplet server immediately.',
                                   target: `${m.name} (${m.email})`,
                                   confirmLabel: 'Remove Member',
                                   tone: 'danger',
@@ -1656,7 +1596,7 @@ export function SettingsView({
                         setConfirmState({
                           title: dev.current ? 'Revoke This Device?' : 'Revoke Paired Device',
                           description: dev.current
-                            ? 'This is your active Rig Desktop session. Revoking it immediately disconnects this computer and requires re-authenticating.'
+                            ? 'This is your active Hoplet Desktop session. Revoking it immediately disconnects this computer and requires re-authenticating.'
                             : 'Immediately disconnects this device and terminates its active log/event streams.',
                           target: `${dev.name} (${dev.prefix}…)`,
                           confirmLabel: 'Revoke Device',
@@ -1929,7 +1869,7 @@ export function SettingsView({
 
               {auditQuery.data?.pages[0]?.legacy_window && (
                 <p className="text-xs text-muted-foreground">
-                  This server only supports searching the latest 200 events. Update Rig Server for older history and date filters.
+                  This server only supports searching the latest 200 events. Update Hoplet Server for older history and date filters.
                 </p>
               )}
               {!auditRangeInvalid && auditQuery.isSuccess && (
@@ -2506,7 +2446,7 @@ function DesktopDashboardDomainPanel({
                 setDirty(true)
                 setFieldError('')
               }}
-              placeholder="rig.example.com"
+              placeholder="hoplet.example.com"
               autoComplete="off"
               spellCheck={false}
               aria-invalid={fieldError || ipWithAuto ? true : undefined}
@@ -2636,7 +2576,7 @@ function DesktopDashboardAccessPanel({
 
   return (
     <Panel title="Dashboard Access" description="Webhooks remain reachable regardless of access mode.">
-      <div role="radiogroup" aria-label="Who may reach this Rig server" className="grid gap-2.5 sm:grid-cols-2">
+      <div role="radiogroup" aria-label="Who may reach this Hoplet server" className="grid gap-2.5 sm:grid-cols-2">
         {ACCESS_MODES.map((m) => {
           const selected = choice === m.value
           const unavailable = m.value === 'tailscale' && !hasTailscale

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Installs (or upgrades) Rig on this server — either from an unpacked release
+# Installs (or upgrades) Hoplet on this server — either from an unpacked release
 # bundle or directly via `curl -fsSL <release-url>/install.sh | sudo bash`.
 #
 #   sudo ./install.sh                      interactive wizard (or upgrade in place)
 #   sudo ./install.sh --podman --domain rig.example.com
 #   sudo ./install.sh --docker --yes       non-interactive install with defaults
-#   sudo ./install.sh --uninstall          stop and remove Rig (keeps /var/lib/rig)
+#   sudo ./install.sh --uninstall          stop and remove Hoplet (keeps /var/lib/rig)
 #   ./install.sh --help                    show all flags and environment variables
 #
 # Supported: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64).
@@ -31,7 +31,7 @@ die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Rig installer — installs or upgrades Rig on a Linux server.
+Hoplet installer — installs or upgrades Hoplet on a Linux server.
 
 Usage:
   sudo ./install.sh [options]
@@ -56,11 +56,11 @@ Options:
   -y, --yes, --non-interactive     Skip interactive wizard; use flags & defaults (env: RIG_YES=1)
   --version <ver>                  Release version to download, e.g. 0.1.0 (env: RIG_VERSION)
   --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/rig, env: RIG_REPO)
-  --uninstall                      Stop and remove Rig (keeps /var/lib/rig and /etc/rig)
+  --uninstall                      Stop and remove Hoplet (keeps /var/lib/rig and /etc/rig)
   -h, --help                       Show this help and exit
 
 Recovery commands (after install):
-  sudo -u rig rig-server --data-dir /var/lib/rig setup-token
+  sudo -u rig rig-server --data-dir /var/lib/hoplet setup-token
   sudo -u rig rig-server --data-dir /var/lib/rig reset-password <email>
   sudo -u rig rig-server --data-dir /var/lib/rig reset2fa <email>
   sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear
@@ -165,7 +165,7 @@ recorded_engine() {
   sed -n 's/^RIG_ENGINE=//p' "$ENV_FILE" | tail -1
 }
 
-# Runs the engine's CLI the way Rig uses it: Docker as root, Podman as the
+# Runs the engine's CLI the way Hoplet uses it: Docker as root, Podman as the
 # rig user against its own rootless storage.
 engine() {
   if [ "$ENGINE" = podman ]; then
@@ -179,7 +179,7 @@ user_systemctl() {
 }
 
 uninstall() {
-  say "stopping Rig"
+  say "stopping Hoplet"
   systemctl disable --now rig.service 2>/dev/null || true
   if [ -x "$BIN_DIR/rig-server" ] && [ -f "$DATA_DIR/rig.db" ] && id rig >/dev/null 2>&1; then
     if [ -f "$ENV_FILE" ]; then
@@ -196,7 +196,7 @@ uninstall() {
     ENGINE=docker
     command -v docker >/dev/null || ENGINE=podman
   fi
-  rm -f "$BIN_DIR/rig-server" "$BIN_DIR/rig"
+  rm -f "$BIN_DIR/rig-server" "$BIN_DIR/hoplet" "$BIN_DIR/rig"
   say "removed. Your data is still in $DATA_DIR and $CONF_DIR; apps, databases, and the $CADDY_NAME proxy were left running with zero downtime."
   if [ "$ENGINE" = podman ]; then
     say "to tear down running workloads too: sudo -u rig XDG_RUNTIME_DIR=/run/user/\$(id -u rig) podman ps -a --filter label=rig.managed"
@@ -270,7 +270,7 @@ tailscale_dns_name() {
 HERE=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   candidate_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-  if [ -f "$candidate_dir/rig-server" ] && [ -f "$candidate_dir/rig" ] && [ -f "$candidate_dir/rig.service" ]; then
+  if [ -f "$candidate_dir/rig-server" ] && [ -f "$candidate_dir/hoplet" ] && [ -f "$candidate_dir/rig.service" ]; then
     HERE=$candidate_dir
   fi
 fi
@@ -284,7 +284,7 @@ if [ -z "$HERE" ]; then
     ver=${OPT_VERSION#v}
     tag="v$ver"
   else
-    say "finding latest Rig release from github.com/$OPT_REPO"
+    say "finding latest Hoplet release from github.com/$OPT_REPO"
     effective=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$OPT_REPO/releases/latest") \
       || die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest"
     tag=${effective##*/}
@@ -307,7 +307,7 @@ if [ -z "$HERE" ]; then
   HERE="$dl_dir/rig-${ver}-x86_64-linux"
 fi
 
-for f in rig-server rig rig.service; do
+for f in rig-server hoplet rig.service; do
   [ -f "$HERE/$f" ] || die "missing $f in bundle ($HERE)"
 done
 
@@ -329,11 +329,11 @@ PLAN_SECURE_COOKIES="false"
 
 if [ "$existing_install" = 1 ]; then
   if [ -n "$OPT_DOMAIN" ] || [ -n "$OPT_TLS" ] || [ -n "$OPT_ACCESS" ]; then
-    die "Rig is already installed; change dashboard domain or access with 'sudo -u rig rig-server --data-dir $DATA_DIR dashboard-domain ...' or 'dashboard-access ...'"
+    die "Hoplet is already installed; change dashboard domain or access with 'sudo -u rig rig-server --data-dir $DATA_DIR dashboard-domain ...' or 'dashboard-access ...'"
   fi
   previous=$(recorded_engine)
   if [ -n "$OPT_ENGINE" ] && [ -n "$previous" ] && [ "$OPT_ENGINE" != "$previous" ]; then
-    die "Rig was installed on $previous; switching engines in place is not supported (--engine=$OPT_ENGINE)"
+    die "Hoplet was installed on $previous; switching engines in place is not supported (--engine=$OPT_ENGINE)"
   fi
   PLAN_ENGINE=${OPT_ENGINE:-$previous}
   if [ -z "$PLAN_ENGINE" ]; then
@@ -404,7 +404,7 @@ else
     . "$plan_file"
   else
     # Non-interactive fresh install (CI, vm-test.sh, --yes, or all flags passed).
-    [ "$mem_mb" -ge 900 ] || warn "only ${mem_mb} MB of memory; Rig and a couple of apps want 1 GB or more"
+    [ "$mem_mb" -ge 900 ] || warn "only ${mem_mb} MB of memory; Hoplet and a couple of apps want 1 GB or more"
     [ "$disk_gb" -ge 5 ] || warn "only ${disk_gb} GB free for $DATA_DIR; images and builds need room"
 
     if [ -n "$OPT_ENGINE" ]; then
@@ -532,7 +532,7 @@ else
     esac
   fi
   have=$(podman version --format '{{.Client.Version}}' 2>/dev/null || true)
-  podman_new_enough "$have" || die "Rig needs Podman 4.9 or later; this server has ${have:-an unknown version} (upgrade Podman or re-run with --docker)"
+  podman_new_enough "$have" || die "Hoplet needs Podman 4.9 or later; this server has ${have:-an unknown version} (upgrade Podman or re-run with --docker)"
   command -v loginctl >/dev/null || die "rootless Podman needs systemd-logind (loginctl)"
 fi
 
@@ -542,7 +542,7 @@ if ! id rig >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin rig
 fi
 if [ "$ENGINE" = docker ]; then
-  # The docker group is root-equivalent; Rig needs it to run containers. Apps
+  # The docker group is root-equivalent; Hoplet needs it to run containers. Apps
   # never get the engine socket.
   usermod -aG docker rig
 fi
@@ -613,13 +613,15 @@ systemctl is-active --quiet rig.service && upgrading=1
 
 say "installing binaries to $BIN_DIR"
 install -m 0755 "$HERE/rig-server" "$BIN_DIR/rig-server"
-install -m 0755 "$HERE/rig" "$BIN_DIR/rig"
+install -m 0755 "$HERE/hoplet" "$BIN_DIR/hoplet"
+# The command used to be called rig. Keep that name working for existing scripts.
+ln -sfn hoplet "$BIN_DIR/rig"
 
 if [ ! -f "$ENV_FILE" ]; then
   secure_line='# RIG_SECURE_COOKIES=true'
   [ "$PLAN_SECURE_COOKIES" = true ] && secure_line='RIG_SECURE_COOKIES=true'
   cat > "$ENV_FILE" <<EOF
-# Rig settings. Restart after editing: systemctl restart rig
+# Hoplet settings. Restart after editing: systemctl restart rig
 RIG_DATA_DIR=$DATA_DIR
 RIG_LISTEN=$LISTEN
 RIG_MODE=${PLAN_MODE:-full}
@@ -636,7 +638,7 @@ fi
 grep -q '^RIG_ENGINE=' "$ENV_FILE" || echo "RIG_ENGINE=$ENGINE" >> "$ENV_FILE"
 grep -q '^RIG_ENGINE_SOCKET=' "$ENV_FILE" || echo "RIG_ENGINE_SOCKET=unix://$SOCKET" >> "$ENV_FILE"
 
-# Apply fresh-install domain/TLS and access preferences directly to Rig's DB
+# Apply fresh-install domain/TLS and access preferences directly to Hoplet's DB
 # before starting the service, so Caddy serves HTTPS from the very first request.
 if [ "$existing_install" = 0 ]; then
   if [ -n "$PLAN_DOMAIN" ]; then
@@ -680,7 +682,7 @@ if [ "$recreate_caddy" = 1 ]; then
     engine rm -f "$CADDY_NAME" >/dev/null 2>&1 || true
   fi
   # Host networking so Caddy sees each visitor's real address. Its config is
-  # pushed by Rig; --resume restores the last one across restarts.
+  # pushed by Hoplet; --resume restores the last one across restarts.
   engine run -d --name "$CADDY_NAME" --restart "$restart" --network host \
     --label rig.managed=true --label rig.system=proxy \
     -v rig-caddy-data:/data -v rig-caddy-config:/config "${ts_mount[@]}" \
@@ -700,7 +702,7 @@ install -m 0644 "$HERE/rig.service" "$UNIT"
 install -d -m 0755 "$DROPIN_DIR"
 if [ "$ENGINE" = podman ]; then
   cat > "$DROPIN_DIR/engine.conf" <<EOF
-# Written by install.sh: Rig talks to the rig user's rootless Podman.
+# Written by install.sh: Hoplet talks to the rig user's rootless Podman.
 [Unit]
 After=user@$rig_uid.service
 Wants=user@$rig_uid.service
@@ -712,7 +714,7 @@ BindReadOnlyPaths=/run/user/$rig_uid/podman
 EOF
 else
   cat > "$DROPIN_DIR/engine.conf" <<EOF
-# Written by install.sh: Rig talks to Docker through the docker group.
+# Written by install.sh: Hoplet talks to Docker through the docker group.
 [Unit]
 After=docker.service
 Requires=docker.service
@@ -736,9 +738,9 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 curl -fsS -o /dev/null "http://$LISTEN/api/v1/setup" \
-  || die "Rig did not start; see: journalctl -u rig -n 50"
+  || die "Hoplet did not start; see: journalctl -u rig -n 50"
 
-# Wait briefly for Rig's proxy supervisor to push the initial route to Caddy
+# Wait briefly for Hoplet's proxy supervisor to push the initial route to Caddy
 # (skipped in local mode where Caddy intentionally publishes no dashboard route).
 if [ "$PLAN_ACCESS" != local ]; then
   for _ in $(seq 1 15); do
@@ -757,7 +759,7 @@ if token=$(runuser -u rig -- "$BIN_DIR/rig-server" --data-dir "$DATA_DIR" setup-
     addr=${addr%%:*}
     cat <<EOF
 
-  Rig is running in local-only mode ($url — loopback only, no Caddy route).
+  Hoplet is running in local-only mode ($url — loopback only, no Caddy route).
 
   One-time setup token (valid 30 minutes):
 
@@ -769,26 +771,26 @@ EOF
     if [ "$installed_mode" = headless ]; then
       cat <<EOF
 
-  Then initialize with rig CLI or Rig Desktop:
-      rig setup http://127.0.0.1:7460
+  Then initialize with hoplet CLI or Hoplet Desktop:
+      hoplet setup http://127.0.0.1:7460
 EOF
     else
       cat <<EOF
 
-  Then open http://127.0.0.1:7460 in your browser (or run: rig setup http://127.0.0.1:7460).
+  Then open http://127.0.0.1:7460 in your browser (or run: hoplet setup http://127.0.0.1:7460).
 EOF
     fi
   elif [ "$installed_mode" = headless ]; then
     cat <<EOF
 
-  Rig is running in headless mode (API only at $url).
+  Hoplet is running in headless mode (API only at $url).
 
   One-time setup token (valid 30 minutes):
 
       $token
 
-  Initialize from your workstation using rig CLI or Rig Desktop:
-      rig setup $url
+  Initialize from your workstation using hoplet CLI or Hoplet Desktop:
+      hoplet setup $url
 EOF
     if [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = tailscale ]; then
       cat <<'EOF'
@@ -798,13 +800,13 @@ EOF
     elif [ "$existing_install" = 0 ] && [ "$PLAN_TLS" = internal ]; then
       cat <<'EOF'
 
-  Note: rig setup and Rig Desktop will prompt you to verify and pin the self-signed TLS fingerprint.
+  Note: hoplet setup and Hoplet Desktop will prompt you to verify and pin the self-signed TLS fingerprint.
 EOF
     fi
   else
     cat <<EOF
 
-  Rig is running.
+  Hoplet is running.
 
   Open $url and enter this one-time setup token (valid 30 minutes):
 
@@ -832,7 +834,7 @@ EOF
     fi
   fi
 else
-  say "Rig is $( [ "$upgrading" = 1 ] && echo upgraded || echo running ) at $url"
+  say "Hoplet is $( [ "$upgrading" = 1 ] && echo upgraded || echo running ) at $url"
 fi
 cat <<EOF
 

@@ -306,7 +306,7 @@ async fn resolve_audit_org_id(state: &AppState, user_id: Option<&str>) -> Option
 }
 
 /// Shared password + TOTP verification used by both browser session login
-/// (`/api/v1/auth/login`) and Rig Desktop device login (`/api/v1/devices/login`).
+/// (`/api/v1/auth/login`) and Hoplet Desktop device login (`/api/v1/devices/login`).
 pub(crate) async fn verify_login_credentials(
     state: &AppState,
     addr: SocketAddr,
@@ -732,7 +732,7 @@ async fn create_token(
     auth: Auth<Viewer>,
     Json(req): Json<CreateApiTokenRequest>,
 ) -> ApiResult<Json<CreatedApiToken>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to create API tokens")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to create API tokens")?;
     let name = validate_name("token name", &req.name, 60)?;
     if req.role > auth.role {
         return Err(ApiError::Forbidden(
@@ -833,7 +833,7 @@ async fn delete_current_token(
 }
 
 /// Revoke one of your API tokens. An API token may only revoke itself
-/// (`rig logout --revoke`); revoking other tokens requires a browser session.
+/// (`hoplet logout --revoke`); revoking other tokens requires a browser session.
 #[utoipa::path(delete, path = "/api/v1/tokens/{id}", tag = "tokens",
     params(("id" = String, Path)),
     responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
@@ -847,7 +847,7 @@ async fn delete_token(
         && auth.token_id.as_deref() != Some(id.as_str())
     {
         return Err(ApiError::Forbidden(
-            "sign in to the dashboard or Rig Desktop to revoke other API tokens",
+            "sign in to the dashboard or Hoplet Desktop to revoke other API tokens",
         ));
     }
     let n = sqlx::query("DELETE FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ?")

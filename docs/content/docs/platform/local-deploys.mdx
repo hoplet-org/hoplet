@@ -1,36 +1,36 @@
 ---
 title: Deploy from your laptop
-description: Use rig up to deploy a folder or a compiled binary without pushing to Git.
+description: Use hoplet up to deploy a folder or a compiled binary without pushing to Git.
 ---
 
 Run this in your project folder:
 
 ```sh
-rig up
+hoplet up
 ```
 
-The first time, Rig creates the app for you. If you have more than one project, add `--project production`. Later runs send only what changed.
+The first time, Hoplet creates the app for you. If you have more than one project, add `--project production`. Later runs send only what changed.
 
 You need the [CLI](/docs/cli/) and a server you're [signed in to](/docs/cli/auth-and-contexts/).
 
 ## Choose where the build happens
 
-**On your laptop.** If the folder has a Dockerfile and you have Docker or Podman, `rig up` builds there and uploads only the changed image layers. This keeps a small server free for your apps.
+**On your laptop.** If the folder has a Dockerfile and you have Docker or Podman, `hoplet up` builds there and uploads only the changed image layers. This keeps a small server free for your apps.
 
-**On the server.** Otherwise, Rig uploads your source and builds it there. Files in `.gitignore` and `.dockerignore` are left out. The exception is a server with less than 2 GB of memory: if you have Railpack and Docker Buildx, `rig up` builds on your laptop to spare it.
+**On the server.** Otherwise, Hoplet uploads your source and builds it there. Files in `.gitignore` and `.dockerignore` are left out. The exception is a server with less than 2 GB of memory: if you have Railpack and Docker Buildx, `hoplet up` builds on your laptop to spare it.
 
 To choose yourself, add `--local-build` or `--remote-build`.
 
 ## Deploy a compiled binary
 
-Point `rig up` at a Linux binary and it wraps it in a container. You don't need a Dockerfile.
+Point `hoplet up` at a Linux binary and it wraps it in a container. You don't need a Dockerfile.
 
 ```sh
 cargo build --release --target x86_64-unknown-linux-musl
-rig up ./target/x86_64-unknown-linux-musl/release/api --port 8080
+hoplet up ./target/x86_64-unknown-linux-musl/release/api --port 8080
 ```
 
-The binary has to match your server's processor. Rig checks before it uploads.
+The binary has to match your server's processor. Hoplet checks before it uploads.
 
 ## Useful options
 
@@ -38,21 +38,21 @@ The binary has to match your server's processor. Rig checks before it uploads.
 | --- | --- |
 | `--node prod` | Deploy to a different saved server |
 | `--app production/api` | Deploy to a specific app |
-| `--port 3000` | The port your app listens on. Rig tries `rig.toml`, then what your framework uses, then `8080` |
+| `--port 3000` | The port your app listens on. Hoplet tries `hoplet.toml`, then what your framework uses, then `8080` |
 | `--health-path /health` | Wait for this path to answer before switching traffic |
 | `--wait-healthy` | Exit only once the app is running. Good for scripts |
 | `--preview fix-login` | Deploy a [temporary copy](/docs/platform/previews-and-sleep/) instead |
 
-Save the common ones in `rig.toml` with [`rig link`](/docs/cli/auth-and-contexts/#link-a-folder-to-an-app) so you don't have to repeat them.
+Save the common ones in `hoplet.toml` with [`hoplet link`](/docs/cli/auth-and-contexts/#link-a-folder-to-an-app) so you don't have to repeat them.
 
 ## Deploy from CI
 
 Set two variables and skip the sign-in:
 
 ```sh
-export RIG_URL="https://rig.example.com"
-export RIG_TOKEN="rig_..."
-rig deploy production/web --wait-healthy --timeout 10m
+export HOPLET_URL="https://hoplet.example.com"
+export HOPLET_TOKEN="rig_..."
+hoplet deploy production/web --wait-healthy --timeout 10m
 ```
 
 A failed deploy exits with code `10`. See [all exit codes](/docs/cli/#exit-codes).

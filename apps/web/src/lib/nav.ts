@@ -46,7 +46,7 @@ export const WORKSPACE_NAV: NavGroup = {
 export const SETTINGS_NAV: NavGroup = {
   label: 'Settings',
   items: [
-    { title: 'General', to: '/settings/general', icon: SlidersHorizontal, minRole: 'admin', keywords: 'organization branding logo name accent environment workspace' },
+    { title: 'General', to: '/settings/general', icon: SlidersHorizontal, minRole: 'admin', keywords: 'organization branding logo name environment workspace' },
     { title: 'Team', to: '/settings/team', icon: Users, minRole: 'admin', keywords: 'members users roles invite people' },
     { title: 'Network', to: '/settings/network', icon: Network, keywords: 'lan tailscale tailnet access firewall ip' },
     { title: 'GitHub', to: '/settings/github', icon: GitBranch, minRole: 'developer', keywords: 'git push deploy app repository webhook' },

@@ -158,10 +158,10 @@ export function CommandPalette({
         {
           value: 'nav-topology',
           group: 'Navigation',
-          label: 'Topology & rig.toml',
+          label: 'Topology & hoplet.toml',
           description: 'Spec sync, secrets, approvals',
           icon: Layers,
-          keywords: ['topology', 'rig.toml', 'spec', 'secrets', 'drift', 'approvals'],
+          keywords: ['topology', 'hoplet.toml', 'rig.toml', 'spec', 'secrets', 'drift', 'approvals'],
           onSelect: () => onNavigate('topology', undefined, 'services'),
         },
         {
@@ -338,7 +338,7 @@ export function CommandPalette({
       {
         value: 'act-add-server',
         group: 'Switch Server',
-        label: 'Add Rig Server…',
+        label: 'Add Hoplet Server…',
         description: 'Pair code or password',
         icon: Plus,
         shortcut: 'mod+n',

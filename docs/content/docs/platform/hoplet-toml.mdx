@@ -1,0 +1,69 @@
+---
+title: Configure with hoplet.toml
+description: Describe a project's services, databases and limits in one file, then preview and apply changes.
+---
+
+`hoplet.toml` keeps a whole project in a file you can commit and review. It's optional. The dashboard and CLI work without it. Existing `rig.toml` files still work.
+
+```toml
+version = 2
+
+[project]
+name = "acme"
+
+[services.web]
+source = "./apps/web"
+memory = { high = "256M", max = "512M" }
+
+[services.web.env]
+DATABASE_URL = "${databases.db.url}"
+STRIPE_KEY = "vault:prod/stripe_key"
+
+[databases.db]
+engine = "postgres"
+version = "16"
+backups = { schedule = "daily", keep = 7 }
+```
+
+## Make a change
+
+```sh
+hoplet init     # write a hoplet.toml, or start from the server with --from <project>
+hoplet plan     # see what would change
+hoplet apply    # make the change
+```
+
+`hoplet plan` also checks that your memory limits fit on the server. Nothing changes until you run `hoplet apply`.
+
+## Keep secrets out of the file
+
+Store the value on the server and refer to it by name:
+
+```sh
+hoplet secrets set prod/stripe_key
+```
+
+Then write `vault:prod/stripe_key` in `hoplet.toml`. If you paste a secret in by mistake, `hoplet plan` flags it, and `hoplet plan --fix` moves it to the vault for you.
+
+## When someone changes the dashboard
+
+You can use the file and the dashboard together.
+
+```sh
+hoplet drift    # compare the file, the server, and what's running
+hoplet pull     # bring dashboard changes into the file, keeping your comments
+```
+
+If two people change different settings, Hoplet merges them. If they change the same one, it shows you the conflict and asks which to keep. In a script, it stops with exit code `12` instead.
+
+## Two kinds of hoplet.toml
+
+`hoplet link` writes a much smaller file that only names an app, so you can skip typing it. `version = 2` marks a full project file. To get a full file for an existing project, move the small one aside and run `hoplet init --from <project>`.
+
+## More commands
+
+| Command | What it does |
+| --- | --- |
+| `hoplet config validate` | Check the file without contacting the server |
+| `hoplet config schema` | Print a JSON Schema for editor completion |
+| `hoplet export quadlet --out <dir>` | Write systemd unit files so Podman can run the services without Hoplet |

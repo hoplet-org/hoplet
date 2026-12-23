@@ -38,8 +38,8 @@ mkdir -p target/bookworm/cargo-home
 out=dist/$name
 rm -rf "$out"
 mkdir -p "$out"
-cp target/bookworm/release/rig-server target/bookworm/release/rig "$out/"
-strip "$out/rig-server" "$out/rig" 2>/dev/null || true
+cp target/bookworm/release/rig-server target/bookworm/release/hoplet "$out/"
+strip "$out/rig-server" "$out/hoplet" 2>/dev/null || true
 cp packaging/install.sh packaging/rig.service "$out/"
 cp docs/deploy-on-a-server.md "$out/README.md"
 chmod 0755 "$out/install.sh"

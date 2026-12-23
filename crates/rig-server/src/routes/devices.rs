@@ -1,4 +1,4 @@
-//! Device pairing and device token management for Rig Desktop (and mobile).
+//! Device pairing and device token management for Hoplet Desktop (and mobile).
 //!
 //! Device tokens live in `api_tokens` with `kind = 'device'`, so they reuse
 //! the existing bearer auth, RBAC role ceiling, `verify_still_valid` stream
@@ -243,7 +243,7 @@ async fn load_user_org_role(
     Ok((user, org, role))
 }
 
-/// Create a short-lived one-time pairing code for Rig Desktop or mobile.
+/// Create a short-lived one-time pairing code for Hoplet Desktop or mobile.
 #[utoipa::path(post, path = "/api/v1/devices/pair", tag = "devices",
     request_body = CreatePairingRequest,
     responses((status = 200, body = PairingCode), (status = 403, body = ErrorBody)))]
@@ -252,7 +252,7 @@ async fn create_pairing(
     auth: Auth<Viewer>,
     Json(req): Json<CreatePairingRequest>,
 ) -> ApiResult<Json<PairingCode>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to pair devices")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to pair devices")?;
     let role = req.role.unwrap_or(auth.role);
     if role > auth.role {
         return Err(ApiError::Forbidden(
@@ -359,7 +359,7 @@ async fn exchange_pairing(
     }))
 }
 
-/// Sign in with email, password (and optional TOTP) from Rig Desktop, directly
+/// Sign in with email, password (and optional TOTP) from Hoplet Desktop, directly
 /// issuing a revocable device token stored in the OS keychain.
 #[utoipa::path(post, path = "/api/v1/devices/login", tag = "devices",
     request_body = DeviceLoginRequest,
@@ -497,7 +497,7 @@ async fn revoke_device(
     auth: Auth<Viewer>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to revoke paired devices")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to revoke paired devices")?;
     let n = sqlx::query(
         "DELETE FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ? AND kind = 'device'",
     )
@@ -705,7 +705,7 @@ mod tests {
         // 1. Headless mode returns 404 with a helpful message for dashboard root.
         let res = http.get(format!("{base}/")).send().await.unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
-        assert!(res.text().await.unwrap().contains("Rig headless API"));
+        assert!(res.text().await.unwrap().contains("Hoplet headless API"));
 
         // 1b. /api/v1/setup intentionally keeps version omitted unauthenticated.
         let setup_st: rig_api::SetupStatus = http
@@ -739,7 +739,7 @@ mod tests {
             .unwrap();
         let ex_req = ExchangePairingRequest {
             code: pairing.code.clone(),
-            device_name: "thinkpad · Rig Desktop".into(),
+            device_name: "thinkpad · Hoplet Desktop".into(),
         };
         let paired: PairedDevice = http
             .post(format!("{base}/api/v1/devices/exchange"))
@@ -788,7 +788,7 @@ mod tests {
                 code: None,
                 challenge_token: None,
                 new_password: None,
-                device_name: "workstation · Rig Desktop".into(),
+                device_name: "workstation · Hoplet Desktop".into(),
             })
             .send()
             .await
@@ -973,7 +973,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            enroll.otpauth_uri.contains("Rig%20%28Acme%29"),
+            enroll.otpauth_uri.contains("Hoplet%20%28Acme%29"),
             "unexpected otpauth_uri: {}",
             enroll.otpauth_uri
         );

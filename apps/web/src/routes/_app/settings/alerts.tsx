@@ -307,7 +307,7 @@ function CreateChannelDialog({
         <form onSubmit={submit} className="contents">
           <DialogHeader>
             <DialogTitle>New alert channel</DialogTitle>
-            <DialogDescription>Rig sends a signed JSON POST to this webhook URL.</DialogDescription>
+            <DialogDescription>Hoplet sends a signed JSON POST to this webhook URL.</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
@@ -491,7 +491,7 @@ function RemoveDialog({ channel, onClose }: { channel: Channel | null; onClose: 
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove “{channel?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>Rig will stop sending alerts to this destination.</AlertDialogDescription>
+          <AlertDialogDescription>Hoplet will stop sending alerts to this destination.</AlertDialogDescription>
         </AlertDialogHeader>
         {channel ? (
           <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">

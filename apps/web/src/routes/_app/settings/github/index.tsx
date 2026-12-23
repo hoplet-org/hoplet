@@ -331,7 +331,7 @@ function Connected({
         <Panel title="Danger zone" tone="danger">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <p className="max-w-[55ch] text-body text-muted-foreground">
-              Removes the App&apos;s keys from Rig. Private repositories stop cloning and push deploys stop.
+              Removes the App&apos;s keys from Hoplet. Private repositories stop cloning and push deploys stop.
             </p>
             <Button variant="destructive" onClick={() => setConfirm(true)}>
               <Trash2 data-icon="inline-start" />
@@ -346,7 +346,7 @@ function Connected({
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect GitHub?</AlertDialogTitle>
             <AlertDialogDescription>
-              Rig removes the App&apos;s keys. Private repos stop cloning and push deploys stop. Delete the App on GitHub too if no longer needed.
+              Hoplet removes the App&apos;s keys. Private repos stop cloning and push deploys stop. Delete the App on GitHub too if no longer needed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">

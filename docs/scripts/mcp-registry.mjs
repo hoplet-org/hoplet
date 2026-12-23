@@ -71,7 +71,7 @@ export const TOOL_METADATA = {
       '}',
       '```',
       '',
-      'If the deployment finishes with a status other than `"running"` (such as `"failed"` or `"cancelled"`), `rig mcp` sets `"isError": true` on the MCP tool response while still returning the full structured log payload.',
+      'If the deployment finishes with a status other than `"running"` (such as `"failed"` or `"cancelled"`), `hoplet mcp` sets `"isError": true` on the MCP tool response while still returning the full structured log payload.',
     ].join('\n'),
   },
   start_app: { section: 'Apps and deployments', role: 'Developer' },
@@ -134,19 +134,19 @@ export const TOOL_METADATA = {
     section: 'Server snapshots',
     role: 'Owner',
   },
-  rig_read_config: {
+  hoplet_read_config: {
     section: 'Project files',
     role: 'Viewer',
   },
-  rig_plan_config: {
+  hoplet_plan_config: {
     section: 'Project files',
     role: 'Developer',
   },
-  rig_check_drift: {
+  hoplet_check_drift: {
     section: 'Project files',
     role: 'Viewer',
   },
-  rig_apply_config: {
+  hoplet_apply_config: {
     section: 'Project files',
     role: 'Developer',
   },
@@ -439,12 +439,12 @@ export function renderMcpToolsReference(tools) {
   const lines = [
     '---',
     'title: MCP tools',
-    `description: All ${tools.length} tools an agent can call through rig mcp, with the role and arguments each one needs.`,
+    `description: All ${tools.length} tools an agent can call through hoplet mcp, with the role and arguments each one needs.`,
     '---',
     '',
     '{/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
     '',
-    `\`rig mcp\` has **${tools.length} tools**. Unknown arguments are rejected. Results come back as JSON.`,
+    `\`hoplet mcp\` has **${tools.length} tools**. Unknown arguments are rejected. Results come back as JSON.`,
     '',
     '**Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.',
   ];

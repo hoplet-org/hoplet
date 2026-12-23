@@ -29,7 +29,7 @@ export function AuthLayout({
   children,
 }: AuthLayoutProps) {
   const reduceMotion = useReducedMotion()
-  const brandName = branding?.org_name?.trim() || 'Rig'
+  const brandName = branding?.org_name?.trim() || 'Hoplet'
   const logoUrl = branding?.logo_url ?? null
   const envLabel = branding?.env_label ?? null
   const envColor = isEnvBadgeColor(branding?.env_color) ? branding.env_color : 'emerald'
@@ -67,13 +67,13 @@ export function AuthLayout({
               ? 'Claim this server and initialize your workspace'
               : branding?.org_name
                 ? `${branding.org_name} control plane`
-                : 'Rig control plane'}
+                : 'Hoplet control plane'}
           </h2>
 
           <p className="mt-3 text-body leading-relaxed text-muted-foreground text-pretty">
             {mode === 'setup'
               ? 'All application state, databases, and encryption keys remain on this host.'
-              : 'Self-hosted on this server. Sign in with your workspace credentials or connect via Rig Desktop and the CLI.'}
+              : 'Self-hosted on this server. Sign in with your workspace credentials or connect via Hoplet Desktop and the CLI.'}
           </p>
 
           {mode === 'setup' ? <SetupChecklist /> : null}

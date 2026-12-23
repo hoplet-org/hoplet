@@ -1,4 +1,4 @@
-//! `rig logs [app] [--tail N] [--no-follow] [--since 10m] [--timestamps] [--grep pat]`.
+//! `hoplet logs [app] [--tail N] [--no-follow] [--since 10m] [--timestamps] [--grep pat]`.
 
 use clap::Args;
 use rig_api::{LogLine, LogStreamStatusEvent};
@@ -10,7 +10,7 @@ use crate::output::{OutputOpts, print_log_opts};
 
 #[derive(Args)]
 pub struct LogsArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Number of trailing lines to show (default 200).
     #[arg(long, short = 'n')]

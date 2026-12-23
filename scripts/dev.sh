@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start a local Rig for development: a Caddy container on high ports, the
+# Start a local Hoplet for development: a Caddy container on high ports, the
 # server on 127.0.0.1:7460, and the Vite dev server on 5199.
 #
 #   scripts/dev.sh          start (or restart) everything

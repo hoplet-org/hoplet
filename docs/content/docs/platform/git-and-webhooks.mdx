@@ -1,34 +1,34 @@
 ---
 title: Deploy on push
-description: Connect GitHub, use a webhook from any Git host, or let Rig check for new commits.
+description: Connect GitHub, use a webhook from any Git host, or let Hoplet check for new commits.
 ---
 
-Turn on **Deploy on push** in the app's **Settings**, and Rig deploys each new commit on its branch. From the terminal, that's `rig apps set production/web --auto-deploy true`.
+Turn on **Deploy on push** in the app's **Settings**, and Hoplet deploys each new commit on its branch. From the terminal, that's `hoplet apps set production/web --auto-deploy true`.
 
-There are three ways for Rig to find out about a push.
+There are three ways for Hoplet to find out about a push.
 
 | Your situation | Use |
 | --- | --- |
 | Code on GitHub, including private repositories | [GitHub App](#connect-github) |
 | GitLab, Gitea, Forgejo, or a CI job | [Webhook](#use-a-webhook) |
-| Server not reachable from the internet | [Polling](#let-rig-check-for-commits), on by default |
+| Server not reachable from the internet | [Polling](#let-hoplet-check-for-commits), on by default |
 
 ## Connect GitHub
 
 You need the Admin role.
 
 1. Open **Settings → GitHub** and choose **Create GitHub App**. Enter an organization name first, or leave it empty for your own account.
-2. Confirm the app name on GitHub. You'll come back to Rig.
-3. Choose **Install on repositories** and pick the ones Rig may read.
+2. Confirm the app name on GitHub. You'll come back to Hoplet.
+3. Choose **Install on repositories** and pick the ones Hoplet may read.
 
-Your repositories now show up when you create an app. Rig asks GitHub for read-only access to code and pull requests.
+Your repositories now show up when you create an app. Hoplet asks GitHub for read-only access to code and pull requests.
 
 ## Use a webhook
 
 Every app has its own webhook address and secret:
 
 ```sh
-rig webhook show production/web
+hoplet webhook show production/web
 ```
 
 Paste both into your Git host's webhook settings and choose push events. Pushes to other branches are ignored. A signed request that doesn't name a branch, like the script below, always deploys.
@@ -39,25 +39,25 @@ To trigger a deploy from a script, sign the request body with the secret:
 BODY='{"trigger":"ci"}'
 SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$RIG_WEBHOOK_SECRET" -r | awk '{print $1}')"
 
-curl -fsSL -X POST "https://rig.example.com/api/v1/hooks/apps/$APP_ID" \
+curl -fsSL -X POST "https://hoplet.example.com/api/v1/hooks/apps/$APP_ID" \
   -H "Content-Type: application/json" \
   -H "X-Rig-Signature: $SIG" \
   -d "$BODY"
 ```
 
-Rig accepts `X-Hub-Signature-256` (GitHub, Gitea, Forgejo), `X-Gitlab-Token` (GitLab) and `X-Rig-Signature` (your own scripts).
+Hoplet accepts `X-Hub-Signature-256` (GitHub, Gitea, Forgejo), `X-Gitlab-Token` (GitLab) and `X-Rig-Signature` (your own scripts).
 
-If a secret leaks, run `rig webhook rotate production/web`. The old one stops working at once.
+If a secret leaks, run `hoplet webhook rotate production/web`. The old one stops working at once.
 
-## Let Rig check for commits
+## Let Hoplet check for commits
 
-Rig looks for new commits every two minutes, so deploy on push works on a home network or tailnet with no setup. The app must have been deployed once before.
+Hoplet looks for new commits every two minutes, so deploy on push works on a home network or tailnet with no setup. The app must have been deployed once before.
 
 Change the interval with `RIG_POLL_INTERVAL` in `/etc/rig/rig.env`. The value is in seconds, and `0` turns polling off.
 
 ## Use a Git server on your LAN
 
-Rig refuses to clone from private addresses by default. If you host Git yourself, add this to `/etc/rig/rig.env` and restart Rig:
+Hoplet refuses to clone from private addresses by default. If you host Git yourself, add this to `/etc/rig/rig.env` and restart Hoplet:
 
 ```ini
 RIG_ALLOW_PRIVATE_GIT=true

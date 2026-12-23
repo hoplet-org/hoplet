@@ -85,7 +85,7 @@ pub struct Auth<R: MinRole = Viewer> {
     pub token_kind: Option<TokenKind>,
     /// Set for API tokens only. Recorded in the audit log.
     pub token_name: Option<String>,
-    /// True when the account must change its temporary password before using Rig.
+    /// True when the account must change its temporary password before using Hoplet.
     pub must_change_password: bool,
     _min: PhantomData<R>,
 }
@@ -475,7 +475,7 @@ pub fn client_ip(parts: &Parts) -> Option<String> {
 }
 
 /// The address a request really came from. Caddy runs on this machine and
-/// reaches Rig over loopback, so only then is the last `X-Forwarded-For`
+/// reaches Hoplet over loopback, so only then is the last `X-Forwarded-For`
 /// entry across all `X-Forwarded-For` headers (the one Caddy itself appended)
 /// believed; anything else could be forged by the client.
 pub fn real_ip(headers: &HeaderMap, peer: IpAddr) -> IpAddr {
@@ -496,7 +496,7 @@ pub fn real_ip(headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     peer
 }
 
-/// Whether the browser reached Rig over HTTPS (through the local proxy), so
+/// Whether the browser reached Hoplet over HTTPS (through the local proxy), so
 /// the session cookie must be marked Secure and HSTS can be sent.
 pub fn is_https(state: &AppState, headers: &HeaderMap, peer: Option<IpAddr>) -> bool {
     is_https_for(state.config.secure_cookies, headers, peer)
@@ -780,14 +780,14 @@ mod tests {
         let remote = Some("203.0.113.9".parse::<IpAddr>().unwrap());
 
         let mut h = HeaderMap::new();
-        h.insert(header::HOST, "rig.example.com".parse().unwrap());
+        h.insert(header::HOST, "hoplet.example.com".parse().unwrap());
         h.insert("x-forwarded-proto", "https".parse().unwrap());
-        h.insert(header::ORIGIN, "http://rig.example.com".parse().unwrap());
+        h.insert(header::ORIGIN, "http://hoplet.example.com".parse().unwrap());
         // From loopback proxy, X-Forwarded-Proto=https is trusted, so http:// Origin MUST fail.
         assert!(is_https_for(false, &h, loopback));
         assert!(check_origin_for(false, &h, loopback).is_err());
 
-        h.insert(header::ORIGIN, "https://rig.example.com".parse().unwrap());
+        h.insert(header::ORIGIN, "https://hoplet.example.com".parse().unwrap());
         assert!(check_origin_for(false, &h, loopback).is_ok());
 
         // From non-loopback peer, X-Forwarded-Proto and X-Forwarded-Host are NOT trusted.
@@ -796,7 +796,7 @@ mod tests {
         assert!(!is_https_for(false, &h, remote));
         assert!(check_origin_for(false, &h, remote).is_err());
 
-        h.insert(header::ORIGIN, "http://rig.example.com".parse().unwrap());
+        h.insert(header::ORIGIN, "http://hoplet.example.com".parse().unwrap());
         assert!(check_origin_for(false, &h, remote).is_ok());
 
         // With secure_cookies=true, HTTPS is always required even from remote peers.

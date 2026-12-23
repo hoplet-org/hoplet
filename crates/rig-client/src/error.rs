@@ -1,4 +1,4 @@
-//! Typed client errors shared by the CLI, MCP server, and Rig Desktop.
+//! Typed client errors shared by the CLI, MCP server, and Hoplet Desktop.
 
 use thiserror::Error;
 

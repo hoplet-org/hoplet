@@ -1,4 +1,4 @@
-//! `rig deployments [ls|show|logs|cancel]`.
+//! `hoplet deployments [ls|show|logs|cancel]`.
 
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use crate::output::{
 pub struct DeploymentsArgs {
     #[command(subcommand)]
     pub command: Option<DeploymentsCommand>,
-    /// App name, `project/app`, or id (shorthand for `rig deployments ls <app>`). Defaults to `rig.toml`.
+    /// App name, `project/app`, or id (shorthand for `hoplet deployments ls <app>`). Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Maximum number of deployments to show.
     #[arg(long)]
@@ -34,7 +34,7 @@ pub struct DeploymentsArgs {
 pub enum DeploymentsCommand {
     /// List an app's deployments.
     Ls {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
         /// Maximum number of deployments to show (1–200).
         #[arg(long)]
@@ -141,7 +141,7 @@ async fn list(
         &["ID", "STATUS", "TRIGGER", "VERSION", "CREATED"],
         rows,
         Some(&format!(
-            "No deployments for {} yet. Deploy it with: rig deploy {}",
+            "No deployments for {} yet. Deploy it with: hoplet deploy {}",
             app.name, app.name
         )),
         out.wide,

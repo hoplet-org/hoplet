@@ -1,5 +1,5 @@
 ---
-title: Install Rig
+title: Install Hoplet
 description: Build the server bundle on your laptop, copy it to your Linux server, and run the installer.
 ---
 
@@ -75,7 +75,7 @@ For automatic HTTPS, point a domain at the server first. You can also use Tailsc
 
 **Who can open the dashboard.** Everyone, your LAN, your tailnet, or only the server itself. Your apps keep their own access settings.
 
-**Install mode.** `full` includes the browser dashboard. `headless` leaves it out, and you use the CLI or Rig Desktop.
+**Install mode.** `full` includes the browser dashboard. `headless` leaves it out, and you use the CLI or Hoplet Desktop.
 
 ## Install without prompts
 
@@ -84,7 +84,7 @@ Pass `--yes` and the choices as flags. Run these inside the unpacked bundle.
 <Tabs items={['Domain', 'Tailscale', 'LAN', 'Docker, plain HTTP']}>
   <Tab value="Domain">
     ```sh
-    sudo ./install.sh --podman --domain rig.example.com --tls auto --yes
+    sudo ./install.sh --podman --domain hoplet.example.com --tls auto --yes
     ```
   </Tab>
   <Tab value="Tailscale">
@@ -114,11 +114,11 @@ Pass `--yes` and the choices as flags. Run these inside the unpacked bundle.
 | `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
 | `--mode <full\|headless>` | `RIG_MODE` | `full` |
 | `--yes` | `RIG_YES=1` | Off |
-| `--uninstall` | | [Removes Rig, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
+| `--uninstall` | | [Removes Hoplet, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
 
 ## What changes on your server
 
-- `/usr/local/bin` gets `rig-server` and `rig`.
+- `/usr/local/bin` gets `rig-server` and `hoplet`.
 - `/etc/rig/rig.env` holds the settings.
 - `/var/lib/rig` holds the database, backups and encryption key. **Keep a copy of `master.key` somewhere safe.** Without it, nobody can read your stored secrets or backups.
 - A `rig` system user runs the `rig` service.

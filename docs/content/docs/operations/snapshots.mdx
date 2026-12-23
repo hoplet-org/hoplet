@@ -1,6 +1,6 @@
 ---
 title: Move or copy a server
-description: Export a Rig server to one file and restore it on another.
+description: Export a Hoplet server to one file and restore it on another.
 ---
 
 A snapshot holds your projects, apps, variables, databases and alert channels. Use one to move to a new server or keep a copy somewhere else.
@@ -14,22 +14,22 @@ You need the Owner role on both servers.
     ### Export from the old server
 
     ```sh
-    rig snapshot --node old download -f rig-backup.rigsnap
+    hoplet snapshot --node old download -f rig-backup.rigsnap
     ```
 
-    Rig asks you to choose a passphrase. The file holds all your secrets, so keep the passphrase safe: you need it to restore, and nobody can recover it.
+    Hoplet asks you to choose a passphrase. The file holds all your secrets, so keep the passphrase safe: you need it to restore, and nobody can recover it.
 
-    In a script, set `RIG_SNAPSHOT_PASSPHRASE` instead.
+    In a script, set `HOPLET_SNAPSHOT_PASSPHRASE` instead.
   </Step>
 
   <Step>
     ### Check it against the new server
 
-    [Install Rig](/docs/installation/) on the new server and sign in to it. Then see what a restore would do:
+    [Install Hoplet](/docs/installation/) on the new server and sign in to it. Then see what a restore would do:
 
     ```sh
-    export RIG_SNAPSHOT_PASSPHRASE='the passphrase you chose'
-    rig snapshot --node new inspect rig-backup.rigsnap
+    export HOPLET_SNAPSHOT_PASSPHRASE='the passphrase you chose'
+    hoplet snapshot --node new inspect rig-backup.rigsnap
     ```
   </Step>
 
@@ -37,8 +37,8 @@ You need the Owner role on both servers.
     ### Restore
 
     ```sh
-    rig snapshot --node new restore rig-backup.rigsnap
-    rig snapshot --node new status <restore-id>
+    hoplet snapshot --node new restore rig-backup.rigsnap
+    hoplet snapshot --node new status <restore-id>
     ```
 
     Databases import and apps deploy after the command returns. Use `status` to follow them.

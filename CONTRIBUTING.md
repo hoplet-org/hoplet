@@ -1,6 +1,6 @@
-# Contributing to Rig
+# Contributing to Hoplet
 
-Thanks for helping out. Rig is source-available under the
+Thanks for helping out. Hoplet is source-available under the
 [Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
 (FSL-1.1-ALv2). It is not OSI open source; see [RIG.md](RIG.md#15-license)
 for the reasoning.
@@ -16,17 +16,17 @@ under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
 - Node.js and [pnpm](https://pnpm.io)
 - Podman (4.9+) or Docker, for the dev server and end-to-end scripts
 - `curl` and `jq`
-- For Rig Desktop only: the [Tauri 2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS
+- For Hoplet Desktop only: the [Tauri 2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS
 
 ## Repository layout
 
 | Path | What lives there |
 | --- | --- |
 | `crates/rig-api` | Shared wire types and OpenAPI schemas |
-| `crates/rig-config` | `rig.toml` v2 parser, differ, merger, detector |
+| `crates/rig-config` | `hoplet.toml` v2 parser, differ, merger, detector |
 | `crates/rig-client` | Typed HTTP/SSE/WebSocket client, TLS pinning, sealed-box |
 | `crates/rig-server` | Axum + SQLite control plane |
-| `crates/rig-cli` | `rig` CLI and `rig mcp` stdio MCP server |
+| `crates/rig-cli` | `hoplet` CLI and `hoplet mcp` stdio MCP server |
 | `packages/ui` | Shared `@rig/ui` components and design tokens |
 | `apps/desktop` | Tauri 2 desktop app |
 | `apps/web` | Embedded React dashboard |
@@ -35,7 +35,7 @@ under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
 | `scripts` | Dev, E2E (`scripts/e2e/`), VM, brand, and release scripts |
 
 [AGENTS.md](AGENTS.md) documents the key invariants (single client transport,
-desktop security boundary, single `rig.toml` write path through `SpecService`,
+desktop security boundary, single `hoplet.toml` write path through `SpecService`,
 and so on). Please read it before changing those areas.
 
 ## Build and run
@@ -45,8 +45,8 @@ pnpm install                      # from the repo root (workspace: apps/*, packa
 pnpm build:web                    # rig-server embeds apps/web/dist at build time
 cargo build
 
-scripts/dev.sh                    # Rig + Caddy container + Vite dev server (ENGINE=podman for Podman)
-pnpm dev:desktop                  # Rig Desktop with hot reload
+scripts/dev.sh                    # Hoplet + Caddy container + Vite dev server (ENGINE=podman for Podman)
+pnpm dev:desktop                  # Hoplet Desktop with hot reload
 ```
 
 The docs site is a separate pnpm project: `cd docs && pnpm install && pnpm dev`.

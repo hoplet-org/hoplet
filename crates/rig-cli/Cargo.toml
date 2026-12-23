@@ -8,7 +8,7 @@ name = "rig_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "rig"
+name = "hoplet"
 path = "src/main.rs"
 
 [dependencies]

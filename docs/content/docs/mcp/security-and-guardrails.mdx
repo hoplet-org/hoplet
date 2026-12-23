@@ -12,11 +12,11 @@ description: Choose a role, decide when a person has to approve, and handle untr
 | **Admin** | Also delete databases, restore backups and adopt containers |
 | **Owner** | Also export and restore the whole server |
 
-Give each agent its own token with an expiry date, so you can cancel one without affecting the others. The audit log shows which token did what: `rig audit --actor <token-name>` lists one agent's actions.
+Give each agent its own token with an expiry date, so you can cancel one without affecting the others. The audit log shows which token did what: `hoplet audit --actor <token-name>` lists one agent's actions.
 
 ## Approve project changes
 
-An agent changes `rig.toml` in two steps. It makes a plan, then applies that exact plan. Choose what happens in between under **Settings → General → MCP agent config policy**:
+An agent changes `hoplet.toml` in two steps. It makes a plan, then applies that exact plan. Choose what happens in between under **Settings → General → MCP agent config policy**:
 
 | Policy | What happens |
 | --- | --- |
@@ -24,13 +24,13 @@ An agent changes `rig.toml` in two steps. It makes a plan, then applies that exa
 | Allow safe | Plans apply straight away, unless they remove a database or a service with volumes |
 | Deny all | Agents can't apply project changes. API tokens also can't create or delete databases |
 
-An Admin approves plans in the dashboard, in Rig Desktop, or with `rig plans approve <id>`. An API token can't approve anything.
+An Admin approves plans in the dashboard, in Hoplet Desktop, or with `hoplet plans approve <id>`. An API token can't approve anything.
 
 <Callout type="warn" title="Give the agent a token, not your sign-in">
   An agent that uses your own sign-in and can run shell commands could approve its own plan. With an API token, it can't.
 </Callout>
 
-<Callout type="warn" title="This covers rig.toml only">
+<Callout type="warn" title="This covers hoplet.toml only">
   Direct tools such as `stop_app`, `set_env` and `delete_database` don't go through approval. The token's role is what limits those, along with any confirmation your agent asks you for.
 </Callout>
 
@@ -42,7 +42,7 @@ Logs are the exception to watch. If your app prints a secret, an agent that read
 
 ## Treat logs as untrusted
 
-Anyone who can send your app a request can put text in its logs, including text written to trick an agent. Rig wraps log output so that agents can tell it apart from instructions:
+Anyone who can send your app a request can put text in its logs, including text written to trick an agent. Hoplet wraps log output so that agents can tell it apart from instructions:
 
 ```json
 {

@@ -1,4 +1,4 @@
-//! Local `rig.toml` inspection, format-preserving patching, and change watcher for Rig Desktop.
+//! Local `hoplet.toml` inspection, format-preserving patching, and change watcher for Hoplet Desktop.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ pub struct LocalSyncState {
     pub base_revision: i64,
     #[serde(default)]
     pub base_hash: String,
-    /// Per-service source hashes written by `rig up` / CLI — preserved across Desktop writes.
+    /// Per-service source hashes written by `hoplet up` / CLI — preserved across Desktop writes.
     #[serde(default)]
     pub services: BTreeMap<String, String>,
     /// Preserve any additional CLI/future fields stored in `.rig/state.json`.
@@ -75,13 +75,13 @@ impl RigTomlWatcher {
             prev.abort();
         }
         let watch_dir = dir.clone();
-        let file_path = dir.join("rig.toml");
         let handle = tokio::spawn(async move {
-            let mut last_bytes = tokio::fs::read(&file_path).await.ok();
+            let mut last_bytes = tokio::fs::read(rig_config::spec_file_in(&watch_dir)).await.ok();
             let mut ticker = tokio::time::interval(Duration::from_secs(2));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 ticker.tick().await;
+                let file_path = rig_config::spec_file_in(&watch_dir);
                 let now_bytes = tokio::fs::read(&file_path).await.ok();
                 if now_bytes != last_bytes {
                     last_bytes = now_bytes;
@@ -112,7 +112,7 @@ pub fn read_local_toml(dir_str: &str) -> Result<LocalRigTomlState, String> {
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {dir_str}"));
     }
-    let path = dir.join("rig.toml");
+    let path = rig_config::spec_file_in(dir);
     let sync_state = load_sync_state(dir);
     if !path.is_file() {
         return Ok(LocalRigTomlState {
@@ -181,7 +181,7 @@ pub fn write_local_toml(
     if !dir.is_dir() {
         return Err(format!("directory does not exist: {dir_str}"));
     }
-    let path = dir.join("rig.toml");
+    let path = rig_config::spec_file_in(dir);
     check_expected_file_hash(&path, expected_raw_sha256)?;
     atomic_write(&path, content)?;
     ensure_rig_gitignored(dir);
@@ -210,7 +210,7 @@ pub fn patch_local_toml(
     expected_raw_sha256: Option<&str>,
 ) -> Result<LocalRigTomlPatchResult, String> {
     let dir = Path::new(dir_str);
-    let path = dir.join("rig.toml");
+    let path = rig_config::spec_file_in(dir);
     check_expected_file_hash(&path, expected_raw_sha256)?;
     let previous_text = if path.is_file() {
         std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?
@@ -219,7 +219,7 @@ pub fn patch_local_toml(
     };
     let next_text = if previous_text.trim().is_empty() {
         // Nothing on disk yet — caller should write full text instead.
-        return Err("rig.toml does not exist yet in this folder".into());
+        return Err("hoplet.toml does not exist yet in this folder".into());
     } else {
         rig_config::patch_toml(&previous_text, changes, Some("desktop"))
             .map_err(|e| e.to_string())?
@@ -272,7 +272,7 @@ fn check_expected_file_hash(path: &Path, expected_sha256: Option<&str>) -> Resul
         .map_err(|e| format!("reading {}: {e}", path.display()))?;
     if sha256_hex(&current) != expected {
         return Err(
-            "rig.toml was modified on disk by another editor or CLI process; reload before writing"
+            "hoplet.toml was modified on disk by another editor or CLI process; reload before writing"
                 .into(),
         );
     }
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn preserves_cli_services_and_rejects_stale_disk_hash() {
         let dir = tempfile::tempdir().unwrap();
-        let toml_path = dir.path().join("rig.toml");
+        let toml_path = dir.path().join("hoplet.toml");
         let initial = "version = 2\n[project]\nname = \"demo\"\n[services.web]\nimage = \"nginx:alpine\"\nport = 80\n";
         std::fs::write(&toml_path, initial).unwrap();
 

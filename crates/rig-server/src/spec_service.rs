@@ -231,7 +231,7 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
                     } else {
                         // Only emit `vault:prod/<key>` when a matching vault secret actually exists
                         // (e.g. migrated during bootstrap). Never emit raw secret values or unbacked
-                        // `vault:prod/*` references into spec revisions / `rig.toml`.
+                        // `vault:prod/*` references into spec revisions / `hoplet.toml`.
                         let legacy_path = format!("prod/{}", k.to_ascii_lowercase());
                         if vault_plain_by_path
                             .get(&legacy_path)
@@ -816,7 +816,7 @@ pub async fn create_plan<M: crate::auth::MinRole>(
                         "vault:{vault_path} referenced by {} does not exist",
                         svcs.join(", ")
                     ),
-                    fix_hint: Some(format!("run `rig secrets set {vault_path}`")),
+                    fix_hint: Some(format!("run `hoplet secrets set {vault_path}`")),
                 });
             }
         }
@@ -1221,7 +1221,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             spec_hash: Some(plan.spec_hash),
             deployment_ids: Vec::new(),
             message: Some(
-                "Plan requires human approval in Rig Desktop or the web dashboard before applying."
+                "Plan requires human approval in Hoplet Desktop or the web dashboard before applying."
                     .into(),
             ),
             failed_phase: None,
@@ -1519,7 +1519,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         }
 
         // Sync env vars (preserving vault: and ${...} references encrypted at rest,
-        // and keeping app-local secrets that are intentionally omitted from rig.toml).
+        // and keeping app-local secrets that are intentionally omitted from hoplet.toml).
         let desired_keys: BTreeSet<&str> = svc.env.keys().map(String::as_str).collect();
         let existing_env: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT key, value_enc, is_secret FROM env_vars WHERE app_id = ?",
@@ -1892,7 +1892,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         None
     } else {
         Some(format!(
-            "Local service(s) {} require a restart or `rig up` redeploy to apply updated runtime config.",
+            "Local service(s) {} require a restart or `hoplet up` redeploy to apply updated runtime config.",
             manual_restart_services.join(", ")
         ))
     };
@@ -2314,7 +2314,7 @@ async fn validate_spec_domains_and_sleep(
                 issues.push(PlanValidationIssue {
                     severity: "error".into(),
                     path: field_path,
-                    message: format!("`{host}` serves the Rig dashboard; pick another domain"),
+                    message: format!("`{host}` serves the Hoplet dashboard; pick another domain"),
                     fix_hint: None,
                 });
                 continue;

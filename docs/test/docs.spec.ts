@@ -14,7 +14,7 @@ test('introduction renders without horizontal overflow and displays main section
 }, info) => {
   await page.goto('/docs/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Rig documentation',
+    'Hoplet documentation',
   );
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,

@@ -362,7 +362,7 @@ export function ServerSnapshotPanel({
       defaultPath: `${slug}-${stamp}.${ext}`,
       filters: [
         {
-          name: encrypt ? 'Encrypted Rig Snapshot' : 'Rig Snapshot Archive',
+          name: encrypt ? 'Encrypted Hoplet Snapshot' : 'Hoplet Snapshot Archive',
           extensions: encrypt ? ['enc'] : ['zst'],
         },
       ],
@@ -418,9 +418,9 @@ export function ServerSnapshotPanel({
   async function pickSnapshotFile() {
     const picked = await openDialog({
       multiple: false,
-      title: 'Select Rig Server Snapshot Archive',
+      title: 'Select Hoplet Server Snapshot Archive',
       filters: [
-        { name: 'Rig Snapshots', extensions: ['enc', 'zst'] },
+        { name: 'Hoplet Snapshots', extensions: ['enc', 'zst'] },
         { name: 'All Files', extensions: ['*'] },
       ],
     })
@@ -609,7 +609,7 @@ export function ServerSnapshotPanel({
               <BannerDescription>
                 {reminder?.last_snapshot_at
                   ? `Last downloaded ${relativeTime(reminder.last_snapshot_at)}.`
-                  : 'No local snapshot downloaded from Rig Desktop yet.'}
+                  : 'No local snapshot downloaded from Hoplet Desktop yet.'}
               </BannerDescription>
             </Banner>
           )}
@@ -699,7 +699,7 @@ export function ServerSnapshotPanel({
                   <Banner status="warning" contrast="low" size="compact">
                     <BannerDescription>
                       Unencrypted snapshots contain plaintext app secrets and database dumps so they
-                      can be restored onto any Rig server. Store the file securely.
+                      can be restored onto any Hoplet server. Store the file securely.
                     </BannerDescription>
                   </Banner>
                 )}
@@ -912,7 +912,7 @@ export function ServerSnapshotPanel({
             <div className="space-y-4 p-4">
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Field>
-                <FieldLabel>Target Rig Server</FieldLabel>
+                <FieldLabel>Target Hoplet Server</FieldLabel>
                 <Select
                   value={targetServerId}
                   onValueChange={(val) => {

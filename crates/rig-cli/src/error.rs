@@ -84,7 +84,7 @@ impl CliError {
         }
     }
 
-    /// True when the error message is already formatted for the user without a `rig: ` prefix.
+    /// True when the error message is already formatted for the user without a `hoplet: ` prefix.
     pub fn is_detached(&self) -> bool {
         matches!(
             self,
@@ -142,7 +142,7 @@ impl From<rig_client::ClientError> for CliError {
             }
             rig_client::ClientError::Network(m) => Self::Network(m),
             rig_client::ClientError::TlsPinMismatch { expected, actual } => Self::Network(format!(
-                "TLS certificate fingerprint mismatch (pinned {expected}, server presented {actual}). Verify the server certificate before re-pinning with `rig login --tls-pin {actual}`"
+                "TLS certificate fingerprint mismatch (pinned {expected}, server presented {actual}). Verify the server certificate before re-pinning with `hoplet login --tls-pin {actual}`"
             )),
             other => Self::Other(anyhow::anyhow!(other.to_string())),
         }

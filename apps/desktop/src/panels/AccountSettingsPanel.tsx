@@ -799,15 +799,15 @@ function RecoveryCodesBlock({
   const joined = codes.join('\n')
 
   async function saveToFile() {
-    const slug = serverName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rig'
+    const slug = serverName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hoplet'
     const dest = await saveDialog({
       defaultPath: `${slug}-recovery-codes.txt`,
       filters: [{ name: 'Text File', extensions: ['txt'] }],
-      title: 'Save Rig Recovery Codes',
+      title: 'Save Hoplet Recovery Codes',
     })
     if (!dest) return
     try {
-      const content = `# Rig 2FA Recovery Codes (${serverName})\n# Each code can be used once.\n\n${joined}\n`
+      const content = `# Hoplet 2FA Recovery Codes (${serverName})\n# Each code can be used once.\n\n${joined}\n`
       await desktopApi.saveTextFile(dest, content)
       toast.success(`Saved recovery codes to ${dest}`)
     } catch (err) {
@@ -1227,7 +1227,7 @@ function CreateApiTokenDialog({
         <DialogHeader>
           <DialogTitle>Create API / CLI Token</DialogTitle>
           <DialogDescription>
-            Generate a personal bearer token for CI pipelines, the Rig CLI, or MCP clients. The
+            Generate a personal bearer token for CI pipelines, the Hoplet CLI, or MCP clients. The
             secret is shown once.
           </DialogDescription>
         </DialogHeader>
@@ -1309,8 +1309,8 @@ function TokenSecretDialog({
 }) {
   const secret = created?.secret ?? ''
   const origin = serverUrl.replace(/\/$/, '')
-  const cliCmd = `rig login ${origin}`
-  const envCmd = `export RIG_URL=${origin} RIG_TOKEN=${secret}`
+  const cliCmd = `hoplet login ${origin}`
+  const envCmd = `export HOPLET_URL=${origin} HOPLET_TOKEN=${secret}`
 
   return (
     <Dialog open={Boolean(created)} dismissible={false} onOpenChange={() => undefined}>
@@ -1318,7 +1318,7 @@ function TokenSecretDialog({
         <DialogHeader>
           <DialogTitle>Copy your token now</DialogTitle>
           <DialogDescription>
-            Shown once for &ldquo;{created?.token.name}&rdquo;. Rig stores only its hash.
+            Shown once for &ldquo;{created?.token.name}&rdquo;. Hoplet stores only its hash.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3.5">

@@ -460,7 +460,7 @@ export default function App() {
     async (id: string) => {
       try {
         await desktopApi.removeServer(id)
-        toast.success('Server removed from Rig Desktop')
+        toast.success('Server removed from Hoplet Desktop')
         setSelectedAppId(null)
         await qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
       } catch (e) {
@@ -895,7 +895,7 @@ export default function App() {
                   onClick={() => setAppSettingsOpen(false)}
                   className="truncate transition-colors hover:text-foreground"
                 >
-                  Rig Desktop
+                  Hoplet Desktop
                 </button>
                 <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60" />
                 <span className="truncate font-medium text-foreground">App Settings</span>
@@ -910,7 +910,7 @@ export default function App() {
                   }}
                   className="truncate font-medium text-foreground transition-colors hover:text-primary"
                 >
-                  {activeServer ? activeServer.name : 'Rig Desktop'}
+                  {activeServer ? activeServer.name : 'Hoplet Desktop'}
                 </button>
                 {activeServer && (
                   <>
@@ -1134,7 +1134,7 @@ export default function App() {
                 <Logo className="size-8" />
               </div>
               <h1 className="text-title font-semibold tracking-tight text-foreground">
-                No Rig servers paired
+                No Hoplet servers paired
               </h1>
               <p className="mt-2 text-body leading-relaxed text-muted-foreground">
                 Connect over HTTPS, LAN, or Tailscale to manage apps, databases, and logs.
@@ -1146,7 +1146,7 @@ export default function App() {
                   leadingIcon={Server}
                   onClick={() => setAddOpen(true)}
                 >
-                  Add Rig Server
+                  Add Hoplet Server
                 </Button>
                 <Button
                   type="button"

@@ -1,4 +1,4 @@
-//! `rig domains ls|add|rm`.
+//! `hoplet domains ls|add|rm`.
 
 use clap::{Args, Subcommand, ValueEnum};
 use rig_api::{Access, AddDomainRequest, TlsMode};
@@ -59,7 +59,7 @@ impl From<AccessArg> for Access {
 pub enum DomainsCommand {
     /// List domains attached to an app.
     Ls {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
     /// Attach a domain to an app.
@@ -165,7 +165,7 @@ pub async fn run(api: &Client, args: DomainsArgs, out: OutputOpts) -> CliResult<
                 &["URL", "TARGET", "PATH", "TLS", "ACCESS", "CREATED", "ID"],
                 rows,
                 Some(&format!(
-                    "No domains on {}. Add one with: rig domains add {} <host>",
+                    "No domains on {}. Add one with: hoplet domains add {} <host>",
                     app.name, app.name
                 )),
                 out.wide,

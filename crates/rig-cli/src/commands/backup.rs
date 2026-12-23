@@ -1,4 +1,4 @@
-//! `rig backup ls|create|download|restore|rm`.
+//! `hoplet backup ls|create|download|restore|rm`.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -91,7 +91,7 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
                 &["SHORT", "STATUS", "SIZE", "RESTORABLE", "TAKEN BY", "CREATED", "ID"],
                 rows,
                 Some(&format!(
-                    "No backups for {} yet. Take one with: rig backup create {}",
+                    "No backups for {} yet. Take one with: hoplet backup create {}",
                     db.name, db.name
                 )),
                 out.wide,

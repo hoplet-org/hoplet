@@ -1,4 +1,4 @@
-//! `rig members [ls|add|role|rm|reset-password]`.
+//! `hoplet members [ls|add|role|rm|reset-password]`.
 
 use clap::{Args, Subcommand};
 use rig_api::{AddMemberRequest, Member, UpdateMemberRequest};
@@ -59,7 +59,7 @@ async fn resolve_member(api: &Client, wanted: &str) -> CliResult<Member> {
         .find(|m| m.user_id == needle || m.email.eq_ignore_ascii_case(needle))
         .ok_or_else(|| {
             CliError::not_found(format!(
-                "no member matching `{needle}`. List them with: rig members"
+                "no member matching `{needle}`. List them with: hoplet members"
             ))
         })
 }

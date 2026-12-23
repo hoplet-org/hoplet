@@ -348,7 +348,7 @@ function AddMemberDialog({
         <form onSubmit={submit} className="contents">
           <DialogHeader>
             <DialogTitle>Add member</DialogTitle>
-            <DialogDescription>Rig generates a temporary password to share with them.</DialogDescription>
+            <DialogDescription>Hoplet generates a temporary password to share with them.</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>

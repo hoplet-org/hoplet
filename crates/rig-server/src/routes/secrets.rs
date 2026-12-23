@@ -317,7 +317,7 @@ async fn reveal_secret(
     auth: Auth<Admin>,
     Path((id, raw_path)): Path<(String, String)>,
 ) -> ApiResult<Json<RevealedSecret>> {
-    auth.require_interactive("reveal vault secrets from the dashboard or Rig Desktop")?;
+    auth.require_interactive("reveal vault secrets from the dashboard or Hoplet Desktop")?;
     require_project(&state, &auth.org_id, &id).await?;
     let path = validate_secret_path(&raw_path)?;
     let row = sqlx::query(

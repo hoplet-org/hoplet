@@ -303,7 +303,7 @@ export function AddServerModal({
           <div className="flex items-center justify-between gap-3 pr-8">
             <DialogTitle className="flex items-center gap-2.5">
               <Server className="size-4.5 text-primary" />
-              {isReauth ? `Re-authenticate ${reauthServer?.name}` : 'Add Rig Server'}
+              {isReauth ? `Re-authenticate ${reauthServer?.name}` : 'Add Hoplet Server'}
             </DialogTitle>
             {!isReauth && (
               <span className="font-mono text-caption text-muted-foreground tabular-nums">
@@ -341,7 +341,7 @@ export function AddServerModal({
                   spellCheck={false}
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://rig.example.com or http://127.0.0.1:7460"
+                  placeholder="https://hoplet.example.com or http://127.0.0.1:7460"
                   className="font-mono"
                 />
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption">
@@ -473,7 +473,7 @@ export function AddServerModal({
                     <FieldDescription>
                       Generate in the web dashboard, via{' '}
                       <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-foreground">
-                        rig devices pair
+                        hoplet devices pair
                       </code>
                       , or on the host with{' '}
                       <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-foreground">

@@ -1,4 +1,4 @@
-//! Shared domain operations used by both the CLI commands and `rig mcp`.
+//! Shared domain operations used by both the CLI commands and `hoplet mcp`.
 
 pub mod apps;
 pub mod databases;

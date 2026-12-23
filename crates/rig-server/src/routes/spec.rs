@@ -148,7 +148,7 @@ async fn approve_spec_plan(
     auth: Auth<Admin>,
     Path((id, pid)): Path<(String, String)>,
 ) -> ApiResult<Json<SpecPlan>> {
-    auth.require_interactive("approve plans from the dashboard or Rig Desktop")?;
+    auth.require_interactive("approve plans from the dashboard or Hoplet Desktop")?;
     spec_service::decide_plan(&state, &auth, &id, &pid, true)
         .await
         .map(Json)
@@ -164,7 +164,7 @@ async fn approve_and_apply_spec_plan(
     Path((id, pid)): Path<(String, String)>,
     body: Option<Json<ApproveAndApplyRequest>>,
 ) -> ApiResult<Json<SpecApplyResult>> {
-    auth.require_interactive("approve and apply plans from the dashboard or Rig Desktop")?;
+    auth.require_interactive("approve and apply plans from the dashboard or Hoplet Desktop")?;
     let ack = body.map(|Json(b)| b.acknowledge_warnings).unwrap_or(false);
     spec_service::approve_and_apply_plan(&state, &auth, &id, &pid, ack)
         .await
@@ -179,7 +179,7 @@ async fn reject_spec_plan(
     auth: Auth<Admin>,
     Path((id, pid)): Path<(String, String)>,
 ) -> ApiResult<Json<SpecPlan>> {
-    auth.require_interactive("reject plans from the dashboard or Rig Desktop")?;
+    auth.require_interactive("reject plans from the dashboard or Hoplet Desktop")?;
     spec_service::decide_plan(&state, &auth, &id, &pid, false)
         .await
         .map(Json)

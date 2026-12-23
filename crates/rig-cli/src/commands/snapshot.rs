@@ -1,4 +1,4 @@
-//! `rig snapshot download|inspect|restore|status` — full portable server snapshots.
+//! `hoplet snapshot download|inspect|restore|status` — full portable server snapshots.
 
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use crate::output::{OutputOpts, bytes, confirm, print_structured, style_status, 
 
 #[derive(Args)]
 pub struct SnapshotArgs {
-    /// Target a specific Rig server context or URL (overrides default context).
+    /// Target a specific Hoplet server context or URL (overrides default context).
     #[arg(long)]
     pub node: Option<String>,
     #[command(subcommand)]
@@ -48,7 +48,7 @@ pub enum SnapshotCommand {
         #[arg(long, short = 'f')]
         out_file: Option<PathBuf>,
         /// Encrypt the snapshot with this passphrase. Prompts for one when omitted on a terminal.
-        #[arg(long, env = "RIG_SNAPSHOT_PASSPHRASE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        #[arg(long, env = "HOPLET_SNAPSHOT_PASSPHRASE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         passphrase: Option<String>,
         /// Save without encryption. Anyone with the file can read every secret in it.
         #[arg(long)]
@@ -68,10 +68,10 @@ pub enum SnapshotCommand {
         /// Path to the `.rig-snapshot.tar.zst` or `.enc` file.
         file: PathBuf,
         /// Passphrase for encrypted snapshots.
-        #[arg(long, env = "RIG_SNAPSHOT_PASSPHRASE")]
+        #[arg(long, env = "HOPLET_SNAPSHOT_PASSPHRASE")]
         passphrase: Option<String>,
     },
-    /// Restore a local snapshot archive onto the target Rig server.
+    /// Restore a local snapshot archive onto the target Hoplet server.
     Restore {
         /// Path to the `.rig-snapshot.tar.zst` or `.enc` file.
         file: PathBuf,
@@ -79,7 +79,7 @@ pub enum SnapshotCommand {
         #[arg(long, value_enum, default_value = "merge")]
         mode: CliRestoreMode,
         /// Passphrase for encrypted snapshots.
-        #[arg(long, env = "RIG_SNAPSHOT_PASSPHRASE")]
+        #[arg(long, env = "HOPLET_SNAPSHOT_PASSPHRASE")]
         passphrase: Option<String>,
         /// Skip updating organization branding/logo.
         #[arg(long)]
@@ -99,7 +99,7 @@ pub enum SnapshotCommand {
     },
     /// Check asynchronous database dump import and app deployment outcomes for a snapshot restore.
     Status {
-        /// Restore ID returned by `rig snapshot restore`.
+        /// Restore ID returned by `hoplet snapshot restore`.
         restore_id: String,
     },
 }
@@ -312,14 +312,14 @@ fn print_restore_report_human(server_url: &str, report: &SnapshotRestoreReport) 
                 && let Some(bk_id) = &db.staged_backup_id
             {
                 detail.push_str(&format!(
-                    " — saved as backup {bk_id}; start database then run `rig backups restore {bk_id}`"
+                    " — saved as backup {bk_id}; start database then run `hoplet backups restore {bk_id}`"
                 ));
             } else if db.dump_state == SnapshotDatabaseDumpState::Failed {
                 if let Some(err) = &db.error {
                     detail.push_str(&format!(" — {err}"));
                 }
                 if let Some(bk_id) = &db.staged_backup_id {
-                    detail.push_str(&format!(" (retry: `rig backups restore {bk_id}`)"));
+                    detail.push_str(&format!(" (retry: `hoplet backups restore {bk_id}`)"));
                 }
             } else if let Some(err) = &db.error {
                 detail.push_str(&format!(" — {err}"));
@@ -351,7 +351,7 @@ fn print_restore_report_human(server_url: &str, report: &SnapshotRestoreReport) 
         .iter()
         .any(|a| matches!(a.status.as_str(), "queued" | "building" | "deploying"));
     if has_pending && let Some(rid) = &report.restore_id {
-        println!("\nCheck async progress with: rig snapshot status {rid}");
+        println!("\nCheck async progress with: hoplet snapshot status {rid}");
     }
     for w in &report.warnings {
         println!("  warning: {w}");
@@ -371,7 +371,7 @@ fn export_passphrase(given: Option<String>, unencrypted: bool) -> CliResult<Opti
     let term = console::Term::stderr();
     if !std::io::stdin().is_terminal() || !term.is_term() {
         return Err(CliError::message(
-            "a snapshot contains your secrets, so it needs a passphrase. Set RIG_SNAPSHOT_PASSPHRASE, \
+            "a snapshot contains your secrets, so it needs a passphrase. Set HOPLET_SNAPSHOT_PASSPHRASE, \
              or pass --unencrypted to save it without one",
         ));
     }
@@ -729,7 +729,7 @@ mod tests {
             target_org_slug: "target".into(),
             has_logo: false,
             has_github_app: true,
-            archive_github_app_name: Some("Rig Bot".into()),
+            archive_github_app_name: Some("Hoplet Bot".into()),
             target_has_github_app: true,
             target_github_app_name: Some("Old Bot".into()),
             branding_changes: vec!["Organization name: `Target Prod` -> `Source Cloud`".into()],

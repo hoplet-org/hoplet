@@ -262,7 +262,7 @@ pub async fn run(args: WizardArgs) -> Result<bool> {
 
 async fn run_inner(args: &WizardArgs) -> Result<WizardOutcome> {
     let _ = cliclack::clear_screen();
-    cliclack::intro(format!("Rig Installer v{}", env!("CARGO_PKG_VERSION")))?;
+    cliclack::intro(format!("Hoplet Installer v{}", env!("CARGO_PKG_VERSION")))?;
 
     // System summary line
     let mut sys_parts = vec![format!("{} ({})", args.distro_name, std::env::consts::ARCH)];
@@ -277,7 +277,7 @@ async fn run_inner(args: &WizardArgs) -> Result<WizardOutcome> {
         && ram < 900
     {
         cliclack::log::warning(format!(
-            "Only {ram} MB of RAM detected; Rig and a couple of apps prefer 1 GB or more."
+            "Only {ram} MB of RAM detected; Hoplet and a couple of apps prefer 1 GB or more."
         ))?;
     }
     if let Some(disk) = args.disk_gb
@@ -442,7 +442,7 @@ async fn run_inner(args: &WizardArgs) -> Result<WizardOutcome> {
             .item(
                 ModeChoice::Headless,
                 "Headless (API only)",
-                "manage from Rig Desktop or CLI",
+                "manage from Hoplet Desktop or CLI",
             )
             .initial_value(ModeChoice::Full)
             .interact()?;
@@ -685,7 +685,7 @@ async fn prompt_domain_and_tls(
 
 async fn prompt_custom_domain_with_dns(server_ips: &ServerIps) -> Result<Option<String>> {
     let host: String = cliclack::input("Dashboard domain")
-        .placeholder("rig.example.com")
+        .placeholder("hoplet.example.com")
         .validate(|input: &String| match validate_wizard_host(input, "auto") {
             Ok(_) => Ok(()),
             Err(e) => Err(e.to_string()),
@@ -800,7 +800,7 @@ fn prompt_access(
             "lan" => AccessChoice::Lan,
             "local" => {
                 cliclack::log::warning(format!(
-                    "Local mode serves Rig on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
+                    "Local mode serves Hoplet on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
                 ))?;
                 AccessChoice::Local
             }
@@ -844,7 +844,7 @@ fn prompt_access(
             .interact()?;
         if picked == AccessChoice::Local {
             cliclack::log::warning(format!(
-                "Local mode serves Rig on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
+                "Local mode serves Hoplet on 127.0.0.1:7460 only (no Caddy route). Reach it via:\n  ssh -L 7460:127.0.0.1:7460 <user>@{tunnel_addr}"
             ))?;
         }
         if picked == AccessChoice::Tailscale && !ts_state.is_connected() {
@@ -956,7 +956,7 @@ fn evaluate_engines(args: &WizardArgs) -> (EngineOption, EngineOption, Option<En
                 available: false,
                 already_installed: true,
                 unavailable_reason: Some(format!(
-                    "installed v{}, but Rig requires 4.9+ — upgrade Podman first to select this",
+                    "installed v{}, but Hoplet requires 4.9+ — upgrade Podman first to select this",
                     args.podman_installed.trim()
                 )),
             }
@@ -981,7 +981,7 @@ fn evaluate_engines(args: &WizardArgs) -> (EngineOption, EngineOption, Option<En
             )
         } else {
             format!(
-                "{} ships v{}, Rig needs 4.9+ — upgrade Podman first to select this",
+                "{} ships v{}, Hoplet needs 4.9+ — upgrade Podman first to select this",
                 args.distro_name,
                 args.podman_candidate.trim()
             )
@@ -1295,8 +1295,8 @@ mod tests {
     #[test]
     fn host_validation_rejects_ip_for_auto_tls_only() {
         assert_eq!(
-            validate_wizard_host("Rig.Example.COM.", "auto").unwrap(),
-            "rig.example.com"
+            validate_wizard_host("Hoplet.Example.COM.", "auto").unwrap(),
+            "hoplet.example.com"
         );
         assert!(validate_wizard_host("203.0.113.10", "auto").is_err());
         assert_eq!(
@@ -1304,7 +1304,7 @@ mod tests {
             "203.0.113.10"
         );
         assert!(is_ip_literal("203.0.113.10"));
-        assert!(!is_ip_literal("rig.example.com"));
+        assert!(!is_ip_literal("hoplet.example.com"));
         assert!(is_private_ip("192.168.1.50"));
         assert!(is_private_ip("10.0.0.5"));
         assert!(!is_private_ip("203.0.113.10"));
@@ -1325,7 +1325,7 @@ mod tests {
             AccessChoice::Public
         );
         assert_eq!(
-            default_access_mode("auto", "rig.example.com", true),
+            default_access_mode("auto", "hoplet.example.com", true),
             AccessChoice::Public
         );
     }
@@ -1335,18 +1335,18 @@ mod tests {
         let plan = InstallPlan {
             engine: "podman".into(),
             mode: "full".into(),
-            domain: "rig.example.com".into(),
+            domain: "hoplet.example.com".into(),
             tls: "auto".into(),
             access: "public".into(),
-            public_url: "https://rig.example.com".into(),
+            public_url: "https://hoplet.example.com".into(),
             secure_cookies: true,
         };
         let out = format_plan_file(&plan);
         assert!(out.contains("PLAN_ENGINE='podman'\n"));
-        assert!(out.contains("PLAN_DOMAIN='rig.example.com'\n"));
+        assert!(out.contains("PLAN_DOMAIN='hoplet.example.com'\n"));
         assert!(out.contains("PLAN_TLS='auto'\n"));
         assert!(out.contains("PLAN_ACCESS='public'\n"));
-        assert!(out.contains("PLAN_PUBLIC_URL='https://rig.example.com'\n"));
+        assert!(out.contains("PLAN_PUBLIC_URL='https://hoplet.example.com'\n"));
         assert!(out.contains("PLAN_SECURE_COOKIES='true'\n"));
 
         let ips = ServerIps {
@@ -1354,12 +1354,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            compute_public_url("rig.example.com", "auto", AccessChoice::Local, &ips),
+            compute_public_url("hoplet.example.com", "auto", AccessChoice::Local, &ips),
             ("http://127.0.0.1:7460".into(), false)
         );
         assert_eq!(
-            compute_public_url("rig.example.com", "auto", AccessChoice::Public, &ips),
-            ("https://rig.example.com".into(), true)
+            compute_public_url("hoplet.example.com", "auto", AccessChoice::Public, &ips),
+            ("https://hoplet.example.com".into(), true)
         );
     }
 }

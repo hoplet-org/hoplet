@@ -1,4 +1,4 @@
-//! `rig link [app]` — write or inspect a repo-local `rig.toml`.
+//! `hoplet link [app]` — write or inspect a repo-local `hoplet.toml`.
 
 use clap::Args;
 use serde_json::json;
@@ -13,7 +13,7 @@ use crate::output::{OutputOpts, print_structured};
 pub struct LinkArgs {
     /// App name, `project/app`, or id to link this directory to. Omit to show the current link.
     pub app: Option<String>,
-    /// Overwrite an existing declarative v2 `rig.toml` file (warning: replaces multi-service topology).
+    /// Overwrite an existing declarative v2 `hoplet.toml` file (warning: replaces multi-service topology).
     #[arg(long)]
     pub force: bool,
 }
@@ -27,7 +27,7 @@ pub async fn run(
     let Some(wanted) = args.app else {
         let Some((path, existing)) = link::discover()? else {
             return Err(CliError::not_found(
-                "this directory is not linked to an app. Run: rig link <app>",
+                "this directory is not linked to an app. Run: hoplet link <app>",
             ));
         };
         if out.is_structured() {
@@ -64,12 +64,12 @@ pub async fn run(
     };
 
     let cwd = std::env::current_dir()?;
-    let target_file = cwd.join(link::FILE_NAME);
+    let target_file = link::spec_file_in(&cwd);
     if !args.force && link::is_v2_toml_file(&target_file) {
         return Err(CliError::message(format!(
-            "{} is a declarative v2 rig.toml (with [project]/[services]). \
+            "{} is a declarative v2 hoplet.toml (with [project]/[services]). \
              Refusing to overwrite it with a single-app v1 link. \
-             Edit rig.toml directly, sync with `rig pull`, or pass --force to replace it.",
+             Edit hoplet.toml directly, sync with `hoplet pull`, or pass --force to replace it.",
             target_file.display()
         )));
     }

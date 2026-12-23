@@ -26,17 +26,17 @@ export function Agents() {
 
   return (
     <Section id="agents" labelledBy="agents-title">
-      <SectionTitle id="agents-title" className="text-[clamp(2.5rem,6.4vw,5rem)]!">
+      <SectionTitle id="agents-title">
         <span className="sm:block">Your agent finds the fix.</span> <span className="sm:block">You approve it.</span>
       </SectionTitle>
 
       <div className="agent-layout">
         <div className="agent-copy">
           <p>
-            Rig comes with an MCP server, so Claude Code, Cursor and other agents can deploy, read logs and
-            plan changes on your server. By default, an agent’s <code>rig.toml</code> changes wait for a person.
+            Hoplet comes with an MCP server, so Claude Code, Cursor and other agents can deploy, read logs and
+            plan changes on your server. By default, an agent’s <code>hoplet.toml</code> changes wait for a person.
           </p>
-          <CopyCommand context="Connect Claude Code" label="Copy MCP command" command={'claude mcp add rig \\\n  -e RIG_URL=https://rig.example.com \\\n  -e RIG_TOKEN=rig_your_token \\\n  -- rig mcp'} />
+          <CopyCommand context="Connect Claude Code" label="Copy MCP command" command={'claude mcp add hoplet \\\n  -e HOPLET_URL=https://hoplet.example.com \\\n  -e HOPLET_TOKEN=rig_your_token \\\n  -- hoplet mcp'} />
           <ul>
             {limits.map((limit) => (
               <li key={limit}>{limit}</li>

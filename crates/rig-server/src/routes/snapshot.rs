@@ -45,7 +45,7 @@ pub fn streaming_router() -> Router<AppState> {
         .layer(RequestBodyLimitLayer::new(MAX_SNAPSHOT_UPLOAD_BYTES))
 }
 
-/// Export a full portable snapshot of this Rig server's organization, projects,
+/// Export a full portable snapshot of this Hoplet server's organization, projects,
 /// apps, decrypted-for-portability secrets, domains, volumes, managed databases
 /// (with live dumps), media, and alert channels.
 #[utoipa::path(

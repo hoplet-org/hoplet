@@ -94,7 +94,7 @@ function TokensPage() {
         <ErrorState error={tokens.error} onRetry={() => void tokens.refetch()} />
       ) : tokens.data.length === 0 ? (
         <EmptyState icon={KeyRound} title="No access tokens" action={newButton}>
-          Create a token to authenticate the Rig CLI or an MCP client.
+          Create a token to authenticate the Hoplet CLI or an MCP client.
         </EmptyState>
       ) : (
         <Panel flush>
@@ -319,13 +319,13 @@ function CreateTokenDialog({
 
 function SecretDialog({ created, onClose }: { created: Schemas['CreatedApiToken'] | null; onClose: () => void }) {
   const secret = created?.secret ?? ''
-  const cliCmd = `rig login ${window.location.origin}`
-  const envCmd = `export RIG_URL=${window.location.origin} RIG_TOKEN=${secret || '<token>'}`
+  const cliCmd = `hoplet login ${window.location.origin}`
+  const envCmd = `export HOPLET_URL=${window.location.origin} HOPLET_TOKEN=${secret || '<token>'}`
   return (
     <SecretRevealDialog
       open={created !== null}
       title="Copy your token now"
-      description={`Shown once for “${created?.token.name}”. Rig stores only its hash.`}
+      description={`Shown once for “${created?.token.name}”. Hoplet stores only its hash.`}
       onDone={onClose}
     >
       <SecretValue label="Token secret" value={secret} />

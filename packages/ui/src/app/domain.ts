@@ -10,7 +10,7 @@ export const TLS_LABEL: Record<DomainTlsMode, string> = {
 
 export const TLS_HINT: Record<DomainTlsMode, string> = {
   auto: 'Public certificate via Let’s Encrypt. Point DNS at this server first.',
-  internal: 'Signed by Rig’s built-in CA for private networks.',
+  internal: 'Signed by Hoplet’s built-in CA for private networks.',
   tailscale: 'Trusted HTTPS certificate for this machine’s .ts.net name.',
   off: 'Plain HTTP without TLS.',
 }

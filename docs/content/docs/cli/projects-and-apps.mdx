@@ -6,10 +6,10 @@ description: Commands for creating and changing projects, apps, domains and prev
 ## Projects
 
 ```sh
-rig projects
-rig projects create production --description "Customer-facing services"
-rig projects rename production live
-rig projects rm staging --databases move --move-to production
+hoplet projects
+hoplet projects create production --description "Customer-facing services"
+hoplet projects rename production live
+hoplet projects rm staging --databases move --move-to production
 ```
 
 Deleting a project deletes its apps. If it has databases, choose `--databases move` or `--databases delete`.
@@ -17,16 +17,16 @@ Deleting a project deletes its apps. If it has databases, choose `--databases mo
 ## Apps
 
 ```sh
-rig apps                          # list. --project production to filter
-rig apps show production/web      # settings, status, last crash
-rig apps rm production/web        # deletes its volumes too
+hoplet apps                          # list. --project production to filter
+hoplet apps show production/web      # settings, status, last crash
+hoplet apps rm production/web        # deletes its volumes too
 ```
 
 ### Create or change an app
 
 ```sh
-rig apps create api --project production --git https://github.com/acme/api.git --port 8080
-rig apps set production/api --memory 1024 --health /healthz
+hoplet apps create api --project production --git https://github.com/acme/api.git --port 8080
+hoplet apps set production/api --memory 1024 --health /healthz
 ```
 
 Changes apply on the next deploy or restart.
@@ -52,16 +52,16 @@ Changes apply on the next deploy or restart.
 ## Catalog
 
 ```sh
-rig catalog ls --search notes
-rig catalog deploy memos --project production --name notes
+hoplet catalog ls --search notes
+hoplet catalog deploy memos --project production --name notes
 ```
 
 ## Domains
 
 ```sh
-rig domains ls production/web
-rig domains add production/web app.example.com
-rig domains rm production/web app.example.com
+hoplet domains ls production/web
+hoplet domains add production/web app.example.com
+hoplet domains rm production/web app.example.com
 ```
 
 | Option for `add` | What it does |
@@ -77,14 +77,14 @@ See [Domains and HTTPS](/docs/platform/domains-and-networking/) for which to pic
 ## Previews
 
 ```sh
-rig previews ls production/web
-rig previews open fix-login --app production/web
-rig previews rm fix-login --app production/web
+hoplet previews ls production/web
+hoplet previews open fix-login --app production/web
+hoplet previews rm fix-login --app production/web
 ```
 
 ## Open an app in your browser
 
 ```sh
-rig open production/web        # --print shows the address instead
-rig open --dashboard
+hoplet open production/web        # --print shows the address instead
+hoplet open --dashboard
 ```

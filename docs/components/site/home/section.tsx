@@ -24,7 +24,7 @@ export function SectionTitle({ id, children, className }: { id: string; children
     <h2
       id={id}
       className={cn(
-        'font-display text-[clamp(2rem,4.2vw,3.25rem)] leading-[1.04] font-semibold tracking-[-0.02em] text-balance text-porcelain',
+        'font-display text-[clamp(1.9rem,3.8vw,3rem)] leading-[1.06] font-[680] tracking-[-0.032em] text-balance text-paper',
         className,
       )}
     >
@@ -34,5 +34,5 @@ export function SectionTitle({ id, children, className }: { id: string; children
 }
 
 export function Lede({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('max-w-[58ch] text-[17px] leading-[1.6] text-pretty text-mist-300', className)}>{children}</p>;
+  return <p className={cn('max-w-[58ch] text-[17px] leading-[1.6] text-pretty text-ash-300', className)}>{children}</p>;
 }

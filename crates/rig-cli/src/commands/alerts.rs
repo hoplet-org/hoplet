@@ -1,4 +1,4 @@
-//! `rig alerts [ls|add|set|rm|test]`.
+//! `hoplet alerts [ls|add|set|rm|test]`.
 
 use clap::{Args, Subcommand};
 use rig_api::{AlertChannel, AlertEvent, CreateAlertChannelRequest, UpdateAlertChannelRequest};
@@ -95,7 +95,7 @@ async fn resolve_channel(api: &Client, wanted: &str) -> CliResult<AlertChannel> 
         })
         .ok_or_else(|| {
             CliError::not_found(format!(
-                "no alert channel matching `{needle}`. List them with: rig alerts"
+                "no alert channel matching `{needle}`. List them with: hoplet alerts"
             ))
         })
 }
@@ -153,7 +153,7 @@ pub async fn run(api: &Client, args: AlertsArgs, out: OutputOpts) -> CliResult<(
                     "LAST SENT",
                 ],
                 rows,
-                Some("No alert channels yet. Add one with: rig alerts add <name> <url>"),
+                Some("No alert channels yet. Add one with: hoplet alerts add <name> <url>"),
                 out.wide,
             );
         }

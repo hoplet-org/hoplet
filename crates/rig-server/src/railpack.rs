@@ -139,7 +139,7 @@ fn unpack(archive: &[u8], dest: &Path) -> Result<()> {
     bail!("the Railpack archive has no railpack binary")
 }
 
-/// Optional overrides forwarded from `rig_config::detect` / `rig.toml` into `railpack prepare`.
+/// Optional overrides forwarded from `rig_config::detect` / `hoplet.toml` into `railpack prepare`.
 #[derive(Debug, Default, Clone)]
 pub struct PrepareOptions<'a> {
     pub build_cmd: Option<&'a str>,
@@ -216,7 +216,7 @@ pub async fn prepare_with(
             bail!("{reason}");
         }
         bail!(
-            "Railpack could not work out how to build this repository. Add a Dockerfile, set `start` in rig.toml, or add a railpack.json"
+            "Railpack could not work out how to build this repository. Add a Dockerfile, set `start` in hoplet.toml, or add a railpack.json"
         );
     }
     Ok(())

@@ -1,4 +1,4 @@
-//! Repo-local `rig.toml` linking so commands can omit `<app>` inside a project directory.
+//! Repo-local `hoplet.toml` linking so commands can omit `<app>` inside a project directory.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CliError, CliResult};
 
-pub const FILE_NAME: &str = "rig.toml";
+pub use rig_config::spec_file_in;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RigLink {
@@ -22,10 +22,10 @@ pub struct RigLink {
     /// Optional server URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
-    /// Optional prebuilt image reference (written by `rig adopt`).
+    /// Optional prebuilt image reference (written by `hoplet adopt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
-    /// Optional container port for `rig up`.
+    /// Optional container port for `hoplet up`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     /// Optional Dockerfile/Containerfile relative path.
@@ -40,19 +40,19 @@ pub struct RigLink {
     /// Optional CPU limit in millicores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_millis: Option<u32>,
-    /// Optional default binary path for direct binary `rig up`.
+    /// Optional default binary path for direct binary `hoplet up`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
-    /// Optional default remote-build toggle for `rig up`.
+    /// Optional default remote-build toggle for `hoplet up`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_build: Option<bool>,
-    /// Optional volumes recorded in `rig.toml`.
+    /// Optional volumes recorded in `hoplet.toml`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub volumes: Vec<String>,
-    /// Optional domains recorded in `rig.toml`.
+    /// Optional domains recorded in `hoplet.toml`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub domains: Vec<String>,
-    /// Populated when loaded from a declarative v2 `rig.toml` listing all `[services.*]` keys.
+    /// Populated when loaded from a declarative v2 `hoplet.toml` listing all `[services.*]` keys.
     #[serde(skip)]
     pub v2_services: Vec<String>,
 }
@@ -69,12 +69,12 @@ impl RigLink {
         }
     }
 
-    /// Returns the unambiguous app reference, or an error when a declarative v2 `rig.toml`
+    /// Returns the unambiguous app reference, or an error when a declarative v2 `hoplet.toml`
     /// defines multiple services and the user did not specify `--app`.
     pub fn require_single_app(&self) -> CliResult<String> {
         if self.v2_services.len() > 1 {
             return Err(CliError::message(format!(
-                "rig.toml defines multiple services ({}); specify one explicitly with --app <service>",
+                "hoplet.toml defines multiple services ({}); specify one explicitly with --app <service>",
                 self.v2_services.join(", ")
             )));
         }
@@ -82,7 +82,7 @@ impl RigLink {
     }
 }
 
-/// Returns true if `path` exists and parses as a declarative v2 `rig.toml`
+/// Returns true if `path` exists and parses as a declarative v2 `hoplet.toml`
 /// (`[project]`, `[services.*]`, `[databases.*]`).
 pub fn is_v2_toml_file(path: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
@@ -91,11 +91,11 @@ pub fn is_v2_toml_file(path: &Path) -> bool {
     rig_config::parse_toml(&text).is_ok_and(|p| p.format_version == 2)
 }
 
-/// Walks upward from `start` looking for `rig.toml`.
+/// Walks upward from `start` looking for `hoplet.toml`.
 pub fn find_from(start: &Path) -> Option<PathBuf> {
     let mut dir = Some(start);
     while let Some(d) = dir {
-        let candidate = d.join(FILE_NAME);
+        let candidate = spec_file_in(d);
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -104,7 +104,7 @@ pub fn find_from(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Loads the nearest `rig.toml` walking upward from `start` (supports both v1 and v2).
+/// Loads the nearest `hoplet.toml` walking upward from `start` (supports both v1 and v2).
 pub fn discover_from(start: &Path) -> CliResult<Option<(PathBuf, RigLink)>> {
     let Some(path) = find_from(start) else {
         return Ok(None);
@@ -175,7 +175,7 @@ pub struct LocalSyncState {
 }
 
 /// Per-target cache entry inside `.rig/cache.json` tracking the last deployed tree & spec
-/// hashes and deployment ID for fast, target-isolated no-op detection in `rig up`.
+/// hashes and deployment ID for fast, target-isolated no-op detection in `hoplet up`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalBuildCache {
     pub tree_sha: String,
@@ -289,15 +289,15 @@ pub fn atomic_write_toml(
     Ok(())
 }
 
-/// Loads the nearest `rig.toml` walking upward from the current working directory.
+/// Loads the nearest `hoplet.toml` walking upward from the current working directory.
 pub fn discover() -> CliResult<Option<(PathBuf, RigLink)>> {
     let cwd = std::env::current_dir()?;
     discover_from(&cwd)
 }
 
-/// Saves `link` to `dir/rig.toml`.
+/// Saves `link` to `dir/hoplet.toml`.
 pub fn save(dir: &Path, link: &RigLink) -> CliResult<PathBuf> {
-    let path = dir.join(FILE_NAME);
+    let path = spec_file_in(dir);
     let body = toml::to_string_pretty(link)?;
     std::fs::write(&path, body).with_context(|| format!("could not write {}", path.display()))?;
     Ok(path)
@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn v2_toml_detection_and_multi_service_guard() {
         let dir = tempfile::tempdir().unwrap();
-        let toml_path = dir.path().join("rig.toml");
+        let toml_path = dir.path().join("hoplet.toml");
         std::fs::write(
             &toml_path,
             "[project]\nname = \"demo\"\n\n[services.api]\nport = 8080\n\n[services.web]\nport = 3000\n",

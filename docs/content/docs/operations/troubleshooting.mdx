@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Get back in after a lockout, and fix failed deploys, crashes and unreachable apps.
 ---
 
-Commands that start with `sudo` run on your server over SSH. The rest run anywhere you have the `rig` CLI.
+Commands that start with `sudo` run on your server over SSH. The rest run anywhere you have the `hoplet` CLI.
 
 ## I can't open the dashboard
 
@@ -16,14 +16,14 @@ sudo systemctl restart rig
 
 If you can load the page but can't sign in over HTTP, use a tunnel. Run `ssh -L 7460:127.0.0.1:7460 you@your-server` and open `http://localhost:7460`.
 
-**You see "This Rig server only answers on the local network" or "on its tailnet".** Connect from that network, or open access again:
+**You see "This Hoplet server only answers on the local network" or "on its tailnet".** Connect from that network, or open access again:
 
 ```sh
 sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public
 sudo systemctl restart rig
 ```
 
-**Nothing loads at all.** Check that Rig is running:
+**Nothing loads at all.** Check that Hoplet is running:
 
 ```sh
 systemctl status rig
@@ -47,19 +47,19 @@ sudo -u rig rig-server --data-dir /var/lib/rig setup-token
 
 ## The deploy fails its health check
 
-The container started, but Rig got no good answer within 90 seconds. Your previous version is still running. Check, in this order:
+The container started, but Hoplet got no good answer within 90 seconds. Your previous version is still running. Check, in this order:
 
-1. **Port.** Does `rig apps show <app>` list the port your app listens on?
+1. **Port.** Does `hoplet apps show <app>` list the port your app listens on?
 2. **Address.** Does the app listen on `0.0.0.0`? Inside a container, `127.0.0.1` can't be reached from outside.
-3. **Health path.** Does it return `2xx` or `3xx` without a login? To check only the port instead, run `rig apps set <app> --health ""`.
-4. **Startup.** Read the output with `rig deployments logs <deployment-id>`.
+3. **Health path.** Does it return `2xx` or `3xx` without a login? To check only the port instead, run `hoplet apps set <app> --health ""`.
+4. **Startup.** Read the output with `hoplet deployments logs <deployment-id>`.
 
 ## Railpack can't work out how to build my app
 
-Add a Dockerfile, or point Rig at the one you have:
+Add a Dockerfile, or point Hoplet at the one you have:
 
 ```sh
-rig apps set <app> --dockerfile services/api/Dockerfile
+hoplet apps set <app> --dockerfile services/api/Dockerfile
 ```
 
 You can also put a `railpack.json` in the repository with your build and start commands.
@@ -67,19 +67,19 @@ You can also put a `railpack.json` in the repository with your build and start c
 ## The app ran out of memory
 
 ```sh
-rig apps set <app> --memory 1024
-rig restart <app>
+hoplet apps set <app> --memory 1024
+hoplet restart <app>
 ```
 
-If it keeps climbing after you raise the limit, the app is probably leaking memory. `rig metrics <app> --range 24h` shows the trend.
+If it keeps climbing after you raise the limit, the app is probably leaking memory. `hoplet metrics <app> --range 24h` shows the trend.
 
 ## Deploys or backups stop because the disk is full
 
-Rig pauses them below 1 GB of free space.
+Hoplet pauses them below 1 GB of free space.
 
 ```sh
 df -h /var/lib/rig
-rig backup rm <backup-id>
+hoplet backup rm <backup-id>
 ```
 
 Then clear unused images:
@@ -98,7 +98,7 @@ sudo docker start rig-caddy
 sudo -u rig XDG_RUNTIME_DIR=/run/user/$(id -u rig) podman start rig-caddy
 ```
 
-Use the line for your engine. Rig puts all the routes back within a minute.
+Use the line for your engine. Hoplet puts all the routes back within a minute.
 
 ## A domain has no certificate
 

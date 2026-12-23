@@ -1,4 +1,4 @@
-//! Phase 2 end-to-end integration tests driving the compiled `rig` binary
+//! Phase 2 end-to-end integration tests driving the compiled `hoplet` binary
 //! against a full-featured mock `axum` HTTP/SSE/WebSocket server.
 
 use std::collections::HashMap;
@@ -1293,7 +1293,7 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                 }
                 Json(GithubStatus {
                     app: Some(GithubAppInfo {
-                        name: "Rig Bot".into(),
+                        name: "Hoplet Bot".into(),
                         slug: "rig-bot".into(),
                         html_url: "https://github.com/apps/rig-bot".into(),
                         owner: "acme".into(),
@@ -1349,13 +1349,13 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
 }
 
 fn rig_cmd(cfg: &std::path::Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rig"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
     cmd.stdin(Stdio::null())
-        .env("RIG_CONFIG", cfg)
-        .env("RIG_TOKEN", TOKEN)
-        .env_remove("RIG_CONTEXT")
-        .env_remove("RIG_URL")
-        .env_remove("RIG_INSECURE");
+        .env("HOPLET_CONFIG", cfg)
+        .env("HOPLET_TOKEN", TOKEN)
+        .env_remove("HOPLET_CONTEXT")
+        .env_remove("HOPLET_URL")
+        .env_remove("HOPLET_INSECURE");
     cmd
 }
 
@@ -1703,7 +1703,7 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     assert!(out.status.success());
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .args(["context", "current"])
         .output()
         .await
@@ -1711,7 +1711,7 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "dev");
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .args(["context", "rename", "dev", "prod"])
         .output()
         .await
@@ -1719,7 +1719,7 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     assert!(out.status.success());
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .args(["-o", "yaml", "context"])
         .output()
         .await
@@ -1729,23 +1729,23 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     assert!(yaml.contains("user: owner@example.com"), "yaml={yaml}");
     assert!(yaml.contains("org: Acme"), "yaml={yaml}");
 
-    // `rig link web` writes rig.toml, and running from a nested subdir omits `<app>`.
+    // `hoplet link web` writes hoplet.toml, and running from a nested subdir omits `<app>`.
     let repo_dir = dir.path().join("repo");
     let nested = repo_dir.join("src/nested");
     std::fs::create_dir_all(&nested).unwrap();
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .current_dir(&repo_dir)
         .args(["link", "web"])
         .output()
         .await
         .unwrap();
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    assert!(repo_dir.join("rig.toml").is_file());
+    assert!(repo_dir.join("hoplet.toml").is_file());
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .current_dir(&nested)
         .args(["--json", "apps", "show"])
         .output()
@@ -1756,7 +1756,7 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     assert_eq!(app.id, APP_ID);
 
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .current_dir(&nested)
         .args(["open", "--print"])
         .output()
@@ -1772,20 +1772,20 @@ async fn rig_toml_linking_context_ux_yaml_verbose_skew_and_logout_revoke() {
     // and version-skew warning fires when server version != CLI version.
     *st.server_version.lock().unwrap() = "9.9.9".into();
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .args(["-v", "status"])
         .output()
         .await
         .unwrap();
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("rig: debug: GET /api/v1/"), "stderr={stderr}");
+    assert!(stderr.contains("hoplet: debug: GET /api/v1/"), "stderr={stderr}");
     assert!(stderr.contains("differs from server version 9.9.9"), "stderr={stderr}");
     assert!(!stderr.contains(TOKEN), "token leaked in verbose output!");
 
-    // `rig logout --revoke` revokes the matching token on the server and removes context.
+    // `hoplet logout --revoke` revokes the matching token on the server and removes context.
     let out = rig_cmd(&cfg)
-        .env_remove("RIG_TOKEN")
+        .env_remove("HOPLET_TOKEN")
         .args(["--json", "logout", "--revoke"])
         .output()
         .await
@@ -1868,7 +1868,7 @@ async fn m08_domains_open_sleep_and_wake_cli_mcp() {
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // 1. Replace default domain with http://plain.lan:8080/api and verify `rig open --print` preserves scheme/port/path.
+    // 1. Replace default domain with http://plain.lan:8080/api and verify `hoplet open --print` preserves scheme/port/path.
     st.domains.lock().unwrap().clear();
     let add1 = rig_cmd(&cfg)
         .args([
@@ -1895,7 +1895,7 @@ async fn m08_domains_open_sleep_and_wake_cli_mcp() {
         "http://plain.lan:8080/api"
     );
 
-    // 2. Add a second path on plain.lan and verify `rig domains rm` errors on ambiguity unless --path is passed.
+    // 2. Add a second path on plain.lan and verify `hoplet domains rm` errors on ambiguity unless --path is passed.
     let add2 = rig_cmd(&cfg)
         .args([
             "--server", &url, "domains", "add", "web", "plain.lan",
@@ -1928,7 +1928,7 @@ async fn m08_domains_open_sleep_and_wake_cli_mcp() {
     assert!(disambig.status.success(), "stderr: {}", String::from_utf8_lossy(&disambig.stderr));
     assert_eq!(st.domains.lock().unwrap().len(), 1);
 
-    // 3. `rig apps set --sleep-after 10m` and `rig wake web`.
+    // 3. `hoplet apps set --sleep-after 10m` and `hoplet wake web`.
     let set_sleep = rig_cmd(&cfg)
         .args(["--server", &url, "apps", "set", "web", "--sleep-after", "10m", "--json"])
         .output()
@@ -2001,7 +2001,7 @@ async fn m11_cli_alerts_last_attempt_and_runtime_log_stream_error() {
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // P2-1: `rig alerts ls` shows LAST ATTEMPT (with failure reason) separately from LAST SENT.
+    // P2-1: `hoplet alerts ls` shows LAST ATTEMPT (with failure reason) separately from LAST SENT.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "alerts", "ls"])
         .output()
@@ -2014,7 +2014,7 @@ async fn m11_cli_alerts_last_attempt_and_runtime_log_stream_error() {
     assert!(stdout.contains("endpoint returned HTTP 503"), "stdout:\n{stdout}");
     assert!(stdout.contains("never"), "stdout:\n{stdout}");
 
-    // P1-2: `rig logs` exits non-zero with the server's structured `source_error` cause.
+    // P1-2: `hoplet logs` exits non-zero with the server's structured `source_error` cause.
     let err_app = Router::new()
         .route("/api/v1/apps/resolve", get(|| async { Json(sample_app()) }))
         .route(

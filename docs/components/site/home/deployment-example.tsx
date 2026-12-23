@@ -31,10 +31,10 @@ export function DeploymentExample() {
             <p>v1.5 <span>{failed ? 'Failed' : 'Serving'}</span></p>
           </div>
         </div>
-        <code className={failed ? 'text-amber' : 'text-sage'}>
+        <code className={failed ? 'text-amber' : 'text-paper'}>
           <Result aria-hidden size={16} /> GET /health · {failed ? '503 Unavailable' : '200 OK'}
         </code>
-        <p>{failed ? 'Rig keeps v1.4 online. Check the logs before retrying.' : 'Rig switches traffic to v1.5 once it passes the health check.'}</p>
+        <p>{failed ? 'Hoplet keeps v1.4 online. Check the logs before retrying.' : 'Hoplet switches traffic to v1.5 once it passes the health check.'}</p>
       </div>
       <p className="example-note">
         Example for an app without volumes. Apps with volumes{' '}

@@ -80,9 +80,9 @@ function Overview() {
         >
           <BannerDescription>
             {!s.engine
-              ? 'Rig cannot reach the container engine, so nothing can be deployed. Check that Docker or Podman is running and that Rig may use its socket.'
+              ? 'Hoplet cannot reach the container engine, so nothing can be deployed. Check that Docker or Podman is running and that Hoplet may use its socket.'
               : !s.proxy_ready
-                ? 'Rig cannot reach Caddy, so domains are not being routed. Apps keep running; start Caddy and routes restore on the next deploy.'
+                ? 'Hoplet cannot reach Caddy, so domains are not being routed. Apps keep running; start Caddy and routes restore on the next deploy.'
                 : `Caddy rejected or failed the latest proxy sync: ${s.proxy_sync_error ?? 'unknown error'}`}
           </BannerDescription>
         </Banner>
@@ -310,7 +310,7 @@ function Overview() {
                       : 'Caddy serving'}
                 </Health>
                 <div className="flex items-center justify-between gap-3 pt-0.5 text-caption text-muted-foreground">
-                  <span>Rig</span>
+                  <span>Hoplet</span>
                   <span className="font-mono tabular-nums">v{s.version}</span>
                 </div>
               </>

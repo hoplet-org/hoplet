@@ -1,5 +1,5 @@
 [Unit]
-Description=Rig self-hosted deploy platform
+Description=Hoplet self-hosted deploy platform
 Documentation=file:///usr/local/share/doc/rig/README.md
 After=network-online.target
 Wants=network-online.target
@@ -15,7 +15,7 @@ ExecStart=/usr/local/bin/rig-server serve
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
-# Rig keeps everything it writes under its data directory.
+# Hoplet keeps everything it writes under its data directory.
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict

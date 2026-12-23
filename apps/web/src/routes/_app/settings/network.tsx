@@ -366,7 +366,7 @@ function DashboardDomainPanel({
                     setDirty(true)
                     setFieldError('')
                   }}
-                  placeholder="rig.example.com"
+                  placeholder="hoplet.example.com"
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={fieldError || ipWithAuto ? true : undefined}

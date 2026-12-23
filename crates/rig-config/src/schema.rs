@@ -1,8 +1,8 @@
-//! JSON Schema (Draft 2020-12) for `rig.toml` v2 (`rig config schema`).
+//! JSON Schema (Draft 2020-12) for `hoplet.toml` v2 (`hoplet config schema`).
 
 use serde_json::{Value, json};
 
-/// Returns the JSON Schema for `rig.toml` v2, suitable for Taplo / VS Code `#:schema`.
+/// Returns the JSON Schema for `hoplet.toml` v2, suitable for Taplo / VS Code `#:schema`.
 pub fn json_schema_v2() -> Value {
     let memory_schema = json!({
         "type": "object",
@@ -111,7 +111,7 @@ pub fn json_schema_v2() -> Value {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "https://rig.sh/schema/rig.v2.json",
-        "title": "Rig Project Topology (rig.toml v2)",
+        "title": "Hoplet Project Topology (hoplet.toml v2)",
         "type": "object",
         "required": ["version"],
         "additionalProperties": false,

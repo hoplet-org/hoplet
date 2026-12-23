@@ -1,4 +1,4 @@
-//! `rig context`, `rig context use`, `rig context current`, and `rig context rename`.
+//! `hoplet context`, `hoplet context use`, `hoplet context current`, and `hoplet context rename`.
 
 use clap::{Args, Subcommand};
 use serde_json::json;
@@ -77,7 +77,7 @@ pub fn run(config: &mut Config, args: ContextArgs, out: OutputOpts) -> CliResult
                 table(
                     &["", "NAME", "SERVER", "USER", "ORG", "ROLE"],
                     rows,
-                    Some("No contexts. Add one with: rig login <url>"),
+                    Some("No contexts. Add one with: hoplet login <url>"),
                     out.wide,
                 );
             } else {
@@ -96,7 +96,7 @@ pub fn run(config: &mut Config, args: ContextArgs, out: OutputOpts) -> CliResult
                 table(
                     &["", "NAME", "SERVER"],
                     rows,
-                    Some("No contexts. Add one with: rig login <url>"),
+                    Some("No contexts. Add one with: hoplet login <url>"),
                     out.wide,
                 );
             }
@@ -117,7 +117,7 @@ pub fn run(config: &mut Config, args: ContextArgs, out: OutputOpts) -> CliResult
         }
         Some(ContextCommand::Current) => {
             let Some(name) = config.current.as_deref() else {
-                return Err(CliError::auth("not signed in. Run: rig login <url>"));
+                return Err(CliError::auth("not signed in. Run: hoplet login <url>"));
             };
             let ctx = config.contexts.get(name);
             if out.is_structured() {

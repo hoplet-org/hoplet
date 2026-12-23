@@ -1,4 +1,4 @@
-//! `rig apps [ls|show|create|set|rm]`.
+//! `hoplet apps [ls|show|create|set|rm]`.
 
 use clap::{Args, Subcommand};
 use rig_api::{CreateAppRequest, SetEnvVarRequest, SourceKind, UpdateAppRequest};
@@ -45,7 +45,7 @@ pub enum AppsCommand {
     },
     /// Show full configuration, status, and domains for one app.
     Show {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
     /// Create a new app from a prebuilt container image or a Git repository.
@@ -118,7 +118,7 @@ pub enum AppsCommand {
     },
     /// Update an app's settings (takes effect on the next deploy).
     Set {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
         /// Rename the app.
         #[arg(long)]
@@ -183,7 +183,7 @@ pub enum AppsCommand {
     },
     /// Delete an app, its containers, volumes, variables, and domains.
     Rm {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
 }
@@ -310,7 +310,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 "Created app {}/{} ({})",
                 created.project_name, created.name, created.id
             );
-            println!("Deploy it with: rig deploy {}/{}", created.project_name, created.name);
+            println!("Deploy it with: hoplet deploy {}/{}", created.project_name, created.name);
             Ok(())
         }
         Some(AppsCommand::Set {
@@ -362,7 +362,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
                 deploy_time_changed || auto_deploy.is_some() || sleep_after_secs.is_some();
             if !any_flag {
                 return Err(CliError::message(
-                    "pass at least one flag to update (run `rig apps set --help` to see options)",
+                    "pass at least one flag to update (run `hoplet apps set --help` to see options)",
                 ));
             }
             let existing = ops::apps::resolve_app_or_linked(api, app.as_deref()).await?;
@@ -425,7 +425,7 @@ pub async fn run(api: &Client, args: AppsArgs, out: OutputOpts) -> CliResult<()>
             }
             println!("Updated {}/{}", updated.project_name, updated.name);
             if deploy_time_changed {
-                println!("Changes apply on the next deploy: rig deploy {}", updated.name);
+                println!("Changes apply on the next deploy: hoplet deploy {}", updated.name);
             } else {
                 if let Some(enabled) = auto_deploy {
                     println!(
@@ -497,7 +497,7 @@ async fn list(
         .iter()
         .map(|a| {
             let source = match a.source_kind {
-                SourceKind::Local => "Local upload (rig up)".to_string(),
+                SourceKind::Local => "Local upload (hoplet up)".to_string(),
                 _ => a
                     .image
                     .clone()
@@ -549,7 +549,7 @@ async fn show(api: &Client, wanted: Option<&str>, out: OutputOpts) -> CliResult<
     };
     println!("Status      {}", style_status(&status_label));
     let source_display = match app.source_kind {
-        SourceKind::Local => "Local upload (rig up)".to_string(),
+        SourceKind::Local => "Local upload (hoplet up)".to_string(),
         _ => label(&app.source_kind),
     };
     println!("Source      {source_display}");

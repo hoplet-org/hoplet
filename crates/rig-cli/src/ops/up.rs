@@ -1,7 +1,7 @@
-//! Local folder and direct binary deploy engine (`rig up` & MCP `deploy_local`).
+//! Local folder and direct binary deploy engine (`hoplet up` & MCP `deploy_local`).
 //!
 //! Supports three modes:
-//! 1. **Direct Binary Mode:** pass a pre-compiled Linux ELF binary; Rig hashes it,
+//! 1. **Direct Binary Mode:** pass a pre-compiled Linux ELF binary; Hoplet hashes it,
 //!    deduplicates against the server blob cache, streams it `zstd`-compressed, and
 //!    wraps it in a minimal `scratch` (static) or `distroless` (dynamic) OCI image.
 //! 2. **Source Mode (local build — default):** builds the OCI image locally using
@@ -46,20 +46,20 @@ use crate::{
     link, ops,
 };
 
-/// Options for executing `rig up` from either the CLI or MCP.
+/// Options for executing `hoplet up` from either the CLI or MCP.
 #[derive(Debug, Clone, Default)]
 pub struct UpOptions {
     /// Directory or binary path (defaults to current working directory).
     pub path: Option<PathBuf>,
     /// Explicit pre-compiled Linux binary path (forces Direct Binary Mode).
     pub binary: Option<PathBuf>,
-    /// Target app name, `project/app`, or id. Defaults to `rig.toml` or directory name.
+    /// Target app name, `project/app`, or id. Defaults to `hoplet.toml` or directory name.
     pub app: Option<String>,
     /// Pre-resolved existing target app (skips resolution & never creates a new app).
     pub target_app: Option<App>,
-    /// Project name, slug, or id (used when creating a new local app on first `rig up`).
+    /// Project name, slug, or id (used when creating a new local app on first `hoplet up`).
     pub project: Option<String>,
-    /// Force remote build on the Rig server instead of building locally.
+    /// Force remote build on the Hoplet server instead of building locally.
     pub remote_build: bool,
     /// Force local build on the developer workstation.
     pub local_build: bool,
@@ -106,7 +106,7 @@ pub fn scan_context(dir: &Path, explicit_dockerfile: Option<&str>) -> CliResult<
 }
 
 /// Same as [`scan_context`], also returning the list of top-level build artifact
-/// directories that were implicitly skipped (when no `.rigignore` exists).
+/// directories that were implicitly skipped (when no `.hopletignore` exists).
 pub fn scan_context_with_notes(
     dir: &Path,
     explicit_dockerfile: Option<&str>,
@@ -121,7 +121,7 @@ pub fn scan_context_with_notes(
         .canonicalize()
         .with_context(|| format!("resolving directory {}", dir.display()))?;
 
-    let has_rigignore = root.join(".rigignore").is_file();
+    let has_rigignore = rig_config::ignore_file_in(&root).is_file();
     let skipped_top_dirs = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let skipped_for_filter = Arc::clone(&skipped_top_dirs);
 
@@ -135,7 +135,8 @@ pub fn scan_context_with_notes(
         .parents(true)
         .follow_links(false)
         .add_custom_ignore_filename(".dockerignore")
-        .add_custom_ignore_filename(".rigignore")
+        .add_custom_ignore_filename(rig_config::LEGACY_IGNORE_FILE)
+        .add_custom_ignore_filename(rig_config::IGNORE_FILE)
         .filter_entry(move |entry| {
             let name = entry.file_name();
             if name == ".git" || name == ".rig" {
@@ -383,7 +384,7 @@ pub fn detect_dockerfile(dir: &Path, explicit: Option<&str>) -> Option<String> {
     None
 }
 
-/// Resolves or creates the target Rig app for `rig up`.
+/// Resolves or creates the target Hoplet app for `hoplet up`.
 async fn resolve_or_create_app(
     api: &Client,
     opts: &UpOptions,
@@ -401,7 +402,7 @@ async fn resolve_or_create_app(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    // 1. Try resolving explicit `--app` or `rig.toml` app reference.
+    // 1. Try resolving explicit `--app` or `hoplet.toml` app reference.
     let target_ref = match explicit_app {
         Some(a) => Some(a.to_owned()),
         None => match link_cfg {
@@ -420,7 +421,7 @@ async fn resolve_or_create_app(
         }
     }
 
-    // 1b. If no explicit `--app` or `rig.toml` was given, match an existing deployed app
+    // 1b. If no explicit `--app` or `hoplet.toml` was given, match an existing deployed app
     // by exact normalized Git `origin` remote URL before creating a duplicate app.
     if target_ref.is_none() {
         let dir_start = opts
@@ -447,7 +448,7 @@ async fn resolve_or_create_app(
         }
     }
 
-    // 2. Determine app name & project for auto-creation on first `rig up`.
+    // 2. Determine app name & project for auto-creation on first `hoplet up`.
     let raw_name = explicit_app
         .map(|s| s.rsplit_once('/').map_or(s, |(_, n)| n))
         .or_else(|| link_cfg.map(|l| l.app.as_str()))
@@ -476,14 +477,14 @@ async fn resolve_or_create_app(
             match projects.len() {
                 0 => {
                     return Err(CliError::message(
-                        "no projects exist on this server yet. Create one with: rig projects create <name>",
+                        "no projects exist on this server yet. Create one with: hoplet projects create <name>",
                     ));
                 }
                 1 => projects.into_iter().next().unwrap(),
                 _ => {
                     let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
                     return Err(CliError::message(format!(
-                        "no app linked (`rig.toml`) and multiple projects exist ({}). Pass --project <name> or --app <project/app>",
+                        "no app linked (`hoplet.toml`) and multiple projects exist ({}). Pass --project <name> or --app <project/app>",
                         names.join(", ")
                     )));
                 }
@@ -576,7 +577,7 @@ async fn resolve_or_create_app(
     .await
 }
 
-/// Applies explicit `--port` / `--health-path` flags passed to `rig up` onto an
+/// Applies explicit `--port` / `--health-path` flags passed to `hoplet up` onto an
 /// existing resolved app so CLI flags are never silently ignored on subsequent deploys.
 async fn apply_existing_app_overrides(
     api: &Client,
@@ -635,7 +636,7 @@ fn sanitize_app_name(raw: &str) -> String {
     }
 }
 
-/// Executes `rig up` (Direct Binary Mode, Local Build OCI Mode, or Remote Delta Build Mode).
+/// Executes `hoplet up` (Direct Binary Mode, Local Build OCI Mode, or Remote Delta Build Mode).
 pub async fn execute_up(
     api: &Client,
     opts: &UpOptions,
@@ -644,7 +645,7 @@ pub async fn execute_up(
     let cwd = std::env::current_dir()?;
     let target_path = opts.path.clone().unwrap_or_else(|| cwd.clone());
 
-    // Discover `rig.toml` relative to the target directory (or binary's parent).
+    // Discover `hoplet.toml` relative to the target directory (or binary's parent).
     let link_start = if target_path.is_dir() {
         target_path.as_path()
     } else {
@@ -658,8 +659,8 @@ pub async fn execute_up(
 
     // Determine if this is Direct Binary Mode:
     // 1. Explicit `--binary <path>`
-    // 2. Positional `[PATH]` is a regular file (e.g. `rig up ./target/.../app`)
-    // 3. `binary = "..."` in `rig.toml` (resolved relative to `rig.toml`'s directory!)
+    // 2. Positional `[PATH]` is a regular file (e.g. `hoplet up ./target/.../app`)
+    // 3. `binary = "..."` in `hoplet.toml` (resolved relative to `hoplet.toml`'s directory!)
     let binary_path = if let Some(b) = &opts.binary {
         Some(b.clone())
     } else if target_path.is_file() {
@@ -1039,7 +1040,7 @@ fn write_sidecar_dockerignore(context_dir: &Path, dockerfile_path: &Path) {
     let mut sidecar = dockerfile_path.as_os_str().to_os_string();
     sidecar.push(".dockerignore");
     let sidecar_path = PathBuf::from(sidecar);
-    let rigignore = context_dir.join(".rigignore");
+    let rigignore = rig_config::ignore_file_in(context_dir);
     let contents = if rigignore.is_file() {
         std::fs::read_to_string(&rigignore).unwrap_or_else(|_| DEFAULT_LOCAL_DOCKERIGNORE.into())
     } else {
@@ -1389,7 +1390,7 @@ async fn run_remote_source_mode(
     let (scanned, skipped_dirs) = scan_context_with_notes(dir, dockerfile)?;
     if !skipped_dirs.is_empty() {
         on_status(&format!(
-            "Skipped top-level build dirs: {} (add .rigignore to customize)",
+            "Skipped top-level build dirs: {} (add .hopletignore to customize)",
             skipped_dirs.join(", ")
         ));
     }
@@ -1409,7 +1410,7 @@ async fn run_remote_source_mode(
         }
         hex::encode(h.finalize())
     };
-    let spec_hash_now = std::fs::read_to_string(dir.join("rig.toml"))
+    let spec_hash_now = std::fs::read_to_string(rig_config::spec_file_in(dir))
         .ok()
         .and_then(|t| rig_config::parse_toml(&t).ok())
         .map(|p| rig_config::spec_hash(&p.spec))

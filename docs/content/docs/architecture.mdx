@@ -1,6 +1,6 @@
 ---
-title: How Rig works
-description: The five words Rig uses, what runs on your server, and what happens during a deploy.
+title: How Hoplet works
+description: The five words Hoplet uses, what runs on your server, and what happens during a deploy.
 ---
 
 ## The words
@@ -10,13 +10,13 @@ description: The five words Rig uses, what runs on your server, and what happens
 | **Organization** | Everything on your server. Members, alerts and the GitHub connection live here |
 | **Project** | A group of apps and databases that share a private network |
 | **App** | One thing you deploy: a web service, a static site or a Compose stack. It has to listen on a port |
-| **Database** | Postgres, MySQL, MariaDB, Redis or MongoDB, run by Rig inside a project |
-| **Deployment** | One attempt to put a version of an app live. Rig keeps the history so you can roll back |
+| **Database** | Postgres, MySQL, MariaDB, Redis or MongoDB, run by Hoplet inside a project |
+| **Deployment** | One attempt to put a version of an app live. Hoplet keeps the history so you can roll back |
 
 ## What runs on your server
 
 ```text
- browser, rig CLI, Rig Desktop, coding agent
+ browser, hoplet CLI, Hoplet Desktop, coding agent
                     │ HTTPS
                     ▼
             Caddy (rig-caddy)
@@ -31,25 +31,25 @@ description: The five words Rig uses, what runs on your server, and what happens
 - **Caddy** receives all web traffic, handles HTTPS certificates, and passes requests to the right app.
 - **Podman or Docker** runs the containers.
 
-Your apps don't depend on `rig-server` to stay up. If it stops or restarts, they keep serving. The exception is an app that's [asleep](/docs/platform/previews-and-sleep/), which needs Rig to wake it.
+Your apps don't depend on `rig-server` to stay up. If it stops or restarts, they keep serving. The exception is an app that's [asleep](/docs/platform/previews-and-sleep/), which needs Hoplet to wake it.
 
 ## What happens when you deploy
 
-1. Rig builds your code or pulls your image.
+1. Hoplet builds your code or pulls your image.
 2. It starts the new version next to the old one.
 3. It checks the new version for up to 90 seconds.
 4. If the check passes, traffic moves over and the old version stops. If it fails, the old version keeps serving.
 
-**Apps with volumes work differently.** That includes images with a `VOLUME` line. Two copies writing to the same files could corrupt them, so Rig stops the old version first. Expect a short gap. If the new version fails, Rig starts the old one again.
+**Apps with volumes work differently.** That includes images with a `VOLUME` line. Two copies writing to the same files could corrupt them, so Hoplet stops the old version first. Expect a short gap. If the new version fails, Hoplet starts the old one again.
 
 ## How apps reach each other
 
-Rig binds apps and databases to the server's loopback address, so only Caddy is reachable from outside. If you deploy a Compose file, check its `ports` lines: ones that publish to every address may stay open.
+Hoplet binds apps and databases to the server's loopback address, so only Caddy is reachable from outside. If you deploy a Compose file, check its `ports` lines: ones that publish to every address may stay open.
 
 Inside a project, an app reaches a database by name, for example `main-db:5432`. Apps in other projects can't.
 
 ## Where your data lives
 
-Everything is under `/var/lib/rig`: the database file, backups, static sites, and `master.key`. That key encrypts your environment variables, database passwords and backups. Rig refuses to start if other users on the server can read it.
+Everything is under `/var/lib/rig`: the database file, backups, static sites, and `master.key`. That key encrypts your environment variables, database passwords and backups. Hoplet refuses to start if other users on the server can read it.
 
 To copy all of it to another machine, use a [server snapshot](/docs/operations/snapshots/).

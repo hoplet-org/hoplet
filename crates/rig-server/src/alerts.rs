@@ -1,6 +1,6 @@
 //! Outbound alerts. When something goes wrong that nobody is watching the
 //! dashboard for (a failed deploy, a crash, a full disk, a failed backup),
-//! Rig POSTs a small JSON event to each channel that asked for it.
+//! Hoplet POSTs a small JSON event to each channel that asked for it.
 //!
 //! The body carries both `text` (Slack) and `content` (Discord), so those
 //! incoming webhooks work as-is; anything else can read the structured fields.
@@ -34,7 +34,7 @@ const COOLDOWN: Duration = Duration::from_secs(10 * 60);
 /// Custom DNS resolver that refuses any hostname resolving to a loopback,
 /// private, link-local, CGNAT, or otherwise non-global IP address. Running
 /// this at connect time prevents DNS rebinding attacks against loopback
-/// services (Caddy admin, Rig API) and cloud metadata endpoints.
+/// services (Caddy admin, Hoplet API) and cloud metadata endpoints.
 struct SafeDnsResolver;
 
 impl Resolve for SafeDnsResolver {

@@ -43,7 +43,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `POST /tokens` | Viewer, signed in | Create an API token for the CLI or MCP |
 | `DELETE /tokens/current` | Viewer | Revoke the bearer token authenticating this request (API or paired device token) |
 | `DELETE /tokens/{id}` | Viewer | Revoke one of your API tokens |
-| `POST /devices/pair` | Viewer, signed in | Create a short-lived one-time pairing code for Rig Desktop or mobile |
+| `POST /devices/pair` | Viewer, signed in | Create a short-lived one-time pairing code for Hoplet Desktop or mobile |
 | `POST /devices/exchange` | Public | Exchange a one-time pairing code for a revocable device token |
 | `POST /devices/login` | Public | Pair a device with an email and password |
 | `GET /devices` | Viewer | List paired devices for the signed-in user |
@@ -75,7 +75,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /system/budget` | Viewer | Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown) |
 | `GET /system/mcp-policy` | Viewer | Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
 | `PUT /system/mcp-policy` | Admin, signed in | Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
-| `GET /system` | Viewer | Health of the server Rig runs on: engine, proxy and resource usage |
+| `GET /system` | Viewer | Health of the server Hoplet runs on: engine, proxy and resource usage |
 | `GET /system/network` | Viewer | Where this machine can be reached (public IP, LAN addresses, Tailscale name) and who may open the dashboard |
 | `PUT /system/dashboard-access` | Owner, signed in | Limit who may open the dashboard and API to the local network or the tailnet |
 | `PUT /system/dashboard-domain` | Owner, signed in | Change or clear the dashboard's address |
@@ -147,7 +147,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | Endpoint | Role | What it does |
 | --- | --- | --- |
 | `GET /databases` | Viewer | List databases |
-| `GET /databases/engines` | Viewer | Engines and versions Rig can run |
+| `GET /databases/engines` | Viewer | Engines and versions Hoplet can run |
 | `POST /databases` | Developer | Create a database and start it |
 | `GET /databases/{id}` | Viewer | Get one database |
 | `POST /databases/{id}/start` | Developer | Start a stopped or failed database on its existing data |
@@ -161,7 +161,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `POST /backups/{id}/restore` | Admin | Restore a backup into its live database |
 | `GET /databases/{id}/metrics` | Viewer | CPU and memory use of a database's container over time |
 
-## rig.toml, secrets and previews
+## hoplet.toml, secrets and previews
 
 | Endpoint | Role | What it does |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `PUT /projects/{id}/secrets/{*path}` | Developer | Set or rotate a vault secret |
 | `DELETE /projects/{id}/secrets/{*path}` | Developer | Delete a vault secret |
 | `POST /projects/{id}/secrets/reveal/{*path}` | Admin, signed in | Audited, interactive, admin-only secret reveal |
-| `GET /projects/{id}/spec` | Viewer | Get the project as `rig.toml` |
+| `GET /projects/{id}/spec` | Viewer | Get the project as `hoplet.toml` |
 | `GET /projects/{id}/spec/revisions` | Viewer | List past versions |
 | `GET /projects/{id}/spec/revisions/{rev}` | Viewer | Get one past version |
 | `POST /projects/{id}/spec/plan` | Developer | Preview a change |
@@ -200,7 +200,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 
 | Endpoint | Role | What it does |
 | --- | --- | --- |
-| `GET /adopt/containers` | Admin | List containers Rig could adopt. Suspected secrets are masked |
+| `GET /adopt/containers` | Admin | List containers Hoplet could adopt. Suspected secrets are masked |
 | `POST /adopt/preview` | Admin | Preview an adoption without changing anything |
 | `POST /adopt/execute` | Admin | Adopt a container |
 

@@ -328,7 +328,7 @@ async fn start_server() -> (String, Arc<MockState>) {
                         return r;
                     }
                     let app = (*st.github_connected.lock().unwrap()).then(|| GithubAppInfo {
-                        name: "Rig Bot".into(),
+                        name: "Hoplet Bot".into(),
                         slug: "rig-bot".into(),
                         html_url: "https://github.com/apps/rig-bot".into(),
                         owner: "acme".into(),
@@ -399,13 +399,13 @@ async fn start_server() -> (String, Arc<MockState>) {
 }
 
 fn rig_cmd(cfg: &std::path::Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rig"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
     cmd.stdin(Stdio::null())
-        .env("RIG_CONFIG", cfg)
-        .env("RIG_TOKEN", TOKEN)
-        .env_remove("RIG_CONTEXT")
-        .env_remove("RIG_URL")
-        .env_remove("RIG_INSECURE");
+        .env("HOPLET_CONFIG", cfg)
+        .env("HOPLET_TOKEN", TOKEN)
+        .env_remove("HOPLET_CONTEXT")
+        .env_remove("HOPLET_URL")
+        .env_remove("HOPLET_INSECURE");
     cmd
 }
 
@@ -415,7 +415,7 @@ async fn apps_ls_filters_previews_by_default_and_shows_with_flag() {
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // Default `rig apps ls` hides preview apps.
+    // Default `hoplet apps ls` hides preview apps.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "--json", "apps", "ls"])
         .output()
@@ -426,7 +426,7 @@ async fn apps_ls_filters_previews_by_default_and_shows_with_flag() {
     assert_eq!(apps.len(), 1);
     assert_eq!(apps[0].id, APP_PROD_ID);
 
-    // Bare `rig apps` also hides preview apps by default.
+    // Bare `hoplet apps` also hides preview apps by default.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "--json", "apps"])
         .output()
@@ -436,7 +436,7 @@ async fn apps_ls_filters_previews_by_default_and_shows_with_flag() {
     let apps: Vec<App> = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(apps.len(), 1);
 
-    // `rig apps ls --include-previews` returns both prod and preview apps.
+    // `hoplet apps ls --include-previews` returns both prod and preview apps.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "--json", "apps", "ls", "--include-previews"])
         .output()
@@ -537,7 +537,7 @@ async fn apps_create_and_set_auto_deploy_and_disconnected_github_hint() {
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // `rig apps create --auto-deploy` sends `auto_deploy: Some(true)` atomically.
+    // `hoplet apps create --auto-deploy` sends `auto_deploy: Some(true)` atomically.
     let out = rig_cmd(&cfg)
         .args([
             "--server",
@@ -561,7 +561,7 @@ async fn apps_create_and_set_auto_deploy_and_disconnected_github_hint() {
         assert_eq!(reqs.as_slice(), &[Some(true)]);
     }
 
-    // `rig apps set web --auto-deploy true` omits the misleading "next deploy" hint.
+    // `hoplet apps set web --auto-deploy true` omits the misleading "next deploy" hint.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "apps", "set", "web", "--auto-deploy", "true"])
         .output()
@@ -578,7 +578,7 @@ async fn apps_create_and_set_auto_deploy_and_disconnected_github_hint() {
         "stdout={stdout}"
     );
 
-    // `rig apps set web --auto-deploy false` reports disabled immediately.
+    // `hoplet apps set web --auto-deploy false` reports disabled immediately.
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "apps", "set", "web", "--auto-deploy", "false"])
         .output()
@@ -601,11 +601,11 @@ async fn apps_create_and_set_auto_deploy_and_disconnected_github_hint() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("Changes apply on the next deploy: rig deploy web"),
+        stdout.contains("Changes apply on the next deploy: hoplet deploy web"),
         "stdout={stdout}"
     );
 
-    // Disconnected `rig github status` mentions both Rig dashboard and Rig Desktop.
+    // Disconnected `hoplet github status` mentions both Hoplet dashboard and Hoplet Desktop.
     *st.github_connected.lock().unwrap() = false;
     let out = rig_cmd(&cfg)
         .args(["--server", &url, "github", "status"])
@@ -615,7 +615,7 @@ async fn apps_create_and_set_auto_deploy_and_disconnected_github_hint() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("Connect one in the Rig dashboard or Rig Desktop."),
+        stdout.contains("Connect one in the Hoplet dashboard or Hoplet Desktop."),
         "stdout={stdout}"
     );
 }

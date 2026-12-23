@@ -47,7 +47,7 @@ pub fn match_database(dbs: Vec<Database>, wanted: &str) -> CliResult<Database> {
         .collect();
     match hits.len() {
         0 => Err(CliError::not_found(format!(
-            "no database called {wanted}. List them with: rig db ls"
+            "no database called {wanted}. List them with: hoplet db ls"
         ))),
         1 => Ok(hits.remove(0)),
         _ => {

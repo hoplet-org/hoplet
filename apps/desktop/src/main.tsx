@@ -44,7 +44,7 @@ createRoot(document.getElementById('root')!).render(
         <TooltipProvider>
           <PreferencesProvider>
             <FluidPreferencesSync />
-            <ErrorBoundary title="Rig Desktop hit an unexpected error">
+            <ErrorBoundary title="Hoplet Desktop hit an unexpected error">
               <App />
             </ErrorBoundary>
             <ThemedToaster />

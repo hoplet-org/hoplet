@@ -1,6 +1,6 @@
 //! The reverse proxy boundary.
 //!
-//! Rig owns the proxy's whole configuration: every change rebuilds it from
+//! Hoplet owns the proxy's whole configuration: every change rebuilds it from
 //! the database and loads it in one request, so the proxy can never drift
 //! from what the dashboard shows. Caddy applies a load without dropping
 //! connections.
@@ -58,7 +58,7 @@ pub enum RouteTarget {
         activator_port: u16,
         container_port: Option<u16>,
     },
-    /// Rig's own dashboard/API upstream (strips internal wake headers from external clients).
+    /// Hoplet's own dashboard/API upstream (strips internal wake headers from external clients).
     Dashboard(u16),
 }
 
@@ -111,18 +111,18 @@ pub struct CaddyOptions {
     pub admin: url::Url,
     pub http_port: u16,
     pub https_port: u16,
-    /// Loopback port Rig itself listens on, so the proxy can serve the
+    /// Loopback port Hoplet itself listens on, so the proxy can serve the
     /// dashboard. None leaves the dashboard off the proxy.
     pub dashboard_port: Option<u16>,
     /// Current dashboard access mode; when `Access::Local`, Caddy publishes no
-    /// route for the Rig API/dashboard while keeping app domains intact.
+    /// route for the Hoplet API/dashboard while keeping app domains intact.
     pub dashboard_access: Option<access::DashboardAccess>,
-    /// Loopback port Rig's API listens on for internal `/api/v1/internal/tls/ask`
+    /// Loopback port Hoplet's API listens on for internal `/api/v1/internal/tls/ask`
     /// and `/__rig/wake/{app_id}` callbacks.
     pub internal_port: Option<u16>,
     /// Optional loopback TCP address for Caddy JSON access logs (scale-to-zero idle tracker).
     pub access_log_addr: Option<std::net::SocketAddr>,
-    /// Per-boot secret injected by Caddy on `/__rig/wake/*` routes so Rig verifies local wake calls.
+    /// Per-boot secret injected by Caddy on `/__rig/wake/*` routes so Hoplet verifies local wake calls.
     pub wake_secret: Option<String>,
 }
 
@@ -205,7 +205,7 @@ impl Proxy for CaddyProxy {
 ///
 /// The dashboard is served on its own domain when one is set. Otherwise it
 /// answers on the HTTP port for any name no app has claimed, so a fresh
-/// server is reachable at `http://<its address>`. Rig enforces its own
+/// server is reachable at `http://<its address>`. Hoplet enforces its own
 /// dashboard access rules, so its route never filters by address.
 #[cfg(test)]
 pub fn caddy_config(
@@ -418,7 +418,7 @@ pub fn caddy_config_with_blocked(
     }
 
     // Loading a config replaces the admin settings too, so restate the
-    // address Rig reaches the proxy on or the next load would lose it.
+    // address Hoplet reaches the proxy on or the next load would lose it.
     let admin_listen = format!(
         "{}:{}",
         opts.admin.host_str().unwrap_or("127.0.0.1"),
@@ -513,7 +513,7 @@ fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
                     "response": { "set": { "Cache-Control": ["no-cache"] } }
                 }],
             }));
-            // Custom user headers from rig.toml.
+            // Custom user headers from hoplet.toml.
             for (path_pat, hmap) in headers {
                 let mut set_map = serde_json::Map::new();
                 for (k, v) in hmap {
@@ -885,7 +885,7 @@ pub async fn sync(state: &AppState) -> Result<()> {
 
 /// Keeps the proxy in step with the database: once at startup (Caddy may
 /// have restarted with an empty config) and then every minute, which also
-/// repairs a proxy restarted while Rig kept running. Caddy skips a load
+/// repairs a proxy restarted while Hoplet kept running. Caddy skips a load
 /// identical to its current config.
 pub async fn supervisor(state: AppState) {
     let mut last_ok = None;
@@ -956,7 +956,7 @@ mod tests {
             ..opts()
         };
         let d = DashboardDomain {
-            host: "rig.example.com".into(),
+            host: "hoplet.example.com".into(),
             tls_mode: TlsMode::Auto,
         };
         let c = caddy_config(&o, &[r("app.example.com", TlsMode::Auto, 32001)], Some(&d));
@@ -987,10 +987,10 @@ mod tests {
     #[test]
     fn dashboard_domain_gets_its_own_https_route() {
         let o = CaddyOptions { dashboard_port: Some(7460), ..opts() };
-        let d = DashboardDomain { host: "rig.example.com".into(), tls_mode: TlsMode::Auto };
+        let d = DashboardDomain { host: "hoplet.example.com".into(), tls_mode: TlsMode::Auto };
         let c = caddy_config(&o, &[], Some(&d));
         let https = &c["apps"]["http"]["servers"]["rig_https"]["routes"];
-        assert_eq!(https[0]["match"][0]["host"], json!(["rig.example.com"]));
+        assert_eq!(https[0]["match"][0]["host"], json!(["hoplet.example.com"]));
         assert_eq!(https[0]["handle"][0]["upstreams"][0]["dial"], "127.0.0.1:7460");
         assert!(c["apps"]["http"]["servers"].get("rig_http").is_none());
     }

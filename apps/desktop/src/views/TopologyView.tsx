@@ -284,7 +284,7 @@ export function TopologyView({
       }
     }
     if (localToml.parse_error) {
-      return { state: 'error' as const, label: 'rig.toml parse error' }
+      return { state: 'error' as const, label: 'hoplet.toml parse error' }
     }
     const localHash = localToml.spec_hash
     const baseRev = localToml.sync_state?.base_revision ?? 0
@@ -442,7 +442,7 @@ export function TopologyView({
     try {
       const text = head.source_text ?? ''
       if (!text) {
-        toast.error('Server spec has no rendered rig.toml text')
+        toast.error('Server spec has no rendered hoplet.toml text')
         return
       }
       const prev = localToml?.raw_text ?? ''
@@ -455,7 +455,7 @@ export function TopologyView({
         serverUrl,
         expectedRawSha256: localToml?.raw_sha256 ?? null,
       })
-      toast.success(`Pulled rev ${head.revision} into rig.toml`, {
+      toast.success(`Pulled rev ${head.revision} into hoplet.toml`, {
         action: prev
           ? {
               label: 'View diff',
@@ -602,7 +602,7 @@ export function TopologyView({
             serverUrl,
             expectedRawSha256: localToml.raw_sha256 ?? null,
           })
-          toast.success(`${summary} · Patched rig.toml`, {
+          toast.success(`${summary} · Patched hoplet.toml`, {
             description: outcome.result.message ?? undefined,
             action: patched.changed
               ? {
@@ -714,7 +714,7 @@ export function TopologyView({
     >
       {!selectedProjectId ? (
         <EmptyState icon={Layers} title="No projects on this server">
-          Create a project or deploy an app to manage its topology and rig.toml configuration.
+          Create a project or deploy an app to manage its topology and hoplet.toml configuration.
         </EmptyState>
       ) : (
         <>
@@ -771,7 +771,7 @@ export function TopologyView({
               })()}
               {linkedDir && (
                 <span className="truncate font-mono text-caption text-muted-foreground">
-                  {linkedDir}/rig.toml
+                  {linkedDir}/hoplet.toml
                 </span>
               )}
               {budget && tab !== 'services' && (
@@ -814,7 +814,7 @@ export function TopologyView({
                   loading={busyKey === 'pull'}
                   onClick={() => void handlePullToLocal()}
                 >
-                  Pull to rig.toml
+                  Pull to hoplet.toml
                 </Button>
               )}
               {syncStatus.state === 'conflict' && canEdit && (
@@ -838,7 +838,7 @@ export function TopologyView({
                   loading={busyKey === 'pull'}
                   onClick={() => void handlePullToLocal()}
                 >
-                  Write rig.toml
+                  Write hoplet.toml
                 </Button>
               )}
             </div>
@@ -847,7 +847,7 @@ export function TopologyView({
           {/* Local rig.toml parse / validation errors */}
           {localToml?.parse_error && (
             <Banner role="alert" status="error" contrast="high" size="compact">
-              <BannerTitle>Local rig.toml parse error</BannerTitle>
+              <BannerTitle>Local hoplet.toml parse error</BannerTitle>
               <BannerDescription className="font-mono text-caption whitespace-pre-wrap">
                 {localToml.parse_error}
               </BannerDescription>
@@ -857,7 +857,7 @@ export function TopologyView({
           {localToml && !localToml.parse_error && localToml.validation_errors.length > 0 && (
             <Banner role="alert" status="warning" contrast="high" size="compact">
               <BannerTitle>
-                Local rig.toml has {localToml.validation_errors.length} validation{' '}
+                Local hoplet.toml has {localToml.validation_errors.length} validation{' '}
                 {localToml.validation_errors.length === 1 ? 'issue' : 'issues'}
               </BannerTitle>
               <BannerDescription>
@@ -875,8 +875,8 @@ export function TopologyView({
             <Banner status="warning" contrast="high">
               <BannerTitle>Could not load project spec</BannerTitle>
               <BannerDescription>
-                {String(headQuery.error)} — make sure this Rig server is upgraded to a version that
-                supports the rig.toml v2 spec API.
+                {String(headQuery.error)} — make sure this Hoplet server is upgraded to a version that
+                supports the hoplet.toml v2 spec API.
               </BannerDescription>
             </Banner>
           )}
@@ -893,7 +893,7 @@ export function TopologyView({
                 label: `Services (${Object.keys(head?.spec.services ?? {}).length})`,
                 icon: Layers,
               },
-              { id: 'toml', label: 'rig.toml', icon: FileCode2 },
+              { id: 'toml', label: 'hoplet.toml', icon: FileCode2 },
               { id: 'revisions', label: 'Revisions', icon: History },
               { id: 'secrets', label: 'Secrets', icon: KeyRound },
               {
@@ -1085,7 +1085,7 @@ export function TopologyView({
             <div className="space-y-4">
               {serviceEntries.length === 0 && databaseEntries.length === 0 ? (
                 <EmptyState icon={Layers} title="No services or databases declared">
-                  Deploy an app into this project or push a rig.toml spec.
+                  Deploy an app into this project or push a hoplet.toml spec.
                 </EmptyState>
               ) : (
                 <>
@@ -1388,10 +1388,10 @@ export function TopologyView({
             const showLocal = tomlViewSource === 'local' && Boolean(localToml?.exists)
             const displayedText = showLocal
               ? (localToml?.raw_text ?? '')
-              : (head.source_text ?? '# No rendered rig.toml available')
+              : (head.source_text ?? '# No rendered hoplet.toml available')
             return (
               <Panel
-                title={showLocal ? 'Local rig.toml' : `Server rig.toml · rev ${head.revision}`}
+                title={showLocal ? 'Local hoplet.toml' : `Server hoplet.toml · rev ${head.revision}`}
                 description={
                   showLocal
                     ? localToml?.path
@@ -1401,7 +1401,7 @@ export function TopologyView({
                   <div className="flex items-center gap-2">
                     {localToml?.exists && (
                       <SegmentedControl<'server' | 'local'>
-                        aria-label="rig.toml source"
+                        aria-label="hoplet.toml source"
                         value={showLocal ? 'local' : 'server'}
                         onChange={setTomlViewSource}
                         options={[
@@ -1417,7 +1417,7 @@ export function TopologyView({
                       leadingIcon={Copy}
                       onClick={() => {
                         void navigator.clipboard.writeText(displayedText)
-                        toast.success('Copied rig.toml')
+                        toast.success('Copied hoplet.toml')
                       }}
                     >
                       Copy
@@ -1569,7 +1569,7 @@ export function TopologyView({
                 <>
                   {(driftQuery.data?.local_drift.length ?? 0) > 0 && (
                     <Panel
-                      title={`Local rig.toml drift (${driftQuery.data?.local_drift.length ?? 0})`}
+                      title={`Local hoplet.toml drift (${driftQuery.data?.local_drift.length ?? 0})`}
                       actions={
                         canEdit ? (
                           <Button
@@ -1619,7 +1619,7 @@ export function TopologyView({
                             loading={busyKey === 'pull'}
                             onClick={() => void handlePullToLocal()}
                           >
-                            Pull to rig.toml
+                            Pull to hoplet.toml
                           </Button>
                         ) : undefined
                       }
@@ -1723,7 +1723,7 @@ export function TopologyView({
       <Dialog open={Boolean(planPreview)} onOpenChange={(o) => !o && setPlanPreview(null)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Review rig.toml plan</DialogTitle>
+            <DialogTitle>Review hoplet.toml plan</DialogTitle>
             <DialogDescription>
               {planPreview?.changes.length ?? 0} change(s) from rev {planPreview?.base_revision} →{' '}
               {planPreview?.target_revision}.
@@ -1851,7 +1851,7 @@ export function TopologyView({
       <Dialog open={Boolean(diffDialog)} onOpenChange={(o) => !o && setDiffDialog(null)}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
-            <DialogTitle>rig.toml patch diff</DialogTitle>
+            <DialogTitle>hoplet.toml patch diff</DialogTitle>
             <DialogDescription>
               Comments, formatting, and untouched keys were preserved.
             </DialogDescription>

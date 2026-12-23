@@ -1,4 +1,4 @@
-//! `rig setup <url>` — initialize a freshly installed (or headless) Rig server
+//! `hoplet setup <url>` — initialize a freshly installed (or headless) Hoplet server
 //! from the terminal without needing a browser.
 
 use std::io::{IsTerminal, Write};
@@ -14,7 +14,7 @@ use crate::output::{OutputOpts, label, print_structured};
 
 #[derive(Args)]
 pub struct SetupArgs {
-    /// Server address, e.g. https://rig.example.com or http://127.0.0.1:7460
+    /// Server address, e.g. https://hoplet.example.com or http://127.0.0.1:7460
     pub url: String,
     /// One-time setup token printed by `rig-server setup-token`.
     #[arg(long)]
@@ -154,7 +154,7 @@ pub async fn run(
     let status = client.setup_status().await?;
     if status.setup_complete {
         return Err(CliError::conflict(
-            "this server is already initialized; sign in with `rig login` instead",
+            "this server is already initialized; sign in with `hoplet login` instead",
         ));
     }
 
@@ -227,7 +227,7 @@ pub async fn run(
         .map_err(|err| {
             let base = url.as_str().trim_end_matches('/');
             CliError::message(format!(
-                "Server initialized as {}, but automatic CLI login failed ({err}). Run: rig login {base}",
+                "Server initialized as {}, but automatic CLI login failed ({err}). Run: hoplet login {base}",
                 me.user.email
             ))
         })?;

@@ -8,7 +8,7 @@ description: Create a database, connect your app to it, and take or restore back
 Open **Databases** and choose **New database**, or run:
 
 ```sh
-rig db create main-db --project production --engine postgres --wait
+hoplet db create main-db --project production --engine postgres --wait
 ```
 
 | Engine | Versions | Port |
@@ -26,7 +26,7 @@ You get the newest version unless you pass `--version`. Each database can use up
 Apps in the same project reach the database by its name. Get the full address, password included:
 
 ```sh
-rig db url production/main-db
+hoplet db url production/main-db
 ```
 
 ```text
@@ -36,8 +36,8 @@ postgres://main_db:4f8a...c91e@main-db:5432/main_db
 Set it as a variable on your app and restart:
 
 ```sh
-rig env set production/web DATABASE_URL="$(rig db url production/main-db)"
-rig restart production/web
+hoplet env set production/web DATABASE_URL="$(hoplet db url production/main-db)"
+hoplet restart production/web
 ```
 
 ## Connect from your laptop
@@ -45,28 +45,28 @@ rig restart production/web
 Databases aren't open to the internet. Find the database's local port, then tunnel to it:
 
 ```sh
-rig db show production/main-db
+hoplet db show production/main-db
 ssh -L 20014:127.0.0.1:20014 you@your-server
-rig db connect production/main-db
+hoplet db connect production/main-db
 ```
 
-`rig db connect` opens `psql`, `mysql`, `mariadb`, `redis-cli` or `mongosh`, whichever fits. You need that client installed on your laptop. If the connection stops working after a restart, run `rig db show` again, because the port can change.
+`hoplet db connect` opens `psql`, `mysql`, `mariadb`, `redis-cli` or `mongosh`, whichever fits. You need that client installed on your laptop. If the connection stops working after a restart, run `hoplet db show` again, because the port can change.
 
 ## Back up
 
 Developers can take and list backups. Downloading, restoring and deleting need the Admin role.
 
 ```sh
-rig backup create production/main-db --wait
-rig backup ls production/main-db
-rig backup download <backup-id> -f main-db.dump
+hoplet backup create production/main-db --wait
+hoplet backup ls production/main-db
+hoplet backup download <backup-id> -f main-db.dump
 ```
 
 Backups are encrypted on the server's disk. A downloaded file is a normal, unencrypted dump, so store it with care. Keep copies off the server too: a backup on the same disk won't survive losing that disk.
 
 ### Back up on a schedule
 
-Add this to the database in [`rig.toml`](/docs/platform/rig-toml/) and run `rig apply`:
+Add this to the database in [`hoplet.toml`](/docs/platform/hoplet-toml/) and run `hoplet apply`:
 
 ```toml
 [databases.main-db]
@@ -78,7 +78,7 @@ backups = { schedule = "daily", keep = 7 }
 
 `keep` is how many scheduled backups to hold on to. Older ones are deleted. Backups you take yourself are never deleted for you.
 
-If one fails, Rig sends the `backup_failed` alert and tries again an hour later. Stopped databases are skipped.
+If one fails, Hoplet sends the `backup_failed` alert and tries again an hour later. Stopped databases are skipped.
 
 ## Restore
 
@@ -87,16 +87,16 @@ If one fails, Rig sends the `backup_failed` alert and tries again an hour later.
 </Callout>
 
 ```sh
-rig backup restore <backup-id>
+hoplet backup restore <backup-id>
 ```
 
-Tables created after the backup may still be there afterwards. Redis backups can be downloaded but not restored from Rig.
+Tables created after the backup may still be there afterwards. Redis backups can be downloaded but not restored from Hoplet.
 
 ## Stop or delete
 
 Stopping a database keeps its data. Deleting it removes the data **and all of its backups**. Deleting needs the Admin role.
 
 ```sh
-rig db stop production/main-db
-rig db rm production/main-db
+hoplet db stop production/main-db
+hoplet db rm production/main-db
 ```

@@ -7,12 +7,12 @@ export function RoleBadge({
 }) {
   const styles: Record<string, string> = {
     Viewer: 'border-border bg-muted text-muted-foreground',
-    Developer: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    Admin: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    Owner: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400',
-    Public: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    Developer: 'border-border bg-muted text-foreground',
+    Admin: 'border-border bg-muted text-foreground',
+    Owner: 'border-border bg-muted text-foreground',
+    Public: 'border-border bg-muted text-foreground',
     'Session Only':
-      'border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400',
+      'border-border bg-muted text-foreground',
   };
   return (
     <span
@@ -37,13 +37,13 @@ export function Endpoint({
   children?: ReactNode;
 }) {
   const methodColors: Record<string, string> = {
-    GET: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-    POST: 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300',
-    PUT: 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300',
-    PATCH: 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300',
-    DELETE: 'border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300',
-    WS: 'border-purple-500/30 bg-purple-500/12 text-purple-700 dark:text-purple-300',
-    SSE: 'border-indigo-500/30 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+    GET: 'border-border bg-muted text-foreground',
+    POST: 'border-border bg-muted text-foreground',
+    PUT: 'border-border bg-muted text-foreground',
+    PATCH: 'border-border bg-muted text-foreground',
+    DELETE: 'border-destructive/40 text-destructive',
+    WS: 'border-border bg-muted text-foreground',
+    SSE: 'border-border bg-muted text-foreground',
   };
   return (
     <div className="not-prose my-4 overflow-hidden rounded-lg border border-border bg-card">

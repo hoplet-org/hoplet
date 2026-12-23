@@ -14,7 +14,6 @@ import { desktopApi } from './ipc'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type SurfacePreset = 'graphite' | 'obsidian' | 'oled' | 'slate'
-export type AccentPreset = 'emerald' | 'indigo' | 'sky' | 'violet' | 'amber' | 'rose' | 'graphite'
 export type UiDensity = 'compact' | 'default' | 'comfortable'
 export type SidebarLayout = 'expanded' | 'compact'
 export type TimeStyle = 'relative' | 'exact'
@@ -35,7 +34,6 @@ export function clampZoom(z: number): number {
 export interface DesktopPreferences {
   theme: ThemeMode
   surface: SurfacePreset
-  accent: AccentPreset
   density: UiDensity
   shape: ShapeVariant
   zoom: number
@@ -52,7 +50,6 @@ export interface DesktopPreferences {
 export const DEFAULT_PREFS: DesktopPreferences = {
   theme: 'dark',
   surface: 'graphite',
-  accent: 'emerald',
   density: 'default',
   shape: 'rounded',
   zoom: 1.0,
@@ -65,21 +62,6 @@ export const DEFAULT_PREFS: DesktopPreferences = {
   logWrap: false,
   notificationsEnabled: true,
 }
-
-export const ACCENT_PRESETS: {
-  value: AccentPreset
-  label: string
-  swatchLight: string
-  swatchDark: string
-}[] = [
-  { value: 'emerald', label: 'Emerald', swatchLight: 'oklch(0.5 0.115 158)', swatchDark: 'oklch(0.74 0.135 158)' },
-  { value: 'indigo', label: 'Indigo', swatchLight: 'oklch(0.49 0.165 264)', swatchDark: 'oklch(0.72 0.145 264)' },
-  { value: 'sky', label: 'Sky', swatchLight: 'oklch(0.51 0.135 230)', swatchDark: 'oklch(0.75 0.125 225)' },
-  { value: 'violet', label: 'Violet', swatchLight: 'oklch(0.50 0.175 295)', swatchDark: 'oklch(0.74 0.155 295)' },
-  { value: 'amber', label: 'Amber', swatchLight: 'oklch(0.56 0.145 62)', swatchDark: 'oklch(0.79 0.14 70)' },
-  { value: 'rose', label: 'Rose', swatchLight: 'oklch(0.52 0.18 12)', swatchDark: 'oklch(0.72 0.165 14)' },
-  { value: 'graphite', label: 'Graphite', swatchLight: 'oklch(0.24 0.008 70)', swatchDark: 'oklch(0.91 0.006 75)' },
-]
 
 export const SURFACE_PRESETS: {
   value: SurfacePreset
@@ -124,9 +106,6 @@ function loadPrefs(): DesktopPreferences {
     return {
       theme: p.theme === 'dark' || p.theme === 'light' || p.theme === 'system' ? p.theme : DEFAULT_PREFS.theme,
       surface,
-      accent: ACCENT_PRESETS.some((a) => a.value === p.accent)
-        ? (p.accent as AccentPreset)
-        : DEFAULT_PREFS.accent,
       density:
         p.density === 'compact' || p.density === 'default' || p.density === 'comfortable'
           ? p.density
@@ -231,15 +210,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     root.classList.toggle('light', resolvedTheme === 'light')
     root.classList.toggle('dark', resolvedTheme === 'dark')
 
-    if (prefs.accent === 'emerald') root.removeAttribute('data-accent')
-    else root.setAttribute('data-accent', prefs.accent)
-
     if (prefs.surface === 'graphite') root.removeAttribute('data-surface')
     else root.setAttribute('data-surface', prefs.surface)
 
     if (prefs.density === 'default') root.removeAttribute('data-density')
     else root.setAttribute('data-density', prefs.density)
-  }, [prefs.accent, prefs.density, prefs.surface, resolvedTheme])
+  }, [prefs.density, prefs.surface, resolvedTheme])
 
   useEffect(() => {
     void applyWebviewZoom(prefs.zoom)

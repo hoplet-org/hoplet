@@ -1,4 +1,4 @@
-//! `rig tokens [ls|create|revoke]`.
+//! `hoplet tokens [ls|create|revoke]`.
 
 use clap::{Args, Subcommand, ValueEnum};
 use rig_api::{CreateApiTokenRequest, Role};
@@ -91,7 +91,7 @@ pub async fn run(api: &Client, args: TokensArgs, out: OutputOpts) -> CliResult<(
             table(
                 &["ID", "NAME", "PREFIX", "ROLE", "LAST USED", "EXPIRES"],
                 rows,
-                Some("No API tokens yet. Create one with: rig tokens create <name>"),
+                Some("No API tokens yet. Create one with: hoplet tokens create <name>"),
                 out.wide,
             );
         }
@@ -137,7 +137,7 @@ pub async fn run(api: &Client, args: TokensArgs, out: OutputOpts) -> CliResult<(
             let target = match matches.len() {
                 0 => {
                     return Err(CliError::not_found(format!(
-                        "no token matching `{needle}`. List them with: rig tokens ls"
+                        "no token matching `{needle}`. List them with: hoplet tokens ls"
                     )));
                 }
                 1 => matches.into_iter().next().unwrap(),

@@ -1,4 +1,4 @@
-//! High-performance Rust log engine for Rig Desktop (§7 performance rules).
+//! High-performance Rust log engine for Hoplet Desktop (§7 performance rules).
 //!
 //! All heavy log work stays in native Rust:
 //! - Bounded ring buffer per stream (default 50,000 lines)

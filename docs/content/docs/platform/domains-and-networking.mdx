@@ -6,10 +6,10 @@ description: Put an app on a public domain, your LAN or your tailnet, and choose
 Open the app's **Domains** tab, or use the terminal:
 
 ```sh
-rig domains add production/web app.example.com
+hoplet domains add production/web app.example.com
 ```
 
-That's all a public domain needs. Point its DNS record at your server first, and Rig gets and renews the certificate.
+That's all a public domain needs. Point its DNS record at your server first, and Hoplet gets and renews the certificate.
 
 ## Pick a certificate
 
@@ -32,7 +32,7 @@ That's all a public domain needs. Point its DNS record at your server first, and
 Everyone else gets a "403 Forbidden" page. This checks where the request comes from. It isn't a login.
 
 ```sh
-rig domains add production/admin nas.lan --tls internal --access lan
+hoplet domains add production/admin nas.lan --tls internal --access lan
 ```
 
 ## Share one name between apps
@@ -40,8 +40,8 @@ rig domains add production/admin nas.lan --tls internal --access lan
 A server on Tailscale has only one hostname. Give each extra app its own port, from 1024 to 65535:
 
 ```sh
-rig domains add web box.tail1234.ts.net --tls tailscale --access tailscale
-rig domains add api box.tail1234.ts.net --tls tailscale --access tailscale --port 8443
+hoplet domains add web box.tail1234.ts.net --tls tailscale --access tailscale
+hoplet domains add api box.tail1234.ts.net --tls tailscale --access tailscale --port 8443
 ```
 
 The second app is at `https://box.tail1234.ts.net:8443`. Extra ports don't work with `--tls auto`, so use `tailscale`, `internal` or `off`.
@@ -51,8 +51,8 @@ The second app is at `https://box.tail1234.ts.net:8443`. Extra ports don't work 
 You need the Owner role. Use **Settings → Network**, or:
 
 ```sh
-rig network domain rig.example.com --tls auto
-rig network access tailscale
+hoplet network domain hoplet.example.com --tls auto
+hoplet network access tailscale
 ```
 
 The access options are the same as for apps. With `local`, open the dashboard through an SSH tunnel:
@@ -63,7 +63,7 @@ ssh -L 7460:127.0.0.1:7460 you@your-server
 
 Then go to `http://localhost:7460`.
 
-Rig refuses an access change that would lock out the connection you're using. If you do get locked out, [reset it from the server](/docs/operations/troubleshooting/#i-cant-open-the-dashboard).
+Hoplet refuses an access change that would lock out the connection you're using. If you do get locked out, [reset it from the server](/docs/operations/troubleshooting/#i-cant-open-the-dashboard).
 
 <Callout type="info" title="Webhooks still work">
   Limiting the dashboard to your LAN or tailnet doesn't block deploy webhooks. They're checked by signature instead.

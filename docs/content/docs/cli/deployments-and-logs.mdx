@@ -6,11 +6,11 @@ description: Commands for deploying, rolling back, reading logs and opening a sh
 ## Deploy
 
 ```sh
-rig deploy production/web     # from Git or an image
-rig up                        # from this folder
+hoplet deploy production/web     # from Git or an image
+hoplet up                        # from this folder
 ```
 
-Both follow the log until the deploy ends. Press `Ctrl-C` to stop watching. The deploy carries on, and `rig` prints the command to pick it up again.
+Both follow the log until the deploy ends. Press `Ctrl-C` to stop watching. The deploy carries on, and `hoplet` prints the command to pick it up again.
 
 These work with `deploy`, `up`, `start`, `restart` and `rollback`:
 
@@ -20,9 +20,9 @@ These work with `deploy`, `up`, `start`, `restart` and `rollback`:
 | `--wait-healthy` | Also confirm that the app is running afterwards |
 | `--timeout 10m` | Stop waiting after this long |
 
-`rig deploy --attach` joins a deploy that's already running.
+`hoplet deploy --attach` joins a deploy that's already running.
 
-### Options for rig up
+### Options for hoplet up
 
 | Option | What it does |
 | --- | --- |
@@ -40,26 +40,26 @@ See [Deploy from your laptop](/docs/platform/local-deploys/).
 ## Start, stop, restart
 
 ```sh
-rig restart production/web
-rig stop production/web       # keeps volumes, variables and domains
-rig start production/web
-rig wake production/web       # start a sleeping app now
+hoplet restart production/web
+hoplet stop production/web       # keeps volumes, variables and domains
+hoplet start production/web
+hoplet wake production/web       # start a sleeping app now
 ```
 
 ## Roll back
 
 ```sh
-rig rollback production/web              # previous version
-rig rollback production/web 91caec40     # a specific one
+hoplet rollback production/web              # previous version
+hoplet rollback production/web 91caec40     # a specific one
 ```
 
 ## Look at deployments
 
 ```sh
-rig deployments production/web --limit 20
-rig deployments show 91caec40
-rig deployments logs 91caec40
-rig deployments cancel 91caec40
+hoplet deployments production/web --limit 20
+hoplet deployments show 91caec40
+hoplet deployments logs 91caec40
+hoplet deployments cancel 91caec40
 ```
 
 You can use the short ID from the list, or any 4 or more characters from the start or end.
@@ -67,7 +67,7 @@ You can use the short ID from the list, or any 4 or more characters from the sta
 ## Read logs
 
 ```sh
-rig logs production/web --since 15m --grep error
+hoplet logs production/web --since 15m --grep error
 ```
 
 | Option | What it does |
@@ -82,7 +82,7 @@ rig logs production/web --since 15m --grep error
 ## Open a shell
 
 ```sh
-rig exec production/web
+hoplet exec production/web
 ```
 
 You need the Developer role. It opens `bash` if the container has it, or `sh`.
@@ -90,17 +90,17 @@ You need the Developer role. It opens `bash` if the container has it, or `sh`.
 ## Adopt containers
 
 ```sh
-rig adopt --dry-run
-rig adopt billing-api --project production
+hoplet adopt --dry-run
+hoplet adopt billing-api --project production
 ```
 
 | Option | What it does |
 | --- | --- |
 | `--node <server>` | Look on another saved server |
-| `--app`, `--port`, `--memory`, `--health-path` | Correct what Rig detected. One container at a time |
+| `--app`, `--port`, `--memory`, `--health-path` | Correct what Hoplet detected. One container at a time |
 | `--domain <host>` | Set the domain. Repeat for more |
 | `--secret <key>`, `--plain <key>` | Choose how a variable is stored |
 | `--keep-old`, `--remove-old` | Leave the original running (not if it writes to storage), or delete it. By default it's stopped and kept |
-| `--write-rig-toml <dir>`, `--export-quadlets <dir>` | Save the generated files |
+| `--write-toml <dir>`, `--export-quadlets <dir>` | Save the generated files |
 
 See [Adopt running containers](/docs/platform/adopt-containers/).

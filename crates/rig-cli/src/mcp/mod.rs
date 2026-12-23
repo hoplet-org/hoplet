@@ -1,4 +1,4 @@
-//! `rig mcp`: a Model Context Protocol server on stdio.
+//! `hoplet mcp`: a Model Context Protocol server on stdio.
 //!
 //! Speaks line-delimited JSON-RPC 2.0. Stdout carries protocol messages and
 //! nothing else, so every diagnostic goes to stderr. Tools call the same HTTP

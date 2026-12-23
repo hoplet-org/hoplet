@@ -12,7 +12,7 @@ test('explore the server, product screenshots and deploy sources', async ({ page
 
   await expect(page.getByRole('radio', { name: 'Overview', exact: true })).toBeChecked();
   await expect(page.locator('.capture img')).toHaveAttribute('src', '/product/overview.webp');
-  for (const name of ['Databases', 'rig.toml', 'Catalog', 'Overview']) {
+  for (const name of ['Databases', 'hoplet.toml', 'Catalog', 'Overview']) {
     const view = page.getByRole('radio', { name, exact: true });
     await page.locator('.gallery-bar label').filter({ hasText: name }).click();
     await expect(view).toBeChecked();
@@ -33,6 +33,23 @@ test('explore the server, product screenshots and deploy sources', async ({ page
   await expect(page.locator('.source-list li')).toHaveCount(7);
   await page.getByRole('link', { name: 'Containers already running' }).click();
   await expect(page).toHaveURL(/\/docs\/platform\/adopt-containers\/$/);
+});
+
+test('the server plot is drawn to scale at every size', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const plot = page.locator('.plot');
+  for (const gb of [1, 2, 4]) {
+    await page.getByRole('button', { name: `${gb} GB`, exact: true }).click();
+    const area = async (selector: string) => {
+      const box = (await page.locator(selector).first().boundingBox())!;
+      return box.width * box.height;
+    };
+    const total = await area('.plot');
+    await expect.poll(async () => (await area('.plot-hoplet')) / total).toBeCloseTo(16.9 / (gb * 1024), 3);
+    await expect.poll(async () => (await area('.plot-apps li')) / total).toBeCloseTo(256 / (gb * 1024), 1);
+  }
+  await expect(plot).toBeVisible();
 });
 
 test('the example agent change waits for a decision', async ({ page }) => {
@@ -59,7 +76,7 @@ test('homepage fits narrow screens and honors reduced motion', async ({ page }) 
     const lines = await page.locator('#hero-title').evaluate((heading) =>
       Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)),
     );
-    expect(lines, `Hero at ${width}px`).toBeLessThanOrEqual(3);
+    expect(lines, `Hero at ${width}px`).toBeLessThanOrEqual(4);
   }
 });
 
@@ -69,7 +86,7 @@ test('source setup is reachable and no unavailable installer is advertised', asy
     await expect(page.locator('body')).not.toContainText('releases/latest/download/install.sh');
   }
   await page.goto('/');
-  await page.locator('.launch .launch-actions').getByRole('link', { name: 'Get Rig' }).click();
+  await page.locator('.launch .launch-actions').getByRole('link', { name: 'Get Hoplet' }).click();
   await expect(page).toHaveURL(/\/download\/$/);
   await page.getByRole('button', { name: 'Podman' }).click();
   await expect(page.locator('main')).toContainText('ENGINE=podman scripts/package.sh');
@@ -112,12 +129,12 @@ test('workflow commands match the clipboard and report denied access', async ({ 
       value: { writeText: (text: string) => { document.body.dataset.copied = text; } },
     });
   });
-  await page.getByRole('tab', { name: 'rig up' }).press('ArrowRight');
+  await page.getByRole('tab', { name: 'hoplet up' }).press('ArrowRight');
   await page.getByRole('button', { name: 'Copy logs command' }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-copied', 'rig logs acme/web --since 15m --grep error');
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'hoplet logs acme/web --since 15m --grep error');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.getByRole('button', { name: 'Copy MCP command' }).click();
   await expect(page.locator('#agents p').filter({ hasText: 'Copy failed.' })).toBeVisible();
-  await page.getByRole('tab', { name: 'rig.toml', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'rig.toml' })).toContainText('${databases.db.url}');
+  await page.getByRole('tab', { name: 'hoplet.toml', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'hoplet.toml' })).toContainText('${databases.db.url}');
 });

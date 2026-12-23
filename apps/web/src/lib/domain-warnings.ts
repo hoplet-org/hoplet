@@ -135,4 +135,4 @@ export function pruneDomainWarnings(
 }
 
 export const DOMAIN_RECHECK_NOTE =
-  'Rig does not return per-domain warnings when listing domains. Recheck refreshes live Caddy proxy status; clear a saved warning once routing is healthy.'
+  'Hoplet does not return per-domain warnings when listing domains. Recheck refreshes live Caddy proxy status; clear a saved warning once routing is healthy.'

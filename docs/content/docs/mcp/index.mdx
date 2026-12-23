@@ -1,9 +1,9 @@
 ---
-title: Use Rig with a coding agent
+title: Use Hoplet with a coding agent
 description: Connect Claude Code, Cursor or another agent so it can deploy, read logs and fix problems on your server.
 ---
 
-`rig mcp` gives your agent a set of tools for your server. The agent can look at apps, read logs, deploy, roll back, set variables and more. Your token decides how much it's allowed to do.
+`hoplet mcp` gives your agent a set of tools for your server. The agent can look at apps, read logs, deploy, roll back, set variables and more. Your token decides how much it's allowed to do.
 
 ## Connect in two minutes
 
@@ -11,7 +11,7 @@ description: Connect Claude Code, Cursor or another agent so it can deploy, read
   <Step>
     ### Install the CLI
 
-    From a checkout of the Rig repository:
+    From a checkout of the Hoplet repository:
 
     ```sh
     cargo install --path crates/rig-cli
@@ -25,15 +25,15 @@ description: Connect Claude Code, Cursor or another agent so it can deploy, read
   </Step>
 
   <Step>
-    ### Add Rig to your agent
+    ### Add Hoplet to your agent
 
     For Claude Code:
 
     ```sh
-    claude mcp add rig \
-      -e RIG_URL=https://rig.example.com \
-      -e RIG_TOKEN=rig_your_token \
-      -- rig mcp
+    claude mcp add hoplet \
+      -e HOPLET_URL=https://hoplet.example.com \
+      -e HOPLET_TOKEN=rig_your_token \
+      -- hoplet mcp
     ```
 
     Using something else? See [Cursor, VS Code, Windsurf and Claude Desktop](/docs/mcp/client-setup/).
@@ -44,7 +44,7 @@ description: Connect Claude Code, Cursor or another agent so it can deploy, read
 
     Ask your agent:
 
-    > What's running on my Rig server, and has anything crashed?
+    > What's running on my Hoplet server, and has anything crashed?
   </Step>
 </Steps>
 
@@ -56,7 +56,7 @@ description: Connect Claude Code, Cursor or another agent so it can deploy, read
 | "Which app is using the most memory?" | Viewer |
 | "Deploy this folder to `production/api` and tell me if it's healthy." | Developer |
 | "That release is broken. Roll it back." | Developer |
-| "Add a Postgres database to `rig.toml` and show me the plan." | Developer |
+| "Add a Postgres database to `hoplet.toml` and show me the plan." | Developer |
 
 ## What an agent can't do
 

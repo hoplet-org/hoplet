@@ -1656,7 +1656,7 @@ export function DeployModal({
                         <div className="text-caption leading-snug text-muted-foreground">
                           {sourceMode === 'local'
                             ? 'Upload changed source files and build remotely on the server.'
-                            : 'Clone and build directly on the Rig server.'}
+                            : 'Clone and build directly on the Hoplet server.'}
                         </div>
                       </div>
                     </button>

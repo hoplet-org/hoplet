@@ -1,6 +1,6 @@
 //! The container engine boundary.
 //!
-//! Everything Rig asks of Docker or Podman goes through [`Runtime`], so the
+//! Everything Hoplet asks of Docker or Podman goes through [`Runtime`], so the
 //! deploy pipeline never talks to an engine directly. Both engines are driven
 //! over the Docker-compatible API by [`docker::DockerRuntime`].
 
@@ -177,7 +177,7 @@ pub struct ContainerSpec {
     pub runtime_opts: Option<rig_api::RuntimeOptionsSpec>,
 }
 
-/// Full engine inspection snapshot of an unmanaged container for `rig adopt`.
+/// Full engine inspection snapshot of an unmanaged container for `hoplet adopt`.
 #[derive(Debug, Clone)]
 pub struct InspectedContainer {
     pub id: String,
@@ -349,7 +349,7 @@ pub trait Runtime: Send + Sync {
         self.load_image(&path, log).await
     }
 
-    /// Inspect all external (non-Rig-managed) containers on the engine socket.
+    /// Inspect all external (non-Hoplet-managed) containers on the engine socket.
     async fn list_external_containers(&self) -> Result<Vec<InspectedContainer>> {
         Ok(Vec::new())
     }
@@ -409,7 +409,7 @@ pub trait Runtime: Send + Sync {
     async fn remove(&self, id: &str) -> Result<()>;
 
     /// Force-remove along with the container's unnamed volumes. Only for
-    /// containers whose data all lives in volumes Rig named itself.
+    /// containers whose data all lives in volumes Hoplet named itself.
     async fn remove_with_unnamed_volumes(&self, id: &str) -> Result<()> {
         self.remove(id).await
     }

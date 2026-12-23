@@ -1,4 +1,4 @@
-//! Parsing, v1 legacy compatibility, comment-preserving migration, and rendering for `rig.toml`.
+//! Parsing, v1 legacy compatibility, comment-preserving migration, and rendering for `hoplet.toml`.
 
 use std::collections::BTreeMap;
 
@@ -15,23 +15,23 @@ use crate::units::{format_bytes, format_duration, mb_to_bytes, parse_bytes, pars
 #[derive(Debug, Clone)]
 pub struct ParsedConfig {
     pub spec: ProjectSpec,
-    /// `1` for legacy flat `rig.toml`, `2` for multi-service v2 `rig.toml`.
+    /// `1` for legacy flat `hoplet.toml`, `2` for multi-service v2 `hoplet.toml`.
     pub format_version: u32,
     /// Original parsed `toml_edit` document for format-preserving patching.
     pub document: DocumentMut,
 }
 
-/// Parse a `rig.toml` string (supporting both v2 and legacy v1 flat files).
+/// Parse a `hoplet.toml` string (supporting both v2 and legacy v1 flat files).
 pub fn parse_toml(input: &str) -> Result<ParsedConfig> {
     let doc: DocumentMut = input
         .parse()
-        .map_err(|e| anyhow!("invalid rig.toml syntax: {e}"))?;
+        .map_err(|e| anyhow!("invalid hoplet.toml syntax: {e}"))?;
     let root = doc.as_table();
 
     let version = root.get("version").and_then(|v| v.as_integer());
     if let Some(ver) = version {
         if ver != 2 {
-            bail!("unsupported rig.toml version = {ver} (expected version = 2)");
+            bail!("unsupported hoplet.toml version = {ver} (expected version = 2)");
         }
         let spec = parse_v2_table(root)?;
         return Ok(ParsedConfig {
@@ -62,13 +62,13 @@ pub fn parse_toml(input: &str) -> Result<ParsedConfig> {
         });
     }
 
-    bail!("rig.toml must declare `version = 2` with `[services.*]` (or legacy `app = \"...\"`)")
+    bail!("hoplet.toml must declare `version = 2` with `[services.*]` (or legacy `app = \"...\"`)")
 }
 
 fn parse_v1_table(root: &Table) -> Result<ProjectSpec> {
     reject_unknown_keys(
         root,
-        "legacy rig.toml",
+        "legacy hoplet.toml",
         &[
             "app",
             "project",
@@ -87,7 +87,7 @@ fn parse_v1_table(root: &Table) -> Result<ProjectSpec> {
     )?;
     let app_name = get_str(root, "app")
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| anyhow!("legacy rig.toml is missing `app`"))?;
+        .ok_or_else(|| anyhow!("legacy hoplet.toml is missing `app`"))?;
     let project_name = get_str(root, "project")
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| app_name.clone());
@@ -784,7 +784,7 @@ fn get_string_map_like(tbl: &dyn TableLike, key: &str) -> Result<BTreeMap<String
     Ok(out)
 }
 
-/// Migrate a legacy v1 `rig.toml` to v2, preserving top-level and key comments by
+/// Migrate a legacy v1 `hoplet.toml` to v2, preserving top-level and key comments by
 /// moving them onto their mapped v2 keys.
 pub fn migrate_v1_to_v2(input: &str) -> Result<String> {
     let parsed = parse_toml(input)?;
@@ -899,7 +899,7 @@ pub fn migrate_v1_to_v2(input: &str) -> Result<String> {
     Ok(out)
 }
 
-/// Render a clean human-readable `rig.toml` v2 file from a [`ProjectSpec`].
+/// Render a clean human-readable `hoplet.toml` v2 file from a [`ProjectSpec`].
 pub fn render_v2(spec: &ProjectSpec) -> String {
     let mut out = String::new();
     out.push_str("#:schema https://rig.sh/schema/rig.v2.json\n");

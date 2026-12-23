@@ -18,7 +18,7 @@ pub struct Context {
     /// Optional SHA-256 leaf certificate fingerprint for self-signed / `--tls internal` servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_tls_sha256: Option<String>,
-    /// Optional metadata captured at `rig login`.
+    /// Optional metadata captured at `hoplet login`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,12 +57,18 @@ pub struct ResolveOptions<'a> {
 }
 
 fn path() -> CliResult<PathBuf> {
-    if let Some(explicit) = std::env::var_os("RIG_CONFIG") {
+    if let Some(explicit) = std::env::var_os("HOPLET_CONFIG") {
         return Ok(PathBuf::from(explicit));
     }
     let dir = dirs::config_dir()
-        .context("could not find your config directory. Set RIG_CONFIG")?;
-    Ok(dir.join("rig").join("config.toml"))
+        .context("could not find your config directory. Set HOPLET_CONFIG")?;
+    let current = dir.join("hoplet").join("config.toml");
+    // Sign-ins saved before the rename stay in the old folder, so nobody is signed out.
+    let legacy = dir.join("rig").join("config.toml");
+    if !current.is_file() && legacy.is_file() {
+        return Ok(legacy);
+    }
+    Ok(current)
 }
 
 impl Config {
@@ -110,9 +116,9 @@ impl Config {
         Ok(())
     }
 
-    /// The context to use: `--server`/`RIG_URL` (with `RIG_TOKEN` or a matching saved context),
-    /// else `--context`/`RIG_CONTEXT`, else `.rig/link.json`, else the current context.
-    /// When `RIG_TOKEN` is set, it overrides the saved token on the resolved context.
+    /// The context to use: `--server`/`HOPLET_URL` (with `HOPLET_TOKEN` or a matching saved context),
+    /// else `--context`/`HOPLET_CONTEXT`, else `.rig/link.json`, else the current context.
+    /// When `HOPLET_TOKEN` is set, it overrides the saved token on the resolved context.
     pub fn resolve_with(&self, opts: &ResolveOptions<'_>) -> CliResult<Context> {
         let token_override = opts
             .token
@@ -131,7 +137,7 @@ impl Config {
                 .or_else(|| matched.map(|c| c.token.clone()));
             let Some(token) = token else {
                 return Err(CliError::auth(format!(
-                    "no token for {normalized}. Set RIG_TOKEN or run: rig login {normalized}"
+                    "no token for {normalized}. Set HOPLET_TOKEN or run: hoplet login {normalized}"
                 )));
             };
             let mut ctx = Context::basic(normalized, token);
@@ -175,11 +181,11 @@ impl Config {
     pub fn resolve(&self, name: Option<&str>) -> CliResult<Context> {
         let name = match name.or(self.current.as_deref()) {
             Some(n) => n,
-            None => return Err(CliError::auth("not signed in. Run: rig login <url>")),
+            None => return Err(CliError::auth("not signed in. Run: hoplet login <url>")),
         };
         self.contexts.get(name).cloned().ok_or_else(|| {
             CliError::auth(format!(
-                "there is no context called {name}. See: rig context"
+                "there is no context called {name}. See: hoplet context"
             ))
         })
     }
@@ -187,7 +193,7 @@ impl Config {
     pub fn select(&mut self, name: &str) -> CliResult<()> {
         if !self.contexts.contains_key(name) {
             return Err(CliError::not_found(format!(
-                "there is no context called {name}. See: rig context"
+                "there is no context called {name}. See: hoplet context"
             )));
         }
         self.current = Some(name.to_string());
@@ -201,7 +207,7 @@ impl Config {
         }
         if !self.contexts.contains_key(old) {
             return Err(CliError::not_found(format!(
-                "there is no context called {old}. See: rig context"
+                "there is no context called {old}. See: hoplet context"
             )));
         }
         if old == new_name {
@@ -224,7 +230,7 @@ impl Config {
     pub fn remove(&mut self, name: &str) -> CliResult<()> {
         if self.contexts.remove(name).is_none() {
             return Err(CliError::not_found(format!(
-                "there is no context called {name}. See: rig context"
+                "there is no context called {name}. See: hoplet context"
             )));
         }
         if self.current.as_deref() == Some(name) {
@@ -234,7 +240,7 @@ impl Config {
     }
 }
 
-/// Accepts `rig.example.com` or a full URL. Plain HTTP would send the token
+/// Accepts `hoplet.example.com` or a full URL. Plain HTTP would send the token
 /// in the clear, so it is only allowed to this machine unless `insecure`.
 pub fn normalize_url(input: &str, insecure: bool) -> CliResult<Url> {
     let input = input.trim();
@@ -271,7 +277,7 @@ pub fn normalize_url(input: &str, insecure: bool) -> CliResult<Url> {
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err(CliError::message(
-            "put the token in RIG_TOKEN, not in the address",
+            "put the token in HOPLET_TOKEN, not in the address",
         ));
     }
     url.set_path("");
@@ -287,22 +293,22 @@ mod tests {
     #[test]
     fn urls() {
         assert_eq!(
-            normalize_url("rig.example.com", false).unwrap().as_str(),
-            "https://rig.example.com/"
+            normalize_url("hoplet.example.com", false).unwrap().as_str(),
+            "https://hoplet.example.com/"
         );
         assert_eq!(
-            normalize_url("https://rig.example.com/x?y#z", false)
+            normalize_url("https://hoplet.example.com/x?y#z", false)
                 .unwrap()
                 .as_str(),
-            "https://rig.example.com/"
+            "https://hoplet.example.com/"
         );
         assert!(normalize_url("http://127.0.0.1:7460", false).is_ok());
         assert!(normalize_url("http://localhost:7460", false).is_ok());
         assert!(normalize_url("http://[::1]:7460", false).is_ok());
-        assert!(normalize_url("http://rig.example.com", false).is_err());
-        assert!(normalize_url("http://rig.example.com", true).is_ok());
-        assert!(normalize_url("ftp://rig.example.com", false).is_err());
-        assert!(normalize_url("https://user:pw@rig.example.com", false).is_err());
+        assert!(normalize_url("http://hoplet.example.com", false).is_err());
+        assert!(normalize_url("http://hoplet.example.com", true).is_ok());
+        assert!(normalize_url("ftp://hoplet.example.com", false).is_err());
+        assert!(normalize_url("https://user:pw@hoplet.example.com", false).is_err());
     }
 
     #[test]
@@ -352,7 +358,7 @@ mod tests {
             .unwrap();
         assert_eq!(ctx.token, "saved_tok");
 
-        // Token override applies to saved contexts even without --server / RIG_URL.
+        // Token override applies to saved contexts even without --server / HOPLET_URL.
         config.select("local").unwrap();
         let ctx = config
             .resolve_with(&ResolveOptions {

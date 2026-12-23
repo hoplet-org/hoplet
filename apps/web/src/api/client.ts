@@ -75,7 +75,7 @@ function messageFor(status: number): string {
   if (status === 403) return 'You do not have permission to do that.'
   if (status === 404) return 'That no longer exists.'
   if (status === 429) return 'Too many attempts. Wait a few minutes and try again.'
-  if (status >= 500) return 'The server hit a problem. Check the Rig logs.'
+  if (status >= 500) return 'The server hit a problem. Check the Hoplet logs.'
   return 'The request failed.'
 }
 
@@ -98,7 +98,7 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
   try {
     result = await call
   } catch {
-    throw new ApiError(0, 'network', 'Cannot reach the Rig server.')
+    throw new ApiError(0, 'network', 'Cannot reach the Hoplet server.')
   }
   const { data, error, response } = result
   if (response.ok) return data as T

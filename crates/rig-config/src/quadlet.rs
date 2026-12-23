@@ -1,4 +1,4 @@
-//! Podman Quadlet (`.container`, `.network`, `.volume`) unit export from `rig.toml` v2.
+//! Podman Quadlet (`.container`, `.network`, `.volume`) unit export from `hoplet.toml` v2.
 
 use std::collections::BTreeSet;
 
@@ -24,7 +24,7 @@ fn slug(s: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-/// Shell-quote an argument vector into a POSIX-safe command string (for `rig.toml` `start` / Quadlet `Exec=`).
+/// Shell-quote an argument vector into a POSIX-safe command string (for `hoplet.toml` `start` / Quadlet `Exec=`).
 pub fn shell_quote_args(args: &[String]) -> String {
     args.iter()
         .map(|arg| {
@@ -126,7 +126,7 @@ pub fn export_quadlet(spec: &ProjectSpec, service_filter: Option<&str>) -> Vec<Q
         content: format!(
             "# {net_name}.network (Podman Quadlet)\n\
              [Unit]\n\
-             Description=Rig private network for {proj}\n\n\
+             Description=Hoplet private network for {proj}\n\n\
              [Network]\n\
              NetworkName={net_name}\n\
              Label=rig.managed=true\n",
@@ -155,7 +155,7 @@ pub fn export_quadlet(spec: &ProjectSpec, service_filter: Option<&str>) -> Vec<Q
         c.push_str(&format!("# rig-{proj_slug}-{svc_slug}.container (Podman Quadlet)\n"));
         c.push_str("[Unit]\n");
         c.push_str(&format!(
-            "Description=Rig service {name} ({proj})\n",
+            "Description=Hoplet service {name} ({proj})\n",
             proj = norm.project.name
         ));
         c.push_str("After=network-online.target\n\n");
@@ -291,7 +291,7 @@ pub fn export_quadlet(spec: &ProjectSpec, service_filter: Option<&str>) -> Vec<Q
         c.push_str(&format!("# rig-{proj_slug}-{db_slug}.container (Podman Quadlet)\n"));
         c.push_str("[Unit]\n");
         c.push_str(&format!(
-            "Description=Rig database {db_name} ({engine}, {proj})\n",
+            "Description=Hoplet database {db_name} ({engine}, {proj})\n",
             engine = db.engine.as_str(),
             proj = norm.project.name
         ));

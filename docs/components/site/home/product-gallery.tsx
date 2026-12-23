@@ -4,10 +4,10 @@ import { useRef, useState } from 'react';
 import { ChartNoAxesCombined, Database, FileCode, LayoutGrid, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 const views = [
-  { id: 'overview', title: 'Overview', icon: ChartNoAxesCombined, alt: 'Overview of host usage and running apps' },
-  { id: 'catalog', title: 'Catalog', icon: LayoutGrid, alt: 'Rig app catalog with templates, resource limits and deploy actions' },
-  { id: 'database', title: 'Databases', icon: Database, alt: 'New database dialog with five engine choices in the Atlas project' },
-  { id: 'spec', title: 'rig.toml', icon: FileCode, alt: 'Atlas project configuration with two container services' },
+  { id: 'overview', title: 'Overview', icon: ChartNoAxesCombined, alt: 'Overview with one failed app, the reason it stopped, and server usage' },
+  { id: 'catalog', title: 'Catalog', icon: LayoutGrid, alt: 'Hoplet app catalog with templates, resource limits and deploy actions' },
+  { id: 'database', title: 'Databases', icon: Database, alt: 'New database dialog with five engine choices' },
+  { id: 'spec', title: 'hoplet.toml', icon: FileCode, alt: 'Project file with two services' },
 ];
 
 export function ProductGallery() {
@@ -19,7 +19,7 @@ export function ProductGallery() {
   const Zoom = zoomed ? ZoomOut : ZoomIn;
 
   return (
-    <section id="dashboard" className="gallery" aria-label="Rig dashboard screenshots">
+    <section id="dashboard" className="gallery" aria-label="Hoplet dashboard screenshots">
       <div className="gallery-bar">
         <div role="radiogroup" aria-label="Dashboard view">
           {views.map(({ id, title, icon: Icon }, i) => (
@@ -37,7 +37,7 @@ export function ProductGallery() {
       <button type="button" className={`capture ${id}`} onClick={() => dialog.current?.showModal()}>
         <img src={src} width="1360" height="820" alt={alt} />
       </button>
-      <p className="mt-3 text-sm text-mist-300 sm:hidden" aria-live="polite">{alt}. Tap to expand.</p>
+      <p className="mt-3 text-sm text-ash-300 sm:hidden" aria-live="polite">{alt}. Tap to expand.</p>
       <dialog ref={dialog} aria-label={alt} onClose={() => setZoomed(false)} onClick={event => {
         if (event.target === event.currentTarget) dialog.current?.close();
       }}>

@@ -1,4 +1,4 @@
-//! Shared quote-aware `.env` parser and formatter used across Rig CLI and Rig Desktop.
+//! Shared quote-aware `.env` parser and formatter used across Hoplet CLI and Hoplet Desktop.
 //!
 //! Handles:
 //! - Blank lines and `#` comment lines

@@ -419,7 +419,7 @@ async fn collect(
                         event: rig_api::AlertEvent::DiskLow,
                         title: "Disk space is low".into(),
                         detail: format!(
-                            "{} MB free on the disk that holds Rig's data. Deploys and backups pause below 1024 MB.",
+                            "{} MB free on the disk that holds Hoplet's data. Deploys and backups pause below 1024 MB.",
                             free / (1024 * 1024)
                         ),
                         target: None,

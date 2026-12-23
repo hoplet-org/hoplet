@@ -1,4 +1,4 @@
-//! `rig env ls|set|get|rm|import|pull|diff`.
+//! `hoplet env ls|set|get|rm|import|pull|diff`.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -23,12 +23,12 @@ pub struct EnvArgs {
 pub enum EnvCommand {
     /// List variables. Secret values are hidden.
     Ls {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
     },
-    /// Set variables: `rig env set [app] KEY=value OTHER=-` (use `KEY=-` to read from stdin; app defaults to `rig.toml`).
+    /// Set variables: `hoplet env set [app] KEY=value OTHER=-` (use `KEY=-` to read from stdin; app defaults to `hoplet.toml`).
     Set {
-        /// Optional app name/id (defaults to `rig.toml`) followed by one or more `KEY=VALUE` pairs.
+        /// Optional app name/id (defaults to `hoplet.toml`) followed by one or more `KEY=VALUE` pairs.
         #[arg(required = true, value_name = "[APP] KEY=VALUE")]
         args: Vec<String>,
         /// Store as plain, readable values instead of secrets.
@@ -37,7 +37,7 @@ pub enum EnvCommand {
     },
     /// Print one variable's value. Reading a secret is recorded in the audit log.
     Get {
-        /// App name/id (optional if `rig.toml` is linked) or variable key.
+        /// App name/id (optional if `hoplet.toml` is linked) or variable key.
         #[arg(value_name = "APP_OR_KEY")]
         first: String,
         /// Variable key (when app is explicitly provided).
@@ -46,7 +46,7 @@ pub enum EnvCommand {
     },
     /// Delete a variable.
     Rm {
-        /// App name/id (optional if `rig.toml` is linked) or variable key.
+        /// App name/id (optional if `hoplet.toml` is linked) or variable key.
         #[arg(value_name = "APP_OR_KEY")]
         first: String,
         /// Variable key (when app is explicitly provided).
@@ -55,7 +55,7 @@ pub enum EnvCommand {
     },
     /// Atomically import variables from a `.env` file (or `-` for stdin).
     Import {
-        /// App name/id (optional if `rig.toml` is linked) or path to `.env` file (`-` for stdin).
+        /// App name/id (optional if `hoplet.toml` is linked) or path to `.env` file (`-` for stdin).
         #[arg(value_name = "APP_OR_FILE")]
         first: String,
         /// Path to `.env` file, or `-` to read from stdin (when app is explicitly provided).
@@ -70,7 +70,7 @@ pub enum EnvCommand {
     },
     /// Export variables in `.env` format (to stdout or `--file`).
     Pull {
-        /// App name, `project/app`, or id. Defaults to `rig.toml`.
+        /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
         app: Option<String>,
         /// Write to this file instead of stdout.
         #[arg(short = 'f', long)]
@@ -81,7 +81,7 @@ pub enum EnvCommand {
     },
     /// Compare a local `.env` file against an app's environment variables.
     Diff {
-        /// App name/id (optional if `rig.toml` is linked) or path to local `.env` file.
+        /// App name/id (optional if `hoplet.toml` is linked) or path to local `.env` file.
         #[arg(value_name = "APP_OR_FILE")]
         first: String,
         /// Path to local `.env` file (when app is explicitly provided).
@@ -119,7 +119,7 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
                 &["KEY", "VALUE"],
                 rows,
                 Some(&format!(
-                    "No environment variables on {}. Set one with: rig env set {} KEY=value",
+                    "No environment variables on {}. Set one with: hoplet env set {} KEY=value",
                     app.name, app.name
                 )),
                 out.wide,
@@ -132,7 +132,7 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
                 let rest = &args[1..];
                 if rest.is_empty() {
                     return Err(CliError::message(
-                        "expected at least one KEY=VALUE pair (usage: rig env set [app] KEY=VALUE ...)",
+                        "expected at least one KEY=VALUE pair (usage: hoplet env set [app] KEY=VALUE ...)",
                     ));
                 }
                 (Some(first.as_str()), rest)
@@ -159,7 +159,7 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
             for var in &saved {
                 println!("Set {}", var.key);
             }
-            println!("Changes apply on the next deploy: rig deploy {}", app.name);
+            println!("Changes apply on the next deploy: hoplet deploy {}", app.name);
         }
         EnvCommand::Get { first, second } => {
             let (app_opt, key) = match second {
@@ -236,7 +236,7 @@ pub async fn run(api: &Client, args: EnvArgs, out: OutputOpts) -> CliResult<()> 
                 return Ok(());
             }
             println!("Imported {} variable(s) into {}", saved.len(), app.name);
-            println!("Changes apply on the next deploy: rig deploy {}", app.name);
+            println!("Changes apply on the next deploy: hoplet deploy {}", app.name);
         }
         EnvCommand::Pull { app, file, reveal } => {
             let app = ops::apps::resolve_app_or_linked(api, app.as_deref()).await?;
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn env_subcommands_accept_both_explicit_app_and_inferred_rig_toml_forms() {
-        let parsed = TestCli::try_parse_from(["rig", "set", "FOO=bar", "BAZ=qux"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "set", "FOO=bar", "BAZ=qux"]).unwrap();
         match parsed.env.command {
             EnvCommand::Set { args, plain } => {
                 assert_eq!(args, vec!["FOO=bar", "BAZ=qux"]);
@@ -359,7 +359,7 @@ mod tests {
             _ => panic!("expected Set"),
         }
 
-        let parsed = TestCli::try_parse_from(["rig", "set", "web", "FOO=bar", "--plain"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "set", "web", "FOO=bar", "--plain"]).unwrap();
         match parsed.env.command {
             EnvCommand::Set { args, plain } => {
                 assert_eq!(args, vec!["web", "FOO=bar"]);
@@ -368,7 +368,7 @@ mod tests {
             _ => panic!("expected Set"),
         }
 
-        let parsed = TestCli::try_parse_from(["rig", "get", "DATABASE_URL"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "get", "DATABASE_URL"]).unwrap();
         match parsed.env.command {
             EnvCommand::Get { first, second } => {
                 assert_eq!(first, "DATABASE_URL");
@@ -377,7 +377,7 @@ mod tests {
             _ => panic!("expected Get"),
         }
 
-        let parsed = TestCli::try_parse_from(["rig", "rm", "web", "OLD_KEY"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "rm", "web", "OLD_KEY"]).unwrap();
         match parsed.env.command {
             EnvCommand::Rm { first, second } => {
                 assert_eq!(first, "web");
@@ -386,7 +386,7 @@ mod tests {
             _ => panic!("expected Rm"),
         }
 
-        let parsed = TestCli::try_parse_from(["rig", "import", ".env.prod"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "import", ".env.prod"]).unwrap();
         match parsed.env.command {
             EnvCommand::Import { first, second, .. } => {
                 assert_eq!(first, ".env.prod");
@@ -395,7 +395,7 @@ mod tests {
             _ => panic!("expected Import"),
         }
 
-        let parsed = TestCli::try_parse_from(["rig", "diff", ".env.local"]).unwrap();
+        let parsed = TestCli::try_parse_from(["hoplet", "diff", ".env.local"]).unwrap();
         match parsed.env.command {
             EnvCommand::Diff { first, second, .. } => {
                 assert_eq!(first, ".env.local");

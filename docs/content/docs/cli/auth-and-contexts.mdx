@@ -1,14 +1,14 @@
 ---
-title: Sign in, servers and rig.toml
+title: Sign in, servers and hoplet.toml
 description: Sign in to one or more servers, link folders to apps, and work with a project file.
 ---
 
 ## Sign in
 
 ```sh
-rig login https://rig.example.com --email you@example.com   # password, then 2FA code
-rig login https://rig.example.com --pair ABCD-1234          # code from another device
-rig login https://rig.example.com                           # choose, or paste an API token
+hoplet login https://hoplet.example.com --email you@example.com   # password, then 2FA code
+hoplet login https://hoplet.example.com --pair ABCD-1234          # code from another device
+hoplet login https://hoplet.example.com                           # choose, or paste an API token
 ```
 
 The first two pair this computer with your account. You can revoke it later without changing your password.
@@ -17,14 +17,14 @@ The first two pair this computer with your account. You can revoke it later with
 | --- | --- |
 | `--name prod` | Name the saved server. Defaults to its hostname |
 | `--device-name laptop` | How this computer shows up in your device list |
-| `--tls-pin <sha256>` | Trust one specific certificate, for servers using a private one. Without it, `rig` shows you the fingerprint and asks |
+| `--tls-pin <sha256>` | Trust one specific certificate, for servers using a private one. Without it, `hoplet` shows you the fingerprint and asks |
 
-`rig` won't send your token over plain `http://` to another machine unless you pass `--insecure`.
+`hoplet` won't send your token over plain `http://` to another machine unless you pass `--insecure`.
 
 ### Set up a new server without a browser
 
 ```sh
-rig setup https://rig.example.com
+hoplet setup https://hoplet.example.com
 ```
 
 It asks for the setup token and your details, then signs you in. Use this for `headless` servers.
@@ -32,38 +32,38 @@ It asks for the setup token and your details, then signs you in. Use this for `h
 ### Sign out
 
 ```sh
-rig logout prod            # forget it on this computer
-rig logout prod --revoke   # also cancel the token on the server
+hoplet logout prod            # forget it on this computer
+hoplet logout prod --revoke   # also cancel the token on the server
 ```
 
 ## Switch between servers
 
 ```sh
-rig context                # list saved servers
-rig context use homelab    # switch
-rig context current
-rig context rename rig.example.com prod
+hoplet context                # list saved servers
+hoplet context use homelab    # switch
+hoplet context current
+hoplet context rename hoplet.example.com prod
 ```
 
 When more than one setting could apply, the first match wins:
 
-1. `--server` or `RIG_URL`
-2. `--context` or `RIG_CONTEXT`
-3. A `rig.toml` in this folder or a parent
+1. `--server` or `HOPLET_URL`
+2. `--context` or `HOPLET_CONTEXT`
+3. A `hoplet.toml` in this folder or a parent
 4. The server you last switched to
 
-`RIG_TOKEN` replaces the saved token in every case.
+`HOPLET_TOKEN` replaces the saved token in every case.
 
-Saved servers and tokens are in `~/.config/rig/config.toml` on Linux and `~/Library/Application Support/rig/config.toml` on macOS. Only you can read the file.
+Saved servers and tokens are in `~/.config/hoplet/config.toml` on Linux and `~/Library/Application Support/hoplet/config.toml` on macOS. If you signed in before the rename, they stay in the old `rig` folder. Only you can read the file.
 
 ## Link a folder to an app
 
 ```sh
-rig link production/web
-rig link                  # show the current link
+hoplet link production/web
+hoplet link                  # show the current link
 ```
 
-Now `rig logs`, `rig deploy`, `rig exec` and others use that app when you run them anywhere in the folder. The link is a small `rig.toml`, which can also hold defaults for `rig up`:
+Now `hoplet logs`, `hoplet deploy`, `hoplet exec` and others use that app when you run them anywhere in the folder. The link is a small `hoplet.toml`, which can also hold defaults for `hoplet up`:
 
 ```toml
 app = "web"
@@ -76,21 +76,21 @@ memory_mb = 512
 
 There are no secrets in it, so commit it if you like.
 
-## Work with rig.toml
+## Work with hoplet.toml
 
-These commands manage a [full project file](/docs/platform/rig-toml/).
+These commands manage a [full project file](/docs/platform/hoplet-toml/).
 
 | Command | What it does |
 | --- | --- |
-| `rig init` | Write a file by looking at your project. `--from <project>` copies one from the server |
-| `rig plan` | Show what would change. `--fix` moves pasted secrets to the vault. `--detailed-exitcode` exits with `11` if there are changes |
-| `rig apply` | Make the change. `--plan <id>` applies a saved plan. `--acknowledge-warnings` accepts a memory warning |
-| `rig pull` | Bring server changes into the file. `--dry-run` only shows them |
-| `rig drift` | Compare the file, the server and what's running |
-| `rig plans ls` | List plans waiting for approval. Then `rig plans approve <id>` or `reject <id>` |
-| `rig revisions ls` | List past versions. Then `rig revisions show <n>` or `revert <n>` |
-| `rig config validate` | Check the file offline |
-| `rig config migrate` | Show the file converted to version 2. `--write` saves it |
-| `rig config schema` | Print the JSON Schema for your editor |
-| `rig export quadlet` | Print systemd units for Podman. `--out <dir>` writes files |
-| `rig cache prune` | Make the next `rig up` check every file again |
+| `hoplet init` | Write a file by looking at your project. `--from <project>` copies one from the server |
+| `hoplet plan` | Show what would change. `--fix` moves pasted secrets to the vault. `--detailed-exitcode` exits with `11` if there are changes |
+| `hoplet apply` | Make the change. `--plan <id>` applies a saved plan. `--acknowledge-warnings` accepts a memory warning |
+| `hoplet pull` | Bring server changes into the file. `--dry-run` only shows them |
+| `hoplet drift` | Compare the file, the server and what's running |
+| `hoplet plans ls` | List plans waiting for approval. Then `hoplet plans approve <id>` or `reject <id>` |
+| `hoplet revisions ls` | List past versions. Then `hoplet revisions show <n>` or `revert <n>` |
+| `hoplet config validate` | Check the file offline |
+| `hoplet config migrate` | Show the file converted to version 2. `--write` saves it |
+| `hoplet config schema` | Print the JSON Schema for your editor |
+| `hoplet export quadlet` | Print systemd units for Podman. `--out <dir>` writes files |
+| `hoplet cache prune` | Make the next `hoplet up` check every file again |

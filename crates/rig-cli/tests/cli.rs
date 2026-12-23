@@ -1,4 +1,4 @@
-//! End-to-end integration tests driving the compiled `rig` binary against
+//! End-to-end integration tests driving the compiled `hoplet` binary against
 //! an in-process mock `axum` HTTP/SSE server.
 
 use std::collections::HashMap;
@@ -736,14 +736,61 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
 }
 
 fn rig_cmd(cfg: &std::path::Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rig"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
     cmd.stdin(Stdio::null())
-        .env("RIG_CONFIG", cfg)
-        .env_remove("RIG_CONTEXT")
-        .env_remove("RIG_URL")
-        .env_remove("RIG_TOKEN")
-        .env_remove("RIG_INSECURE");
+        .env("HOPLET_CONFIG", cfg)
+        .env_remove("HOPLET_CONTEXT")
+        .env_remove("HOPLET_URL")
+        .env_remove("HOPLET_TOKEN")
+        .env_remove("HOPLET_INSECURE");
     cmd
+}
+
+/// Scripts, sign-ins and project files from when Hoplet was called Rig keep working.
+#[tokio::test]
+async fn old_rig_names_still_work() {
+    let (url, _state) = start_mock_server().await;
+    let home = TempDir::new().unwrap();
+    let project = TempDir::new().unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
+        cmd.env_clear()
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("cfg"))
+            .current_dir(project.path())
+            .stdin(Stdio::null())
+            .args(args);
+        cmd
+    };
+
+    // Old variable names are read, and the new ones win when both are set.
+    let out = run(&["apps"])
+        .env("RIG_URL", &url)
+        .env("RIG_TOKEN", VALID_TOKEN)
+        .output()
+        .await
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let out = run(&["apps"])
+        .env("RIG_URL", &url)
+        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", "wrong")
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+
+    // A sign-in saved in the old folder is found and stays there.
+    let old = home.path().join("cfg/rig");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(
+        old.join("config.toml"),
+        format!("current = \"home\"\n[contexts.home]\nurl = \"{url}\"\ntoken = \"{VALID_TOKEN}\"\n"),
+    )
+    .unwrap();
+    let out = run(&["apps"]).output().await.unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!home.path().join("cfg/hoplet").exists());
 }
 
 #[tokio::test]
@@ -763,16 +810,16 @@ async fn auth_contexts_stateless_ci_and_exit_codes() {
 
     // 3. Unreachable server -> exit code 5 (Network).
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", "http://127.0.0.1:1", "status"])
         .output()
         .await
         .unwrap();
     assert_eq!(out.status.code(), Some(5));
 
-    // 4. Stateless CI mode via --server + RIG_TOKEN (no config file exists!).
+    // 4. Stateless CI mode via --server + HOPLET_TOKEN (no config file exists!).
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "status"])
         .output()
         .await
@@ -785,7 +832,7 @@ async fn auth_contexts_stateless_ci_and_exit_codes() {
 
     // 5. Invalid token -> exit code 3 (Auth).
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", "wrong")
+        .env("HOPLET_TOKEN", "wrong")
         .args(["--server", &url, "status"])
         .output()
         .await
@@ -794,7 +841,7 @@ async fn auth_contexts_stateless_ci_and_exit_codes() {
 
     // 6. Login + context + context use + logout all honor --json.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--json", "login", &url, "--name", "prod"])
         .output()
         .await
@@ -853,7 +900,7 @@ async fn apps_projects_server_filter_and_ambiguity() {
 
     // `apps --project Alpha` resolves to PROJ_ALPHA_ID and passes ?project_id= to server.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "apps", "--project", "Alpha"])
         .output()
         .await
@@ -871,7 +918,7 @@ async fn apps_projects_server_filter_and_ambiguity() {
 
     // Ambiguous app name `web` fails cleanly listing project/app options.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "apps", "show", "web"])
         .output()
         .await
@@ -882,7 +929,7 @@ async fn apps_projects_server_filter_and_ambiguity() {
 
     // Disambiguated `Alpha/web` succeeds.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "apps", "show", "Alpha/web"])
         .output()
         .await
@@ -893,7 +940,7 @@ async fn apps_projects_server_filter_and_ambiguity() {
 
     // Unknown app -> exit code 4 (NotFound).
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "apps", "show", "nonexistent"])
         .output()
         .await
@@ -910,7 +957,7 @@ async fn deploy_resumes_dropped_sse_and_failed_deploy_exits_10() {
     // Deploy whose SSE stream drops after seq 2 and resumes with ?after=2 + Last-Event-ID: 2.
     *state.next_deploy_id.lock().unwrap() = DEP_RESUME.into();
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "deploy", "Alpha/web"])
         .output()
         .await
@@ -935,7 +982,7 @@ async fn deploy_resumes_dropped_sse_and_failed_deploy_exits_10() {
     // Failed deploy exits with code 10.
     *state.next_deploy_id.lock().unwrap() = DEP_FAIL.into();
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "deploy", "Alpha/web"])
         .output()
         .await
@@ -945,7 +992,7 @@ async fn deploy_resumes_dropped_sse_and_failed_deploy_exits_10() {
 
     // --no-follow --json prints queued deployment JSON immediately.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "deploy", "Alpha/web", "--no-follow"])
         .output()
         .await
@@ -961,9 +1008,9 @@ async fn deployments_show_logs_and_strict_rollback() {
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // Legacy shorthand `rig deployments Alpha/web --json`.
+    // Legacy shorthand `hoplet deployments Alpha/web --json`.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "deployments", "Alpha/web"])
         .output()
         .await
@@ -972,9 +1019,9 @@ async fn deployments_show_logs_and_strict_rollback() {
     let deps: Vec<Deployment> = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(deps.len(), 3);
 
-    // `rig deployments show <id> --json`.
+    // `hoplet deployments show <id> --json`.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "deployments", "show", DEP_LIVE])
         .output()
         .await
@@ -983,9 +1030,9 @@ async fn deployments_show_logs_and_strict_rollback() {
     let dep: Deployment = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(dep.commit_msg.as_deref(), Some("ship v3"));
 
-    // `rig deployments logs <id> --json` emits NDJSON.
+    // `hoplet deployments logs <id> --json` emits NDJSON.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "deployments", "logs", DEP_LIVE])
         .output()
         .await
@@ -996,7 +1043,7 @@ async fn deployments_show_logs_and_strict_rollback() {
 
     // Rollback rejects < 4 chars.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "rollback", "Alpha/web", "1"])
         .output()
         .await
@@ -1006,7 +1053,7 @@ async fn deployments_show_logs_and_strict_rollback() {
 
     // Rollback rejects ambiguous 4-char suffix (`1111` matches DEP_LIVE and DEP_PREV).
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "rollback", "Alpha/web", "1111"])
         .output()
         .await
@@ -1017,7 +1064,7 @@ async fn deployments_show_logs_and_strict_rollback() {
     // Rollback with unique suffix `cccc2222` targets DEP_OLD.
     *state.next_deploy_id.lock().unwrap() = DEP_LIVE.into();
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "rollback", "Alpha/web", "cccc2222", "--no-follow"])
         .output()
         .await
@@ -1034,7 +1081,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // env set --json
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "env", "set", "api", "FOO=bar", "--plain"])
         .output()
         .await
@@ -1046,7 +1093,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // env set partial failure reports which keys were already saved.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "env", "set", "api", "GOOD=1", "FAIL_ME=2"])
         .output()
         .await
@@ -1057,7 +1104,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // env get --json
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "env", "get", "api", "FOO"])
         .output()
         .await
@@ -1068,7 +1115,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // env rm --json
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "env", "rm", "api", "FOO"])
         .output()
         .await
@@ -1081,7 +1128,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // logs --json emits NDJSON
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "logs", "api"])
         .output()
         .await
@@ -1096,7 +1143,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // stop without --yes in non-TTY fails safely, and --yes --json succeeds.
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "stop", "api"])
         .output()
         .await
@@ -1105,7 +1152,7 @@ async fn env_logs_stop_databases_and_completions_json() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--yes"));
 
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--yes", "--json", "stop", "api"])
         .output()
         .await
@@ -1116,7 +1163,7 @@ async fn env_logs_stop_databases_and_completions_json() {
 
     // databases --json
     let out = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "--json", "databases"])
         .output()
         .await
@@ -1132,7 +1179,7 @@ async fn env_logs_stop_databases_and_completions_json() {
         .await
         .unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("_rig"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("_hoplet"));
 }
 
 #[tokio::test]
@@ -1141,7 +1188,7 @@ async fn mcp_starts_unauthenticated_and_runs_concurrent_with_cancel_and_progress
     let dir = TempDir::new().unwrap();
     let cfg = dir.path().join("config.toml");
 
-    // 1. Unauthenticated `rig mcp` must still answer initialize + tools/list
+    // 1. Unauthenticated `hoplet mcp` must still answer initialize + tools/list
     //    and return isError on tools/call rather than crashing on startup (B4).
     let mut child = rig_cmd(&cfg)
         .args(["mcp"])
@@ -1171,7 +1218,7 @@ async fn mcp_starts_unauthenticated_and_runs_concurrent_with_cancel_and_progress
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(replies.len(), 3);
-    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "rig");
+    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "hoplet");
     let tools = replies[1]["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 48);
     for name in ["wake_app", "list_catalog"] {
@@ -1182,14 +1229,14 @@ async fn mcp_starts_unauthenticated_and_runs_concurrent_with_cancel_and_progress
         replies[2]["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("rig login")
+            .contains("hoplet login")
     );
 
     // 2. Concurrent tools/call + progress notifications + notifications/cancelled +
     //    structuredContent + untrusted log wrapper + shared rollback validation (B5/B6).
     *state.next_deploy_id.lock().unwrap() = DEP_SLOW.into();
     let mut child = rig_cmd(&cfg)
-        .env("RIG_TOKEN", VALID_TOKEN)
+        .env("HOPLET_TOKEN", VALID_TOKEN)
         .args(["--server", &url, "mcp"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

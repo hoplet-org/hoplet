@@ -201,9 +201,9 @@ mod tests {
 
     #[test]
     fn otpauth_uri_escapes_labels() {
-        let uri = otpauth_uri("Rig (Northstar Labs)", "a b@x.io", "ABC");
+        let uri = otpauth_uri("Hoplet (Northstar Labs)", "a b@x.io", "ABC");
         assert!(uri.starts_with(
-            "otpauth://totp/Rig%20%28Northstar%20Labs%29:a%20b%40x.io?secret=ABC&issuer=Rig%20%28Northstar%20Labs%29"
+            "otpauth://totp/Hoplet%20%28Northstar%20Labs%29:a%20b%40x.io?secret=ABC&issuer=Hoplet%20%28Northstar%20Labs%29"
         ));
         assert!(qr_svg(&uri).unwrap().starts_with("<?xml"));
     }

@@ -214,7 +214,7 @@ function AdoptContainerFlow({
         <DialogHeader className="mb-0 shrink-0 border-b border-border/70 px-6 pt-6 pr-12 pb-4">
           <DialogTitle>Adopt existing container</DialogTitle>
           <DialogDescription>
-            Bring running Docker, Podman, Compose, Coolify, or Dokploy containers under Rig with preserved mounts and encrypted secrets.
+            Bring running Docker, Podman, Compose, Coolify, or Dokploy containers under Hoplet with preserved mounts and encrypted secrets.
           </DialogDescription>
         </DialogHeader>
 
@@ -257,7 +257,7 @@ function AdoptContainerFlow({
                 </Button>
               }
             >
-              All containers on this server are already managed by Rig.
+              All containers on this server are already managed by Hoplet.
             </EmptyState>
           ) : (
             <div className="divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40">
@@ -481,7 +481,7 @@ function AdoptContainerFlow({
             </label>
             {hasWritableMounts ? (
               <p className="text-caption text-muted-foreground">
-                Unavailable when writable mounts are attached — Rig pauses the old container to prevent concurrent writes and restarts it automatically if health checks fail.
+                Unavailable when writable mounts are attached — Hoplet pauses the old container to prevent concurrent writes and restarts it automatically if health checks fail.
               </p>
             ) : null}
           </div>
@@ -565,7 +565,7 @@ function AdoptContainerFlow({
                 onClick={() => setShowArtifacts((v) => !v)}
               >
                 {showArtifacts ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                {showArtifacts ? 'Hide rig.toml & Quadlet preview' : 'Show rig.toml & Quadlet preview'}
+                {showArtifacts ? 'Hide hoplet.toml & Quadlet preview' : 'Show hoplet.toml & Quadlet preview'}
               </button>
               {showArtifacts ? (
                 <div className="mt-2 space-y-2">

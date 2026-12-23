@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `rig up`, `rig adopt`, and their MCP tools.
+//! End-to-end integration tests for `hoplet up`, `hoplet adopt`, and their MCP tools.
 
 use std::{
     collections::HashSet,
@@ -425,9 +425,9 @@ async fn start_mock_server() -> (String, Arc<MockServer>) {
 }
 
 fn rig_bin(cfg: &TempDir) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rig"));
-    cmd.env("RIG_CONFIG", cfg.path().join("config.toml"))
-        .env("RIG_TOKEN", TOKEN)
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
+    cmd.env("HOPLET_CONFIG", cfg.path().join("config.toml"))
+        .env("HOPLET_TOKEN", TOKEN)
         .env("NO_COLOR", "1");
     cmd
 }
@@ -438,7 +438,7 @@ async fn rig_up_remote_build_dedup_and_direct_binary_mode() {
     let cfg = TempDir::new().unwrap();
     let proj = TempDir::new().unwrap();
 
-    // Create a local project with .gitignore + .dockerignore + rig.toml.
+    // Create a local project with .gitignore + .dockerignore + hoplet.toml.
     std::fs::create_dir(proj.path().join(".git")).unwrap();
     std::fs::write(proj.path().join(".gitignore"), "ignored.log\n").unwrap();
     std::fs::write(proj.path().join(".dockerignore"), "notes.txt\n").unwrap();
@@ -446,9 +446,9 @@ async fn rig_up_remote_build_dedup_and_direct_binary_mode() {
     std::fs::write(proj.path().join("main.rs"), "fn main() {}\n").unwrap();
     std::fs::write(proj.path().join("ignored.log"), "skip\n").unwrap();
     std::fs::write(proj.path().join("notes.txt"), "skip\n").unwrap();
-    std::fs::write(proj.path().join("rig.toml"), "app = \"demo\"\n").unwrap();
+    std::fs::write(proj.path().join("hoplet.toml"), "app = \"demo\"\n").unwrap();
 
-    // 1. `rig up --remote-build --node <url> --json`
+    // 1. `hoplet up --remote-build --node <url> --json`
     let out = rig_bin(&cfg)
         .current_dir(proj.path())
         .args(["up", "--node", &url, "--remote-build", "--json"])
@@ -466,7 +466,7 @@ async fn rig_up_remote_build_dedup_and_direct_binary_mode() {
     assert!(!files.contains(&"ignored.log".to_string()));
     assert!(!files.contains(&"notes.txt".to_string()));
 
-    // 2. Direct binary mode: `rig up ./my-linux-app --node <url> --json`
+    // 2. Direct binary mode: `hoplet up ./my-linux-app --node <url> --json`
     let bin_path = proj.path().join("my-linux-app");
     let mut elf = vec![0u8; 128];
     elf[0..4].copy_from_slice(b"\x7fELF");
@@ -503,7 +503,7 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
     let cfg = TempDir::new().unwrap();
     let export_dir = TempDir::new().unwrap();
 
-    // 1. Dry-run with Quadlet & rig.toml export (does NOT execute cutover).
+    // 1. Dry-run with Quadlet & hoplet.toml export (does NOT execute cutover).
     let out = rig_bin(&cfg)
         .args([
             "adopt",
@@ -528,7 +528,7 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
     // Exact filenames from quadlet_files match `Network=rig-prod.network`.
     assert!(export_dir.path().join("rig-prod-web.container").is_file());
     assert!(export_dir.path().join("rig-prod.network").is_file());
-    assert!(export_dir.path().join("rig.toml").is_file());
+    assert!(export_dir.path().join("hoplet.toml").is_file());
 
     // 1b. P2-5: Ambiguous short ID prefix & multi-container --domain are rejected.
     let ambig = rig_bin(&cfg)
@@ -596,7 +596,7 @@ async fn rig_adopt_dry_run_export_execute_and_mcp_tools() {
         Some(1024)
     );
 
-    // 2b. P2-8: `rig catalog ls` and `rig catalog deploy`.
+    // 2b. P2-8: `hoplet catalog ls` and `hoplet catalog deploy`.
     let cat_ls = rig_bin(&cfg)
         .args(["--server", &url, "catalog", "ls", "--json"])
         .output()

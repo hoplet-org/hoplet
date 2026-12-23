@@ -87,7 +87,7 @@ async fn load_status(state: &AppState, org_id: &str) -> ApiResult<GithubStatus> 
 #[utoipa::path(delete, path = "/api/v1/github", tag = "github",
     responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn disconnect(State(state): State<AppState>, auth: Auth<Admin>) -> ApiResult<StatusCode> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to disconnect the GitHub App")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to disconnect the GitHub App")?;
     let done = sqlx::query("DELETE FROM github_apps WHERE org_id = ?")
         .bind(&auth.org_id)
         .execute(&state.db)
@@ -203,7 +203,7 @@ fn host_origin(
 
 /// Start creating a GitHub App. The browser posts `manifest` to `post_url`;
 /// GitHub then redirects back to `/settings/github/callback` (or the validated
-/// loopback `redirect_url` for Rig Desktop).
+/// loopback `redirect_url` for Hoplet Desktop).
 #[utoipa::path(post, path = "/api/v1/github/manifest", tag = "github",
     request_body = GithubManifestRequest,
     responses((status = 200, body = GithubManifest), (status = 409, body = ErrorBody),
@@ -215,7 +215,7 @@ async fn manifest(
     headers: HeaderMap,
     Json(req): Json<GithubManifestRequest>,
 ) -> ApiResult<Json<GithubManifest>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to connect a GitHub App")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to connect a GitHub App")?;
     let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM github_apps WHERE org_id = ?")
         .bind(&auth.org_id)
         .fetch_optional(&state.db)
@@ -250,7 +250,7 @@ async fn manifest(
         ));
     }
     let manifest = serde_json::json!({
-        "name": format!("Rig {}", &random_token(4)[..6]),
+        "name": format!("Hoplet {}", &random_token(4)[..6]),
         "url": origin,
         "hook_attributes": { "url": format!("{origin}{}", hook_path(&auth.org_id)), "active": true },
         "redirect_url": redirect_url,
@@ -280,7 +280,7 @@ async fn complete(
     auth: Auth<Admin>,
     Json(req): Json<GithubManifestComplete>,
 ) -> ApiResult<Json<GithubStatus>> {
-    auth.require_interactive("sign in to the dashboard or Rig Desktop to connect a GitHub App")?;
+    auth.require_interactive("sign in to the dashboard or Hoplet Desktop to connect a GitHub App")?;
     if !github::take_state(&req.state, &auth.org_id, &auth.user_id) {
         return Err(ApiError::Validation(
             "this GitHub link expired or was not started by you; start again".into(),
@@ -363,7 +363,7 @@ async fn branches(
 }
 
 /// Issue a short-lived read-only GitHub App installation token scoped to a single repository
-/// so interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.
+/// so interactive paired devices (Hoplet Desktop) can shallow-clone a private repo for a local build.
 #[utoipa::path(post, path = "/api/v1/github/repos/{owner}/{repo}/clone-token", tag = "github",
     params(("owner" = String, Path), ("repo" = String, Path)),
     responses((status = 200, body = GithubCloneToken), (status = 403, body = ErrorBody),
@@ -374,7 +374,7 @@ async fn clone_token(
     Path((owner, repo)): Path<(String, String)>,
 ) -> ApiResult<Json<GithubCloneToken>> {
     auth.require_interactive(
-        "sign in via Rig Desktop or the dashboard to mint a local-build clone token",
+        "sign in via Hoplet Desktop or the dashboard to mint a local-build clone token",
     )?;
     let ok = |s: &str| {
         !s.is_empty()
@@ -596,7 +596,7 @@ mod tests {
             "/app-manifests/{code}/conversions",
             post(|Path(code): Path<String>| async move {
                 let mut payload = json!({
-                    "id": 22, "slug": "rig-test", "name": "Rig Test",
+                    "id": 22, "slug": "rig-test", "name": "Hoplet Test",
                     "html_url": "https://github.com/apps/rig-test",
                     "owner": {"login": "acme"}, "client_id": "client",
                     "client_secret": "test-client-secret", "webhook_secret": "test-hook-secret",
@@ -612,7 +612,7 @@ mod tests {
         let config = Arc::make_mut(&mut state.config);
         config.github_api = github_api;
         config.github_web = "https://github.example".into();
-        proxy::store_dashboard_domain(&state.db, Some("rig.example.com"), TlsMode::Internal)
+        proxy::store_dashboard_domain(&state.db, Some("hoplet.example.com"), TlsMode::Internal)
             .await
             .unwrap();
         assert_eq!(
@@ -639,10 +639,10 @@ mod tests {
             .await
             .unwrap();
         let body: Value = serde_json::from_str(&manifest.manifest).unwrap();
-        assert_eq!(body["url"], "https://rig.example.com");
+        assert_eq!(body["url"], "https://hoplet.example.com");
         assert_eq!(
             body["hook_attributes"]["url"],
-            "https://rig.example.com/api/v1/hooks/github/org"
+            "https://hoplet.example.com/api/v1/hooks/github/org"
         );
         assert_eq!(
             body["redirect_url"],
@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(result.webhook_url, "/api/v1/hooks/github/org");
         assert_eq!(
             result.webhook_full_url.as_deref(),
-            Some("https://rig.example.com/api/v1/hooks/github/org")
+            Some("https://hoplet.example.com/api/v1/hooks/github/org")
         );
         assert_eq!(result.github_web.as_deref(), Some("https://github.example"));
         server_task.abort();
@@ -713,7 +713,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO github_apps (org_id, app_id, slug, name, html_url, owner, client_id,
                                       client_secret, webhook_secret, private_key)
-             VALUES ('org', 1, 'rig', 'Rig', '', 'acme', '', ?, ?, ?)",
+             VALUES ('org', 1, 'rig', 'Hoplet', '', 'acme', '', ?, ?, ?)",
         )
         .bind(&secret)
         .bind(&secret)

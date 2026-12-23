@@ -5,10 +5,10 @@
 //! containing its checked-out/uploaded source, `.rig.env` (0600), and
 //! `.rig.compose.override.json` (valid YAML 1.2).
 //!
-//! Rig inspects the user's compose file via `<engine> compose config --format json`,
+//! Hoplet inspects the user's compose file via `<engine> compose config --format json`,
 //! selects the primary ingress service (explicit `compose_service` or auto-detected),
-//! attaches Rig labels to every service so stop/delete/recovery track the whole stack,
-//! connects the ingress service to Rig's project network (preserving all compose networks),
+//! attaches Hoplet labels to every service so stop/delete/recovery track the whole stack,
+//! connects the ingress service to Hoplet's project network (preserving all compose networks),
 //! and publishes a dedicated `127.0.0.1:<port>` loopback binding for Caddy.
 
 use std::{
@@ -308,11 +308,11 @@ pub struct OverrideParams<'a> {
     pub extra_ports: &'a [(String, u16, u16)],
 }
 
-/// Build the Rig Compose override document (serialized as JSON, which is valid YAML 1.2).
+/// Build the Hoplet Compose override document (serialized as JSON, which is valid YAML 1.2).
 ///
 /// - Labels every service in `config` with `rig.managed`, `rig.app`, `rig.deployment`,
 ///   `rig.compose.project`, and `rig.compose.service`.
-/// - Attaches `primary_service` (and any service targeted by a domain) to Rig's external `project_net`,
+/// - Attaches `primary_service` (and any service targeted by a domain) to Hoplet's external `project_net`,
 ///   preserving every existing network so inter-service DNS inside the compose stack keeps working.
 /// - Publishes `127.0.0.1:<host_port>:<container_port>/tcp` on `primary_service` and for any
 ///   additional `(service, container_port)` pairs targeted by domains.
@@ -363,7 +363,7 @@ pub fn build_rig_override(config: &ParsedComposeConfig, params: &OverrideParams<
 
         if is_primary {
             // Preserve all existing compose networks (defaulting to `default`) so adding
-            // Rig's external project network never disconnects sibling compose services.
+            // Hoplet's external project network never disconnects sibling compose services.
             let mut nets = Map::new();
             if svc.networks.is_empty() {
                 nets.insert("default".into(), json!({}));
@@ -412,7 +412,7 @@ pub struct ComposeUpOutcome {
     pub service_names: Vec<String>,
 }
 
-/// Prepare a `docker compose` or `podman compose` command pinned to Rig's engine socket.
+/// Prepare a `docker compose` or `podman compose` command pinned to Hoplet's engine socket.
 fn compose_command(engine_name: &str, socket: Option<&str>, workdir: &Path) -> tokio::process::Command {
     let bin = if engine_name == "podman" {
         "podman"
@@ -450,7 +450,7 @@ async fn write_env_file_0600(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inspect, generate Rig's override, and bring up a compose stack in `work_dir`.
+/// Inspect, generate Hoplet's override, and bring up a compose stack in `work_dir`.
 #[allow(clippy::too_many_arguments)]
 pub async fn compose_up(
     state: &AppState,
@@ -527,7 +527,7 @@ pub async fn compose_up(
     )
     .await;
 
-    // 2. Ensure Rig's project network exists so compose can attach to it as external.
+    // 2. Ensure Hoplet's project network exists so compose can attach to it as external.
     let proj_net = project_network(project_id);
     state.runtime.ensure_network(&proj_net).await?;
 
@@ -594,7 +594,7 @@ pub async fn compose_up(
     let override_path = work_dir.join(OVERRIDE_FILENAME);
     tokio::fs::write(&override_path, serde_json::to_vec_pretty(&override_doc)?)
         .await
-        .context("writing Rig compose override file")?;
+        .context("writing Hoplet compose override file")?;
 
     // Persist parsed service metadata so the UI can inspect services/ports even when stopped.
     let meta = StagedComposeMeta {
@@ -1109,7 +1109,7 @@ mod tests {
             },
         );
 
-        // Both services get Rig labels
+        // Both services get Hoplet labels
         assert_eq!(doc["services"]["web"]["labels"]["rig.app"], "app1");
         assert_eq!(doc["services"]["db"]["labels"]["rig.app"], "app1");
         assert_eq!(doc["services"]["db"]["labels"]["rig.compose.service"], "db");

@@ -39,7 +39,7 @@ fn get_termios(fd: RawFd) -> libc::termios {
     unsafe { t.assume_init() }
 }
 
-/// Regression test for M11 P1-3: `rig exec` attached to a real controlling PTY
+/// Regression test for M11 P1-3: `hoplet exec` attached to a real controlling PTY
 /// must exit promptly when the remote WebSocket shell closes without requiring
 /// an extra Enter keystroke, and must restore the PTY's termios flags.
 #[tokio::test]
@@ -126,13 +126,13 @@ async fn rig_exec_exits_promptly_on_remote_close_without_extra_enter() {
     let child_stderr = unsafe { File::from_raw_fd(libc::dup(slave_fd)) };
 
     let started = Instant::now();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rig"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_hoplet"));
     cmd.args(["--server", &format!("http://{addr}"), "exec", "shell-check"])
-        .env("RIG_CONFIG", &cfg)
-        .env("RIG_TOKEN", "test-token")
-        .env_remove("RIG_CONTEXT")
-        .env_remove("RIG_URL")
-        .env_remove("RIG_INSECURE")
+        .env("HOPLET_CONFIG", &cfg)
+        .env("HOPLET_TOKEN", "test-token")
+        .env_remove("HOPLET_CONTEXT")
+        .env_remove("HOPLET_URL")
+        .env_remove("HOPLET_INSECURE")
         .stdin(child_stdin)
         .stdout(child_stdout)
         .stderr(child_stderr);
@@ -146,7 +146,7 @@ async fn rig_exec_exits_promptly_on_remote_close_without_extra_enter() {
         });
     }
 
-    let mut child = cmd.spawn().expect("failed to spawn rig exec");
+    let mut child = cmd.spawn().expect("failed to spawn hoplet exec");
 
     // Wait up to 3 seconds for clean exit WITHOUT writing Enter or any bytes to master_fd.
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -156,7 +156,7 @@ async fn rig_exec_exits_promptly_on_remote_close_without_extra_enter() {
         }
         assert!(
             Instant::now() < deadline,
-            "rig exec stalled after remote close (would have needed extra Enter)"
+            "hoplet exec stalled after remote close (would have needed extra Enter)"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
@@ -175,11 +175,11 @@ async fn rig_exec_exits_promptly_on_remote_close_without_extra_enter() {
     let elapsed = started.elapsed();
     assert!(
         status.success(),
-        "rig exec exited with non-zero status: {status:?}, pty output: {text:?}"
+        "hoplet exec exited with non-zero status: {status:?}, pty output: {text:?}"
     );
     assert!(
         elapsed < Duration::from_secs(2),
-        "rig exec took {elapsed:?} to exit after remote close"
+        "hoplet exec took {elapsed:?} to exit after remote close"
     );
 
     // Verify PTY termios settings were restored after raw mode.

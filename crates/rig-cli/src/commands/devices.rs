@@ -1,4 +1,4 @@
-//! `rig devices [pair|ls|revoke]` — pair and manage Rig Desktop / mobile devices.
+//! `hoplet devices [pair|ls|revoke]` — pair and manage Hoplet Desktop / mobile devices.
 
 use clap::{Args, Subcommand};
 use rig_api::CreatePairingRequest;
@@ -21,7 +21,7 @@ pub struct DevicesArgs {
 pub enum DevicesCommand {
     /// List paired desktop/mobile devices.
     Ls,
-    /// Generate a short-lived one-time pairing code for Rig Desktop or mobile.
+    /// Generate a short-lived one-time pairing code for Hoplet Desktop or mobile.
     Pair {
         /// Optional permission role for the paired device (defaults to your role).
         #[arg(long, value_enum)]
@@ -72,7 +72,7 @@ pub async fn run(api: &Client, args: DevicesArgs, out: OutputOpts) -> CliResult<
             table(
                 &["ID", "DEVICE", "PREFIX", "ROLE", "LAST IP", "LAST SEEN"],
                 rows,
-                Some("No paired devices yet. Generate a code with: rig devices pair"),
+                Some("No paired devices yet. Generate a code with: hoplet devices pair"),
                 out.wide,
             );
         }
@@ -96,7 +96,7 @@ pub async fn run(api: &Client, args: DevicesArgs, out: OutputOpts) -> CliResult<
             if let Some(fp) = &pairing.tls_fingerprint {
                 println!("TLS SHA-256: {fp}");
             }
-            println!("Enter this code in Rig Desktop -> Add server.");
+            println!("Enter this code in Hoplet Desktop -> Add server.");
         }
         Some(DevicesCommand::Revoke { device }) => {
             let devices = api.list_devices().await?;
@@ -113,7 +113,7 @@ pub async fn run(api: &Client, args: DevicesArgs, out: OutputOpts) -> CliResult<
             let target = match matches.len() {
                 0 => {
                     return Err(CliError::not_found(format!(
-                        "no paired device matching `{needle}`. List them with: rig devices ls"
+                        "no paired device matching `{needle}`. List them with: hoplet devices ls"
                     )));
                 }
                 1 => matches.into_iter().next().unwrap(),

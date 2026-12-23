@@ -1,4 +1,4 @@
-//! `rig metrics [target] [--range 1h|6h|24h]` and `rig top`.
+//! `hoplet metrics [target] [--range 1h|6h|24h]` and `hoplet top`.
 
 use std::io::IsTerminal;
 use std::time::Duration;
@@ -163,7 +163,7 @@ pub async fn run_top(api: &Client, args: TopArgs, out: OutputOpts) -> CliResult<
             print!("\x1b[2J\x1b[H");
         }
         println!(
-            "Rig {} · CPU {:.0}% · RAM {} / {} · Disk {} / {} · Apps {}/{}",
+            "Hoplet {} · CPU {:.0}% · RAM {} / {} · Disk {} / {} · Apps {}/{}",
             sys.version,
             sys.cpu_percent,
             bytes(sys.memory_used),

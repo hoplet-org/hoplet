@@ -193,7 +193,7 @@ function AppLayout() {
                 {app.source_kind === 'git'
                   ? app.git_url
                   : isLocal
-                    ? 'Local upload (rig up)'
+                    ? 'Local upload (hoplet up)'
                     : app.image}
               </span>
             </span>
@@ -268,19 +268,19 @@ function AppLayout() {
                   </Button>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-xs text-muted-foreground">
-                    <span>rig up --app {app.project_name}/{app.slug}</span>
+                    <span>hoplet up --app {app.project_name}/{app.slug}</span>
                     <CopyButton
-                      value={`rig up --app ${app.project_name}/${app.slug}`}
-                      label="Copy rig up command"
+                      value={`hoplet up --app ${app.project_name}/${app.slug}`}
+                      label="Copy hoplet up command"
                     />
                   </span>
                 )
               ) : app.status === 'idle' ? (
                 <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-xs text-muted-foreground">
-                  <span>rig up --app {app.project_name}/{app.slug}</span>
+                  <span>hoplet up --app {app.project_name}/{app.slug}</span>
                   <CopyButton
-                    value={`rig up --app ${app.project_name}/${app.slug}`}
-                    label="Copy rig up command"
+                    value={`hoplet up --app ${app.project_name}/${app.slug}`}
+                    label="Copy hoplet up command"
                   />
                 </span>
               ) : null
@@ -324,7 +324,7 @@ function AppLayout() {
           </BannerTitle>
           <BannerDescription>
             {isLocal && (isSpa || app.status !== 'running')
-              ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with rig up to apply.'
+              ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with hoplet up to apply.'
               : 'Environment variables or vault secrets changed since the last deploy.'}
           </BannerDescription>
           {bannerNeedsAction ? (

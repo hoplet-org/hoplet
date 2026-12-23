@@ -1,4 +1,4 @@
-//! HTTP routes for discovering and adopting unmanaged Docker/Podman containers (`rig adopt`).
+//! HTTP routes for discovering and adopting unmanaged Docker/Podman containers (`hoplet adopt`).
 
 use axum::{Json, extract::State, http::StatusCode};
 use rig_api::{
@@ -21,7 +21,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(execute_adopt))
 }
 
-/// Inspect unmanaged Docker/Podman containers on this server that can be adopted into Rig.
+/// Inspect unmanaged Docker/Podman containers on this server that can be adopted into Hoplet.
 /// Requires Admin role; suspected secret environment variables are never returned unmasked.
 #[utoipa::path(
     get,
@@ -39,7 +39,7 @@ async fn list_adoptable_containers(
     Ok(Json(containers))
 }
 
-/// Generate a dry-run preview (including `rig.toml` and Podman Quadlet `.container`/`.network` units)
+/// Generate a dry-run preview (including `hoplet.toml` and Podman Quadlet `.container`/`.network` units)
 /// before modifying anything on disk, in SQLite, or in the container engine.
 #[utoipa::path(
     post,
@@ -61,7 +61,7 @@ async fn preview_adopt(
     Ok(Json(preview))
 }
 
-/// Adopt an external container into Rig with preserved mounts, vault-encrypted secrets,
+/// Adopt an external container into Hoplet with preserved mounts, vault-encrypted secrets,
 /// health-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.
 #[utoipa::path(
     post,
@@ -606,7 +606,7 @@ mod tests {
             "suspected secret value must never be exposed in discovery"
         );
 
-        // 2. Dry-run preview: generates rig.toml + Quadlet units without creating any app.
+        // 2. Dry-run preview: generates hoplet.toml + Quadlet units without creating any app.
         let res = http
             .post(format!("{base}/api/v1/adopt/preview"))
             .bearer_auth(&token)
@@ -809,7 +809,7 @@ mod tests {
         .unwrap();
         assert_eq!(preserved_row, ("bind".to_string(), 0));
 
-        // Verify secret was encrypted into Rig's vault and decrypts cleanly.
+        // Verify secret was encrypted into Hoplet's vault and decrypts cleanly.
         let enc: String = sqlx::query_scalar(
             "SELECT value_enc FROM env_vars WHERE app_id = ? AND key = 'STRIPE_SECRET_KEY' AND is_secret = 1",
         )

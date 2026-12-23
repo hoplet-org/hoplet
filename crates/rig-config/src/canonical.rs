@@ -287,10 +287,10 @@ pub fn validate(spec: &ProjectSpec) -> Vec<PlanValidationIssue> {
                     severity: "error".into(),
                     path: format!("services.{name}.env.{k}"),
                     message: format!(
-                        "plaintext secret detected ({reason}); store it in the vault instead of rig.toml"
+                        "plaintext secret detected ({reason}); store it in the vault instead of hoplet.toml"
                     ),
                     fix_hint: Some(format!(
-                        "run `rig plan --fix` or `rig secrets set {scope}/{slug_key}` and use `\"vault:{scope}/{slug_key}\"`"
+                        "run `hoplet plan --fix` or `hoplet secrets set {scope}/{slug_key}` and use `\"vault:{scope}/{slug_key}\"`"
                     )),
                 });
             }

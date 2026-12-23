@@ -199,7 +199,7 @@ const SCHEDULE_TICK: std::time::Duration = std::time::Duration::from_secs(60);
 /// A failed scheduled backup is tried again after this long, not on every tick.
 const SCHEDULE_RETRY_SECS: i64 = 3600;
 
-/// Take the backups that `rig.toml` schedules with `backups = { schedule, keep }`.
+/// Take the backups that `hoplet.toml` schedules with `backups = { schedule, keep }`.
 pub async fn scheduler(state: AppState) {
     loop {
         tokio::time::sleep(SCHEDULE_TICK).await;
@@ -374,7 +374,7 @@ pub async fn run(state: AppState, backup_id: String, database_id: String) {
     }
 }
 
-/// Encrypt `reader` into `dest` using Rig's chunked XChaCha20-Poly1305 format
+/// Encrypt `reader` into `dest` using Hoplet's chunked XChaCha20-Poly1305 format
 /// (`RIGBK1\0\0` || 16-byte stream base || sequence of `[u32 ct_len][u8 is_final][ct]`).
 /// Returns total plaintext bytes written.
 async fn write_encrypted_stream(
@@ -611,7 +611,7 @@ pub async fn remove_all(state: &AppState, database_id: &str) {
 pub async fn recover(state: &AppState) -> Result<()> {
     sqlx::query(
         "UPDATE backups SET status = 'failed', finished_at = ?,
-                error = 'Rig restarted during this backup. Take it again.'
+                error = 'Hoplet restarted during this backup. Take it again.'
           WHERE status = 'running'",
     )
     .bind(now())

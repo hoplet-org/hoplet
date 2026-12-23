@@ -1,4 +1,4 @@
-//! `rig deploy`, `rig start`, `rig restart`, `rig rollback`, and `rig stop`.
+//! `hoplet deploy`, `hoplet start`, `hoplet restart`, `hoplet rollback`, and `hoplet stop`.
 
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
@@ -21,7 +21,7 @@ use crate::output::{
 
 #[derive(Args)]
 pub struct DeployArgs {
-    /// App name or id (`project/app` if ambiguous). Defaults to `rig.toml` or Git `origin`.
+    /// App name or id (`project/app` if ambiguous). Defaults to `hoplet.toml` or Git `origin`.
     pub app: Option<String>,
     /// Build the local working directory locally (Docker/Podman/Railpack) and upload only changed layers.
     #[arg(long, alias = "local", conflicts_with = "remote_build")]
@@ -54,7 +54,7 @@ pub struct DeployArgs {
 
 #[derive(Args)]
 pub struct StartArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Return as soon as the start deployment is queued.
     #[arg(long)]
@@ -69,7 +69,7 @@ pub struct StartArgs {
 
 #[derive(Args)]
 pub struct RestartArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Return as soon as the restart deployment is queued.
     #[arg(long)]
@@ -84,7 +84,7 @@ pub struct RestartArgs {
 
 #[derive(Args)]
 pub struct RollbackArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
     /// Deployment id (or at least 4 characters of its prefix/suffix). Defaults to the previous live one.
     pub deployment: Option<String>,
@@ -101,13 +101,13 @@ pub struct RollbackArgs {
 
 #[derive(Args)]
 pub struct StopArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
 }
 
 #[derive(Args)]
 pub struct WakeArgs {
-    /// App name, `project/app`, or id. Defaults to `rig.toml`.
+    /// App name, `project/app`, or id. Defaults to `hoplet.toml`.
     pub app: Option<String>,
 }
 
@@ -305,7 +305,7 @@ pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliR
             parts.join(" and ")
         );
         eprintln!(
-            "  Tip: push first, or run `rig deploy --local-build` (or `--remote-build`) to deploy your local working copy."
+            "  Tip: push first, or run `hoplet deploy --local-build` (or `--remote-build`) to deploy your local working copy."
         );
     }
 
@@ -336,13 +336,13 @@ pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliR
                         active
                     } else {
                         return Err(CliError::conflict(format!(
-                            "{msg}. Follow it with: rig deployments logs {}",
+                            "{msg}. Follow it with: hoplet deployments logs {}",
                             active.id
                         )));
                     }
                 } else {
                     return Err(CliError::conflict(format!(
-                        "{msg}. Pass --attach or follow it with: rig deployments logs {}",
+                        "{msg}. Pass --attach or follow it with: hoplet deployments logs {}",
                         active.id
                     )));
                 }
@@ -545,7 +545,7 @@ pub(crate) async fn after_enqueue(
                 pb.finish_and_clear();
             }
             return Err(CliError::detached(format!(
-                "\nDetached. Deployment {} continues on the server. Follow it with: rig deployments logs {}",
+                "\nDetached. Deployment {} continues on the server. Follow it with: hoplet deployments logs {}",
                 short(&dep.id),
                 dep.id
             )));
@@ -596,7 +596,7 @@ pub(crate) async fn after_enqueue(
             Ok(())
         }
         None | Some("") => Err(CliError::network(format!(
-            "the log stream ended before the deployment finished. Check: rig deployments show {}",
+            "the log stream ended before the deployment finished. Check: hoplet deployments show {}",
             dep.id
         ))),
         Some(other) => {

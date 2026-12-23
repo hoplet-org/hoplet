@@ -1,4 +1,4 @@
-//! Wire types shared by the Rig server, CLI and (through OpenAPI) the dashboard.
+//! Wire types shared by the Hoplet server, CLI and (through OpenAPI) the dashboard.
 //!
 //! Timestamps are RFC 3339 UTC strings. Ids are UUIDv7 strings.
 
@@ -361,7 +361,7 @@ pub struct PairingCode {
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct ExchangePairingRequest {
     pub code: String,
-    /// Human-readable device label, e.g. `"xlr8-thinkpad · Rig Desktop"`.
+    /// Human-readable device label, e.g. `"xlr8-thinkpad · Hoplet Desktop"`.
     pub device_name: String,
 }
 
@@ -441,7 +441,7 @@ pub struct ServerMeta {
     /// Base64-encoded 32-byte X25519 public key for sealing vault secrets in transit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_box_public_key: Option<String>,
-    /// OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers.
+    /// OCI CPU architecture of the Hoplet server (e.g. `amd64`, `arm64`). Populated for authenticated callers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<String>,
 }
@@ -576,7 +576,7 @@ pub enum SourceKind {
     Image,
     /// A git repository built from its Dockerfile.
     Git,
-    /// Deployed directly from a local folder or binary via `rig up`.
+    /// Deployed directly from a local folder or binary via `hoplet up`.
     Local,
 }
 
@@ -1021,7 +1021,7 @@ pub enum TlsMode {
     /// Public HTTPS with an automatically issued certificate.
     #[default]
     Auto,
-    /// HTTPS with a certificate from Rig's own local authority (LAN, tailnet).
+    /// HTTPS with a certificate from Hoplet's own local authority (LAN, tailnet).
     Internal,
     /// Plain HTTP, for use behind another proxy or tunnel.
     Off,
@@ -1212,7 +1212,7 @@ pub struct NetworkInfo {
     pub tailscale: Option<TailscaleInfo>,
     /// Who may open the dashboard.
     pub dashboard_access: Access,
-    /// The address this request came from, as Rig sees it.
+    /// The address this request came from, as Hoplet sees it.
     pub your_address: Option<String>,
     /// The hostname the dashboard is served on. Without one, the proxy
     /// serves the dashboard on plain HTTP at any address of this machine.
@@ -1427,7 +1427,7 @@ pub struct Backup {
     pub error: Option<String>,
     /// Whether this backup can be restored in place. Redis dumps cannot yet.
     pub restorable: bool,
-    /// Taken by the schedule in `rig.toml`. `keep` only removes these.
+    /// Taken by the schedule in `hoplet.toml`. `keep` only removes these.
     #[serde(default)]
     pub scheduled: bool,
     pub created_at: String,
@@ -1638,7 +1638,7 @@ pub struct AppWebhook {
     pub secret: String,
 }
 
-/// Something Rig can alert about.
+/// Something Hoplet can alert about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
@@ -1660,7 +1660,7 @@ impl AlertEvent {
     ];
 }
 
-/// A URL Rig posts alerts to. The URL itself is never returned, only its host.
+/// A URL Hoplet posts alerts to. The URL itself is never returned, only its host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct AlertChannel {
@@ -1710,7 +1710,7 @@ pub struct AlertTestResult {
     pub error: Option<String>,
 }
 
-// --------------------------------------------------- local deploys (`rig up`)
+// --------------------------------------------------- local deploys (`hoplet up`)
 
 /// Check which content-addressed SHA-256 blobs are already cached on the server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1819,7 +1819,7 @@ pub struct BinaryDeployRequest {
     pub port: Option<u16>,
 }
 
-// -------------------------------------------- adopt existing containers (`rig adopt`)
+// -------------------------------------------- adopt existing containers (`hoplet adopt`)
 
 /// A port binding discovered on an external container.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1919,7 +1919,7 @@ pub struct AdoptPreviewRequest {
     /// Optional explicit domains to attach instead of the auto-detected ones.
     #[serde(default)]
     pub domains: Option<Vec<AddDomainRequest>>,
-    /// Force these env keys to be encrypted as secrets in Rig's vault.
+    /// Force these env keys to be encrypted as secrets in Hoplet's vault.
     #[serde(default)]
     pub secret_keys: Option<Vec<String>>,
     /// Force these env keys to be stored as non-secret (still encrypted at rest, shown unmasked).
@@ -1947,7 +1947,7 @@ pub struct AdoptEnvPreview {
     pub secret_reason: Option<String>,
 }
 
-/// Dry-run preview of adopting an external container into Rig.
+/// Dry-run preview of adopting an external container into Hoplet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct AdoptPreview {
@@ -1963,7 +1963,7 @@ pub struct AdoptPreview {
     pub mounts: Vec<DiscoveredMount>,
     pub domains: Vec<AddDomainRequest>,
     pub env_keys: Vec<AdoptEnvPreview>,
-    /// Preview of the generated `rig.toml`.
+    /// Preview of the generated `hoplet.toml`.
     pub rig_toml: String,
     /// Preview of the generated Podman Quadlet `.container` unit.
     pub quadlet_container: String,
@@ -1977,7 +1977,7 @@ pub struct AdoptPreview {
     pub warnings: Vec<String>,
 }
 
-/// Execute adoption of an external container into Rig with safe cutover and automatic rollback.
+/// Execute adoption of an external container into Hoplet with safe cutover and automatic rollback.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct AdoptExecuteRequest {

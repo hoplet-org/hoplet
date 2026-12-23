@@ -1,6 +1,6 @@
 //! TLS fingerprint probing and Trust-On-First-Use (TOFU) certificate pinning.
 //!
-//! Enables Rig Desktop (and CLI) to connect safely to `lan` / `--tls internal`
+//! Enables Hoplet Desktop (and CLI) to connect safely to `lan` / `--tls internal`
 //! servers with self-signed Caddy internal CA certificates by pinning the leaf
 //! certificate's SHA-256 fingerprint across REST, SSE, and WebSocket streams.
 
@@ -258,7 +258,7 @@ pub fn standard_tls_config() -> ClientResult<ClientConfig> {
     Ok(cfg)
 }
 
-/// Probes a Rig server URL to check whether it uses HTTPS, retrieve its leaf
+/// Probes a Hoplet server URL to check whether it uses HTTPS, retrieve its leaf
 /// certificate SHA-256 fingerprint, and determine whether standard root CAs
 /// trust it (or if it is a self-signed / internal CA certificate).
 pub async fn probe_tls(base_url: &str) -> ClientResult<TlsProbe> {

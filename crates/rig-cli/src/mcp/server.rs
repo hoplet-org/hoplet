@@ -1,4 +1,4 @@
-//! Concurrent stdio transport loop for `rig mcp`.
+//! Concurrent stdio transport loop for `hoplet mcp`.
 //!
 //! - Starts even when no context is configured (`initialize`, `ping`, `tools/list`
 //!   always work; `tools/call` reports an actionable `isError` message).
@@ -21,7 +21,7 @@ use crate::error::CliResult;
 use super::protocol::{INVALID_REQUEST, MAX_LINE_BYTES, Step, dispatch, error, tool_result};
 use super::tools::{Outcome, ProgressSink, run as run_tool};
 
-/// Configuration overrides used to resolve the Rig API client per `tools/call`.
+/// Configuration overrides used to resolve the Hoplet API client per `tools/call`.
 #[derive(Clone, Default)]
 pub struct ClientSource {
     pub context: Option<String>,

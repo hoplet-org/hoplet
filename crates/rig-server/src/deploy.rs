@@ -173,7 +173,7 @@ pub struct NewDeployment<'a> {
     pub image_ref: Option<&'a str>,
     /// With `image_ref`: the exact image to run, when the engine still has it.
     pub image_id: Option<&'a str>,
-    /// Optional staged local source directory for `rig up --remote-build`.
+    /// Optional staged local source directory for `hoplet up --remote-build`.
     pub source_dir: Option<&'a str>,
     /// Commit known at enqueue time, before a checkout.
     pub commit_sha: Option<&'a str>,
@@ -266,7 +266,7 @@ pub async fn recover(state: &AppState) {
 
     let interrupted = sqlx::query(
         "UPDATE deployments SET status = 'failed', finished_at = ?,
-                error = 'Rig restarted while this deployment was running. Deploy again.'
+                error = 'Hoplet restarted while this deployment was running. Deploy again.'
           WHERE status IN ('building', 'deploying')",
     )
     .bind(now())
@@ -572,7 +572,7 @@ async fn run(state: &AppState, deployment_id: &str) {
         _ = shutdown_rx.wait_for(|&s| s) => {
             cancelled = false;
             shutting_down = true;
-            Err(anyhow!("Rig restarted while this deployment was running. Deploy again."))
+            Err(anyhow!("Hoplet restarted while this deployment was running. Deploy again."))
         }
     };
     state.deploys.unregister_cancel(deployment_id);
@@ -760,7 +760,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         .await?;
 
     let engine = state.runtime.info().await.context(
-        "the container engine is not reachable. Check that Docker or Podman is running and that Rig can use its socket",
+        "the container engine is not reachable. Check that Docker or Podman is running and that Hoplet can use its socket",
     )?;
     log.line(
         "deploy",
@@ -851,7 +851,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
                 tag
             }
             (None, "local") => {
-                bail!("local apps are deployed from your workstation with `rig up`");
+                bail!("local apps are deployed from your workstation with `hoplet up`");
             }
             (None, _) => {
                 let image = app.image.clone().context("the app has no image set")?;
@@ -1263,7 +1263,7 @@ pub(crate) async fn resolve_volumes(
             .fetch_all(&state.db)
             .await?;
 
-    // The app now configures a path that Rig was already keeping. Hand the data
+    // The app now configures a path that Hoplet was already keeping. Hand the data
     // over so the setting does not switch the app to an empty volume.
     for (path, name) in &kept {
         let mut tx = state.db.begin().await?;
@@ -1350,7 +1350,7 @@ fn is_unnamed_volume(name: &str) -> bool {
     name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Delete an app's Rig-owned named volumes. Preserves adopted host bind mounts
+/// Delete an app's Hoplet-owned named volumes. Preserves adopted host bind mounts
 /// and pre-existing external volumes (`owned = 0` or `kind = 'bind'`).
 pub async fn remove_app_volumes(state: &AppState, app_id: &str) -> Result<()> {
     let owned: Vec<String> = sqlx::query_scalar(
@@ -1857,7 +1857,7 @@ async fn resolve_env_entries(
             .await?;
             let Some(enc) = enc else {
                 bail!(
-                    "env {k} references `vault:{path}` which does not exist (run `rig secrets set {path}`)"
+                    "env {k} references `vault:{path}` which does not exist (run `hoplet secrets set {path}`)"
                 );
             };
             val = state
@@ -2102,7 +2102,7 @@ async fn tail_container(state: &AppState, id: &str, log: &LogSink) {
 
 // --------------------------------------------------------- local source build
 
-/// Build an image from a staged local context uploaded by `rig up --remote-build`.
+/// Build an image from a staged local context uploaded by `hoplet up --remote-build`.
 /// Supports `Dockerfile`, `Containerfile`, or Railpack auto-detection.
 async fn build_from_local_dir(
     state: &AppState,

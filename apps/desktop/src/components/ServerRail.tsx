@@ -53,7 +53,7 @@ export function ServerRail({
 
   return (
     <aside
-      aria-label="Rig servers"
+      aria-label="Hoplet servers"
       className="flex w-[60px] shrink-0 flex-col items-center border-r border-sidebar-border bg-rail py-3 select-none"
     >
       <div className="mb-3 flex size-9 items-center justify-center rounded-lg">
@@ -146,11 +146,11 @@ export function ServerRail({
             )
           })}
 
-          <Tooltip side="right" content="Add Rig Server" shortcut={[MOD_KEY, 'N']}>
+          <Tooltip side="right" content="Add Hoplet Server" shortcut={[MOD_KEY, 'N']}>
             <button
               type="button"
               onClick={onAdd}
-              aria-label="Add Rig Server"
+              aria-label="Add Hoplet Server"
               className={cn(
                 'mt-0.5 flex size-10 items-center justify-center border border-dashed border-border text-muted-foreground transition-colors duration-80 hover:border-primary/60 hover:bg-hover hover:text-foreground active:scale-95',
                 shape.container,

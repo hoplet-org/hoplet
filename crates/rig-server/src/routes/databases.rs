@@ -129,7 +129,7 @@ async fn list_databases(
         .map(Json)
 }
 
-/// Engines and versions Rig can run.
+/// Engines and versions Hoplet can run.
 #[utoipa::path(get, path = "/api/v1/databases/engines", tag = "databases",
     responses((status = 200, body = Vec<DatabaseEngineInfo>)))]
 async fn list_engines(_auth: Auth<Viewer>) -> Json<Vec<DatabaseEngineInfo>> {

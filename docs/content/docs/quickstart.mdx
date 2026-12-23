@@ -3,7 +3,7 @@ title: Quickstart
 description: Claim your server, deploy an app, put it on a domain, and connect your terminal.
 ---
 
-You need a server with [Rig installed](/docs/installation/), and the address and setup token the installer printed.
+You need a server with [Hoplet installed](/docs/installation/), and the address and setup token the installer printed.
 
 <Steps>
   <Step>
@@ -29,7 +29,7 @@ You need a server with [Rig installed](/docs/installation/), and the address and
   <Step>
     ### Deploy an app
 
-    In the project, choose **Create service → App**. To try Rig out, use a ready-made image:
+    In the project, choose **Create service → App**. To try Hoplet out, use a ready-made image:
 
     | Field | Value |
     | --- | --- |
@@ -37,15 +37,15 @@ You need a server with [Rig installed](/docs/installation/), and the address and
     | Source | Image, `nginx:alpine` |
     | Port | `80` |
 
-    Rig pulls the image, starts it, and waits for it to answer before marking it as running.
+    Hoplet pulls the image, starts it, and waits for it to answer before marking it as running.
 
-    To deploy your own code, choose **Git** and paste the repository URL. Set the port to the one your app listens on. You don't need a Dockerfile: Rig works out how to build most projects.
+    To deploy your own code, choose **Git** and paste the repository URL. Set the port to the one your app listens on. You don't need a Dockerfile: Hoplet works out how to build most projects.
   </Step>
 
   <Step>
     ### Give it a domain
 
-    Point a DNS record such as `app.example.com` at your server. Then open the app's **Domains** tab and add it. Rig gets the HTTPS certificate for you.
+    Point a DNS record such as `app.example.com` at your server. Then open the app's **Domains** tab and add it. Hoplet gets the HTTPS certificate for you.
 
     No domain? You can [use Tailscale or your LAN](/docs/platform/domains-and-networking/).
   </Step>
@@ -53,19 +53,19 @@ You need a server with [Rig installed](/docs/installation/), and the address and
   <Step>
     ### Connect your terminal
 
-    From the Rig checkout on your laptop:
+    From the Hoplet checkout on your laptop:
 
     ```sh
     cargo install --path crates/rig-cli
-    rig login https://rig.example.com --email you@example.com
-    rig status
+    hoplet login https://hoplet.example.com --email you@example.com
+    hoplet status
     ```
 
     Now you can read logs and redeploy without leaving your editor:
 
     ```sh
-    rig logs production/web
-    rig deploy production/web
+    hoplet logs production/web
+    hoplet deploy production/web
     ```
   </Step>
 </Steps>
@@ -76,11 +76,11 @@ Link a folder to its app once. Every command you run inside that folder then use
 
 ```sh
 cd ~/code/your-app
-rig link production/web
-rig logs
+hoplet link production/web
+hoplet logs
 ```
 
-This writes a small `rig.toml`. It has no secrets in it, so you can commit it.
+This writes a small `hoplet.toml`. It has no secrets in it, so you can commit it.
 
 ## Where to go next
 

@@ -1,4 +1,4 @@
-//! `rig db [ls|engines|create|show|start|stop|rm|url|connect]` (aliased as `rig databases`).
+//! `hoplet db [ls|engines|create|show|start|stop|rm|url|connect]` (aliased as `hoplet databases`).
 
 use std::time::Duration;
 
@@ -351,7 +351,7 @@ pub async fn run(api: &Client, args: DbArgs, out: OutputOpts) -> CliResult<()> {
                 .status()
                 .map_err(|e| {
                     CliError::message(format!(
-                        "could not launch `{program}` ({e}). Install `{program}` or use: rig db url {}",
+                        "could not launch `{program}` ({e}). Install `{program}` or use: hoplet db url {}",
                         db.name
                     ))
                 })?;
@@ -393,7 +393,7 @@ async fn list(api: &Client, project: Option<&str>, out: OutputOpts) -> CliResult
     table(
         &["DATABASE", "ENGINE", "STATUS", "ADDRESS IN PROJECT"],
         rows,
-        Some("No databases yet. Create one with: rig db create <name> --project <project> --engine postgres"),
+        Some("No databases yet. Create one with: hoplet db create <name> --project <project> --engine postgres"),
         out.wide,
     );
     Ok(())

@@ -118,7 +118,7 @@ export function PreviewsPanel({
             <code className="font-mono text-foreground">
               [previews] domain = &quot;preview.example.com&quot;
             </code>{' '}
-            in <code className="font-mono text-foreground">rig.toml</code> for automatic HTTPS
+            in <code className="font-mono text-foreground">hoplet.toml</code> for automatic HTTPS
             preview URLs.
           </BannerDescription>
         </Banner>

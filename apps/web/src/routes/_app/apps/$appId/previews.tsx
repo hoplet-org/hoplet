@@ -163,7 +163,7 @@ function PreviewsPage() {
             <Banner status="info" contrast="low">
               <BannerDescription>
                 Configure <code className="font-mono">[previews] domain = &quot;preview.example.com&quot;</code> in{' '}
-                <code className="font-mono">rig.toml</code> to assign automatic HTTPS URLs.
+                <code className="font-mono">hoplet.toml</code> to assign automatic HTTPS URLs.
               </BannerDescription>
             </Banner>
           ) : null}
@@ -189,7 +189,7 @@ function PreviewsPage() {
                   <p className="text-body text-muted-foreground">
                     Local-source apps build from your workstation. Run from the project directory:
                   </p>
-                  <InputCopy value="rig up --preview pr-42" size="compact" />
+                  <InputCopy value="hoplet up --preview pr-42" size="compact" />
                 </div>
               </Panel>
             ) : (
@@ -261,7 +261,7 @@ function PreviewsPage() {
                 <p className="text-body text-muted-foreground">
                   {isLocal ? (
                     <>
-                      Run <code className="font-mono text-foreground">rig up --preview pr-42</code> from your project directory.
+                      Run <code className="font-mono text-foreground">hoplet up --preview pr-42</code> from your project directory.
                     </>
                   ) : (
                     'Create a preview above or push a pull request branch.'

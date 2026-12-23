@@ -10,26 +10,22 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Barlow', 'Inter Variable', ui-sans-serif, sans-serif;
-  --font-mono: 'Commit Mono', ui-monospace, monospace;
+  --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
-  /* Rig brand: basalt, porcelain, mulberry, indigo */
-  --color-basalt-950: #0d1015;
-  --color-basalt-900: #12151c;
-  --color-basalt-850: #171b23;
-  --color-basalt-800: #1c212a;
-  --color-basalt-700: #262c37;
-  --color-basalt-600: #343b48;
-  --color-porcelain: #edf1f6;
-  --color-mist-300: #b4bccb;
-  --color-mist-400: #8c95a6;
-  --color-mulberry: #c45d86;
-  --color-mulberry-soft: #e38fb1;
-  --color-indigo: #4c72b0;
-  --color-indigo-soft: #93b1e3;
-  --color-sage: #8cc2a6;
-  --color-amber: #d9a95b;
+  /* Hoplet: black, white and neutral greys. Amber and red only mark trouble. */
+  --color-ink-950: #0a0a0a;
+  --color-ink-900: #111111;
+  --color-ink-850: #171717;
+  --color-ink-800: #1f1f1f;
+  --color-ink-700: #2a2a2a;
+  --color-ink-600: #3d3d3d;
+  --color-paper: #fafafa;
+  --color-ash-300: #bdbdbd;
+  --color-ash-400: #969696;
+  --color-amber: #e0a94a;
+  --color-red: #ff7369;
 
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -57,56 +53,54 @@
   --color-hover: var(--hover);
 }
 
-/* Light: porcelain paper, basalt ink, deep mulberry for actions */
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: #f5f7fa;
-  --foreground: #12151c;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
   --card: #ffffff;
-  --card-foreground: #12151c;
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
-  --popover-foreground: #12151c;
-  --primary: #a3416b;
-  --primary-foreground: #fbf3f7;
-  --secondary: #e9edf3;
-  --secondary-foreground: #1c212a;
-  --muted: #e9edf3;
-  --muted-foreground: #4f5868;
-  --accent: #e3e8ef;
-  --accent-foreground: #12151c;
-  --destructive: #b8323a;
-  --border: #d9dfe8;
-  --input: #c7cfdb;
-  --ring: #a3416b;
-  --hover: rgb(18 21 28 / 0.05);
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2f2;
+  --secondary-foreground: #171717;
+  --muted: #f2f2f2;
+  --muted-foreground: #565656;
+  --accent: #ebebeb;
+  --accent-foreground: #0a0a0a;
+  --destructive: #b3261e;
+  --border: #e2e2e2;
+  --input: #c9c9c9;
+  --ring: #0a0a0a;
+  --hover: rgb(0 0 0 / 0.05);
 }
 
-/* Dark: basalt desk, porcelain ink, mulberry for actions */
 :root.dark {
   color-scheme: dark;
-  --background: #12151c;
-  --foreground: #edf1f6;
-  --card: #171b23;
-  --card-foreground: #edf1f6;
-  --popover: #1c212a;
-  --popover-foreground: #edf1f6;
-  --primary: #e38fb1;
-  --primary-foreground: #12151c;
-  --secondary: #1c212a;
-  --secondary-foreground: #edf1f6;
-  --muted: #1c212a;
-  --muted-foreground: #a3acbb;
-  --accent: #232934;
-  --accent-foreground: #edf1f6;
-  --destructive: #ec7b7f;
-  --border: #262c37;
-  --input: #343b48;
-  --ring: #e38fb1;
-  --hover: rgb(237 241 246 / 0.06);
+  --background: #000000;
+  --foreground: #fafafa;
+  --card: #0f0f0f;
+  --card-foreground: #fafafa;
+  --popover: #171717;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1c1c1c;
+  --secondary-foreground: #fafafa;
+  --muted: #1c1c1c;
+  --muted-foreground: #a8a8a8;
+  --accent: #242424;
+  --accent-foreground: #fafafa;
+  --destructive: #ff7369;
+  --border: #262626;
+  --input: #3a3a3a;
+  --ring: #fafafa;
+  --hover: rgb(255 255 255 / 0.07);
 }
 
-/* Map Fumadocs CSS variables to Rig palette */
+/* Map Fumadocs CSS variables to Hoplet palette */
 :root,
 .dark {
   --color-fd-background: var(--background);
@@ -362,12 +356,11 @@ html[data-theme-transition='active']::view-transition-new(root) {
 
 /* ---------- Marketing site ---------- */
 .site {
-  font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
 }
 .site ::selection {
-  background: rgb(196 93 134 / 0.35);
-  color: #edf1f6;
+  background: #fff;
+  color: #000;
 }
 
 /* Even line breaks across marketing pages */

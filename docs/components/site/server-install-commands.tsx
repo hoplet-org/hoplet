@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CopyCommand } from '@/components/site/copy-command';
 import { cn } from '@/lib/cn';
 
-const inlineCodeCls = 'font-mono text-[0.9em] text-porcelain whitespace-nowrap';
+const inlineCodeCls = 'font-mono text-[0.9em] text-paper whitespace-nowrap';
 
 export function ServerInstallCommands({
   cloneAndPackageCommand,
@@ -24,13 +24,13 @@ export function ServerInstallCommands({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-mist-300">
+        <p className="text-[14px] text-ash-300">
           Build engine on your laptop:
         </p>
         <div
           role="group"
           aria-label="Build container engine"
-          className="inline-flex rounded-lg border border-basalt-700 bg-basalt-950 p-0.5"
+          className="inline-flex rounded-lg border border-ink-700 bg-ink-950 p-0.5"
         >
           {(['docker', 'podman'] as const).map((item) => {
             const active = engine === item;
@@ -41,10 +41,10 @@ export function ServerInstallCommands({
                 aria-pressed={active}
                 onClick={() => setEngine(item)}
                 className={cn(
-                  'min-h-8 rounded-md px-3 text-[12.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mulberry-soft',
+                  'min-h-8 rounded-md px-3 text-[12.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper',
                   active
-                    ? 'bg-basalt-800 text-porcelain'
-                    : 'text-mist-400 hover:text-porcelain',
+                    ? 'bg-ink-800 text-paper'
+                    : 'text-ash-400 hover:text-paper',
                 )}
               >
                 {item === 'docker' ? 'Docker' : 'Podman'}
@@ -70,7 +70,7 @@ export function ServerInstallCommands({
           />
         </li>
         <li className="flex min-w-0 flex-col gap-2">
-          <p className="text-[13.5px] leading-relaxed text-mist-400">
+          <p className="text-[13.5px] leading-relaxed text-ash-400">
             Connect with <code className={inlineCodeCls}>ssh you@your-server</code>, then run on the server:
           </p>
           <CopyCommand

@@ -124,14 +124,14 @@ async fn set_mcp_policy(
     auth: Auth<crate::auth::Admin>,
     Json(req): Json<rig_api::McpPolicySetting>,
 ) -> ApiResult<Json<rig_api::McpPolicySetting>> {
-    auth.require_interactive("change MCP apply policy from the dashboard or Rig Desktop")?;
+    auth.require_interactive("change MCP apply policy from the dashboard or Hoplet Desktop")?;
     let policy = crate::spec_service::set_mcp_policy(&state, &req.mcp_apply).await?;
     auth.audit(&state, "system.mcp_policy", None, Some(&policy))
         .await?;
     Ok(Json(rig_api::McpPolicySetting { mcp_apply: policy }))
 }
 
-/// Health of the server Rig runs on: engine, proxy and resource usage.
+/// Health of the server Hoplet runs on: engine, proxy and resource usage.
 #[utoipa::path(get, path = "/api/v1/system", tag = "system",
     responses((status = 200, body = SystemInfo)))]
 async fn system_info(
@@ -357,7 +357,7 @@ async fn set_dashboard_access(
     headers: HeaderMap,
     Json(req): Json<DashboardAccessRequest>,
 ) -> ApiResult<Json<NetworkInfo>> {
-    auth.require_interactive("Sign in to the dashboard or Rig Desktop to change network access settings")?;
+    auth.require_interactive("Sign in to the dashboard or Hoplet Desktop to change network access settings")?;
     let you = if req.access == Access::Local {
         addr.ip()
     } else {
@@ -370,7 +370,7 @@ async fn set_dashboard_access(
         } else {
             match req.access {
                 Access::Tailscale => {
-                    "You are not connected over Tailscale, so this would lock you out; open Rig on its tailnet address first"
+                    "You are not connected over Tailscale, so this would lock you out; open Hoplet on its tailnet address first"
                 }
                 Access::Local => {
                     "You are not connected over loopback (127.0.0.1 / ::1), so local mode would lock you out"
@@ -413,7 +413,7 @@ async fn set_dashboard_domain(
     headers: HeaderMap,
     Json(req): Json<DashboardDomainRequest>,
 ) -> ApiResult<Json<NetworkInfo>> {
-    auth.require_interactive("Sign in to the dashboard or Rig Desktop to change the dashboard domain")?;
+    auth.require_interactive("Sign in to the dashboard or Hoplet Desktop to change the dashboard domain")?;
     let tls = req.tls_mode.unwrap_or(TlsMode::Auto);
     let host = match req.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
         Some(h) => {

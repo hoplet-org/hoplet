@@ -78,7 +78,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
   async function handleReject(plan: SpecPlan) {
     setBusyId(plan.id)
     try {
-      await desktopApi.rejectSpecPlan(serverId, projectId, plan.id, 'Rejected in Rig Desktop')
+      await desktopApi.rejectSpecPlan(serverId, projectId, plan.id, 'Rejected in Hoplet Desktop')
       toast.success('Plan rejected')
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', projectId] })
     } catch (err) {
@@ -121,7 +121,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
   if (plans.length === 0) {
     return (
       <EmptyState icon={ShieldCheck} title="No pending plans">
-        Plans created by MCP agents or destructive rig.toml changes requiring approval appear here.
+        Plans created by MCP agents or destructive hoplet.toml changes requiring approval appear here.
       </EmptyState>
     )
   }

@@ -1,4 +1,4 @@
-//! Alert channels: where Rig sends word when something breaks. Admin only,
+//! Alert channels: where Hoplet sends word when something breaks. Admin only,
 //! since a channel decides where operational details leave the server.
 
 use axum::{
@@ -210,7 +210,7 @@ async fn test_channel(
     let row = load(&state, &auth.org_id, &id).await?;
     let alert = Alert {
         event: AlertEvent::DeployFailed,
-        title: "Test alert from Rig".into(),
+        title: "Test alert from Hoplet".into(),
         detail: "This channel is set up correctly.".into(),
         target: None,
     };

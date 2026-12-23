@@ -54,7 +54,6 @@ import {
 } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import {
-  ACCENT_PRESETS,
   MAX_ZOOM,
   MIN_ZOOM,
   SURFACE_PRESETS,
@@ -346,9 +345,9 @@ export function DesktopSettingsView({
       if (res.error) {
         toast.error(res.error)
       } else if (res.update_available && res.latest_version) {
-        toast.info(`Rig v${res.latest_version} is available`)
+        toast.info(`Hoplet v${res.latest_version} is available`)
       } else {
-        toast.success(`Rig Desktop v${res.current_version} is up to date`)
+        toast.success(`Hoplet Desktop v${res.current_version} is up to date`)
       }
     } catch (e) {
       toast.error(String(e))
@@ -358,11 +357,11 @@ export function DesktopSettingsView({
   }
 
   const activeServer = servers.find((s) => s.id === activeServerId) ?? servers[0] ?? null
-  const rigBin = appInfo?.cli.binary_path || 'rig'
+  const rigBin = appInfo?.cli.binary_path || 'hoplet'
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
-        rig: {
+        hoplet: {
           command: rigBin,
           args: ['mcp'],
         },
@@ -371,8 +370,8 @@ export function DesktopSettingsView({
     null,
     2,
   )
-  const claudeCodeCmd = `claude mcp add rig -- ${rigBin} mcp`
-  const codexCmd = `codex mcp add rig -- ${rigBin} mcp`
+  const claudeCodeCmd = `claude mcp add hoplet -- ${rigBin} mcp`
+  const codexCmd = `codex mcp add hoplet -- ${rigBin} mcp`
 
   return (
     <Page
@@ -554,7 +553,7 @@ export function DesktopSettingsView({
               {[
                 { label: 'Command menu', keys: [MOD_KEY, 'K'] },
                 { label: 'Switch server (1–9)', keys: [MOD_KEY, '1-9'] },
-                { label: 'Add Rig server', keys: [MOD_KEY, 'N'] },
+                { label: 'Add Hoplet server', keys: [MOD_KEY, 'N'] },
                 { label: 'App settings', keys: [MOD_KEY, ','] },
                 { label: 'Zoom in / out', keys: [MOD_KEY, '+/-'] },
                 { label: 'Reset zoom to 100%', keys: [MOD_KEY, '0'] },
@@ -676,7 +675,7 @@ export function DesktopSettingsView({
               {resolvedTheme === 'dark' && (
                 <SettingRow
                   title="Dark surface tone"
-                  description="Warm Graphite matches the Rig web dashboard."
+                  description="Warm Graphite matches the Hoplet web dashboard."
                   stacked
                 >
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -712,40 +711,6 @@ export function DesktopSettingsView({
                 </SettingRow>
               )}
 
-              <SettingRow title="Accent color" stacked>
-                <div className="flex flex-wrap gap-2">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const active = prefs.accent === preset.value
-                    const swatch =
-                      resolvedTheme === 'dark' ? preset.swatchDark : preset.swatchLight
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => updatePrefs({ accent: preset.value })}
-                        className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-body font-medium transition-colors duration-80',
-                          active
-                            ? 'border-primary bg-primary/12 text-foreground'
-                            : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
-                        )}
-                      >
-                        <span
-                          className="flex size-3.5 items-center justify-center rounded-full"
-                          style={{ backgroundColor: swatch }}
-                        >
-                          {active && (
-                            <Check className="size-2.5 text-primary-foreground" strokeWidth={2.5} />
-                          )}
-                        </span>
-                        {preset.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </SettingRow>
-
               <SettingRow title="Control density">
                 <SegmentedControl<UiDensity>
                   aria-label="Control density"
@@ -780,7 +745,7 @@ export function DesktopSettingsView({
       {tab === 'servers' && (
         <div className="space-y-4">
           <Panel
-            title="Paired Rig Servers"
+            title="Paired Hoplet Servers"
             actions={
               <Button
                 type="button"
@@ -797,14 +762,14 @@ export function DesktopSettingsView({
             {servers.length === 0 ? (
               <EmptyState
                 icon={Server}
-                title="No Rig servers paired yet"
+                title="No Hoplet servers paired yet"
                 action={
                   <Button type="button" variant="primary" leadingIcon={Plus} onClick={onAddServer}>
-                    Add Rig Server
+                    Add Hoplet Server
                   </Button>
                 }
               >
-                Pair a headless or full Rig server over public HTTPS, LAN internal CA, or Tailscale.
+                Pair a headless or full Hoplet server over public HTTPS, LAN internal CA, or Tailscale.
               </EmptyState>
             ) : (
               <div className="divide-y divide-border/80">
@@ -1062,7 +1027,7 @@ export function DesktopSettingsView({
             title={
               <>
                 <Terminal className="size-4 text-muted-foreground" />
-                Rig CLI Status
+                Hoplet CLI Status
               </>
             }
             actions={
@@ -1123,20 +1088,20 @@ export function DesktopSettingsView({
                 label="Log CLI into your active server"
                 command={
                   activeServer
-                    ? `rig login ${activeServer.url}`
-                    : 'rig login https://rig.example.com'
+                    ? `hoplet login ${activeServer.url}`
+                    : 'hoplet login https://hoplet.example.com'
                 }
               />
               <CopyableCodeRow
                 label="Deploy current directory directly"
-                command="rig up"
+                command="hoplet up"
               />
               <CopyableCodeRow
                 label="Generate a one-time device pairing code"
-                command="rig devices pair"
+                command="hoplet devices pair"
               />
               <CopyableCodeRow
-                label="Install or upgrade Rig on a Linux host"
+                label="Install or upgrade Hoplet on a Linux host"
                 command="curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash"
               />
             </div>
@@ -1202,7 +1167,7 @@ export function DesktopSettingsView({
       {tab === 'updates' && (
         <div className="space-y-4">
           <Panel
-            title="Rig Desktop Version & Updates"
+            title="Hoplet Desktop Version & Updates"
             actions={
               <div className="flex items-center gap-2">
                 <Button
@@ -1233,7 +1198,7 @@ export function DesktopSettingsView({
           >
             <dl className="grid grid-cols-2 gap-4 text-body sm:grid-cols-4">
               <div>
-                <dt className="text-caption text-muted-foreground">Rig Desktop</dt>
+                <dt className="text-caption text-muted-foreground">Hoplet Desktop</dt>
                 <dd className="mt-1 font-mono font-semibold text-foreground tabular-nums">
                   v{appInfo?.app_version ?? perfQuery.data?.client_version ?? '0.1.0'}
                 </dd>
@@ -1401,7 +1366,7 @@ export function DesktopSettingsView({
             <div className="divide-y divide-border/80 text-body">
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div>
-                  <div className="font-medium text-foreground">Rig Desktop</div>
+                  <div className="font-medium text-foreground">Hoplet Desktop</div>
                   <div className="text-caption text-muted-foreground">This app</div>
                 </div>
                 <Badge variant="solid" color="emerald" size="compact" className="font-mono tabular-nums">
@@ -1411,7 +1376,7 @@ export function DesktopSettingsView({
 
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
-                  <div className="font-medium text-foreground">Rig CLI</div>
+                  <div className="font-medium text-foreground">Hoplet CLI</div>
                   <div className="truncate font-mono text-caption text-muted-foreground">
                     {appInfo?.cli.binary_path ?? 'Not found on PATH'}
                   </div>
@@ -1474,7 +1439,7 @@ export function DesktopSettingsView({
           if (!open) setConfirmRemove(null)
         }}
         title="Disconnect Server"
-        description="Removes this server from Rig Desktop, revokes its device token on the server when reachable, and deletes the local credential. Running apps on the server are unaffected."
+        description="Removes this server from Hoplet Desktop, revokes its device token on the server when reachable, and deletes the local credential. Running apps on the server are unaffected."
         target={confirmRemove ? `${confirmRemove.name} (${confirmRemove.url})` : undefined}
         confirmLabel="Remove Server"
         tone="danger"

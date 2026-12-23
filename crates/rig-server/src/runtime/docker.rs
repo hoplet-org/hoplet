@@ -127,7 +127,7 @@ impl DockerRuntime {
         if !status.success() {
             if status.code() == Some(137) {
                 bail!(
-                    "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                    "the build was OOM-killed (exit 137) on this server. Try `hoplet up --local-build` or set `build_where = \"local\"` in hoplet.toml"
                 );
             }
             bail!("the build failed ({status}). See the build log above");
@@ -182,7 +182,7 @@ impl DockerRuntime {
         if !status.success() {
             if status.code() == Some(137) {
                 bail!(
-                    "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                    "the build was OOM-killed (exit 137) on this server. Try `hoplet up --local-build` or set `build_where = \"local\"` in hoplet.toml"
                 );
             }
             bail!("the build failed ({status}). See the build log above");
@@ -324,14 +324,14 @@ impl DockerRuntime {
         match wait.next().await {
             Some(Ok(r)) if r.status_code == 0 => Ok(()),
             Some(Ok(r)) if r.status_code == 137 => bail!(
-                "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                "the build was OOM-killed (exit 137) on this server. Try `hoplet up --local-build` or set `build_where = \"local\"` in hoplet.toml"
             ),
             Some(Ok(r)) => bail!(
                 "the build failed (exit {}). See the build log above",
                 r.status_code
             ),
             Some(Err(EngineError::DockerContainerWaitError { code: 137, .. })) => bail!(
-                "the build was OOM-killed (exit 137) on this server. Try `rig up --local-build` or set `build_where = \"local\"` in rig.toml"
+                "the build was OOM-killed (exit 137) on this server. Try `hoplet up --local-build` or set `build_where = \"local\"` in hoplet.toml"
             ),
             Some(Err(EngineError::DockerContainerWaitError { code, .. })) => {
                 bail!("the build failed (exit {code}). See the build log above")
@@ -822,7 +822,7 @@ impl Runtime for DockerRuntime {
         }
         // Podman has no daemon to honour `unless-stopped` after a reboot; its
         // podman-restart.service only brings back `always` containers (on
-        // Podman, the two policies behave the same otherwise). Rig removes
+        // Podman, the two policies behave the same otherwise). Hoplet removes
         // every container it no longer wants, so `always` revives nothing stale.
         let restart = match self.is_podman().await {
             Ok(true) => RestartPolicyNameEnum::ALWAYS,
@@ -830,7 +830,7 @@ impl Runtime for DockerRuntime {
         };
         // Pin an explicit loopback port below the kernel's ephemeral outbound
         // range (32768..60999) so container restarts, engine restarts, host
-        // reboots, and running after Rig is uninstalled always keep the exact
+        // reboots, and running after Hoplet is uninstalled always keep the exact
         // same loopback port in HostConfig.PortBindings.
         let pinned_port = allocate_loopback_port()
             .map(|p| p.to_string())

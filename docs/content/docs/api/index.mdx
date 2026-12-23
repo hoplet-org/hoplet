@@ -3,15 +3,15 @@ title: REST API
 description: Sign in with a token, find request formats, and handle errors.
 ---
 
-The dashboard, the CLI and `rig mcp` all use this API, so you can automate the same things yourself. Every path starts with `/api/v1`.
+The dashboard, the CLI and `hoplet mcp` all use this API, so you can automate the same things yourself. Every path starts with `/api/v1`.
 
 ## Make a request
 
 Create a token under **Access tokens** in the user menu, then send it in the `Authorization` header:
 
 ```sh
-curl -fsSL https://rig.example.com/api/v1/apps \
-  -H "Authorization: Bearer $RIG_TOKEN"
+curl -fsSL https://hoplet.example.com/api/v1/apps \
+  -H "Authorization: Bearer $HOPLET_TOKEN"
 ```
 
 A token has the role you gave it, and never more than its owner has. API tokens can't manage people, tokens, two-factor sign-in, GitHub or the dashboard's address, and can't reveal app secrets. The [endpoint list](/docs/api/endpoints/) marks those as "signed in".
@@ -21,8 +21,8 @@ A token has the role you gave it, and never more than its owner has. API tokens 
 It describes every request and response field, and you can generate a client from it:
 
 ```sh
-curl -fsSL https://rig.example.com/api/openapi.json \
-  -H "Authorization: Bearer $RIG_TOKEN" > openapi.json
+curl -fsSL https://hoplet.example.com/api/openapi.json \
+  -H "Authorization: Bearer $HOPLET_TOKEN" > openapi.json
 ```
 
 `rig-server openapi` prints the same file on the server. To browse it instead, set `RIG_ENABLE_API_DOCS=true` in the [server settings](/docs/operations/server-cli-and-config/) and open `/api/docs`.
@@ -49,11 +49,11 @@ Check `code` in your program, allow for ones you don't know, and show `message` 
 | 403 | `forbidden` | The role is too low, or the endpoint refuses API tokens |
 | 404 | `not_found` | It doesn't exist in your organization |
 | 409 | `conflict` | Something else is in progress, such as another deploy |
-| 409 | `spec_conflict` | `rig.toml` clashes with a newer change. The body lists the fields |
+| 409 | `spec_conflict` | `hoplet.toml` clashes with a newer change. The body lists the fields |
 | 422 | `validation` | A value isn't allowed. The message says which |
 | 429 | `rate_limited` | Too many sign-in attempts. Wait 15 minutes |
 | 500 | `internal` | Something broke on the server. Check its log |
-| 503 | `unavailable` | Something Rig depends on isn't available |
+| 503 | `unavailable` | Something Hoplet depends on isn't available |
 
 A body that isn't valid JSON gets a plain-text error instead.
 
@@ -64,8 +64,8 @@ Most requests can be up to 2 MB.
 Log endpoints stream [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events):
 
 ```sh
-curl -N "https://rig.example.com/api/v1/apps/$APP_ID/logs?tail=100&follow=true" \
-  -H "Authorization: Bearer $RIG_TOKEN"
+curl -N "https://hoplet.example.com/api/v1/apps/$APP_ID/logs?tail=100&follow=true" \
+  -H "Authorization: Bearer $HOPLET_TOKEN"
 ```
 
 Lines arrive as `log` events, and an `end` event closes the stream. For deployment logs, send the last ID you got as `Last-Event-ID` to continue after a dropped connection.
