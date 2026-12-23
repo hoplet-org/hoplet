@@ -11,12 +11,14 @@ First release (0.0.1). Not yet tagged.
 
 ### Changed
 
-- Rig is now called Hoplet, with a new grasshopper logo and a black, white and grey look. The command is `hoplet` and the project file is `hoplet.toml`. The old `rig` command, `rig.toml`, `.rigignore`, `RIG_*` client variables, saved sign-ins and `rig_*` MCP tool names still work. `rig-server`, its service and its data folder keep their names, so existing servers need no migration.
+- New grasshopper logo and a black, white and grey look. The command is `hoplet`, the project file is `hoplet.toml` and the server binary is `hoplet-server`.
 - Removed accent colors.
+- App catalog now includes 33 templates, with bundled Compose deployments for Immich, Nextcloud, Paperless-ngx, Umami, Karakeep and WordPress. FileBrowser Quantum replaces File Browser for new installs.
+- App catalog shows each project's own logo and licence, with links to its website, docs and source.
 
 ### Added
 
-#### Server (`rig-server`)
+#### Server (`hoplet-server`)
 
 - Self-hosted deploy platform as a single Rust binary (Axum + SQLite) with an embedded React dashboard and Caddy for domains and automatic HTTPS.
 - Run modes `--mode full|headless` and access modes `--access public|lan|tailscale|local`; `local` restricts API and dashboard requests to loopback peers.
@@ -32,13 +34,13 @@ First release (0.0.1). Not yet tagged.
 - Users, roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP 2FA, API tokens, paired device tokens, and an audit log that names the token or device behind each action.
 - Organization branding and per-user workspace preferences.
 
-#### Declarative config (`rig-config`)
+#### Declarative config (`hoplet-config`)
 
 - `hoplet.toml` v2 for projects, services, databases, RAM budgets, scale-to-zero rules, previews, and `vault:` secret references.
 - Format-preserving parser, framework auto-detection, 3-way merge, diff, and drift detection.
 - Plan and apply through a single server write path with numbered revisions and optional human approval of MCP plans.
 
-#### CLI and MCP (`rig-cli`)
+#### CLI and MCP (`hoplet-cli`)
 
 - `hoplet` CLI covering setup, apps, databases, deployments, domains, env, backups, snapshots, and network and GitHub settings, plus `hoplet init|plan|apply|pull|drift|secrets|previews|config|export`.
 - `hoplet mcp` stdio MCP server with 48 tools and a configurable apply-approval policy.
@@ -51,7 +53,7 @@ First release (0.0.1). Not yet tagged.
 
 #### Shared libraries and docs
 
-- `rig-api` wire types and OpenAPI schemas, `rig-client` typed HTTP/SSE/WebSocket client, and `@rig/ui` component library.
+- `hoplet-api` wire types and OpenAPI schemas, `hoplet-client` typed HTTP/SSE/WebSocket client, and `@hoplet/ui` component library.
 - Fumadocs documentation site, an installer (`install.sh`) with an interactive wizard and flags, and a release-bundle script (`scripts/package.sh`).
 
 #### Licensing

@@ -1,10 +1,10 @@
 # Hoplet
 
-> **Historical note:** This is the original planning specification from November 2026, written under the working name "Rig." For current behavior, architecture, and setup instructions, see [README.md](README.md), [AGENTS.md](AGENTS.md), and [docs/](docs/).
+> **Historical note:** This is the original planning specification from November 2026, written under the working name "Hoplet." For current behavior, architecture, and setup instructions, see [README.md](README.md), [AGENTS.md](AGENTS.md), and [docs/](docs/).
 
 > A lightweight, self-hosted deployment platform built in Rust, running on Podman or Docker. A Dokploy and Coolify alternative for small VPSes and homelabs, with a fraction of the RAM and a faster, friendlier developer experience.
 
-Status: planning · Last updated: 2026-11-15 · "Rig" is a working name.
+Status: planning · Last updated: 2026-11-15 · "Hoplet" is a working name.
 
 ---
 
@@ -138,7 +138,7 @@ It is a Rust binary with a React dashboard, Caddy as the proxy, SQLite as its da
 ### Runtime notes
 
 - **Installer:** Docker if already present, otherwise Podman; user can override. Supported: Debian 12+, Ubuntu 24.04+, Fedora/RHEL 9+ (Podman 4.9+).
-- **Rootless Podman setup:** a `rig` system user with lingering enabled, the Podman user socket, Caddy as a systemd service allowed to bind 80/443. Apps listen on localhost ports; Caddy proxies to them.
+- **Rootless Podman setup:** a `hoplet` system user with lingering enabled, the Podman user socket, Caddy as a systemd service allowed to bind 80/443. Apps listen on localhost ports; Caddy proxies to them.
 - **Bind-mount ownership** on rootless Podman: use the `:U` flag and explain it in the UI.
 - **Docker safety:** never mount the Docker socket into apps; warn when a template asks for it.
 

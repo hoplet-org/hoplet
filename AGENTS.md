@@ -2,42 +2,63 @@
 
 ## Workspace Layout
 
-- `apps/web` — Embedded single-server React dashboard (`rig-web`) compiled and pre-compressed into `rig-server` (`apps/web/dist`) for `--mode full`. See `apps/web/README.md`.
-- `apps/desktop` — Tauri 2 native multi-server desktop app (`rig-desktop`: `src-tauri/` Rust core + `src/` React/Tailwind/TanStack Virtual/xterm.js shell organized by `views/`, `panels/`, `modals/`, `components/`, `lib/`). See `apps/desktop/AGENTS.md`.
-- `packages/ui` — Shared `@rig/ui` Fluid Functionalism component library, hooks, app primitives (`Logo`, `Page`, `Panel`, `Status`, `PasswordInput`), shared catalog data, and warm-graphite design tokens used by both `apps/web` and `apps/desktop`.
-- `crates/rig-api` — Shared wire types and OpenAPI schemas (`utoipa`), including `hoplet.toml` v2 spec, plan, diff, budget, preview, and secret types (`src/spec.rs`). Single source of truth for REST/SSE payloads.
-- `crates/rig-config` — Shared `hoplet.toml` v2 parser/renderer (`toml_edit` format-preserving), framework auto-detector (`detect.rs`), canonical normalizer, 3-way merger/differ/patcher, secret classifier, and Podman Quadlet exporter used by `rig-server`, `rig-cli`, and `apps/desktop`.
-- `crates/rig-client` — Shared typed HTTP, resumable SSE, WebSocket, TLS-pinning (with explicit `TlsPinMismatch` detection), and sealed-box client (`src/seal.rs`) used by `rig-cli` (CLI + MCP) and `apps/desktop`.
-- `crates/rig-server` — Rust + Axum + SQLite + Caddy control plane (`src/` domain services, `src/routes/` HTTP handlers, `src/runtime/` Docker/Podman driver, `migrations/` SQLite schema). Supports `--mode full|headless`, `--access public|lan|tailscale|local`, 5 build types (`auto`, `dockerfile`, `railpack`, `spa`, `compose`), declarative `SpecService` revisions/plans/approvals, project vault secrets, ephemeral previews, and idle scale-to-zero activation.
-- `crates/rig-cli` — `hoplet` CLI (`src/commands/`, `src/ops/`) and `hoplet mcp` stdio MCP server (`src/mcp/`, 48 tools), thin adapter over `rig-client` and `rig-config`.
+- `apps/web` — Embedded single-server React dashboard (`hoplet-web`) compiled and pre-compressed into `hoplet-server` (`apps/web/dist`) for `--mode full`. See `apps/web/README.md`.
+- `apps/desktop` — Tauri 2 native multi-server desktop app (`hoplet-desktop`: `src-tauri/` Rust core + `src/` React/Tailwind/TanStack Virtual/xterm.js shell organized by `views/`, `panels/`, `modals/`, `components/`, `lib/`). See `apps/desktop/AGENTS.md`.
+- `packages/ui` — Shared `@hoplet/ui` Fluid Functionalism component library, hooks, app primitives (`Logo`, `Page`, `Panel`, `Status`, `PasswordInput`), shared catalog data, and warm-graphite design tokens used by both `apps/web` and `apps/desktop`.
+- `crates/hoplet-api` — Shared wire types and OpenAPI schemas (`utoipa`), including `hoplet.toml` v2 spec, plan, diff, budget, preview, and secret types (`src/spec.rs`). Single source of truth for REST/SSE payloads.
+- `crates/hoplet-config` — Shared `hoplet.toml` v2 parser/renderer (`toml_edit` format-preserving), framework auto-detector (`detect.rs`), canonical normalizer, 3-way merger/differ/patcher, secret classifier, and Podman Quadlet exporter used by `hoplet-server`, `hoplet-cli`, and `apps/desktop`.
+- `crates/hoplet-client` — Shared typed HTTP, resumable SSE, WebSocket, TLS-pinning (with explicit `TlsPinMismatch` detection), and sealed-box client (`src/seal.rs`) used by `hoplet-cli` (CLI + MCP) and `apps/desktop`.
+- `crates/hoplet-server` — Rust + Axum + SQLite + Caddy control plane (`src/` domain services, `src/routes/` HTTP handlers, `src/runtime/` Docker/Podman driver, `migrations/` SQLite schema). Supports `--mode full|headless`, `--access public|lan|tailscale|local`, 5 build types (`auto`, `dockerfile`, `railpack`, `spa`, `compose`), declarative `SpecService` revisions/plans/approvals, project vault secrets, ephemeral previews, and idle scale-to-zero activation.
+- `crates/hoplet-cli` — `hoplet` CLI (`src/commands/`, `src/ops/`) and `hoplet mcp` stdio MCP server (`src/mcp/`, 48 tools), thin adapter over `hoplet-client` and `hoplet-config`.
 - `docs` — Standalone Next.js + Fumadocs public website and documentation (`app/`, `components/`, `content/docs/`, `scripts/validate-docs.mjs`, own `pnpm-lock.yaml`). Also houses long-lived public engineering docs (`deploy-on-a-server.md`, `security-audit-2026-11-22.md`, `performance-optimization-2026-11-24.md`).
-- `packaging` — Linux server installer (`install.sh`) and hardened systemd unit (`rig.service`).
+- `packaging` — Linux server installer (`install.sh`) and hardened systemd unit (`hoplet.service`).
 - `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
-- Root specs & policies — `RIG.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
+- Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
 
 ## Where to Look (Agent Navigation)
 
 | Task | Primary Paths |
 | --- | --- |
-| Add/change REST API types or OpenAPI | `crates/rig-api/src/`, `crates/rig-server/src/routes/`, then `pnpm gen:api` → `apps/web/src/api/schema.d.ts` |
-| Change `hoplet.toml` schema, diff, merge, or detection | `crates/rig-config/src/`, `crates/rig-api/src/spec.rs`, `crates/rig-server/src/spec_service.rs` |
-| Add/change HTTP/SSE/WS client transport or TLS pinning | `crates/rig-client/src/` (shared by `rig-cli` and `apps/desktop/src-tauri/`) |
-| Add/change CLI subcommands or MCP tools | `crates/rig-cli/src/commands/`, `crates/rig-cli/src/ops/`, `crates/rig-cli/src/mcp/tools.rs`, then run `node docs/scripts/sync-mcp-reference.mjs` |
+| Add/change REST API types or OpenAPI | `crates/hoplet-api/src/`, `crates/hoplet-server/src/routes/`, then `pnpm gen:api` → `apps/web/src/api/schema.d.ts` |
+| Change `hoplet.toml` schema, diff, merge, or detection | `crates/hoplet-config/src/`, `crates/hoplet-api/src/spec.rs`, `crates/hoplet-server/src/spec_service.rs` |
+| Add/change HTTP/SSE/WS client transport or TLS pinning | `crates/hoplet-client/src/` (shared by `hoplet-cli` and `apps/desktop/src-tauri/`) |
+| Add/change CLI subcommands or MCP tools | `crates/hoplet-cli/src/commands/`, `crates/hoplet-cli/src/ops/`, `crates/hoplet-cli/src/mcp/tools.rs`, then run `node docs/scripts/sync-mcp-reference.mjs` |
 | Edit embedded web dashboard screens/routes | `apps/web/src/routes/`, `apps/web/src/components/app/`, `apps/web/src/api/` |
 | Edit Hoplet Desktop UI or native Rust IPC | `apps/desktop/src/{views,panels,modals,components,lib}/`, `apps/desktop/src-tauri/src/` |
 | Edit shared UI primitives or App Catalog templates | `packages/ui/src/components/`, `packages/ui/src/app/`, `packages/ui/src/lib/catalog.json` |
-| Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/rig.service`, `scripts/package.sh` |
+| Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/hoplet.service`, `scripts/package.sh` |
 | Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` (sidebar order in `meta.json`). `api/endpoints.mdx` and `mcp/tools-reference.mdx` are generated: run `node docs/scripts/sync-api-reference.mjs` or `sync-mcp-reference.mjs` after changing routes or tools. `docs/scripts/agent-docs.mjs` writes `llms.txt` and the Markdown copy of each page at build time |
 
 ## Key Invariants
 
-- **One client transport**: Auth headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate pinning (`lan` / `internal`, surfacing `ClientError::TlsPinMismatch` on rotation), and version negotiation (`GET /api/v1/meta`) live exclusively in `crates/rig-client`.
+- **One client transport**: Auth headers, retries, SSE resume (`Last-Event-ID` / `?after=`), TLS certificate pinning (`lan` / `internal`, surfacing `ClientError::TlsPinMismatch` on rotation), and version negotiation (`GET /api/v1/meta`) live exclusively in `crates/hoplet-client`.
 - **Desktop security boundary**: `apps/desktop/src/` never calls `fetch()` or opens browser WebSockets against Hoplet servers and never handles bearer tokens. All networking runs in `apps/desktop/src-tauri/` with tokens in the OS keychain.
 - **Local access mode**: `--access local` restricts API/dashboard requests to direct loopback peers (`127.0.0.1` / `::1`, ignoring forwarded headers) and omits the Hoplet dashboard route from Caddy while preserving app domains.
 - **Device pairing & interactive actions**: Device tokens live in `api_tokens` with `kind = 'device'`, inheriting existing RBAC ceilings, audit logging, and `verify_still_valid` stream revocation. Interactive user/account/network endpoints (password change, TOTP 2FA enrollment/disable/recovery codes, profile/avatar edits, active session list/revoke, device pairing/revocation, dashboard domain/access changes, MCP approval policy, GitHub App connect/disconnect) use `auth.require_interactive(...)` so paired Desktop/CLI devices work alongside browser sessions while non-interactive `kind = 'api'` tokens remain blocked.
-- **Declarative `hoplet.toml` v2 & single write path**: Topology mutations flow through `SpecService` (`crates/rig-server/src/spec_service.rs`) producing numbered `spec_revisions` for 3-way conflict detection, host RAM budget checks, and optional human approval of MCP plans.
-- **Portable server snapshots (`server_snapshot` capability)**: `POST /api/v1/system/snapshot/{export,inspect,restore}` stream zstd tarballs (optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 envelope) without buffering large archives in browser memory. Export decrypts app/alert/GitHub secrets for cross-server portability; restore re-encrypts them under the target server's `master.key` while preserving target users, sessions, and paired devices.
+- **Declarative `hoplet.toml` v2 & single write path**: Topology mutations flow through `SpecService` (`crates/hoplet-server/src/spec_service.rs`) producing numbered `spec_revisions` for 3-way conflict detection, host RAM budget checks, and optional human approval of MCP plans.
+- **Portable server snapshots (`server_snapshot` capability)**: `POST /api/v1/system/snapshot/{export,inspect,restore}` stream zstd tarballs (optionally wrapped in the `HOPSNAP1` Argon2id + XChaCha20-Poly1305 envelope) without buffering large archives in browser memory. Export decrypts app/alert/GitHub secrets for cross-server portability; restore re-encrypts them under the target server's `master.key` while preserving target users, sessions, and paired devices.
 - **CSP-safe media in Desktop**: Server-uploaded org logos, user avatars (`/api/v1/media/{id}`), and validated external `https://` avatars/logos are fetched through native Rust IPC (`fetch_media_data_url`) so strict Tauri CSP (`img-src 'self' data: blob:`) and pinned LAN TLS certificates are always honored.
+
+## Shared UI Components: One per Job
+
+Both apps use the same component for the same job. Do not add a second style, import `sonner` directly, or hand-roll one of these at a call site.
+
+| Job | Component (`@hoplet/ui/…`) |
+| --- | --- |
+| Notifications | `toast` (`toast.success(…)`, one `<Toaster />` per app) |
+| Dialogs | `dialog`: grows out of the clicked control on its own, nothing to pass |
+| Confirming anything destructive or disruptive | `confirm-dialog`: press-and-hold; `requireTypedTarget` for permanently deleting an app, database or project. `onConfirm` returns the promise and rejects on failure; the dialog shows the error, stays open, and keeps its text while closing |
+| Showing a secret | `key-reveal`: pass `onReveal` to fetch only when asked; `defaultRevealed` for shown-once values |
+| One-time and pairing codes | `code-slots` (recovery codes use `input`) |
+| Multi-step flows | `stepper` (indicator only; the flow owns its state) |
+| Deployment, build, backup, restore status | `job-chip`; background jobs in the header use `status-island`. Resource health (Running, Stopped) uses `Status` |
+| Usage charts / live headline numbers | `usage-chart` / `sliding-number` (not in tables or logs) |
+| File selection | `file-upload` (`onBrowse` for the native desktop picker) |
+| Avatars / account menu | `user-avatar`, `avatar-picker` / `profile-menu` |
+| Empty states | `EmptyState` from `app/state` |
+| Copying | `copyText` from `lib/clipboard` (works over plain HTTP) |
+
+Run `pnpm --filter @hoplet/ui typecheck` after changing `packages/ui`.
 
 ## UI & Layout Skills (Web Dashboard & Desktop App)
 
@@ -58,7 +79,7 @@ When designing, building, modifying, or auditing any UI in `apps/web/`, `apps/de
 ## Verification Commands
 
 ```bash
-# Default Rust workspace: rig-api, rig-config, rig-client, rig-server, rig-cli
+# Default Rust workspace: hoplet-api, hoplet-config, hoplet-client, hoplet-server, hoplet-cli
 cargo test
 
 # Embedded web dashboard typecheck + bundle + lint
@@ -68,7 +89,7 @@ pnpm build:web && pnpm lint:web
 pnpm build:desktop
 
 # Hoplet Desktop native Rust core unit tests
-cargo test -p rig-desktop
+cargo test -p hoplet-desktop
 
 # Run Hoplet Desktop in dev mode (Vite HMR + Tauri window)
 pnpm dev:desktop

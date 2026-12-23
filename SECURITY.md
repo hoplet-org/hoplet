@@ -36,8 +36,8 @@ Please give us a reasonable chance to ship a fix before public disclosure.
 
 In scope:
 
-- `rig-server` (API, auth, vault, proxy/Caddy configuration, builds, previews, snapshots)
-- `rig-cli`, including the `hoplet mcp` MCP server
+- `hoplet-server` (API, auth, vault, proxy/Caddy configuration, builds, previews, snapshots)
+- `hoplet-cli`, including the `hoplet mcp` MCP server
 - Hoplet Desktop (`apps/desktop`)
 - `install.sh` and the release bundle / systemd unit
 

@@ -2,7 +2,7 @@
 
 Thanks for helping out. Hoplet is source-available under the
 [Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
-(FSL-1.1-ALv2). It is not OSI open source; see [RIG.md](RIG.md#15-license)
+(FSL-1.1-ALv2). It is not OSI open source; see [HOPLET.md](HOPLET.md#15-license)
 for the reasoning.
 
 ## Licensing of contributions
@@ -22,12 +22,12 @@ under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
 
 | Path | What lives there |
 | --- | --- |
-| `crates/rig-api` | Shared wire types and OpenAPI schemas |
-| `crates/rig-config` | `hoplet.toml` v2 parser, differ, merger, detector |
-| `crates/rig-client` | Typed HTTP/SSE/WebSocket client, TLS pinning, sealed-box |
-| `crates/rig-server` | Axum + SQLite control plane |
-| `crates/rig-cli` | `hoplet` CLI and `hoplet mcp` stdio MCP server |
-| `packages/ui` | Shared `@rig/ui` components and design tokens |
+| `crates/hoplet-api` | Shared wire types and OpenAPI schemas |
+| `crates/hoplet-config` | `hoplet.toml` v2 parser, differ, merger, detector |
+| `crates/hoplet-client` | Typed HTTP/SSE/WebSocket client, TLS pinning, sealed-box |
+| `crates/hoplet-server` | Axum + SQLite control plane |
+| `crates/hoplet-cli` | `hoplet` CLI and `hoplet mcp` stdio MCP server |
+| `packages/ui` | Shared `@hoplet/ui` components and design tokens |
 | `apps/desktop` | Tauri 2 desktop app |
 | `apps/web` | Embedded React dashboard |
 | `docs` | Fumadocs documentation site and engineering reports |
@@ -42,7 +42,7 @@ and so on). Please read it before changing those areas.
 
 ```sh
 pnpm install                      # from the repo root (workspace: apps/*, packages/*)
-pnpm build:web                    # rig-server embeds apps/web/dist at build time
+pnpm build:web                    # hoplet-server embeds apps/web/dist at build time
 cargo build
 
 scripts/dev.sh                    # Hoplet + Caddy container + Vite dev server (ENGINE=podman for Podman)
@@ -56,9 +56,9 @@ The docs site is a separate pnpm project: `cd docs && pnpm install && pnpm dev`.
 Run what matches your change:
 
 ```sh
-cargo test                                            # rig-api, rig-config, rig-client, rig-server, rig-cli
+cargo test                                            # hoplet-api, hoplet-config, hoplet-client, hoplet-server, hoplet-cli
 pnpm build:desktop                                    # Desktop typecheck + bundle
-cargo test -p rig-desktop                             # Desktop native Rust core
+cargo test -p hoplet-desktop                             # Desktop native Rust core
 bash -n packaging/install.sh                          # installer syntax check
 pnpm typecheck:web && pnpm lint:web                   # dashboard
 pnpm test:web                                         # Playwright flows against a built dashboard
@@ -83,7 +83,7 @@ History uses a single imperative, sentence-case summary line that starts with
 a verb, for example:
 
 ```
-Add rig-config crate and declarative rig.toml v2 / source-deploy wire types
+Add hoplet-config crate and declarative hoplet.toml v2 / source-deploy wire types
 Fix installer interactive mode selection, local/headless UX, and VM test assertions
 Harden security across auth, SSRF, Git builds, proxy, containers, and backups
 ```
