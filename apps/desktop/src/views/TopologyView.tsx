@@ -22,15 +22,16 @@ import {
   Unlink,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
-import { normalizeSleepValue, sleepOptionsFor } from '@rig/ui/app/domain'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { normalizeSleepValue, sleepOptionsFor } from '@hoplet/ui/app/domain'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { toast } from '@hoplet/ui/toast'
 import {
   Dialog,
   DialogContent,
@@ -38,10 +39,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { EngineMark } from '@rig/ui/marks'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+} from '@hoplet/ui/dialog'
+import { EngineMark } from '@hoplet/ui/marks'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 import { ApprovalInbox } from '../panels/ApprovalInbox'
 import { ConflictResolverModal } from '../modals/ConflictResolverModal'
 import { SecretsPanel } from '../panels/SecretsPanel'
@@ -59,7 +60,7 @@ import type {
   SpecMergeResponse,
   SpecPlan,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export type TopologyTab = 'services' | 'toml' | 'revisions' | 'secrets' | 'approvals' | 'drift'
 
@@ -79,7 +80,7 @@ interface TopologyViewProps {
 }
 
 function linkedFolderKey(serverId: string, projectId: string) {
-  return `rig.desktop.linkedDir.${serverId}.${projectId}`
+  return `hoplet.desktop.linkedDir.${serverId}.${projectId}`
 }
 
 function formatDriftKind(kind: string): string {
@@ -133,6 +134,7 @@ export function TopologyView({
   const [inspectRev, setInspectRev] = useState<number | null>(null)
   const [confirmRevertRev, setConfirmRevertRev] = useState<number | null>(null)
   const [ackPlanWarnings, setAckPlanWarnings] = useState(false)
+  const [confirmApplyPlan, setConfirmApplyPlan] = useState<SpecPlan | null>(null)
 
   const canEdit = role === 'developer' || role === 'admin' || role === 'owner'
 
@@ -172,13 +174,13 @@ export function TopologyView({
     setLinkedDir(saved)
   }, [serverId, selectedProjectId])
 
-  // Watch linked local rig.toml for external edits from editor / CLI / MCP.
+  // Watch linked local hoplet.toml for external edits from editor / CLI / MCP.
   useEffect(() => {
     if (!linkedDir) return
     let unlisten: (() => void) | undefined
-    void desktopApi.startRigTomlWatch(linkedDir).catch(() => {})
+    void desktopApi.startHopletTomlWatch(linkedDir).catch(() => {})
     void desktopApi
-      .onRigTomlChanged((payload) => {
+      .onHopletTomlChanged((payload) => {
         if (payload.dir === linkedDir) {
           void qc.invalidateQueries({ queryKey: ['desktop', 'local-toml', linkedDir] })
         }
@@ -204,7 +206,7 @@ export function TopologyView({
 
   const localTomlQuery = useQuery({
     queryKey: ['desktop', 'local-toml', linkedDir],
-    queryFn: () => desktopApi.readLocalRigToml(linkedDir),
+    queryFn: () => desktopApi.readLocalHopletToml(linkedDir),
     enabled: Boolean(linkedDir),
   })
 
@@ -414,7 +416,7 @@ export function TopologyView({
         return
       }
       if (linkedDir && localToml?.raw_text && outcome.result.revision != null) {
-        await desktopApi.writeLocalRigToml({
+        await desktopApi.writeLocalHopletToml({
           dir: linkedDir,
           content: localToml.raw_text,
           baseRevision: outcome.result.revision,
@@ -429,8 +431,6 @@ export function TopologyView({
         outcome.result.message ? { description: outcome.result.message } : undefined,
       )
       await refreshAll()
-    } catch (e) {
-      toast.error(String(e))
     } finally {
       setBusyKey(null)
     }
@@ -446,7 +446,7 @@ export function TopologyView({
         return
       }
       const prev = localToml?.raw_text ?? ''
-      await desktopApi.writeLocalRigToml({
+      await desktopApi.writeLocalHopletToml({
         dir: linkedDir,
         content: text,
         baseRevision: head.revision,
@@ -527,7 +527,7 @@ export function TopologyView({
       if (outcome.outcome === 'applied') {
         const fresh = await desktopApi.getProjectSpec(serverId, selectedProjectId)
         if (linkedDir && fresh.source_text) {
-          await desktopApi.writeLocalRigToml({
+          await desktopApi.writeLocalHopletToml({
             dir: linkedDir,
             content: fresh.source_text,
             baseRevision: fresh.revision,
@@ -590,10 +590,10 @@ export function TopologyView({
         await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', selectedProjectId] })
         return
       }
-      // Auto-patch linked local rig.toml preserving comments & style!
+      // Auto-patch linked local hoplet.toml preserving comments & style!
       if (linkedDir && localToml?.exists && outcome.result.revision != null) {
         try {
-          const patched = await desktopApi.patchLocalRigToml({
+          const patched = await desktopApi.patchLocalHopletToml({
             dir: linkedDir,
             changes: plan.changes,
             baseRevision: outcome.result.revision,
@@ -844,7 +844,7 @@ export function TopologyView({
             </div>
           </div>
 
-          {/* Local rig.toml parse / validation errors */}
+          {/* Local hoplet.toml parse / validation errors */}
           {localToml?.parse_error && (
             <Banner role="alert" status="error" contrast="high" size="compact">
               <BannerTitle>Local hoplet.toml parse error</BannerTitle>
@@ -1383,7 +1383,7 @@ export function TopologyView({
             </div>
           )}
 
-          {/* Rendered Server / Local rig.toml */}
+          {/* Rendered Server / Local hoplet.toml */}
           {tab === 'toml' && head && (() => {
             const showLocal = tomlViewSource === 'local' && Boolean(localToml?.exists)
             const displayedText = showLocal
@@ -1416,8 +1416,9 @@ export function TopologyView({
                       size="compact"
                       leadingIcon={Copy}
                       onClick={() => {
-                        void navigator.clipboard.writeText(displayedText)
-                        toast.success('Copied hoplet.toml')
+                        void copyText(displayedText).then((ok) =>
+                          ok ? toast.success('Copied hoplet.toml') : toast.error('Copy blocked'),
+                        )
                       }}
                     >
                       Copy
@@ -1458,9 +1459,7 @@ export function TopologyView({
                   </EmptyState>
                 </div>
               ) : (revisionsQuery.data ?? []).length === 0 ? (
-                <div className="px-5 py-10 text-center text-body text-muted-foreground">
-                  No revisions recorded yet.
-                </div>
+                <EmptyState icon={RotateCcw} title="No revisions recorded yet" />
               ) : (
                 <div className="divide-y divide-border/80">
                   {(revisionsQuery.data ?? []).map((rev) => (
@@ -1720,7 +1719,7 @@ export function TopologyView({
       )}
 
       {/* Plan Preview Dialog */}
-      <Dialog open={Boolean(planPreview)} onOpenChange={(o) => !o && setPlanPreview(null)}>
+      <Dialog open={Boolean(planPreview) && !confirmApplyPlan} onOpenChange={(o) => !o && setPlanPreview(null)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Review hoplet.toml plan</DialogTitle>
@@ -1838,7 +1837,14 @@ export function TopologyView({
                       ((planPreview.warnings.length > 0 || planPreview.budget.status === 'warning') &&
                         !ackPlanWarnings)),
                 )}
-                onClick={() => planPreview && void handleApplyPlan(planPreview)}
+                onClick={() => {
+                  if (!planPreview) return
+                  if (planPreview.destructive_ops.length > 0 && !planPreview.requires_approval) {
+                    setConfirmApplyPlan(planPreview)
+                    return
+                  }
+                  void handleApplyPlan(planPreview).catch((e) => toast.error(String(e)))
+                }}
               >
                 {planPreview?.requires_approval ? 'Submit for approval' : 'Apply plan'}
               </Button>
@@ -1847,7 +1853,7 @@ export function TopologyView({
         </DialogContent>
       </Dialog>
 
-      {/* Diff Dialog (after auto-patching rig.toml) */}
+      {/* Diff Dialog (after auto-patching hoplet.toml) */}
       <Dialog open={Boolean(diffDialog)} onOpenChange={(o) => !o && setDiffDialog(null)}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
@@ -1952,11 +1958,19 @@ export function TopologyView({
             } else {
               setConflictState({ conflict: outcome.conflict, ours: detail.spec })
             }
-          } catch (e) {
-            toast.error(String(e))
           } finally {
             setBusyKey(null)
           }
+        }}
+      />
+      <ConfirmDialog
+        open={confirmApplyPlan !== null}
+        onOpenChange={(open) => !open && setConfirmApplyPlan(null)}
+        title="Apply destructive plan?"
+        description={`This will permanently apply: ${confirmApplyPlan?.destructive_ops.join(', ') ?? ''}.`}
+        confirmLabel="Apply plan"
+        onConfirm={async () => {
+          if (confirmApplyPlan) await handleApplyPlan(confirmApplyPlan)
         }}
       />
     </Page>

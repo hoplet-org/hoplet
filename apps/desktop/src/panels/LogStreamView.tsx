@@ -1,17 +1,18 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDownToLine, Copy, Pause, Play, RefreshCw, Trash2, WrapText } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
-import { Status, statusTone } from '@rig/ui/app/state'
-import { Button } from '@rig/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { toast } from '@hoplet/ui/toast'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { Status, statusTone } from '@hoplet/ui/app/state'
+import { Button } from '@hoplet/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 import { SearchInput } from '../components/SearchInput'
 import { formatLogTime } from '@/lib/format'
-import { terminalTheme } from '@rig/ui/terminal-theme'
+import { terminalTheme } from '@hoplet/ui/terminal-theme'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
 import type { AnsiSpan, LogChannelFrame, ParsedLogLine } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 const ANSI_PALETTE = terminalTheme(true)
 const ANSI_COLORS: Record<number, string> = {
@@ -316,8 +317,12 @@ export function LogStreamView({
             size="icon-compact"
             onClick={() => {
               const text = visibleLines.map((l) => l.plain).join('\n')
-              void navigator.clipboard.writeText(text)
-              toast.success(`Copied ${visibleLines.length.toLocaleString()} lines`)
+              const count = visibleLines.length
+              void copyText(text).then((ok) =>
+                ok
+                  ? toast.success(`Copied ${count.toLocaleString()} lines`)
+                  : toast.error('Copy blocked'),
+              )
             }}
             title="Copy visible lines"
             aria-label="Copy visible lines"

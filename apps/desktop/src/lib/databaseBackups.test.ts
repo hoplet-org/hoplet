@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { restoreBehaviorNote } from '@rig/ui/app/database'
+import { restoreBehaviorNote } from '@hoplet/ui/app/database'
 import {
   backupDownloadExtension,
+  backupJobStatus,
   backupRowActions,
   databaseActionState,
   databaseActionToast,
@@ -88,4 +89,11 @@ test('deleteDatabaseConfirmConfig warns about backups and requires typing exact 
   assert.equal(cfg.requireTypedTarget, true)
   assert.equal(cfg.tone, 'danger')
   assert.match(cfg.description, /locally stored backups/i)
+})
+
+test('backupJobStatus maps server statuses onto job states', () => {
+  assert.equal(backupJobStatus('ok'), 'success')
+  assert.equal(backupJobStatus('running'), 'running')
+  assert.equal(backupJobStatus('queued'), 'queued')
+  assert.equal(backupJobStatus('failed'), 'error')
 })

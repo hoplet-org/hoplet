@@ -1,3 +1,4 @@
+import { isCatalogStack } from '@hoplet/ui/lib/catalog'
 import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
@@ -14,13 +15,14 @@ import {
   Rocket,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone, type Tone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { EngineMark } from '@rig/ui/marks'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone, type Tone } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { EngineMark } from '@hoplet/ui/marks'
+import { SlidingNumber } from '@hoplet/ui/sliding-number'
+import { toast } from '@hoplet/ui/toast'
 import { isBackupReminderDue } from '../panels/ServerSnapshotPanel'
 import { UsagePanel } from '../panels/UsagePanel'
 import {
@@ -33,7 +35,7 @@ import {
 import { summarizeIncidents } from '@/lib/ux'
 import { desktopApi } from '@/lib/ipc'
 import type { Role, ServerSnapshot, ServerView } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface OverviewViewProps {
   server: ServerView
@@ -504,7 +506,7 @@ export function OverviewView({
                         )}
                       </div>
                       <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground tabular-nums">
-                        {app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
+                        {isCatalogStack(app) ? 'Catalog' : app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
                         {!isSpa ? ` · :${app.port}` : ' · static'}
                         {app.git_branch ? ` · ${app.git_branch}` : ''}
                         {primaryDomain ? ` · ${primaryDomain}` : ''}
@@ -626,9 +628,7 @@ export function OverviewView({
         flush
       >
         {recentEvents.length === 0 ? (
-          <div className="px-5 py-4 text-body text-muted-foreground">
-            No recent server events.
-          </div>
+          <EmptyState icon={Radio} title="No recent server events" className="py-6" />
         ) : (
           <div className="max-h-72 divide-y divide-border/80 overflow-y-auto">
             {[...recentEvents].reverse().map((ev) => {
@@ -691,7 +691,7 @@ function Gauge({
         {ready ? (
           <span className="flex items-baseline gap-2.5">
             <span className="text-display leading-none font-semibold tracking-tight text-foreground tabular-nums">
-              {used}%
+              <SlidingNumber value={used} format={(n) => `${n}%`} />
             </span>
             <span className="truncate text-caption text-muted-foreground tabular-nums">
               {detail}

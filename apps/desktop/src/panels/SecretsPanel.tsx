@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Eye, EyeOff, KeyRound, Lock, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { EmptyState } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
+import { KeyRound, Lock, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { toast } from '@hoplet/ui/toast'
+import { Panel } from '@hoplet/ui/app/page'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { PasswordInput } from '@hoplet/ui/password-input'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -35,18 +36,16 @@ export function SecretsPanel({
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
-  const [revealed, setRevealed] = useState<Record<string, string>>({})
-  const [revealingKey, setRevealingKey] = useState<string | null>(null)
+  // Bumping remounts every KeyReveal, which drops the values they fetched.
+  const [revealEpoch, setRevealEpoch] = useState(0)
+  // Kept after close so the dialog title does not flash empty.
   const [deleteTarget, setDeleteTarget] = useState<ProjectSecretMeta | null>(null)
-  const scopeRef = useRef(`${serverId}:${projectId}`)
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   useEffect(() => {
-    scopeRef.current = `${serverId}:${projectId}`
-    setRevealed({})
-    setRevealingKey(null)
     setName('')
     setValue('')
-    setDeleteTarget(null)
+    setDeleteOpen(false)
   }, [serverId, projectId])
 
   useEffect(() => {
@@ -56,11 +55,11 @@ export function SecretsPanel({
         !detail ||
         (detail.serverId === serverId && (!detail.projectId || detail.projectId === projectId))
       ) {
-        setRevealed({})
+        setRevealEpoch((n) => n + 1)
       }
     }
-    window.addEventListener('rig:secret-updated', onSecretUpdated)
-    return () => window.removeEventListener('rig:secret-updated', onSecretUpdated)
+    window.addEventListener('hoplet:secret-updated', onSecretUpdated)
+    return () => window.removeEventListener('hoplet:secret-updated', onSecretUpdated)
   }, [serverId, projectId])
 
   const secretsQuery = useQuery({
@@ -88,12 +87,7 @@ export function SecretsPanel({
       )
       setName('')
       setValue('')
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[cleanName]
-        delete next[saved.path]
-        return next
-      })
+      setRevealEpoch((n) => n + 1)
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'project-secrets', projectId] })
     } catch (err) {
       toast.error(String(err))
@@ -102,27 +96,13 @@ export function SecretsPanel({
     }
   }
 
-  async function handleReveal(secretName: string) {
-    if (!canReveal) return
-    if (revealed[secretName] !== undefined) {
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[secretName]
-        return next
-      })
-      return
-    }
-    const reqScope = `${serverId}:${projectId}`
-    setRevealingKey(secretName)
+  async function revealSecret(secretName: string) {
     try {
       const res = await desktopApi.revealProjectSecret(serverId, projectId, secretName)
-      if (scopeRef.current !== reqScope) return
-      setRevealed((prev) => ({ ...prev, [secretName]: res.value }))
+      return res.value
     } catch (err) {
-      if (scopeRef.current !== reqScope) return
       toast.error(String(err))
-    } finally {
-      if (scopeRef.current === reqScope) setRevealingKey(null)
+      throw err
     }
   }
 
@@ -190,7 +170,6 @@ export function SecretsPanel({
         <Panel flush>
           <div className="divide-y divide-border/70">
             {secrets.map((sec) => {
-              const plain = revealed[sec.path]
               return (
                 <div
                   key={sec.path}
@@ -229,26 +208,20 @@ export function SecretsPanel({
                         ? ` by ${sec.created_by}`
                         : ''}
                     </div>
-                    {plain !== undefined && (
-                      <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border/70 bg-surface px-2.5 py-1.5 font-mono text-caption">
-                        <span className="min-w-0 flex-1 break-all">{plain}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          aria-label={`Copy ${sec.path}`}
-                          onClick={() => {
-                            void navigator.clipboard.writeText(plain)
-                            toast.success(`Copied ${sec.path}`)
-                          }}
-                        >
-                          <Copy className="size-3.5" />
-                        </Button>
-                      </div>
+                    {canReveal && (
+                      <KeyReveal
+                        key={`${serverId}:${projectId}:${sec.path}:${sec.version}:${revealEpoch}`}
+                        aria-label={sec.path}
+                        onReveal={() => revealSecret(sec.path)}
+                        onCopy={() => toast.success(`Copied ${sec.path}`)}
+                        size="compact"
+                        wrap
+                        className="mt-1.5 max-w-xl"
+                      />
                     )}
                   </div>
 
-                  {(canEdit || canReveal) && (
+                  {canEdit && (
                     <div className="flex items-center gap-1.5">
                       {canEdit && (
                         <Button
@@ -264,29 +237,15 @@ export function SecretsPanel({
                           Rotate
                         </Button>
                       )}
-                      {canReveal && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          loading={revealingKey === sec.path}
-                          onClick={() => void handleReveal(sec.path)}
-                          aria-label={plain !== undefined ? `Hide ${sec.path}` : `Reveal ${sec.path}`}
-                          title={plain !== undefined ? 'Hide secret' : 'Reveal secret (audited)'}
-                        >
-                          {plain !== undefined ? (
-                            <EyeOff className="size-3.5" />
-                          ) : (
-                            <Eye className="size-3.5" />
-                          )}
-                        </Button>
-                      )}
                       {canEdit && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-compact"
-                          onClick={() => setDeleteTarget(sec)}
+                          onClick={() => {
+                            setDeleteTarget(sec)
+                            setDeleteOpen(true)
+                          }}
                           aria-label={`Delete ${sec.path}`}
                           title="Delete secret"
                           className="text-muted-foreground hover:text-fail"
@@ -304,8 +263,8 @@ export function SecretsPanel({
       )}
 
       <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
         title={`Delete secret ${deleteTarget?.path ?? ''}?`}
         description="Services referencing this vault secret will fail on next deploy until a new value is set."
         confirmLabel="Delete secret"
@@ -314,7 +273,6 @@ export function SecretsPanel({
           if (!deleteTarget) return
           await desktopApi.deleteProjectSecret(serverId, projectId, deleteTarget.path)
           toast.success(`Deleted ${deleteTarget.path}`)
-          setDeleteTarget(null)
           await qc.invalidateQueries({
             queryKey: ['desktop', serverId, 'project-secrets', projectId],
           })

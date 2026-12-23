@@ -1,8 +1,8 @@
 import { AlertTriangle, Check, GitMerge } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
-import { Badge } from '@rig/ui/badge'
-import { Button } from '@rig/ui/button'
+import { toast } from '@hoplet/ui/toast'
+import { Badge } from '@hoplet/ui/badge'
+import { Button } from '@hoplet/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -10,11 +10,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Input } from '@rig/ui/input'
+} from '@hoplet/ui/dialog'
+import { Input } from '@hoplet/ui/input'
 import { desktopApi } from '@/lib/ipc'
 import type { ProjectSpec, SpecConflict, SpecMergeResponse } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface ConflictResolverModalProps {
   open: boolean

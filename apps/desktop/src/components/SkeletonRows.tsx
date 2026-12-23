@@ -1,4 +1,4 @@
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 /** Layout-matched skeleton list rows for async panels (replaces centered "Loading…" prose). */
 export function SkeletonRows({

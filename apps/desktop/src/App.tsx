@@ -10,7 +10,6 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
-  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -30,7 +29,6 @@ import {
   useState,
   type ComponentType,
 } from 'react'
-import { toast } from 'sonner'
 import { AccountSettingsPanel } from './panels/AccountSettingsPanel'
 import { AddServerModal } from './modals/AddServerModal'
 import { AppsView, type AppDetailTab } from './views/AppsView'
@@ -45,28 +43,31 @@ import { SkeletonRows } from './components/SkeletonRows'
 import type { SettingsTab } from './views/SettingsView'
 import type { TopologyTab } from './views/TopologyView'
 import { VerifyTlsPinModal } from './modals/VerifyTlsPinModal'
-import { Logo } from '@rig/ui/app/logo'
-import { Page, Panel } from '@rig/ui/app/page'
-import { Button } from '@rig/ui/button'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { ProfileMenu } from '@hoplet/ui/profile-menu'
+import { StatusIsland, type IslandTask } from '@hoplet/ui/status-island'
+import { toast } from '@hoplet/ui/toast'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { Button } from '@hoplet/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { FluidHoverHighlight } from '@rig/ui/fluid-hover-highlight'
-import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
-import { useFluidHover, useRegisterFluidHoverItem } from '@rig/ui/hooks/use-fluid-hover'
+} from '@hoplet/ui/dialog'
+import { FluidHoverHighlight } from '@hoplet/ui/fluid-hover-highlight'
+import { Tooltip, TooltipGroup } from '@hoplet/ui/tooltip'
+import { useFluidHover, useRegisterFluidHoverItem } from '@hoplet/ui/hooks/use-fluid-hover'
 import { desktopApi } from './lib/ipc'
 import { healthDotClass, MOD_KEY } from './lib/format'
 import { canDeployWorkloads } from './lib/team'
-import { stageLabel, useLocalBuildJobs } from './lib/localBuilds'
-import { KeyCaps } from '@rig/ui/lib/key-cap'
+import { stageLabel, useLocalBuildJobs, type LocalBuildJob } from './lib/localBuilds'
+import { KeyCaps } from '@hoplet/ui/lib/key-cap'
 import { usePreferences } from './lib/preferences'
-import { useShape } from '@rig/ui/lib/shape-context'
+import { useShape } from '@hoplet/ui/lib/shape-context'
 import type { ServerView } from './lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 const CatalogView = lazy(() =>
   import('./views/CatalogView').then((m) => ({ default: m.CatalogView })),
@@ -102,6 +103,19 @@ interface NavItemDef {
   label: string
   icon: ComponentType<{ className?: string; size?: number; strokeWidth?: number }>
   badge?: number
+}
+
+const ISLAND_STATUS = {
+  running: 'running',
+  succeeded: 'success',
+  failed: 'error',
+  cancelled: 'cancelled',
+} as const
+
+function jobDetail(job: LocalBuildJob): string | undefined {
+  if (job.status === 'succeeded') return job.summary ?? undefined
+  if (job.status === 'failed') return job.error?.split('\n')[0]
+  return stageLabel(job.stage, job.mode)
 }
 
 function SidebarNavItem({
@@ -340,7 +354,7 @@ export default function App() {
             void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'app-detail'] })
           }
           window.dispatchEvent(
-            new CustomEvent('rig:env-updated', {
+            new CustomEvent('hoplet:env-updated', {
               detail: { serverId: server_id, appId: event.app_id ?? null },
             }),
           )
@@ -356,7 +370,7 @@ export default function App() {
           }
           void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'app-detail'] })
           window.dispatchEvent(
-            new CustomEvent('rig:secret-updated', {
+            new CustomEvent('hoplet:secret-updated', {
               detail: { serverId: server_id, projectId },
             }),
           )
@@ -458,14 +472,10 @@ export default function App() {
 
   const handleRemoveServer = useCallback(
     async (id: string) => {
-      try {
-        await desktopApi.removeServer(id)
-        toast.success('Server removed from Hoplet Desktop')
-        setSelectedAppId(null)
-        await qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
-      } catch (e) {
-        toast.error(String(e))
-      }
+      await desktopApi.removeServer(id)
+      toast.success('Server removed from Hoplet Desktop')
+      setSelectedAppId(null)
+      await qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
     },
     [qc],
   )
@@ -604,10 +614,8 @@ export default function App() {
   }, [canDeploy])
 
   const localBuildJobs = useLocalBuildJobs()
-  const activeLocalJobs = useMemo(
-    () => localBuildJobs.filter((j) => j.status === 'running'),
-    [localBuildJobs],
-  )
+  // Dismissal only hides a job from the header; its logs stay in the store.
+  const [dismissedJobs, setDismissedJobs] = useState<ReadonlySet<string>>(() => new Set())
   const primaryAppsCount = useMemo(
     () => (snapshotQuery.data?.apps ?? []).filter((a) => !a.parent_app_id).length,
     [snapshotQuery.data?.apps],
@@ -685,6 +693,42 @@ export default function App() {
                 : section === 'account'
                   ? 'Account'
                   : 'Settings'
+
+  const openBuildJob = (job: LocalBuildJob) => {
+    setAppSettingsOpen(false)
+    if (job.serverId !== activeServerId) {
+      void handleSelectServer(job.serverId)
+    }
+    setSelectedAppId(job.appId)
+    setAppTab('local-git')
+    setSection('apps')
+  }
+  const islandTasks: IslandTask[] = localBuildJobs
+    .filter((job) => !dismissedJobs.has(job.id))
+    .map((job) => ({
+      id: job.id,
+      label: job.previewName ? `${job.appName} (preview: ${job.previewName})` : job.appName,
+      detail: jobDetail(job),
+      status: ISLAND_STATUS[job.status],
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt,
+      onOpen: () => openBuildJob(job),
+    }))
+
+  const accountName = activeMe?.user.name || activeServer?.user_email || 'Account'
+  const accountAvatar = (className: string) =>
+    activeMe && activeServer ? (
+      <UserAvatar
+        serverId={activeServer.id}
+        name={activeMe.user.name}
+        avatarUrl={activeMe.user.avatar_url}
+        className={className}
+      />
+    ) : (
+      <span className={cn('flex shrink-0 items-center justify-center text-muted-foreground', className)}>
+        <UserIcon size={16} strokeWidth={1.75} aria-hidden />
+      </span>
+    )
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
@@ -805,80 +849,34 @@ export default function App() {
           </TooltipGroup>
 
           <div className={cn('border-t border-sidebar-border/80', compactNav ? 'flex justify-center p-2' : 'p-2')}>
-            {compactNav ? (
-              <Tooltip
-                side="right"
-                content={
-                  activeMe?.user.name
-                    ? `${activeMe.user.name} (${activeMe.user.email})`
-                    : activeServer.user_email
-                      ? `Account (${activeServer.user_email})`
-                      : 'Account'
-                }
-              >
-                <button
-                  type="button"
-                  onClick={() => {
+            <ProfileMenu
+              name={accountName}
+              detail={activeMe ? <span className="capitalize">{activeMe.role}</span> : undefined}
+              menuDetail={activeMe?.user.email ?? activeServer.user_email ?? undefined}
+              avatar={accountAvatar('size-7 rounded-md text-micro')}
+              menuAvatar={accountAvatar('size-9 rounded-lg text-caption')}
+              collapsed={compactNav}
+              items={[
+                {
+                  id: 'account',
+                  label: 'Account',
+                  icon: UserIcon,
+                  active: section === 'account',
+                  onSelect: () => {
                     setSelectedAppId(null)
                     setSection('account')
-                  }}
-                  aria-label="Account"
-                  aria-current={section === 'account' ? 'page' : undefined}
-                  className={cn(
-                    'flex size-10 items-center justify-center transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
-                    shape.item,
-                    section === 'account'
-                      ? 'bg-active text-primary'
-                      : 'text-sidebar-foreground hover:bg-hover hover:text-foreground',
-                  )}
-                >
-                  {activeMe ? (
-                    <UserAvatar
-                      serverId={activeServer.id}
-                      name={activeMe.user.name}
-                      avatarUrl={activeMe.user.avatar_url}
-                      className="size-6 rounded-md text-micro"
-                    />
-                  ) : (
-                    <UserIcon size={16} strokeWidth={1.75} />
-                  )}
-                </button>
-              </Tooltip>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedAppId(null)
-                  setSection('account')
-                }}
-                aria-current={section === 'account' ? 'page' : undefined}
-                className={cn(
-                  'flex h-9 w-full items-center gap-2.5 px-2.5 text-body transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
-                  shape.item,
-                  section === 'account'
-                    ? 'bg-active font-medium text-foreground'
-                    : 'text-sidebar-foreground hover:bg-hover hover:text-foreground',
-                )}
-              >
-                {activeMe ? (
-                  <UserAvatar
-                    serverId={activeServer.id}
-                    name={activeMe.user.name}
-                    avatarUrl={activeMe.user.avatar_url}
-                    className="size-6 rounded-md text-micro"
-                  />
-                ) : (
-                  <UserIcon
-                    size={16}
-                    strokeWidth={1.75}
-                    className={cn('shrink-0', section === 'account' ? 'text-primary' : 'text-muted-foreground')}
-                  />
-                )}
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {activeMe?.user.name || activeServer.user_email || 'Account'}
-                </span>
-              </button>
-            )}
+                  },
+                },
+                {
+                  id: 'app-settings',
+                  label: 'App settings',
+                  icon: Settings,
+                  onSelect: () => openAppSettings('general'),
+                },
+              ]}
+              theme={prefs.theme}
+              onThemeChange={(theme) => updatePrefs({ theme })}
+            />
           </div>
         </nav>
       )}
@@ -940,40 +938,11 @@ export default function App() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Persistent live local build / upload status pill (always click to view logs) */}
-            {activeLocalJobs.length > 0 && (() => {
-              const job = activeLocalJobs[0]!
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAppSettingsOpen(false)
-                    if (job.serverId !== activeServerId) {
-                      void handleSelectServer(job.serverId)
-                    }
-                    setSelectedAppId(job.appId)
-                    setAppTab('local-git')
-                    setSection('apps')
-                  }}
-                  title="View live local build & upload logs"
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 border border-primary/40 bg-primary/12 px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-primary/20',
-                    shape.button,
-                  )}
-                >
-                  <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
-                  <span className="max-w-[140px] truncate">{job.appName}</span>
-                  <span className="font-mono text-micro text-primary">
-                    {stageLabel(job.stage, job.mode)}
-                  </span>
-                  {activeLocalJobs.length > 1 && (
-                    <span className="text-micro text-muted-foreground tabular-nums">
-                      +{activeLocalJobs.length - 1}
-                    </span>
-                  )}
-                </button>
-              )
-            })()}
+            {/* Live and finished local builds / uploads; each row opens its logs. */}
+            <StatusIsland
+              tasks={islandTasks}
+              onDismiss={(id) => setDismissedJobs((prev) => new Set(prev).add(id))}
+            />
 
             {/* Show a subtle reset pill only when zoomed away from 100% */}
             {prefs.zoom !== 1 && (
@@ -1125,39 +1094,37 @@ export default function App() {
               onAddServer={() => setAddOpen(true)}
               onReauthServer={(srv) => setReauthServer(srv)}
               onVerifyTlsServer={(srv) => setVerifyTlsServer(srv)}
-              onRemoveServer={(id) => void handleRemoveServer(id)}
+              onRemoveServer={handleRemoveServer}
               onReorderServers={(ids) => void handleReorderServers(ids)}
             />
           ) : !activeServer ? (
-            <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-card shadow-[var(--shadow-2)]">
-                <Logo className="size-8" />
-              </div>
-              <h1 className="text-title font-semibold tracking-tight text-foreground">
-                No Hoplet servers paired
-              </h1>
-              <p className="mt-2 text-body leading-relaxed text-muted-foreground">
-                Connect over HTTPS, LAN, or Tailscale to manage apps, databases, and logs.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                <Button
-                  type="button"
-                  variant="primary"
-                  leadingIcon={Server}
-                  onClick={() => setAddOpen(true)}
-                >
-                  Add Hoplet Server
-                </Button>
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  leadingIcon={Settings}
-                  onClick={() => openAppSettings('general')}
-                >
-                  App Settings
-                </Button>
-              </div>
-            </div>
+            <EmptyState
+              icon={Server}
+              title="No Hoplet servers paired"
+              className="flex-1"
+              action={
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    leadingIcon={Server}
+                    onClick={() => setAddOpen(true)}
+                  >
+                    Add Hoplet Server
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    leadingIcon={Settings}
+                    onClick={() => openAppSettings('general')}
+                  >
+                    App Settings
+                  </Button>
+                </>
+              }
+            >
+              Connect over HTTPS, LAN, or Tailscale to manage apps, databases, and logs.
+            </EmptyState>
           ) : (
             <>
               {section === 'overview' && (
@@ -1243,6 +1210,7 @@ export default function App() {
               )}
               {section === 'catalog' && (
                 <CatalogView
+                  supportsStacks={Boolean((snapshotQuery.data?.meta ?? activeServer.meta)?.capabilities.includes('catalog_stacks'))}
                   key={activeServer.id}
                   serverId={activeServer.id}
                   projects={snapshotQuery.data?.projects ?? []}

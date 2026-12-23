@@ -1,4 +1,5 @@
-import { restoreBehaviorNote } from '@rig/ui/app/database'
+import { restoreBehaviorNote } from '@hoplet/ui/app/database'
+import type { JobStatus } from '@hoplet/ui/job-chip'
 import type { Backup, Database, DatabaseEngine } from './types'
 
 export interface BackupRowActions {
@@ -19,6 +20,23 @@ export interface DatabaseTransitionEvent {
 export function isBackupInProgress(status: string): boolean {
   const s = status.toLowerCase()
   return s === 'running' || s === 'pending' || s === 'queued' || s === 'in_progress'
+}
+
+export function backupJobStatus(status: string): JobStatus {
+  switch (status.toLowerCase()) {
+    case 'ok':
+      return 'success'
+    case 'running':
+    case 'in_progress':
+      return 'running'
+    case 'pending':
+    case 'queued':
+      return 'queued'
+    case 'cancelled':
+      return 'cancelled'
+    default:
+      return 'error'
+  }
 }
 
 /**

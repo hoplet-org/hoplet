@@ -1,10 +1,10 @@
 import { ExternalLink, GitBranch, Loader2, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { toast } from '@hoplet/ui/toast'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { desktopApi } from '@/lib/ipc'
 import type { GithubStatus } from '@/lib/types'
 
@@ -99,7 +99,7 @@ export function GithubConnectPanel({
             </BannerTitle>
             <BannerDescription>
               {legacyServerError
-                ? 'This server is running an older rig-server version that only accepts browser sessions for GitHub App setup. Update rig-server to connect directly from Hoplet Desktop, or connect once in the web dashboard.'
+                ? 'This server is running an older hoplet-server version that only accepts browser sessions for GitHub App setup. Update hoplet-server to connect directly from Hoplet Desktop, or connect once in the web dashboard.'
                 : error}
             </BannerDescription>
             {legacyServerError && dashboardGithubUrl && (
@@ -191,7 +191,7 @@ export function GithubConnectPanel({
           </BannerTitle>
           <BannerDescription>
             {legacyServerError
-              ? 'This server is running an older rig-server build that only accepts web dashboard sessions for GitHub App setup. Upgrade and restart rig-server on the host to connect directly from Hoplet Desktop, or connect once in the web dashboard and refresh.'
+              ? 'This server is running an older hoplet-server build that only accepts web dashboard sessions for GitHub App setup. Upgrade and restart hoplet-server on the host to connect directly from Hoplet Desktop, or connect once in the web dashboard and refresh.'
               : error}
           </BannerDescription>
           {legacyServerError && dashboardGithubUrl && (

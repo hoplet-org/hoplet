@@ -7,12 +7,11 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { EmptyState } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -20,10 +19,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+} from '@hoplet/ui/dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Stepper } from '@hoplet/ui/stepper'
+import { toast } from '@hoplet/ui/toast'
 import { desktopApi } from '@/lib/ipc'
 import type {
   AddDomainRequest,
@@ -32,6 +33,11 @@ import type {
   DiscoveredContainer,
   Project,
 } from '@/lib/types'
+
+const ADOPT_STEPS = [
+  { id: 'container', label: 'Container' },
+  { id: 'review', label: 'Review' },
+]
 
 export function AdoptContainerDialog({
   serverId,
@@ -235,6 +241,12 @@ function AdoptContainerFlow({
     }
   }
 
+  function backToContainers() {
+    setSelected(null)
+    setPreview(null)
+    setError(null)
+  }
+
   // Step 1: Discover unmanaged containers
   if (!selected) {
     return (
@@ -245,6 +257,8 @@ function AdoptContainerFlow({
             Bring unmanaged Docker, Podman, Compose, Coolify, or Dokploy containers under Hoplet with preserved mounts and encrypted secrets.
           </DialogDescription>
         </DialogHeader>
+
+        <Stepper steps={ADOPT_STEPS} current="container" />
 
         {loadError ? (
           <Banner role="alert" status="error" contrast="high" size="compact">
@@ -373,11 +387,7 @@ function AdoptContainerFlow({
             size="compact"
             leadingIcon={ArrowLeft}
             className="-ml-2"
-            onClick={() => {
-              setSelected(null)
-              setPreview(null)
-              setError(null)
-            }}
+            onClick={backToContainers}
           >
             Containers
           </Button>
@@ -389,6 +399,12 @@ function AdoptContainerFlow({
             (hasWritableMounts ? 'stop-start-with-rollback' : 'zero-downtime')}
         </DialogDescription>
       </DialogHeader>
+
+      <Stepper
+        steps={ADOPT_STEPS}
+        current="review"
+        onStepSelect={executing ? undefined : backToContainers}
+      />
 
       {error ? (
         <Banner role="alert" status="error" contrast="high" size="compact">
@@ -602,7 +618,7 @@ function AdoptContainerFlow({
             {showArtifacts ? (
               <div className="mt-2 space-y-2">
                 <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
-                  {preview.rig_toml}
+                  {preview.hoplet_toml}
                 </pre>
                 <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                   {preview.quadlet_container}

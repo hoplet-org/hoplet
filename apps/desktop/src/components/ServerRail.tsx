@@ -1,11 +1,11 @@
 import { Moon, Plus, Settings, Sun } from 'lucide-react'
 import { useState } from 'react'
-import { Logo } from '@rig/ui/app/logo'
-import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
+import { Logo } from '@hoplet/ui/app/logo'
+import { Tooltip, TooltipGroup } from '@hoplet/ui/tooltip'
 import { accentForeground, accentHex, healthDotClass, healthLabel, initials, MOD_KEY } from '@/lib/format'
-import { useShape } from '@rig/ui/lib/shape-context'
+import { useShape } from '@hoplet/ui/lib/shape-context'
 import type { ServerView } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface ServerRailProps {
   servers: ServerView[]

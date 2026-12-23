@@ -6,10 +6,10 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { CodeSlots } from '@hoplet/ui/code-slots'
 import {
   Dialog,
   DialogContent,
@@ -17,10 +17,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { Stepper } from '@hoplet/ui/stepper'
+import { toast } from '@hoplet/ui/toast'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { TlsFingerprintCard } from './VerifyTlsPinModal'
 import { sentenceCaseError } from '@/lib/format'
@@ -65,6 +67,7 @@ export function AddServerModal({
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [totpCode, setTotpCode] = useState('')
+  const [useRecovery, setUseRecovery] = useState(false)
   const [challengeToken, setChallengeToken] = useState<string | null>(null)
   const [needsPasswordChange, setNeedsPasswordChange] = useState(false)
   const [newPassword, setNewPassword] = useState('')
@@ -94,6 +97,7 @@ export function AddServerModal({
   function clearAuthChallenges() {
     setChallengeToken(null)
     setTotpCode('')
+    setUseRecovery(false)
     setNeedsPasswordChange(false)
     setNewPassword('')
     setConfirmNewPassword('')
@@ -229,6 +233,7 @@ export function AddServerModal({
       if (res.status === 'second_factor_required') {
         setChallengeToken(res.challenge_token ?? null)
         setTotpCode('')
+        setUseRecovery(false)
         return
       }
       if (res.status === 'challenge_expired') {
@@ -300,21 +305,10 @@ export function AddServerModal({
     >
       <DialogContent size="lg">
         <DialogHeader>
-          <div className="flex items-center justify-between gap-3 pr-8">
-            <DialogTitle className="flex items-center gap-2.5">
-              <Server className="size-4.5 text-primary" />
-              {isReauth ? `Re-authenticate ${reauthServer?.name}` : 'Add Hoplet Server'}
-            </DialogTitle>
-            {!isReauth && (
-              <span className="font-mono text-caption text-muted-foreground tabular-nums">
-                {step === 'url'
-                  ? 'Step 1 of 2 · Connect'
-                  : step === 'tls'
-                    ? 'Verify TLS'
-                    : 'Step 2 of 2 · Authenticate'}
-              </span>
-            )}
-          </div>
+          <DialogTitle className="flex items-center gap-2.5 pr-8">
+            <Server className="size-4.5 text-primary" />
+            {isReauth ? `Re-authenticate ${reauthServer?.name}` : 'Add Hoplet Server'}
+          </DialogTitle>
           <DialogDescription>
             {isReauth
               ? 'Sign in with a new pairing code or your password to replace the revoked device token while keeping your saved server settings.'
@@ -323,6 +317,17 @@ export function AddServerModal({
         </DialogHeader>
 
         <div className="space-y-4">
+          {!isReauth && (
+            <Stepper
+              steps={[
+                { id: 'connect', label: 'Connect', disabled: busy },
+                { id: 'auth', label: 'Authenticate' },
+              ]}
+              current={step === 'auth' ? 'auth' : 'connect'}
+              onStepSelect={goBackToUrl}
+            />
+          )}
+
           {error && (
             <Banner role="alert" status="error" contrast="high" size="compact">
               <BannerDescription>{error}</BannerDescription>
@@ -459,16 +464,16 @@ export function AddServerModal({
                 <form onSubmit={handlePairSubmit} className="space-y-4">
                   <Field>
                     <FieldLabel htmlFor="pair-code">One-time Pairing Code</FieldLabel>
-                    <Input
+                    {/* The server ignores the dash, so the raw code is submitted. */}
+                    <CodeSlots
                       id="pair-code"
-                      type="text"
+                      length={8}
+                      groupSize={4}
+                      mode="alphanumeric"
                       autoFocus
                       required
-                      spellCheck={false}
                       value={pairCode}
-                      onChange={(e) => setPairCode(e.target.value.toUpperCase())}
-                      placeholder="ABCD-EFGH"
-                      className="h-11 text-center font-mono text-base tracking-[0.25em] uppercase"
+                      onChange={setPairCode}
                     />
                     <FieldDescription>
                       Generate in the web dashboard, via{' '}
@@ -477,7 +482,7 @@ export function AddServerModal({
                       </code>
                       , or on the host with{' '}
                       <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-foreground">
-                        sudo -u rig rig-server --data-dir /var/lib/rig devices pair
+                        sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet devices pair
                       </code>
                       .
                     </FieldDescription>
@@ -504,24 +509,51 @@ export function AddServerModal({
                       <Banner status="info" contrast="low" size="compact" icon={ShieldCheck}>
                         <BannerTitle>Two-factor verification</BannerTitle>
                         <BannerDescription>
-                          Enter the 6-digit code from your authenticator app or a recovery code for{' '}
+                          Enter {useRecovery ? 'a recovery code' : 'the 6-digit code from your authenticator app'} for{' '}
                           <span className="font-medium text-foreground">{email}</span>.
                         </BannerDescription>
                       </Banner>
                       <Field>
-                        <FieldLabel htmlFor="login-totp">Authenticator / Recovery Code</FieldLabel>
-                        <Input
-                          id="login-totp"
-                          type="text"
-                          autoFocus
-                          required
-                          autoComplete="one-time-code"
-                          spellCheck={false}
-                          value={totpCode}
-                          onChange={(e) => setTotpCode(e.target.value)}
-                          placeholder="123 456"
-                          className="font-mono tracking-widest"
-                        />
+                        <FieldLabel htmlFor="login-totp">
+                          {useRecovery ? 'Recovery Code' : 'Authenticator Code'}
+                        </FieldLabel>
+                        {useRecovery ? (
+                          <Input
+                            key="recovery"
+                            id="login-totp"
+                            type="text"
+                            autoFocus
+                            required
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={totpCode}
+                            onChange={(e) => setTotpCode(e.target.value)}
+                            className="font-mono tracking-widest"
+                          />
+                        ) : (
+                          <CodeSlots
+                            key="totp"
+                            id="login-totp"
+                            groupSize={3}
+                            autoFocus
+                            required
+                            value={totpCode}
+                            onChange={setTotpCode}
+                          />
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="compact"
+                          className="self-start"
+                          onClick={() => {
+                            setUseRecovery((v) => !v)
+                            setTotpCode('')
+                            setError(null)
+                          }}
+                        >
+                          {useRecovery ? 'Use an authenticator code' : 'Use a recovery code'}
+                        </Button>
                       </Field>
                       <DialogFooter className="justify-between">
                         <Button
@@ -530,6 +562,7 @@ export function AddServerModal({
                           onClick={() => {
                             setChallengeToken(null)
                             setTotpCode('')
+                            setUseRecovery(false)
                             setError(null)
                           }}
                         >
@@ -692,7 +725,7 @@ export function AddServerModal({
                   <FieldDescription>
                     Need a fresh token? Run{' '}
                     <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-caption text-foreground">
-                      sudo -u rig rig-server --data-dir /var/lib/rig setup-token
+                      sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
                     </code>{' '}
                     on the host.
                   </FieldDescription>

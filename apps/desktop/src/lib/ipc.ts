@@ -1,7 +1,7 @@
 /**
  * Single typed IPC adapter between the React UI and the Rust Tauri core (§5.1).
  *
- * The webview NEVER calls fetch() directly against Rig servers and NEVER sees
+ * The webview NEVER calls fetch() directly against Hoplet servers and NEVER sees
  * bearer tokens. All networking, TLS pinning, keychain access, and stream
  * buffering happen in Rust.
  */
@@ -57,8 +57,8 @@ import type {
   LocalBuildProgress,
   LocalGitDiff,
   LocalGitStatus,
-  LocalRigTomlPatchResult,
-  LocalRigTomlState,
+  LocalHopletTomlPatchResult,
+  LocalHopletTomlState,
   LogChannelFrame,
   LogQueryResult,
   McpPolicySetting,
@@ -609,10 +609,10 @@ export const desktopApi = {
       error?: string | null
       meta?: ServerMeta | null
     }) => void,
-  ): Promise<UnlistenFn> => listen('rig://server-status', (ev) => cb(ev.payload as never)),
+  ): Promise<UnlistenFn> => listen('hoplet://server-status', (ev) => cb(ev.payload as never)),
   onServerEvent: (
     cb: (payload: { server_id: string; server_name: string; event: ServerEvent }) => void,
-  ): Promise<UnlistenFn> => listen('rig://server-event', (ev) => cb(ev.payload as never)),
+  ): Promise<UnlistenFn> => listen('hoplet://server-event', (ev) => cb(ev.payload as never)),
   onBackupReminderDue: (
     cb: (payload: {
       server_id: string
@@ -620,18 +620,18 @@ export const desktopApi = {
       interval_days: number
       last_snapshot_at?: string | null
     }) => void,
-  ): Promise<UnlistenFn> => listen('rig://backup-reminder-due', (ev) => cb(ev.payload as never)),
+  ): Promise<UnlistenFn> => listen('hoplet://backup-reminder-due', (ev) => cb(ev.payload as never)),
   onBackupReminderOpen: (
     cb: (payload: { server_id: string }) => void,
-  ): Promise<UnlistenFn> => listen('rig://backup-reminder-open', (ev) => cb(ev.payload as never)),
-  onRigTomlChanged: (
+  ): Promise<UnlistenFn> => listen('hoplet://backup-reminder-open', (ev) => cb(ev.payload as never)),
+  onHopletTomlChanged: (
     cb: (payload: { dir: string; path: string }) => void,
-  ): Promise<UnlistenFn> => listen('rig://rig-toml-changed', (ev) => cb(ev.payload as never)),
+  ): Promise<UnlistenFn> => listen('hoplet://hoplet-toml-changed', (ev) => cb(ev.payload as never)),
 
-  // ---- rig.toml v2, Source Detection, Spec Sync, Budget, Secrets & Previews ----
+  // ---- hoplet.toml v2, Source Detection, Spec Sync, Budget, Secrets & Previews ----
   detectLocalFolder: (path: string) => invoke<DetectReport>('detect_local_folder', { path }),
-  readLocalRigToml: (dir: string) => invoke<LocalRigTomlState>('read_local_rig_toml', { dir }),
-  writeLocalRigToml: (args: {
+  readLocalHopletToml: (dir: string) => invoke<LocalHopletTomlState>('read_local_hoplet_toml', { dir }),
+  writeLocalHopletToml: (args: {
     dir: string
     content: string
     baseRevision?: number | null
@@ -640,7 +640,7 @@ export const desktopApi = {
     serverUrl?: string | null
     expectedRawSha256?: string | null
   }) =>
-    invoke<LocalRigTomlState>('write_local_rig_toml', {
+    invoke<LocalHopletTomlState>('write_local_hoplet_toml', {
       dir: args.dir,
       content: args.content,
       baseRevision: args.baseRevision ?? null,
@@ -649,7 +649,7 @@ export const desktopApi = {
       serverUrl: args.serverUrl ?? null,
       expectedRawSha256: args.expectedRawSha256 ?? null,
     }),
-  patchLocalRigToml: (args: {
+  patchLocalHopletToml: (args: {
     dir: string
     changes: SpecChange[]
     baseRevision?: number | null
@@ -658,7 +658,7 @@ export const desktopApi = {
     serverUrl?: string | null
     expectedRawSha256?: string | null
   }) =>
-    invoke<LocalRigTomlPatchResult>('patch_local_rig_toml', {
+    invoke<LocalHopletTomlPatchResult>('patch_local_hoplet_toml', {
       dir: args.dir,
       changes: args.changes,
       baseRevision: args.baseRevision ?? null,
@@ -667,7 +667,7 @@ export const desktopApi = {
       serverUrl: args.serverUrl ?? null,
       expectedRawSha256: args.expectedRawSha256 ?? null,
     }),
-  startRigTomlWatch: (dir: string) => invoke<void>('start_rig_toml_watch', { dir }),
+  startHopletTomlWatch: (dir: string) => invoke<void>('start_hoplet_toml_watch', { dir }),
 
   getProjectSpec: (serverId: string, projectId: string) =>
     invoke<SpecHead>('get_project_spec', { serverId, projectId }),
@@ -750,7 +750,7 @@ export const desktopApi = {
     invoke<void>('delete_app_preview', { serverId, appId, name }),
   wakeApp: (serverId: string, appId: string) => invoke<unknown>('wake_app', { serverId, appId }),
 
-  // ---- Container Adoption (`rig adopt`) ----
+  // ---- Container Adoption (`hoplet adopt`) ----
   listAdoptableContainers: (serverId: string) =>
     invoke<DiscoveredContainer[]>('list_adoptable_containers', { serverId }),
   previewAdopt: (serverId: string, req: AdoptPreviewRequest) =>

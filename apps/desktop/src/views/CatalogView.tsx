@@ -1,19 +1,17 @@
-import { CatalogCard } from '@rig/ui/catalog-card'
-import { CatalogMark } from '@rig/ui/marks'
+import { CatalogCard, CatalogFields, CatalogLinks, CatalogSetup } from '@hoplet/ui/catalog-card'
+import { CatalogMark } from '@hoplet/ui/marks'
 import {
   Box,
   HardDrive,
-  KeyRound,
   LayoutGrid,
   Rocket,
 } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Page } from '@rig/ui/app/page'
-import { EmptyState } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
+import { Page } from '@hoplet/ui/app/page'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -21,27 +19,30 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+} from '@hoplet/ui/dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
+import { toast } from '@hoplet/ui/toast'
 import { AdoptContainerDialog } from '../modals/AdoptContainerDialog'
 import { SearchInput } from '../components/SearchInput'
 import {
   CATALOG,
   CATALOG_CATEGORIES,
   catalogGridColsClass,
-  generateSecret,
+  prepareCatalogApp,
   type CatalogCategory,
   type CatalogTemplate,
 } from '@/lib/catalog'
 import { desktopApi } from '@/lib/ipc'
-import type { App, Project, SetEnvVarRequest } from '@/lib/types'
+import type { App, Project } from '@/lib/types'
+
+const openUrl = (url: string) => void desktopApi.openExternalUrl(url)
 
 interface CatalogViewProps {
+  supportsStacks: boolean
   serverId: string
   projects: Project[]
   canDeploy: boolean
@@ -50,6 +51,7 @@ interface CatalogViewProps {
 }
 
 export function CatalogView({
+  supportsStacks,
   serverId,
   projects,
   canDeploy,
@@ -86,7 +88,9 @@ export function CatalogView({
         t.name.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         t.category.toLowerCase().includes(q) ||
-        t.image.toLowerCase().includes(q)
+        t.image.toLowerCase().includes(q) ||
+        t.id.includes(q) ||
+        (t.services && `compose ${t.services.join(' ')}`.toLowerCase().includes(q))
       )
     })
   }, [category, deferredSearch])
@@ -155,20 +159,14 @@ export function CatalogView({
             <CatalogCard
               key={t.id}
               template={t}
-              website={
-                <button type="button" onClick={() => void desktopApi.openExternalUrl(t.website)}
-                  className="cursor-pointer rounded-sm text-left underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Open ${t.name} website`}
-                  title={t.website}
-                >
-                  {t.name}
-                </button>
-              }
-              action={canDeploy && (
+              onOpenUrl={openUrl}
+              action={canDeploy && (t.services?.length && !supportsStacks ? (
+                <span className="text-caption text-muted-foreground">Update server to deploy stacks</span>
+              ) : (
                 <Button size="compact" variant="secondary" onClick={() => setSelected(t)} aria-label={`Deploy ${t.name}`}>
                   Deploy
                 </Button>
-              )}
+              ))}
             />
           ))}
         </div>
@@ -246,6 +244,7 @@ function DeployTemplateDialog({
     setDeploying(true)
     setError(null)
     try {
+      const { source, env, generatedSecrets } = prepareCatalogApp(template, varValues)
       let targetProjectId = projectId
       if (targetProjectId === '__new__') {
         const createdProj = await desktopApi.createProject(
@@ -256,29 +255,13 @@ function DeployTemplateDialog({
         targetProjectId = createdProj.id
       }
 
-      const generatedSecrets: { key: string; value: string; description?: string }[] = []
-      const env: SetEnvVarRequest[] = template.variables.flatMap((v) => {
-        const hasKey = Object.prototype.hasOwnProperty.call(varValues, v.key)
-        const supplied = hasKey ? (varValues[v.key] ?? '').trim() : (v.value ?? '').trim()
-        if (v.generate === 'password' && !supplied) {
-          const val = generateSecret(32)
-          generatedSecrets.push({ key: v.key, value: val, description: v.description })
-          return [{ key: v.key, value: val, is_secret: true }]
-        }
-        return supplied
-          ? [{ key: v.key, value: supplied, is_secret: Boolean(v.secret || v.generate) }]
-          : []
-      })
-
       const created = await desktopApi.createApp(serverId, {
         project_id: targetProjectId,
         name: appName.trim(),
-        source_kind: 'image',
-        image: template.image,
+        ...source,
         port: template.port,
         memory_mb: Number(memoryMb) || template.memoryMb,
         health_path: template.healthPath,
-        volumes: template.volumes,
         env,
       })
 
@@ -315,7 +298,6 @@ function DeployTemplateDialog({
     }
   }
 
-  const editableVars = template?.variables ?? []
 
   return (
     <Dialog
@@ -338,8 +320,7 @@ function DeployTemplateDialog({
                 <DialogTitle>Dismiss generated credentials?</DialogTitle>
                 <DialogDescription>
                   These generated values are encrypted and saved in{' '}
-                  <strong>{createdResult.app.name} → Env</strong>. You can reveal or rotate them
-                  later from the app&apos;s Env tab.
+                  <strong>{createdResult.app.name} → Env</strong>. You can reveal them later.
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter className="flex-wrap justify-between gap-2">
@@ -383,15 +364,13 @@ function DeployTemplateDialog({
               <DialogHeader>
                 <DialogTitle>{createdResult.app.name} created</DialogTitle>
                 <DialogDescription>
-                  Copy these generated credentials now. They are stored encrypted in{' '}
-                  <strong>{createdResult.app.name} → Env</strong>, where you can reveal or rotate
-                  them later.
+                  Credentials are encrypted in Environment. {template?.setup}
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
                 {createdResult.generatedSecrets.map((s) => (
                   <div key={s.key} className="space-y-1">
-                    <InputCopy label={s.key} value={s.value} variant="button" />
+                    <KeyReveal label={s.key} aria-label={s.key} value={s.value} />
                     {s.description ? (
                       <p className="text-caption text-muted-foreground">{s.description}</p>
                     ) : null}
@@ -430,7 +409,15 @@ function DeployTemplateDialog({
                 Deploy {template.name}
               </DialogTitle>
               <DialogDescription>{template.description}</DialogDescription>
+              <CatalogLinks template={template} onOpenUrl={openUrl} />
+              <CatalogSetup template={template} />
             </DialogHeader>
+
+            {template.notice ? (
+              <Banner status="warning" size="compact">
+                <BannerDescription>{template.notice}</BannerDescription>
+              </Banner>
+            ) : null}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {error ? (
@@ -495,9 +482,10 @@ function DeployTemplateDialog({
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="cat-mem">Memory Limit (MB)</FieldLabel>
+                  <FieldLabel htmlFor="cat-mem">{template.services?.length ? 'Memory budget (MB)' : 'Memory limit (MB)'}</FieldLabel>
                   <Input
                     id="cat-mem"
+                    readOnly={Boolean(template.services?.length)}
                     type="number"
                     min={64}
                     max={65536}
@@ -525,58 +513,11 @@ function DeployTemplateDialog({
                 </div>
               ) : null}
 
-              {editableVars.length > 0 ? (
-                <div className="space-y-3 rounded-lg border border-border/80 bg-surface/60 p-3.5">
-                  <div className="flex items-center gap-1.5 text-caption font-medium text-foreground">
-                    <KeyRound className="size-3.5 text-primary" />
-                    Environment &amp; Generated Secrets
-                  </div>
-                  {editableVars.map((v) => {
-                    const isSecret = Boolean(v.secret || v.generate)
-                    return (
-                      <Field key={v.key}>
-                        <FieldLabel htmlFor={`cat-var-${v.key}`} className="font-mono text-caption">
-                          {v.key}
-                          {v.generate === 'password' ? (
-                            <span className="ml-2 font-sans text-caption font-normal text-muted-foreground">
-                              (leave blank to auto-generate)
-                            </span>
-                          ) : null}
-                        </FieldLabel>
-                        {isSecret ? (
-                          <PasswordInput
-                            id={`cat-var-${v.key}`}
-                            required={Boolean(v.required && !v.generate)}
-                            value={varValues[v.key] ?? ''}
-                            onChange={(e) =>
-                              setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
-                            }
-                            placeholder={
-                              v.generate === 'password'
-                                ? 'Auto-generated 32-char secret'
-                                : v.value ?? ''
-                            }
-                            className="font-mono"
-                          />
-                        ) : (
-                          <Input
-                            id={`cat-var-${v.key}`}
-                            type="text"
-                            required={Boolean(v.required && !v.generate)}
-                            value={varValues[v.key] ?? ''}
-                            onChange={(e) =>
-                              setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
-                            }
-                            placeholder={v.value ?? ''}
-                            className="font-mono"
-                          />
-                        )}
-                        {v.description ? <FieldDescription>{v.description}</FieldDescription> : null}
-                      </Field>
-                    )
-                  })}
-                </div>
-              ) : null}
+              <CatalogFields
+                template={template}
+                values={varValues}
+                onChange={(key, value) => setVarValues(prev => ({ ...prev, [key]: value }))}
+              />
 
               <DialogFooter>
                 <Button type="button" variant="ghost" onClick={onClose}>

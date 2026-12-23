@@ -1,6 +1,6 @@
 import type { ServiceSpec } from './types'
 
-/** Only declare edges backed by rig.toml references. Never return environment values. */
+/** Only declare edges backed by hoplet.toml references. Never return environment values. */
 export function referencedDatabases(service: ServiceSpec, names: string[]): string[] {
   const values = [...Object.values(service.env ?? {}), ...Object.values(service.build_env ?? {})]
   const refs = new Set<string>()

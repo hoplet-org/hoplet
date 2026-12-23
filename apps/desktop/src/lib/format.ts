@@ -1,4 +1,4 @@
-import { statusTone } from '@rig/ui/app/state'
+import { statusTone } from '@hoplet/ui/app/state'
 import { getTimePreferences } from './preferences'
 import type { ServerHealth } from './types'
 
@@ -155,7 +155,7 @@ export function accentForeground(nameOrHex?: string | null): string {
   return contrastDark >= contrastWhite ? '#111113' : '#ffffff'
 }
 
-/** Suggests a valid Rig app name (lowercase, dash-separated) from a repo, path, or image string. */
+/** Suggests a valid Hoplet app name (lowercase, dash-separated) from a repo, path, or image string. */
 export function suggestAppName(source: string): string {
   const base = source.split('/').filter(Boolean).pop()?.replace(/\.git$/, '').split(':')[0] ?? ''
   return base

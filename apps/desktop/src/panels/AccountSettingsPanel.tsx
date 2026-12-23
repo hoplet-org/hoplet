@@ -15,12 +15,13 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { Panel } from '@hoplet/ui/app/page'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { CodeSlots } from '@hoplet/ui/code-slots'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -28,11 +29,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Stepper } from '@hoplet/ui/stepper'
+import { toast } from '@hoplet/ui/toast'
 import { ImagePicker } from '../components/ImagePicker'
 import { UserAvatar } from '../components/MediaImage'
 import { relativeTime, sentenceCaseError } from '@/lib/format'
@@ -81,14 +86,13 @@ export function AccountSettingsPanel({
   const [totpDialog, setTotpDialog] = useState<'enable' | 'disable' | 'regenerate' | null>(null)
   const [createTokenOpen, setCreateTokenOpen] = useState(false)
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(null)
-  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null)
   const [confirmState, setConfirmState] = useState<{
     title: string
     description: string
     target?: string
     confirmLabel: string
     tone: 'danger' | 'warning'
-    action: () => void | Promise<void>
+    action: () => Promise<void>
   } | null>(null)
 
   const totpQuery = useQuery({
@@ -114,17 +118,14 @@ export function AccountSettingsPanel({
     onChanged()
   }
 
-  async function handleRevokeSession(sessionId: string) {
-    setRevokingSessionId(sessionId)
+  async function revokeSession(sessionId: string) {
     try {
       await desktopApi.revokeSession(serverId, sessionId)
-      toast.success('Browser session signed out')
-      void sessionsQuery.refetch()
     } catch (err) {
-      toast.error(sentenceCaseError(err))
-    } finally {
-      setRevokingSessionId(null)
+      throw new Error(sentenceCaseError(err))
     }
+    toast.success('Browser session signed out')
+    void sessionsQuery.refetch()
   }
 
   return (
@@ -307,9 +308,7 @@ export function AccountSettingsPanel({
               {sentenceCaseError(sessionsQuery.error)}
             </div>
           ) : sessions.length === 0 ? (
-            <div className="px-4 py-6 text-body text-muted-foreground">
-              No active browser sessions.
-            </div>
+            <EmptyState icon={Globe} title="No active browser sessions" className="py-6" />
           ) : (
             sessions.map((s) => (
               <div
@@ -339,9 +338,17 @@ export function AccountSettingsPanel({
                     variant="ghost"
                     size="compact"
                     leadingIcon={Trash2}
-                    loading={revokingSessionId === s.id}
                     aria-label={`Revoke session ${formatSessionAgent(s.user_agent)}${s.ip ? ` from ${s.ip}` : ''}`}
-                    onClick={() => void handleRevokeSession(s.id)}
+                    onClick={() =>
+                      setConfirmState({
+                        title: 'Revoke Browser Session',
+                        description: 'Signs this browser out. It has to sign in again.',
+                        target: `${formatSessionAgent(s.user_agent)}${s.ip ? ` from ${s.ip}` : ''}`,
+                        confirmLabel: 'Revoke Session',
+                        tone: 'danger',
+                        action: () => revokeSession(s.id),
+                      })
+                    }
                     className="text-muted-foreground hover:text-fail"
                   >
                     Revoke
@@ -377,9 +384,9 @@ export function AccountSettingsPanel({
       >
         <div className="divide-y divide-border/80 text-body">
           {tokens.length === 0 ? (
-            <div className="px-4 py-6 text-body text-muted-foreground">
-              No personal API tokens yet. Create one for CI pipelines, the CLI, or MCP clients.
-            </div>
+            <EmptyState icon={KeyRound} title="No personal API tokens" className="py-6">
+              Create one for CI pipelines, the CLI, or MCP clients.
+            </EmptyState>
           ) : (
             tokens.map((tok) => {
               const expired = isExpired(tok.expires_at)
@@ -432,11 +439,11 @@ export function AccountSettingsPanel({
                         action: async () => {
                           try {
                             await desktopApi.revokeToken(serverId, tok.id)
-                            toast.success(`Revoked token ${tok.name}`)
-                            refreshAll()
                           } catch (e) {
-                            toast.error(sentenceCaseError(e))
+                            throw new Error(sentenceCaseError(e))
                           }
+                          toast.success(`Revoked token ${tok.name}`)
+                          refreshAll()
                         },
                       })
                     }
@@ -510,24 +517,20 @@ export function AccountSettingsPanel({
         onClose={() => setCreatedToken(null)}
       />
 
-      {confirmState && (
-        <ConfirmDialog
-          open={Boolean(confirmState)}
-          onOpenChange={(open) => {
-            if (!open) setConfirmState(null)
-          }}
-          title={confirmState.title}
-          description={confirmState.description}
-          target={confirmState.target}
-          confirmLabel={confirmState.confirmLabel}
-          tone={confirmState.tone}
-          onConfirm={async () => {
-            const act = confirmState.action
-            setConfirmState(null)
-            await act()
-          }}
-        />
-      )}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null)
+        }}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description ?? ''}
+        target={confirmState?.target}
+        confirmLabel={confirmState?.confirmLabel}
+        tone={confirmState?.tone}
+        onConfirm={async () => {
+          await confirmState?.action()
+        }}
+      />
     </div>
   )
 }
@@ -616,6 +619,8 @@ function EditProfileDialog({
 
           <ImagePicker
             presets
+            name={name || me.user.name}
+            serverId={serverId}
             square
             currentUrl={avatarUrl}
             busy={saving}
@@ -824,36 +829,22 @@ function RecoveryCodesBlock({
           again.
         </BannerDescription>
       </Banner>
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/80 bg-surface p-3.5 font-mono text-body text-foreground">
-        {codes.map((c) => (
-          <div key={c} className="rounded bg-card px-2.5 py-1.5 text-center select-all">
-            {c}
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          size="compact"
-          leadingIcon={Copy}
-          onClick={() => {
-            void navigator.clipboard.writeText(joined)
-            toast.success('Copied all recovery codes')
-          }}
-        >
-          Copy All
-        </Button>
-        <Button
-          type="button"
-          variant="tertiary"
-          size="compact"
-          leadingIcon={Download}
-          onClick={() => void saveToFile()}
-        >
-          Save as .txt…
-        </Button>
-      </div>
+      <KeyReveal
+        value={joined}
+        label="Recovery codes"
+        defaultRevealed
+        wrap
+        onCopy={() => toast.success('Copied all recovery codes')}
+      />
+      <Button
+        type="button"
+        variant="tertiary"
+        size="compact"
+        leadingIcon={Download}
+        onClick={() => void saveToFile()}
+      >
+        Save as .txt…
+      </Button>
     </div>
   )
 }
@@ -943,6 +934,15 @@ function EnableTotpDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <Stepper
+          steps={[
+            { id: 'password', label: 'Password' },
+            { id: 'scan', label: 'Scan' },
+            { id: 'codes', label: 'Recovery codes' },
+          ]}
+          current={step}
+        />
+
         {error && (
           <Banner role="alert" status="error" contrast="high" size="compact">
             <BannerDescription>{error}</BannerDescription>
@@ -983,35 +983,23 @@ function EnableTotpDialog({
                 height={176}
                 className="size-44 rounded-lg bg-white p-2.5 shadow-sm"
               />
-              <div className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-caption">
-                <span className="truncate select-all">{enrollment.secret}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-compact"
-                  aria-label="Copy manual key"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(enrollment.secret)
-                    toast.success('Copied setup key')
-                  }}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-              </div>
+              <KeyReveal
+                value={enrollment.secret}
+                label="Manual setup key"
+                wrap
+                onCopy={() => toast.success('Copied setup key')}
+                className="w-full"
+              />
             </div>
             <Field>
               <FieldLabel htmlFor="totp-verify-code">6-Digit Authenticator Code</FieldLabel>
-              <Input
+              <CodeSlots
                 id="totp-verify-code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
+                groupSize={3}
                 required
                 autoFocus
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="123456"
-                className="font-mono tracking-widest"
+                onChange={setCode}
               />
             </Field>
             <DialogFooter>
@@ -1055,114 +1043,124 @@ function ManageTotpDialog({
 }) {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
+  const [useRecovery, setUseRecovery] = useState(false)
   const [newCodes, setNewCodes] = useState<string[] | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // Read by onOpenChange, which ConfirmDialog calls right after a successful confirm.
+  const showingCodes = useRef(false)
 
   useEffect(() => {
     if (!mode) return
     setPassword('')
     setCode('')
+    setUseRecovery(false)
     setNewCodes(null)
-    setError(null)
+    showingCodes.current = false
   }, [mode])
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!mode) return
-    setBusy(true)
-    setError(null)
+  const disabling = mode === 'disable'
+
+  async function submit() {
     try {
-      if (mode === 'disable') {
+      if (disabling) {
         await desktopApi.totpDisable(serverId, password, code.trim())
         toast.success('Two-factor authentication turned off')
-        onComplete()
-        onClose()
       } else {
         const res = await desktopApi.totpRegenerateRecoveryCodes(serverId, password, code.trim())
+        showingCodes.current = true
         setNewCodes(res.codes)
         toast.success('Generated new recovery codes')
-        onComplete()
       }
     } catch (err) {
-      setError(sentenceCaseError(err))
-    } finally {
-      setBusy(false)
+      throw new Error(sentenceCaseError(err))
     }
+    onComplete()
   }
 
   return (
-    <Dialog open={Boolean(mode)} onOpenChange={(next) => !next && !newCodes && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {mode === 'disable' ? 'Turn Off Two-Factor Authentication' : 'Regenerate Recovery Codes'}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === 'disable'
-              ? 'Confirm your password and a current authenticator or recovery code to disable 2FA.'
-              : 'Your previous recovery codes will stop working immediately once new ones are generated.'}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <ConfirmDialog
+        open={Boolean(mode) && !newCodes}
+        onOpenChange={(next) => {
+          if (!next && !showingCodes.current) onClose()
+        }}
+        title={disabling ? 'Turn Off Two-Factor Authentication' : 'Regenerate Recovery Codes'}
+        description={
+          disabling
+            ? 'Confirm your password and a current authenticator or recovery code to disable 2FA.'
+            : 'Your previous recovery codes will stop working immediately once new ones are generated.'
+        }
+        confirmLabel={disabling ? 'Turn Off 2FA' : 'Generate New Codes'}
+        tone={disabling ? 'danger' : 'warning'}
+        icon={disabling ? ShieldAlert : RefreshCw}
+        confirmDisabled={!password || (useRecovery ? !code.trim() : code.length < 6)}
+        onConfirm={submit}
+      >
+        <div className="space-y-4">
+          <Field>
+            <FieldLabel htmlFor="totp-mgr-pw">Account Password</FieldLabel>
+            <PasswordInput
+              id="totp-mgr-pw"
+              required
+              autoFocus
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="totp-mgr-code">
+              {useRecovery ? 'Recovery Code' : 'Authenticator Code'}
+            </FieldLabel>
+            {useRecovery ? (
+              <Input
+                key="recovery"
+                id="totp-mgr-code"
+                type="text"
+                required
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="ABCD-EFGH"
+                className="font-mono"
+              />
+            ) : (
+              <CodeSlots key="totp" id="totp-mgr-code" groupSize={3} value={code} onChange={setCode} />
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              className="self-start"
+              onClick={() => {
+                setUseRecovery((v) => !v)
+                setCode('')
+              }}
+            >
+              {useRecovery ? 'Use an authenticator code' : 'Use a recovery code'}
+            </Button>
+          </Field>
+        </div>
+      </ConfirmDialog>
 
-        {newCodes ? (
+      <Dialog open={Boolean(mode) && Boolean(newCodes)} dismissible={false} onOpenChange={() => undefined}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>New Recovery Codes</DialogTitle>
+            <DialogDescription>Your previous recovery codes no longer work.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-4">
-            <RecoveryCodesBlock codes={newCodes} serverName={serverName} />
+            {newCodes && <RecoveryCodesBlock codes={newCodes} serverName={serverName} />}
             <DialogFooter>
               <Button type="button" variant="primary" leadingIcon={CheckCircle2} onClick={onClose}>
                 I&rsquo;ve Saved These Codes
               </Button>
             </DialogFooter>
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && (
-              <Banner role="alert" status="error" contrast="high" size="compact">
-                <BannerDescription>{error}</BannerDescription>
-              </Banner>
-            )}
-            <Field>
-              <FieldLabel htmlFor="totp-mgr-pw">Account Password</FieldLabel>
-              <PasswordInput
-                id="totp-mgr-pw"
-                required
-                autoFocus
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="totp-mgr-code">Authenticator or Recovery Code</FieldLabel>
-              <Input
-                id="totp-mgr-code"
-                type="text"
-                required
-                autoComplete="one-time-code"
-                spellCheck={false}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="123456 or ABCD-EFGH"
-                className="font-mono"
-              />
-            </Field>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant={mode === 'disable' ? 'destructive' : 'primary'}
-                loading={busy}
-                disabled={!password || !code.trim()}
-              >
-                {mode === 'disable' ? 'Turn Off 2FA' : 'Generate New Codes'}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
@@ -1322,26 +1320,13 @@ function TokenSecretDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3.5">
-          <div className="space-y-1.5">
-            <div className="text-caption font-medium text-muted-foreground">Token secret</div>
-            <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-              <code className="min-w-0 flex-1 break-all font-mono text-caption text-foreground select-all">
-                {secret}
-              </code>
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                leadingIcon={Copy}
-                onClick={() => {
-                  void navigator.clipboard.writeText(secret)
-                  toast.success('Copied token secret')
-                }}
-              >
-                Copy
-              </Button>
-            </div>
-          </div>
+          <KeyReveal
+            value={secret}
+            label="Token secret"
+            defaultRevealed
+            wrap
+            onCopy={() => toast.success('Copied token secret')}
+          />
 
           <div className="space-y-1.5">
             <div className="text-caption font-medium text-muted-foreground">
@@ -1356,9 +1341,9 @@ function TokenSecretDialog({
                 variant="tertiary"
                 size="compact"
                 leadingIcon={Copy}
-                onClick={() => {
-                  void navigator.clipboard.writeText(cliCmd)
-                  toast.success('Copied CLI sign-in command')
+                onClick={async () => {
+                  if (await copyText(cliCmd)) toast.success('Copied CLI sign-in command')
+                  else toast.error('Copy blocked. Select the text.')
                 }}
               >
                 Copy
@@ -1366,28 +1351,13 @@ function TokenSecretDialog({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-caption font-medium text-muted-foreground">
-              Environment variables (CI / scripts)
-            </div>
-            <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-              <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-caption text-foreground select-all">
-                {envCmd}
-              </code>
-              <Button
-                type="button"
-                variant="tertiary"
-                size="compact"
-                leadingIcon={Copy}
-                onClick={() => {
-                  void navigator.clipboard.writeText(envCmd)
-                  toast.success('Copied environment export snippet')
-                }}
-              >
-                Copy
-              </Button>
-            </div>
-          </div>
+          <KeyReveal
+            value={envCmd}
+            label="Environment variables (CI / scripts)"
+            defaultRevealed
+            wrap
+            onCopy={() => toast.success('Copied environment export snippet')}
+          />
 
           <p className="text-caption text-muted-foreground">
             Avoid passing <code className="font-mono">--token</code> on the command line so the

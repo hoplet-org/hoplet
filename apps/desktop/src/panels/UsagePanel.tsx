@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Activity, LineChart, Table2 } from 'lucide-react'
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Panel } from '@rig/ui/app/page'
-import { Button } from '@rig/ui/button'
+import { useMemo, useState } from 'react'
+import { Panel } from '@hoplet/ui/app/page'
+import { Button } from '@hoplet/ui/button'
+import { UsageChart } from '@hoplet/ui/usage-chart'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { formatBytes } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -14,10 +15,6 @@ const RANGES: { value: MetricRange; label: string; name: string }[] = [
   { value: '6h', label: '6h', name: 'Last 6 hours' },
   { value: '24h', label: '24h', name: 'Last 24 hours' },
 ]
-
-const INTERVALS = 120
-const W = 600
-const H = 96
 
 function formatMetricTime(tsSec: number, includeDate = false): string {
   const { timeZone } = getTimePreferences()
@@ -56,218 +53,13 @@ function formatMetricTimestampWithSeconds(tsSec: number, includeDate = false): s
 
 const formatCpu = (n: number) => `${n >= 10 ? n.toFixed(0) : n.toFixed(1)}%`
 const formatRate = (n: number) => `${formatBytes(Math.round(n))}/s`
+const formatCpuTick = (n: number) => (n <= 0 ? '0%' : formatCpu(n))
 
 const cpuValue = (p: MetricPoint) => p.cpu_percent
 const memoryValue = (p: MetricPoint) => p.memory_bytes
-const rxValue = (p: MetricPoint) => p.net_rx_bps ?? 0
-const txValue = (p: MetricPoint) => p.net_tx_bps ?? 0
-
-function MetricChart({
-  label,
-  points,
-  step,
-  value,
-  format,
-  ceiling,
-  color,
-  includeDate = false,
-}: {
-  label: string
-  points: MetricPoint[]
-  step: number
-  value: (p: MetricPoint) => number
-  format: (n: number) => string
-  ceiling?: number
-  color: string
-  includeDate?: boolean
-}) {
-  const gradientId = useId()
-  const [hover, setHover] = useState<number | null>(null)
-  const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
-
-  const shape = useMemo(() => {
-    if (points.length === 0) return null
-    const safeStep = Math.max(1, step || 30)
-    const end = points[points.length - 1]!.ts + safeStep
-    const start = end - INTERVALS * safeStep
-    const peak = points.reduce((m, p) => Math.max(m, value(p)), 0)
-    const top = ceiling ?? (peak > 0 ? peak * 1.25 : 1)
-    const x = (ts: number) => ((ts - start) / (end - start)) * W
-    const y = (v: number) => H - Math.min(1, Math.max(0, v) / top) * (H - 6) - 2
-
-    let line = ''
-    let area = ''
-    points.forEach((p, i) => {
-      const px = x(p.ts).toFixed(1)
-      const py = y(value(p)).toFixed(1)
-      const fresh = i === 0 || p.ts - points[i - 1]!.ts > safeStep * 1.5
-      if (fresh) {
-        if (i > 0) area += `L${x(points[i - 1]!.ts).toFixed(1)},${H}Z`
-        line += `M${px},${py}`
-        area += `M${px},${H}L${px},${py}`
-      } else {
-        line += `L${px},${py}`
-        area += `L${px},${py}`
-      }
-      if (fresh && (i === points.length - 1 || points[i + 1]!.ts - p.ts > safeStep * 1.5)) {
-        line += 'h0.01'
-      }
-    })
-    area += `L${x(points[points.length - 1]!.ts).toFixed(1)},${H}Z`
-    return { line, area, x, y, start, end, peak, top }
-  }, [points, step, value, ceiling])
-
-  const clampIdx = (idx: number | null) =>
-    idx === null || points.length === 0 ? null : Math.max(0, Math.min(points.length - 1, idx))
-  const activeIdx = clampIdx(hover) ?? clampIdx(focusedIndex)
-  const latest = points[points.length - 1]
-  const shown = activeIdx !== null ? points[activeIdx] : latest
-
-  const onMove = (e: PointerEvent<SVGSVGElement>) => {
-    if (!shape || points.length === 0) return
-    const box = e.currentTarget.getBoundingClientRect()
-    if (box.width <= 0) return
-    const ts = shape.start + ((e.clientX - box.left) / box.width) * (shape.end - shape.start)
-    let best = 0
-    for (let i = 1; i < points.length; i++) {
-      if (Math.abs(points[i]!.ts - ts) < Math.abs(points[best]!.ts - ts)) best = i
-    }
-    setHover(best)
-  }
-
-  const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
-    if (points.length === 0) return
-    const last = points.length - 1
-    const current = clampIdx(focusedIndex) ?? last
-    const delta = e.shiftKey ? 10 : 1
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(Math.max(0, current - delta))
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(Math.min(last, current + delta))
-    } else if (e.key === 'PageUp') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(Math.max(0, current - 10))
-    } else if (e.key === 'PageDown') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(Math.min(last, current + 10))
-    } else if (e.key === 'Home') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(0)
-    } else if (e.key === 'End') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(last)
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      setHover(null)
-      setFocusedIndex(null)
-    }
-  }
-
-  const valueText =
-    shown && shape
-      ? `${formatMetricTimestampWithSeconds(shown.ts, includeDate)}: ${format(value(shown))}, peak ${format(shape.peak)}`
-      : `${label}: no data`
-
-  return (
-    <figure className="flex min-w-0 flex-col gap-1.5">
-      <figcaption className="flex items-baseline justify-between gap-3">
-        <span className="text-caption font-medium text-muted-foreground">{label}</span>
-        <span className="flex items-baseline gap-2 tabular-nums">
-          {activeIdx !== null && shown ? (
-            <time className="font-mono text-caption text-muted-foreground">
-              {formatMetricTimestampWithSeconds(shown.ts, includeDate)}
-            </time>
-          ) : null}
-          <span className="font-mono text-body font-semibold text-foreground">
-            {shown ? format(value(shown)) : '–'}
-          </span>
-        </span>
-      </figcaption>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        tabIndex={points.length > 0 ? 0 : undefined}
-        role={points.length > 0 ? 'slider' : 'img'}
-        aria-label={points.length > 0 ? `${label} history (use arrow keys to inspect samples)` : `${label}: no data`}
-        aria-valuemin={points.length > 0 ? 0 : undefined}
-        aria-valuemax={points.length > 0 ? points.length - 1 : undefined}
-        aria-valuenow={points.length > 0 ? (activeIdx ?? points.length - 1) : undefined}
-        aria-valuetext={points.length > 0 ? valueText : undefined}
-        className="h-24 w-full touch-none overflow-visible rounded-sm border-b border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-        style={{ color }}
-        onPointerMove={onMove}
-        onPointerLeave={() => setHover(null)}
-        onFocus={() => {
-          if (points.length > 0 && focusedIndex === null) setFocusedIndex(points.length - 1)
-        }}
-        onBlur={() => setFocusedIndex(null)}
-        onKeyDown={onKeyDown}
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="currentColor" stopOpacity="0.22" />
-            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line
-          x1="0"
-          x2={W}
-          y1={H * 0.5}
-          y2={H * 0.5}
-          stroke="var(--border)"
-          strokeOpacity="0.55"
-          strokeDasharray="3 3"
-          strokeWidth="1"
-          vectorEffect="non-scaling-stroke"
-        />
-        {shape ? (
-          <>
-            <path d={shape.area} fill={`url(#${gradientId})`} />
-            <path
-              d={shape.line}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-            />
-            {activeIdx !== null && shown ? (
-              <line
-                x1={shape.x(shown.ts)}
-                x2={shape.x(shown.ts)}
-                y1="0"
-                y2={H}
-                stroke="currentColor"
-                strokeOpacity="0.55"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-          </>
-        ) : null}
-      </svg>
-      {shape ? (
-        <div className="flex items-center justify-between font-mono text-caption text-muted-foreground tabular-nums">
-          <span>{formatMetricTime(shape.start, includeDate)}</span>
-          <span>
-            peak {format(shape.peak)}
-            {ceiling !== undefined ? ` / ${format(ceiling)}` : ''}
-          </span>
-          <span>{formatMetricTime(shape.end, includeDate)}</span>
-        </div>
-      ) : null}
-    </figure>
-  )
-}
+const rxValue = (p: MetricPoint) => p.net_rx_bps
+const txValue = (p: MetricPoint) => p.net_tx_bps
+const formatBytesTick = (n: number) => (n <= 0 ? '0' : formatBytes(Math.round(n)).replace(/\.0 /, ' '))
 
 export type MetricTarget =
   | { kind: 'host' }
@@ -298,12 +90,10 @@ export function UsagePanel({
 
   const host = target.kind === 'host'
   const empty = !data || data.points.length === 0
-  const network = useMemo(
-    () => (data?.points ?? []).filter((p) => p.net_rx_bps != null && p.net_tx_bps != null),
-    [data],
-  )
   const reversedPoints = useMemo(() => (data?.points ? [...data.points].reverse() : []), [data])
   const includeDate = range === '24h'
+  const formatTime = (ts: number) => formatMetricTimestampWithSeconds(ts, includeDate)
+  const formatAxisTime = (ts: number) => formatMetricTime(ts, includeDate)
 
   return (
     <Panel
@@ -390,17 +180,20 @@ export function UsagePanel({
         </div>
       ) : (
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
-          <MetricChart
+          <UsageChart
             label="CPU (%)"
             points={data.points}
             step={data.step_seconds}
             value={cpuValue}
             format={formatCpu}
+            formatTick={formatCpuTick}
             ceiling={host ? 100 : undefined}
+            scaleNote={host ? '0–100%' : undefined}
             color="var(--chart-1)"
-            includeDate={includeDate}
+            formatTime={formatTime}
+            formatAxisTime={formatAxisTime}
           />
-          <MetricChart
+          <UsageChart
             label={
               data.memory_total > 0
                 ? `Memory used · ${formatBytes(data.memory_total)}${host ? ' host' : ' limit'}`
@@ -410,27 +203,36 @@ export function UsagePanel({
             step={data.step_seconds}
             value={memoryValue}
             format={formatBytes}
+            formatTick={formatBytesTick}
             ceiling={host && data.memory_total > 0 ? data.memory_total : undefined}
+            scaleNote={host && data.memory_total > 0 ? 'host scale' : undefined}
             color="var(--chart-2)"
-            includeDate={includeDate}
+            formatTime={formatTime}
+            formatAxisTime={formatAxisTime}
           />
-          <MetricChart
+          <UsageChart
             label="Network in (bytes/s)"
-            points={network}
+            points={data.points}
             step={data.step_seconds}
             value={rxValue}
             format={formatRate}
+            formatTick={formatBytesTick}
+            emptyMessage="Needs 2 samples to calculate rate"
             color="var(--chart-3)"
-            includeDate={includeDate}
+            formatTime={formatTime}
+            formatAxisTime={formatAxisTime}
           />
-          <MetricChart
+          <UsageChart
             label="Network out (bytes/s)"
-            points={network}
+            points={data.points}
             step={data.step_seconds}
             value={txValue}
             format={formatRate}
+            formatTick={formatBytesTick}
+            emptyMessage="Needs 2 samples to calculate rate"
             color="var(--chart-4)"
-            includeDate={includeDate}
+            formatTime={formatTime}
+            formatAxisTime={formatAxisTime}
           />
         </div>
       )}

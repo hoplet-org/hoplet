@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { cn } from '@rig/ui/lib/utils'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export interface SegmentedOption<T extends string | number> {
   value: T
@@ -9,7 +9,7 @@ export interface SegmentedOption<T extends string | number> {
   disabled?: boolean
 }
 
-/** Shared segmented control backed by @rig/ui Tabs so every 2–5 choice picker looks and behaves identically. */
+/** Shared segmented control backed by @hoplet/ui Tabs so every 2–5 choice picker looks and behaves identically. */
 export function SegmentedControl<T extends string | number>({
   value,
   options,

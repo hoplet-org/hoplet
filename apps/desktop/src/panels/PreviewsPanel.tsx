@@ -10,15 +10,15 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { toast } from '@hoplet/ui/toast'
+import { Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -48,7 +48,9 @@ export function PreviewsPanel({
   const [branch, setBranch] = useState('')
   const [creating, setCreating] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  // Kept after close so the dialog title does not flash empty.
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const previewsQuery = useQuery({
     queryKey: ['desktop', serverId, 'app-previews', appId],
@@ -357,7 +359,10 @@ export function PreviewsPanel({
                         disabled={rowBusy}
                         aria-label={`Delete preview ${p.preview_name}`}
                         className="text-muted-foreground hover:text-fail"
-                        onClick={() => setConfirmDelete({ id: p.id, name: p.preview_name })}
+                        onClick={() => {
+                          setConfirmDelete({ id: p.id, name: p.preview_name })
+                          setConfirmOpen(true)
+                        }}
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
@@ -371,8 +376,8 @@ export function PreviewsPanel({
       </Panel>
 
       <ConfirmDialog
-        open={Boolean(confirmDelete)}
-        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
         title={`Delete preview "${confirmDelete?.name ?? ''}"?`}
         description="Stops and removes this preview environment and its temporary route. Production is unaffected."
         confirmLabel="Delete Preview"
@@ -386,8 +391,6 @@ export function PreviewsPanel({
             await qc.invalidateQueries({
               queryKey: ['desktop', serverId, 'app-previews', appId],
             })
-          } catch (err) {
-            toast.error(String(err))
           } finally {
             setBusyAction(null)
           }

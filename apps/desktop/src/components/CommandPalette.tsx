@@ -35,7 +35,7 @@ import {
   CommandMenuInput,
   CommandMenuList,
   type CommandMenuItemData,
-} from '@rig/ui/command-menu'
+} from '@hoplet/ui/command-menu'
 import type { DesktopSettingsTab } from '../views/DesktopSettingsView'
 import { domainToUrl } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -161,7 +161,7 @@ export function CommandPalette({
           label: 'Topology & hoplet.toml',
           description: 'Spec sync, secrets, approvals',
           icon: Layers,
-          keywords: ['topology', 'hoplet.toml', 'rig.toml', 'spec', 'secrets', 'drift', 'approvals'],
+          keywords: ['topology', 'hoplet.toml', 'hoplet.toml', 'spec', 'secrets', 'drift', 'approvals'],
           onSelect: () => onNavigate('topology', undefined, 'services'),
         },
         {

@@ -1,13 +1,15 @@
 import { ImageUp, Link2, Loader2, RotateCcw, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
-import { Banner, BannerDescription } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { useEffect, useState } from 'react'
+import { AvatarPicker } from '@hoplet/ui/avatar-picker'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { FileUpload } from '@hoplet/ui/file-upload'
+import { Input } from '@hoplet/ui/input'
 import { sentenceCaseError } from '@/lib/format'
-import { AVATAR_PRESETS, useExternalImagePreview } from './MediaImage'
+import { avatarPreset } from '@hoplet/ui/user-avatar'
+import { useExternalImagePreview, useServerMediaUrl } from './MediaImage'
 import { SegmentedControl } from './SegmentedControl'
-import { cn } from '@rig/ui/lib/utils'
 
 const MAX_RAW_UPLOAD_BYTES = 5 * 1024 * 1024
 const MAX_UPLOAD_BYTES = 750 * 1024
@@ -16,6 +18,10 @@ const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/
 interface ImagePickerProps {
   currentUrl?: string | null
   presets?: boolean
+  /** Used for the initials option and preview. */
+  name?: string
+  /** Lets the preview resolve server-hosted images. */
+  serverId?: string | null
   /** Crop uploaded raster images to a square (avatars). */
   square?: boolean
   busy?: boolean
@@ -117,6 +123,8 @@ async function prepareUpload(
 export function ImagePicker({
   currentUrl,
   presets = false,
+  name = '',
+  serverId,
   square = false,
   busy = false,
   onUpload,
@@ -138,10 +146,9 @@ export function ImagePicker({
   const initialExternal = currentUrl && currentUrl.startsWith('https://') ? currentUrl : ''
   const [mode, setMode] = useState<PickerMode>(presets ? 'presets' : 'upload')
   const [urlInput, setUrlInput] = useState(initialExternal)
-  const [dragOver, setDragOver] = useState(false)
+  const [uploadKey, setUploadKey] = useState(0)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setUrlInput(initialExternal)
@@ -149,30 +156,21 @@ export function ImagePicker({
 
   const preview = useExternalImagePreview(mode === 'link' ? urlInput : '')
   const disabled = busy || working
+  const resolved = useServerMediaUrl(serverId, presets ? currentUrl : null)
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return
+  async function handleFile(file: File) {
     setError(null)
     setWorking(true)
     try {
       const { contentType, dataBase64 } = await prepareUpload(file, { square })
       await onUpload(contentType, dataBase64)
     } catch (e) {
-      setError(sentenceCaseError(e))
+      const message = sentenceCaseError(e)
+      setError(message)
+      throw new Error(message)
     } finally {
       setWorking(false)
-      if (fileRef.current) fileRef.current.value = ''
     }
-  }
-
-  function onFileChange(e: ChangeEvent<HTMLInputElement>) {
-    void handleFile(e.target.files?.[0])
-  }
-
-  function onDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault()
-    setDragOver(false)
-    void handleFile(e.dataTransfer.files?.[0])
   }
 
   async function handleLinkSubmit() {
@@ -210,6 +208,7 @@ export function ImagePicker({
     try {
       await onReset()
       setUrlInput('')
+      setUploadKey((k) => k + 1)
     } catch (err) {
       setError(sentenceCaseError(err))
     } finally {
@@ -244,83 +243,43 @@ export function ImagePicker({
         )}
       </div>
 
-      {error && (
+      {error && mode !== 'upload' && (
         <Banner role="alert" status="error" contrast="high" size="compact">
           <BannerDescription>{error}</BannerDescription>
         </Banner>
       )}
 
       {mode === 'presets' && (
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-          {AVATAR_PRESETS.map((p) => {
-            const active = currentUrl === p.id
-            return (
-              <button
-                key={p.id}
-                type="button"
-                disabled={disabled}
-                title={p.label}
-                aria-label={`Choose ${p.label} avatar`}
-                aria-pressed={active}
-                onClick={() => void handlePreset(p.id)}
-                className={cn(
-                  'group relative aspect-square overflow-hidden rounded-xl border-2 p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  active
-                    ? 'border-primary ring-2 ring-primary/25'
-                    : 'border-border/80 hover:border-foreground/40',
-                )}
-              >
-                <div className="size-full overflow-hidden rounded-[9px]">
-                  {p.render('size-full block')}
-                </div>
-              </button>
-            )
-          })}
-        </div>
+        <AvatarPicker
+          value={currentUrl}
+          previewUrl={resolved}
+          // A custom image that cannot be resolved here would preview as initials.
+          hidePreview={!!currentUrl && !avatarPreset(currentUrl) && !resolved}
+          name={name}
+          disabled={disabled}
+          selectOnArrow={false}
+          onChange={(id) => {
+            if (id) void handlePreset(id)
+            else if (currentUrl) void handleReset()
+          }}
+        />
       )}
 
       {mode === 'upload' && (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragOver(true)
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={onDrop}
-          className={cn(
-            'flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-5 py-6 text-center transition-colors',
-            dragOver
-              ? 'border-primary bg-primary/8'
-              : 'border-border/90 bg-surface/60 hover:border-foreground/30',
-          )}
-        >
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            onChange={onFileChange}
-            className="hidden"
-          />
-          <ImageUp className="size-5 text-muted-foreground" />
-          <div className="text-body font-medium text-foreground">
-            Drop an image here, or choose a file
-          </div>
-          <p className="text-caption text-muted-foreground">
-            {square
+        <FileUpload
+          key={uploadKey}
+          label="Drop an image here, or choose a file"
+          hint={
+            square
               ? 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically cropped and resized'
-              : 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically resized to 512px'}
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="compact"
-            loading={disabled}
-            onClick={() => fileRef.current?.click()}
-            className="mt-1"
-          >
-            Choose Image…
-          </Button>
-        </div>
+              : 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically resized to 512px'
+          }
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          busy={disabled}
+          error={error}
+          onFile={handleFile}
+          onClear={() => setError(null)}
+        />
       )}
 
       {mode === 'link' && (

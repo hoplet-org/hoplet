@@ -1,3 +1,4 @@
+import { isCatalogStack } from '@hoplet/ui/lib/catalog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
@@ -5,7 +6,6 @@ import {
   ArrowLeft,
   Box,
   ChevronRight,
-  Clock,
   Copy,
   Ellipsis,
   ExternalLink,
@@ -36,7 +36,10 @@ import {
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
+import { JobChip, type JobStatus } from '@hoplet/ui/job-chip'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { copyText } from '@hoplet/ui/lib/clipboard'
 import { EnvDiffPanel } from '../panels/EnvDiffPanel'
 import { LocalBuildLogPanel } from '../panels/LocalBuildLogPanel'
 import { LocalGitPanel } from '../panels/LocalGitPanel'
@@ -56,13 +59,13 @@ import {
   TLS_LABEL,
   type DomainAccessMode,
   type DomainTlsMode,
-} from '@rig/ui/app/domain'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
+} from '@hoplet/ui/app/domain'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
 import {
   Combobox,
   ComboboxContent,
@@ -70,24 +73,23 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-} from '@rig/ui/combobox'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+} from '@hoplet/ui/combobox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   DropdownContent,
   DropdownMenu,
   DropdownSeparator,
   DropdownTrigger,
   MenuItem,
-} from '@rig/ui/dropdown'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+} from '@hoplet/ui/dropdown'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Switch } from '@hoplet/ui/switch'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 import {
   domainToUrl,
   formatBytes,
-  formatElapsed,
   relativeTime,
   WORKLOAD_STATUS_ORDER,
 } from '@/lib/format'
@@ -109,7 +111,7 @@ import type {
   Role,
   SystemInfo,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 const BUILD_TYPE_OPTIONS: { id: BuildType; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto-detect', hint: 'Dockerfile if present, else Railpack' },
@@ -234,6 +236,41 @@ interface AppsViewProps {
   onDeployNew: () => void
 }
 
+const DEPLOYMENT_JOB: Record<string, { status: JobStatus; label?: string }> = {
+  queued: { status: 'queued' },
+  building: { status: 'running', label: 'Building' },
+  deploying: { status: 'running', label: 'Deploying' },
+  running: { status: 'success', label: 'Running' },
+  superseded: { status: 'success', label: 'Superseded' },
+  failed: { status: 'error' },
+  cancelled: { status: 'cancelled' },
+}
+
+function DeploymentChip({
+  status,
+  startedAt,
+  finishedAt,
+}: {
+  status: string
+  startedAt?: string | null
+  finishedAt?: string | null
+}) {
+  const job = DEPLOYMENT_JOB[status] ?? { status: 'queued' as const, label: status }
+  return (
+    <JobChip
+      size="compact"
+      status={job.status}
+      label={job.label}
+      startedAt={startedAt}
+      finishedAt={finishedAt}
+    />
+  )
+}
+
+function copyWithToast(text: string, message: string) {
+  void copyText(text).then((ok) => (ok ? toast.success(message) : toast.error('Copy blocked')))
+}
+
 export function AppsView({
   serverId,
   serverUrl,
@@ -262,7 +299,7 @@ export function AppsView({
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [deletingProject, setDeletingProject] = useState<Project | null>(null)
 
-  const [confirmState, setConfirmState] = useState<{
+  const [confirmState, setConfirmRequest] = useState<{
     title: string
     description: string
     target?: string
@@ -271,6 +308,12 @@ export function AppsView({
     tone: 'danger' | 'warning'
     action: () => Promise<void>
   } | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  function setConfirmState(request: NonNullable<typeof confirmState>) {
+    setConfirmRequest(request)
+    setConfirmOpen(true)
+  }
 
   const [newDomainHost, setNewDomainHost] = useState('')
   const [newDomainPath, setNewDomainPath] = useState('/')
@@ -548,7 +591,7 @@ export function AppsView({
     }
   }, [selectedApp, settingsDirty])
 
-  async function runAction(
+  async function performAction(
     appId: string,
     appName: string,
     action: 'deploy' | 'start' | 'restart' | 'stop',
@@ -572,10 +615,16 @@ export function AppsView({
       }
       void qc.invalidateQueries({ queryKey: ['desktop', serverId, 'app', appId] })
       onRefreshServer()
-    } catch (e) {
-      toast.error(String(e))
     } finally {
       setBusyActionId(null)
+    }
+  }
+
+  async function runAction(...args: Parameters<typeof performAction>) {
+    try {
+      await performAction(...args)
+    } catch (e) {
+      toast.error(String(e))
     }
   }
 
@@ -674,7 +723,7 @@ export function AppsView({
       }
     }
 
-    async function handleComposeServiceAction(
+    async function performComposeServiceAction(
       serviceName: string,
       action: 'start' | 'stop' | 'restart',
     ) {
@@ -688,10 +737,18 @@ export function AppsView({
         void composeServicesQuery.refetch()
         void detailQuery.refetch()
         onRefreshServer()
-      } catch (err) {
-        toast.error(String(err))
       } finally {
         setBusyServiceKey(null)
+      }
+    }
+
+    async function handleComposeServiceAction(
+      ...args: Parameters<typeof performComposeServiceAction>
+    ) {
+      try {
+        await performComposeServiceAction(...args)
+      } catch (err) {
+        toast.error(String(err))
       }
     }
 
@@ -808,8 +865,6 @@ export function AppsView({
         const res = await desktopApi.rotateAppWebhook(serverId, selectedAppId)
         setWebhook(res)
         toast.success('Rotated deploy webhook secret')
-      } catch (err) {
-        toast.error(String(err))
       } finally {
         setWebhookLoading(false)
       }
@@ -823,8 +878,6 @@ export function AppsView({
         toast.success(`Deleted ${app.name}`)
         onSelectApp(null)
         onRefreshServer()
-      } catch (err) {
-        toast.error(String(err))
       } finally {
         setSavingSettings(false)
       }
@@ -834,14 +887,14 @@ export function AppsView({
     const parentApp = isPreviewApp
       ? apps.find((a) => a.id === app?.parent_app_id) ?? null
       : null
-    const supportsLocalAndPreviews = app?.source_kind !== 'image' && !isPreviewApp
+    const supportsLocalAndPreviews = app?.source_kind !== 'image' && !isPreviewApp && !isCatalogStack(app)
     const isComposeApp = app?.build_type === 'compose'
     const isSpaApp = app?.build_type === 'spa' || app?.service_kind === 'static'
     const composeServices = composeServicesQuery.data ?? []
     const runningComposeCount = composeServices.filter((s) => s.status === 'running').length
 
     // Consolidate sub-views (Local + Previews under Deploys, Metrics under Logs) so the
-    // top-level tab strip stays <= 6-7 items and never clips at Rig Desktop's 960x640 minimum width.
+    // top-level tab strip stays <= 6-7 items and never clips at Hoplet Desktop's 960x640 minimum width.
     const tabs: {
       id: AppDetailTab
       label: string
@@ -969,7 +1022,7 @@ export function AppsView({
                         {app.source_kind !== 'image' && buildTypeLabel(app.build_type)
                           ? `${buildTypeLabel(app.build_type)} · `
                           : ''}
-                        {app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
+                        {isCatalogStack(app) ? 'Catalog' : app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}
                         {!isSpaApp ? ` · port ${app.port}` : ''}
                         {!isSpaApp && app.host_port ? ` → :${app.host_port}` : ''}
                         {app.image ? ` · ${app.image}` : ''}
@@ -1028,7 +1081,7 @@ export function AppsView({
               >
                 {stageLabel(activeLocalBuild.stage, activeLocalBuild.mode)}
               </Button>
-            ) : app?.source_kind === 'local' ? (
+            ) : app?.source_kind === 'local' && !isCatalogStack(app) ? (
               !isPreviewApp && (
                 <Button
                   type="button"
@@ -1081,7 +1134,7 @@ export function AppsView({
                     target: app.name,
                     confirmLabel: isComposeApp ? 'Stop Stack' : 'Stop App',
                     tone: 'warning',
-                    action: () => runAction(app.id, app.name, 'stop'),
+                    action: () => performAction(app.id, app.name, 'stop'),
                   })
                 }
               >
@@ -1133,12 +1186,12 @@ export function AppsView({
                 : 'Restart needed to apply updated environment'}
             </BannerTitle>
             <BannerDescription>
-              {app.source_kind === 'local' && (isSpaApp || app.status !== 'running')
+              {app.source_kind === 'local' && !isCatalogStack(app) && (isSpaApp || app.status !== 'running')
                 ? 'Environment variables or vault secrets changed since the last deploy. Push a new build with hoplet up to apply.'
                 : 'Environment variables or vault secrets changed since the last deploy.'}
             </BannerDescription>
             {canDeploy &&
-              !(app.source_kind === 'local' && (isSpaApp || app.status !== 'running')) && (
+              !(app.source_kind === 'local' && !isCatalogStack(app) && (isSpaApp || app.status !== 'running')) && (
                 <BannerActions>
                   {app.status === 'running' && !isSpaApp ? (
                     <BannerAction
@@ -1264,8 +1317,7 @@ export function AppsView({
                         size="compact"
                         leadingIcon={Copy}
                         onClick={() => {
-                          void navigator.clipboard.writeText(composeFileQuery.data!.content)
-                          toast.success('Copied compose file')
+                          copyWithToast(composeFileQuery.data!.content, 'Copied compose file')
                         }}
                       >
                         Copy
@@ -1400,7 +1452,17 @@ export function AppsView({
                                   leadingIcon={Square}
                                   loading={busyServiceKey === `${svc.name}:stop`}
                                   disabled={busyServiceKey !== null}
-                                  onClick={() => void handleComposeServiceAction(svc.name, 'stop')}
+                                  onClick={() =>
+                                    setConfirmState({
+                                      title: 'Stop Service',
+                                      description:
+                                        'Stops this service immediately. Traffic and services that depend on it will fail until you start it again.',
+                                      target: svc.name,
+                                      confirmLabel: 'Stop Service',
+                                      tone: 'warning',
+                                      action: () => performComposeServiceAction(svc.name, 'stop'),
+                                    })
+                                  }
                                   className="text-muted-foreground hover:text-fail"
                                 >
                                   Stop
@@ -1508,7 +1570,7 @@ export function AppsView({
                   {(detail?.deployments ?? []).length === 0 ? (
                     <div className="p-6">
                       <EmptyState icon={Box} title="No deployments yet">
-                        {app?.source_kind === 'local'
+                        {app?.source_kind === 'local' && !isCatalogStack(app)
                           ? 'Upload or build locally from the Local Deploy tab.'
                           : 'Click Deploy above or push local changes from the Local Deploy tab.'}
                       </EmptyState>
@@ -1519,7 +1581,6 @@ export function AppsView({
                         dep.status === 'queued' ||
                         dep.status === 'building' ||
                         dep.status === 'deploying'
-                      const duration = formatElapsed(dep.started_at, dep.finished_at)
                       const triggerLabel = formatDeploymentTrigger(dep.trigger)
                       const headline = dep.commit_msg?.trim() || `${triggerLabel} deployment`
                       return (
@@ -1532,9 +1593,11 @@ export function AppsView({
                               <span className="min-w-0 truncate font-medium text-foreground">
                                 {headline}
                               </span>
-                              <Status tone={statusTone(dep.status)} size="compact">
-                                {dep.status}
-                              </Status>
+                              <DeploymentChip
+                                status={dep.status}
+                                startedAt={dep.started_at}
+                                finishedAt={dep.finished_at}
+                              />
                               <Badge variant="solid" color="gray" size="compact">
                                 {triggerLabel}
                               </Badge>
@@ -1542,12 +1605,6 @@ export function AppsView({
                             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-micro text-muted-foreground tabular-nums">
                               <span>{dep.id.slice(-8)}</span>
                               {dep.commit_sha && <span>{dep.commit_sha.slice(0, 8)}</span>}
-                              {duration && (
-                                <span className="inline-flex items-center gap-1 font-sans">
-                                  <Clock className="size-3" />
-                                  {duration}
-                                </span>
-                              )}
                             </div>
                             {dep.error && (
                               <div className="mt-1.5 text-caption text-fail">{dep.error}</div>
@@ -1583,13 +1640,9 @@ export function AppsView({
                                     confirmLabel: 'Cancel Deployment',
                                     tone: 'danger',
                                     action: async () => {
-                                      try {
-                                        await desktopApi.cancelDeployment(serverId, dep.id)
-                                        toast.success('Deployment cancelled')
-                                        void detailQuery.refetch()
-                                      } catch (e) {
-                                        toast.error(String(e))
-                                      }
+                                      await desktopApi.cancelDeployment(serverId, dep.id)
+                                      toast.success('Deployment cancelled')
+                                      void detailQuery.refetch()
                                     },
                                   })
                                 }
@@ -1615,13 +1668,9 @@ export function AppsView({
                                     confirmLabel: 'Rollback',
                                     tone: 'warning',
                                     action: async () => {
-                                      try {
-                                        await desktopApi.rollbackDeployment(serverId, dep.id)
-                                        toast.success('Rollback started')
-                                        void detailQuery.refetch()
-                                      } catch (e) {
-                                        toast.error(String(e))
-                                      }
+                                      await desktopApi.rollbackDeployment(serverId, dep.id)
+                                      toast.success('Rollback started')
+                                      void detailQuery.refetch()
                                     },
                                   })
                                 }
@@ -1701,7 +1750,11 @@ export function AppsView({
                     {latestDep && (
                       <BannerDescription>
                         Latest deployment: {latestDep.commit_msg?.trim() || formatDeploymentTrigger(latestDep.trigger)}{' '}
-                        ({latestDep.status})
+                        <DeploymentChip
+                          status={latestDep.status}
+                          startedAt={latestDep.started_at}
+                          finishedAt={latestDep.finished_at}
+                        />
                       </BannerDescription>
                     )}
                     {latestDep && (
@@ -2166,8 +2219,7 @@ export function AppsView({
                               aria-label={`Copy ${dom.host}`}
                               title="Copy domain URL"
                               onClick={() => {
-                                void navigator.clipboard.writeText(url)
-                                toast.success(`Copied ${url}`)
+                                copyWithToast(url, `Copied ${url}`)
                               }}
                             >
                               <Copy />
@@ -2187,13 +2239,9 @@ export function AppsView({
                                   confirmLabel: 'Remove Domain',
                                   tone: 'danger',
                                   action: async () => {
-                                    try {
-                                      await desktopApi.deleteDomain(serverId, selectedAppId, dom.id)
-                                      toast.success(`Removed ${dom.host}${pathSuffix}`)
-                                      void detailQuery.refetch()
-                                    } catch (e) {
-                                      toast.error(String(e))
-                                    }
+                                    await desktopApi.deleteDomain(serverId, selectedAppId, dom.id)
+                                    toast.success(`Removed ${dom.host}${pathSuffix}`)
+                                    void detailQuery.refetch()
                                   },
                                 })
                               }
@@ -2410,8 +2458,24 @@ export function AppsView({
                             <button
                               type="button"
                               onClick={() => {
-                                setEditVolumes((prev) => prev.filter((v) => v !== vol))
-                                setSettingsDirty(true)
+                                const remove = () => {
+                                  setEditVolumes((prev) => prev.filter((v) => v !== vol))
+                                  setSettingsDirty(true)
+                                }
+                                // A row added since the last save is only form state.
+                                if (!app.volumes?.includes(vol)) {
+                                  remove()
+                                  return
+                                }
+                                setConfirmState({
+                                  title: 'Remove Volume',
+                                  description:
+                                    'Unmounts this path on the next deploy after you save the settings.',
+                                  target: vol,
+                                  confirmLabel: 'Remove Volume',
+                                  tone: 'danger',
+                                  action: async () => remove(),
+                                })
                               }}
                               aria-label={`Remove volume ${vol}`}
                               className="text-muted-foreground hover:text-fail"
@@ -2931,7 +2995,7 @@ export function AppsView({
               )}
 
               {/* Deploy Webhook (CI / Git Push Trigger) — only applies to Git and Docker Image apps */}
-              {canDeploy && app.source_kind !== 'local' && (
+              {canDeploy && (app.source_kind !== 'local' || isCatalogStack(app)) && (
               <Panel
                 title={
                   <>
@@ -2966,8 +3030,7 @@ export function AppsView({
                           aria-label="Copy webhook URL"
                           onClick={() => {
                             const full = `${serverUrl.replace(/\/$/, '')}${webhook.path}`
-                            void navigator.clipboard.writeText(full)
-                            toast.success('Copied webhook URL')
+                            copyWithToast(full, 'Copied webhook URL')
                           }}
                         >
                           <Copy />
@@ -2975,19 +3038,15 @@ export function AppsView({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-12 shrink-0 text-muted-foreground">Secret</span>
-                        <span className="min-w-0 flex-1 select-all truncate text-foreground">{webhook.secret}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          aria-label="Copy webhook secret"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(webhook.secret)
-                            toast.success('Copied webhook secret')
-                          }}
-                        >
-                          <Copy />
-                        </Button>
+                        <KeyReveal
+                          key={webhook.secret}
+                          value={webhook.secret}
+                          defaultRevealed
+                          aria-label="webhook secret"
+                          onCopy={() => toast.success('Copied webhook secret')}
+                          size="compact"
+                          className="flex-1"
+                        />
                       </div>
                     </div>
                     <Button
@@ -3062,10 +3121,8 @@ export function AppsView({
         </div>
 
         <ConfirmDialog
-          open={Boolean(confirmState)}
-          onOpenChange={(open) => {
-            if (!open) setConfirmState(null)
-          }}
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
           title={confirmState?.title ?? ''}
           description={confirmState?.description ?? ''}
           target={confirmState?.target}
@@ -3293,7 +3350,7 @@ export function AppsView({
                     <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground tabular-nums">
                       <span>{app.project_name}</span>
                       <span>·</span>
-                      <span>{app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}</span>
+                      <span>{isCatalogStack(app) ? 'Catalog' : app.source_kind === 'local' ? 'local (hoplet up)' : app.source_kind}</span>
                       {!isSpa && (
                         <>
                           <span>·</span>
@@ -3318,7 +3375,7 @@ export function AppsView({
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     {canDeploy && (
-                      app.source_kind === 'local' ? (
+                      app.source_kind === 'local' && !isCatalogStack(app) ? (
                         <Button
                           type="button"
                           variant="tertiary"

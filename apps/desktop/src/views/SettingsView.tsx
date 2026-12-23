@@ -26,7 +26,6 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
-import { toast } from 'sonner'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
 import { ImagePicker } from '../components/ImagePicker'
 import { ServerOrgMark } from '../components/MediaImage'
@@ -35,13 +34,13 @@ import { SegmentedControl } from '../components/SegmentedControl'
 import { ServerSnapshotPanel } from '../panels/ServerSnapshotPanel'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { TlsFingerprintCard } from '../modals/VerifyTlsPinModal'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState } from '@rig/ui/app/state'
-import { Badge, type BadgeProps } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge, type BadgeProps } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -49,12 +48,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Switch } from '@hoplet/ui/switch'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { toast } from '@hoplet/ui/toast'
 import { formatFullTimestamp, isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import {
@@ -76,7 +78,7 @@ import type {
   Role,
   ServerView,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export type SettingsTab =
   | 'general'
@@ -98,8 +100,8 @@ interface SettingsViewProps {
 
 type DesktopTlsMode = 'auto' | 'internal' | 'tailscale' | 'off'
 
-const RECOVERY_ACCESS_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public'
-const RECOVERY_DOMAIN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear'
+const RECOVERY_ACCESS_CMD = 'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-access public'
+const RECOVERY_DOMAIN_CMD = 'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-domain --clear'
 
 const TLS_ITEMS: { value: DesktopTlsMode; label: string }[] = [
   { value: 'auto', label: "Automatic (Let's Encrypt)" },
@@ -170,8 +172,9 @@ function CopyPill({ value, label, wrap = false }: { value: string; label?: strin
         className="size-5 shrink-0"
         aria-label={label ?? `Copy ${value}`}
         onClick={() => {
-          void navigator.clipboard.writeText(value)
-          toast.success(`Copied ${value}`)
+          void copyText(value).then((ok) =>
+            ok ? toast.success(`Copied ${value}`) : toast.error('Copy blocked'),
+          )
         }}
       >
         <Copy className="size-3" />
@@ -1147,8 +1150,9 @@ export function SettingsView({
                             title="Copy clone URL"
                             aria-label={`Copy clone URL for ${repo.full_name}`}
                             onClick={() => {
-                              void navigator.clipboard.writeText(repo.clone_url)
-                              toast.success(`Copied ${repo.clone_url}`)
+                              void copyText(repo.clone_url).then((ok) =>
+                                ok ? toast.success(`Copied ${repo.clone_url}`) : toast.error('Copy blocked'),
+                              )
                             }}
                           >
                             <Copy />
@@ -1201,19 +1205,15 @@ export function SettingsView({
                       confirmLabel: 'Disconnect GitHub',
                       tone: 'danger',
                       action: async () => {
-                        try {
-                          await desktopApi.disconnectGithub(server.id)
-                          toast.success('Disconnected GitHub App')
-                          void settingsQuery.refetch()
-                          void qc.invalidateQueries({
-                            queryKey: ['desktop', server.id, 'github-status'],
-                          })
-                          void qc.invalidateQueries({
-                            queryKey: ['desktop', server.id, 'github-repos'],
-                          })
-                        } catch (e) {
-                          toast.error(String(e))
-                        }
+                        await desktopApi.disconnectGithub(server.id)
+                        toast.success('Disconnected GitHub App')
+                        void settingsQuery.refetch()
+                        void qc.invalidateQueries({
+                          queryKey: ['desktop', server.id, 'github-status'],
+                        })
+                        void qc.invalidateQueries({
+                          queryKey: ['desktop', server.id, 'github-repos'],
+                        })
                       },
                     })
                   }
@@ -1251,20 +1251,16 @@ export function SettingsView({
           {tempCreds && (
             <Banner status="success" contrast="high">
               <BannerTitle>Temporary password for {tempCreds.member.email}</BannerTitle>
-              <BannerDescription className="font-mono text-body">
-                {tempCreds.temporary_password}
+              <BannerDescription>
+                <KeyReveal
+                  key={tempCreds.temporary_password}
+                  aria-label="Password"
+                  value={tempCreds.temporary_password}
+                  defaultRevealed
+                  wrap
+                  onCopy={() => toast.success('Copied temporary password')}
+                />
               </BannerDescription>
-              <BannerActions>
-                <BannerAction
-                  variant="secondary"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(tempCreds.temporary_password)
-                    toast.success('Copied temporary password')
-                  }}
-                >
-                  Copy Password
-                </BannerAction>
-              </BannerActions>
             </Banner>
           )}
 
@@ -1301,25 +1297,24 @@ export function SettingsView({
                   <SkeletonRows rows={3} />
                 </div>
               ) : membersSection?.status === 'forbidden' || (myRole && !isAdmin) ? (
-                <div className="px-4 py-8 text-center text-muted-foreground">
-                  Team management requires Admin or Owner access.
-                </div>
+                <EmptyState icon={Lock} title="Team management requires Admin or Owner access" />
               ) : membersSection?.status === 'error' ? (
-                <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-muted-foreground">
-                  <span>Unable to load team members.</span>
-                  <Button
-                    type="button"
-                    variant="tertiary"
-                    size="compact"
-                    onClick={() => void settingsQuery.refetch()}
-                  >
-                    Retry
-                  </Button>
-                </div>
+                <EmptyState
+                  icon={Users}
+                  title="Unable to load team members"
+                  action={
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="compact"
+                      onClick={() => void settingsQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  }
+                />
               ) : (data?.members ?? []).length === 0 ? (
-                <div className="px-4 py-8 text-center text-muted-foreground">
-                  No team members found.
-                </div>
+                <EmptyState icon={Users} title="No team members found" />
               ) : (
                 (data?.members ?? []).map((m) => {
                   const isSelf = m.user_id === myUserId
@@ -1383,16 +1378,12 @@ export function SettingsView({
                                   confirmLabel: 'Reset Password',
                                   tone: 'warning',
                                   action: async () => {
-                                    try {
-                                      const res = await desktopApi.resetMemberPassword(
-                                        server.id,
-                                        m.user_id,
-                                      )
-                                      setTempCreds(res)
-                                      toast.success(`Reset password for ${m.name}`)
-                                    } catch (err) {
-                                      toast.error(String(err))
-                                    }
+                                    const res = await desktopApi.resetMemberPassword(
+                                      server.id,
+                                      m.user_id,
+                                    )
+                                    setTempCreds(res)
+                                    toast.success(`Reset password for ${m.name}`)
                                   },
                                 })
                               }
@@ -1413,13 +1404,9 @@ export function SettingsView({
                                   confirmLabel: 'Remove Member',
                                   tone: 'danger',
                                   action: async () => {
-                                    try {
-                                      await desktopApi.removeMember(server.id, m.user_id)
-                                      toast.success(`Removed ${m.name}`)
-                                      void settingsQuery.refetch()
-                                    } catch (err) {
-                                      toast.error(String(err))
-                                    }
+                                    await desktopApi.removeMember(server.id, m.user_id)
+                                    toast.success(`Removed ${m.name}`)
+                                    void settingsQuery.refetch()
                                   },
                                 })
                               }
@@ -1532,23 +1519,15 @@ export function SettingsView({
                         Single use · expires {relativeTime(pairing.expires_at)}
                       </span>
                     </div>
-                    <div className="font-mono text-xl font-bold tracking-[0.2em] text-foreground select-all">
-                      {pairing.code}
-                    </div>
+                    <KeyReveal
+                      key={pairing.code}
+                      aria-label="Code"
+                      value={pairing.code}
+                      defaultRevealed
+                      onCopy={() => toast.success('Copied pairing code')}
+                    />
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="compact"
-                      leadingIcon={Copy}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(pairing.code)
-                        toast.success('Copied pairing code')
-                      }}
-                    >
-                      Copy Code
-                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -1564,9 +1543,7 @@ export function SettingsView({
 
             <div className="divide-y divide-border/80 text-body">
               {(data?.devices ?? []).length === 0 ? (
-                <div className="px-4 py-8 text-center text-muted-foreground">
-                  No paired devices found.
-                </div>
+                <EmptyState icon={Laptop} title="No paired devices found" />
               ) : (
                 (data?.devices ?? []).map((dev) => (
                   <div
@@ -1602,13 +1579,9 @@ export function SettingsView({
                           confirmLabel: 'Revoke Device',
                           tone: 'danger',
                           action: async () => {
-                            try {
-                              await desktopApi.revokeDevice(server.id, dev.id)
-                              toast.success(`Revoked ${dev.name}`)
-                              void settingsQuery.refetch()
-                            } catch (e) {
-                              toast.error(String(e))
-                            }
+                            await desktopApi.revokeDevice(server.id, dev.id)
+                            toast.success(`Revoked ${dev.name}`)
+                            void settingsQuery.refetch()
                           },
                         })
                       }
@@ -1631,19 +1604,16 @@ export function SettingsView({
           {lastSigningSecret && (
             <Banner status="success" contrast="high">
               <BannerTitle>Webhook signing secret</BannerTitle>
-              <BannerDescription className="font-mono">{lastSigningSecret}</BannerDescription>
-              <BannerActions>
-                <BannerAction
-                  variant="secondary"
-                  leadingIcon={Copy}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(lastSigningSecret)
-                    toast.success('Copied signing secret')
-                  }}
-                >
-                  Copy
-                </BannerAction>
-              </BannerActions>
+              <BannerDescription>
+                <KeyReveal
+                  key={lastSigningSecret}
+                  aria-label="Signing secret"
+                  value={lastSigningSecret}
+                  defaultRevealed
+                  wrap
+                  onCopy={() => toast.success('Copied signing secret')}
+                />
+              </BannerDescription>
             </Banner>
           )}
 
@@ -1664,9 +1634,7 @@ export function SettingsView({
           >
             <div className="divide-y divide-border/80 text-body">
               {(data?.alerts ?? []).length === 0 ? (
-                <div className="px-4 py-8 text-center text-muted-foreground">
-                  No alert channels configured yet.
-                </div>
+                <EmptyState icon={Bell} title="No alert channels configured yet" />
               ) : (
                 (data?.alerts ?? []).map((ch) => {
                   const lastAttemptAt = ch.last_attempt_at ?? (ch.last_error ? ch.last_sent_at : null)
@@ -1776,13 +1744,9 @@ export function SettingsView({
                               confirmLabel: 'Delete Channel',
                               tone: 'danger',
                               action: async () => {
-                                try {
-                                  await desktopApi.deleteAlertChannel(server.id, ch.id)
-                                  toast.success(`Deleted ${ch.name}`)
-                                  void settingsQuery.refetch()
-                                } catch (err) {
-                                  toast.error(String(err))
-                                }
+                                await desktopApi.deleteAlertChannel(server.id, ch.id)
+                                toast.success(`Deleted ${ch.name}`)
+                                void settingsQuery.refetch()
                               },
                             })
                           }
@@ -1891,44 +1855,45 @@ export function SettingsView({
                       <SkeletonRows rows={6} />
                     </div>
                   ) : auditRangeInvalid ? (
-                    <div className="px-5 py-10 text-center text-muted-foreground">
-                      Adjust the date range to search audit history.
-                    </div>
+                    <EmptyState icon={History} title="Adjust the date range to search audit history" />
                   ) : auditQuery.isError && auditEntries.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
-                      <span>Audit history could not be loaded.</span>
-                      <span role="alert" className="break-words">{String(auditQuery.error)}</span>
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="compact"
-                        onClick={() => void auditQuery.refetch()}
-                      >
-                        Retry
-                      </Button>
-                    </div>
-                  ) : auditEntries.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-muted-foreground">
-                      <span>
-                        {hasAuditFilters
-                          ? 'No matching audit entries.'
-                          : 'No audit entries yet.'}
-                      </span>
-                      {hasAuditFilters && (
+                    <EmptyState
+                      icon={History}
+                      title="Audit history could not be loaded"
+                      action={
                         <Button
                           type="button"
                           variant="tertiary"
                           size="compact"
-                          onClick={() => {
-                            setAuditFilter('')
-                            setAuditSince('')
-                            setAuditUntil('')
-                          }}
+                          onClick={() => void auditQuery.refetch()}
                         >
-                          Clear filters
+                          Retry
                         </Button>
-                      )}
-                    </div>
+                      }
+                    >
+                      <span role="alert" className="break-words">{String(auditQuery.error)}</span>
+                    </EmptyState>
+                  ) : auditEntries.length === 0 ? (
+                    <EmptyState
+                      icon={History}
+                      title={hasAuditFilters ? 'No matching audit entries' : 'No audit entries yet'}
+                      action={
+                        hasAuditFilters ? (
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="compact"
+                            onClick={() => {
+                              setAuditFilter('')
+                              setAuditSince('')
+                              setAuditUntil('')
+                            }}
+                          >
+                            Clear filters
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   ) : (
                     auditEntries.map((entry) => (
                       <button
@@ -2067,8 +2032,9 @@ export function SettingsView({
                         className="size-6 shrink-0"
                         aria-label="Copy target"
                         onClick={() => {
-                          void navigator.clipboard.writeText(selectedAuditEntry.target ?? '')
-                          toast.success('Copied target')
+                          void copyText(selectedAuditEntry.target ?? '').then((ok) =>
+                            ok ? toast.success('Copied target') : toast.error('Copy blocked'),
+                          )
                         }}
                       >
                         <Copy className="size-3" />
@@ -2094,8 +2060,9 @@ export function SettingsView({
                         className="size-6 shrink-0"
                         aria-label="Copy detail"
                         onClick={() => {
-                          void navigator.clipboard.writeText(selectedAuditEntry.detail ?? '')
-                          toast.success('Copied detail')
+                          void copyText(selectedAuditEntry.detail ?? '').then((ok) =>
+                            ok ? toast.success('Copied detail') : toast.error('Copy blocked'),
+                          )
                         }}
                       >
                         <Copy className="size-3" />
@@ -2387,6 +2354,7 @@ function DesktopDashboardDomainPanel({
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [fieldError, setFieldError] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
 
   useEffect(() => {
     if (!dirty) {
@@ -2409,8 +2377,6 @@ function DesktopDashboardDomainPanel({
       setTls((updated.dashboard_domain?.tls_mode as DesktopTlsMode | undefined) ?? 'auto')
       toast.success(nextHost ? 'Dashboard address saved' : 'Dashboard domain cleared')
       onSaved()
-    } catch (err) {
-      setFieldError(String(err))
     } finally {
       setSaving(false)
     }
@@ -2422,7 +2388,7 @@ function DesktopDashboardDomainPanel({
       setFieldError("Automatic (Let's Encrypt) requires a domain name, not an IP address.")
       return
     }
-    void saveDomain(trimmed || null, tls)
+    void saveDomain(trimmed || null, tls).catch((err) => setFieldError(String(err)))
   }
 
   return (
@@ -2511,7 +2477,7 @@ function DesktopDashboardDomainPanel({
                   variant="ghost"
                   size="compact"
                   disabled={saving}
-                  onClick={() => void saveDomain(null, 'off')}
+                  onClick={() => setConfirmClear(true)}
                 >
                   Clear Domain
                 </Button>
@@ -2532,6 +2498,16 @@ function DesktopDashboardDomainPanel({
           )}
         </div>
       </form>
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Clear Dashboard Domain"
+        description="The dashboard stops being served at this address."
+        target={current?.host}
+        confirmLabel="Clear Domain"
+        tone="warning"
+        onConfirm={() => saveDomain(null, 'off')}
+      />
     </Panel>
   )
 }

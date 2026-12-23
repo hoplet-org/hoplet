@@ -3,31 +3,30 @@ import {
   Check,
   Copy,
   Download,
-  Eye,
-  EyeOff,
-  FileUp,
   Lock,
   Pencil,
   Plus,
   ShieldAlert,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Textarea } from '@rig/ui/textarea'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { toast } from '@hoplet/ui/toast'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { Panel } from '@hoplet/ui/app/page'
+import { Badge } from '@hoplet/ui/badge'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { FileUpload } from '@hoplet/ui/file-upload'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { Textarea } from '@hoplet/ui/textarea'
 import { desktopApi } from '@/lib/ipc'
 import type { EnvDiffPreview, EnvVar } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 
@@ -82,14 +81,19 @@ export function EnvDiffPanel({
   const [editValue, setEditValue] = useState('')
   const [editSecret, setEditSecret] = useState(true)
 
-  const [revealed, setRevealed] = useState<Record<string, string>>({})
-  const [revealingKey, setRevealingKey] = useState<string | null>(null)
+  // Values currently shown, for Export. Not state: KeyReveal owns the display.
+  const revealedRef = useRef<Record<string, string>>({})
+  /** Bumped per key on hide, so a late reveal is not recorded. */
+  const revealTokenRef = useRef<Record<string, number>>({})
+  // Bumping remounts every KeyReveal, which drops the values they fetched.
+  const [revealEpoch, setRevealEpoch] = useState(0)
+  const [importEpoch, setImportEpoch] = useState(0)
   const [deletingKey, setDeletingKey] = useState<string | null>(null)
+  // Kept after close so the dialog title does not flash empty.
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const scopeRef = useRef(`${serverId}:${appId}`)
 
-  const [dragging, setDragging] = useState(false)
   const [preview, setPreview] = useState<EnvDiffPreview | null>(null)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [secretOverrides, setSecretOverrides] = useState<Record<string, boolean>>({})
@@ -99,8 +103,7 @@ export function EnvDiffPanel({
 
   useEffect(() => {
     scopeRef.current = `${serverId}:${appId}`
-    setRevealed({})
-    setRevealingKey(null)
+    hideAll()
     setEditingKey(null)
     setEditingWasSecret(false)
     setEditValue('')
@@ -112,7 +115,7 @@ export function EnvDiffPanel({
     setNewKey('')
     setNewValue('')
     setNewSecret(true)
-    setConfirmDeleteKey(null)
+    setConfirmOpen(false)
   }, [serverId, appId])
 
   useEffect(() => {
@@ -122,12 +125,41 @@ export function EnvDiffPanel({
         !detail ||
         (detail.serverId === serverId && (!detail.appId || detail.appId === appId))
       ) {
-        setRevealed({})
+        hideAll()
       }
     }
-    window.addEventListener('rig:env-updated', onEnvUpdated)
-    return () => window.removeEventListener('rig:env-updated', onEnvUpdated)
+    window.addEventListener('hoplet:env-updated', onEnvUpdated)
+    return () => window.removeEventListener('hoplet:env-updated', onEnvUpdated)
   }, [serverId, appId])
+
+  function forget(key: string) {
+    revealTokenRef.current[key] = (revealTokenRef.current[key] ?? 0) + 1
+    delete revealedRef.current[key]
+  }
+
+  function hideAll() {
+    for (const key of Object.keys(revealTokenRef.current)) forget(key)
+    revealedRef.current = {}
+    setRevealEpoch((n) => n + 1)
+  }
+
+  async function fetchSecret(key: string) {
+    try {
+      const res = await desktopApi.revealEnvVar(serverId, appId, key)
+      return res.value
+    } catch (err) {
+      toast.error(String(err))
+      throw err
+    }
+  }
+
+  async function revealSecret(key: string) {
+    const token = (revealTokenRef.current[key] ?? 0) + 1
+    revealTokenRef.current[key] = token
+    const value = await fetchSecret(key)
+    if (revealTokenRef.current[key] === token) revealedRef.current[key] = value
+    return value
+  }
 
   async function handleAddVar(e: FormEvent) {
     e.preventDefault()
@@ -149,11 +181,7 @@ export function EnvDiffPanel({
       setNewKey('')
       setNewValue('')
       setNewSecret(true)
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[key]
-        return next
-      })
+      forget(key)
       onApplied()
     } catch (err) {
       toast.error(String(err))
@@ -164,6 +192,7 @@ export function EnvDiffPanel({
 
   function startEdit(v: EnvVar) {
     if (!canEdit) return
+    forget(v.key)
     setEditingKey(v.key)
     setEditingWasSecret(v.is_secret)
     setEditSecret(v.is_secret)
@@ -188,40 +217,12 @@ export function EnvDiffPanel({
       setEditingKey(null)
       setEditingWasSecret(false)
       setEditValue('')
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[key]
-        return next
-      })
+      forget(key)
       onApplied()
     } catch (err) {
       toast.error(String(err))
     } finally {
       setSavingVar(false)
-    }
-  }
-
-  async function toggleReveal(key: string) {
-    if (!canEdit) return
-    if (revealed[key] !== undefined) {
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[key]
-        return next
-      })
-      return
-    }
-    const reqScope = `${serverId}:${appId}`
-    setRevealingKey(key)
-    try {
-      const res = await desktopApi.revealEnvVar(serverId, appId, key)
-      if (scopeRef.current !== reqScope) return
-      setRevealed((prev) => ({ ...prev, [key]: res.value }))
-    } catch (err) {
-      if (scopeRef.current !== reqScope) return
-      toast.error(String(err))
-    } finally {
-      if (scopeRef.current === reqScope) setRevealingKey(null)
     }
   }
 
@@ -231,15 +232,9 @@ export function EnvDiffPanel({
     try {
       await desktopApi.deleteEnvVar(serverId, appId, key)
       toast.success(`Deleted ${key}`)
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[key]
-        return next
-      })
+      forget(key)
       if (editingKey === key) setEditingKey(null)
       onApplied()
-    } catch (err) {
-      toast.error(String(err))
     } finally {
       setDeletingKey(null)
     }
@@ -247,7 +242,7 @@ export function EnvDiffPanel({
 
   function handleExportDotenv() {
     if (env.length === 0) return
-    const content = formatDotenvExport(env, revealed)
+    const content = formatDotenvExport(env, revealedRef.current)
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -280,19 +275,10 @@ export function EnvDiffPanel({
       setPasteMode(false)
     } catch (e) {
       if (scopeRef.current !== reqScope) return
-      toast.error(String(e))
+      throw e
     } finally {
       if (scopeRef.current === reqScope) setBusy(false)
     }
-  }
-
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault()
-    setDragging(false)
-    if (!canEdit) return
-    const file = e.dataTransfer.files[0]
-    if (!file) return
-    void file.text().then(runDiff)
   }
 
   async function applyDiff() {
@@ -321,7 +307,8 @@ export function EnvDiffPanel({
       )
       setPreview(null)
       setSecretOverrides({})
-      setRevealed({})
+      setImportEpoch((n) => n + 1)
+      hideAll()
       onApplied()
     } catch (e) {
       toast.error(String(e))
@@ -439,12 +426,7 @@ export function EnvDiffPanel({
           <div className="divide-y divide-border/80 font-mono text-body">
             {env.map((v) => {
               const isEditing = canEdit && editingKey === v.key
-              const revealedVal = revealed[v.key]
-              const displayValue = v.is_secret
-                ? revealedVal !== undefined
-                  ? revealedVal
-                  : null
-                : (v.value ?? '')
+              const displayValue = v.is_secret ? null : (v.value ?? '')
 
               if (isEditing) {
                 return (
@@ -522,50 +504,45 @@ export function EnvDiffPanel({
                   <span className="w-56 shrink-0 truncate font-semibold text-foreground">
                     {v.key}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {displayValue === null ? (
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 text-muted-foreground',
+                      // Clipping would cut the KeyReveal focus ring.
+                      displayValue !== null && 'truncate',
+                    )}
+                  >
+                    {displayValue !== null ? (
+                      <span className="text-foreground/90">{displayValue}</span>
+                    ) : canEdit ? (
+                      <KeyReveal
+                        key={`${serverId}:${appId}:${v.key}:${v.updated_at}:${revealEpoch}`}
+                        aria-label={v.key}
+                        onReveal={() => revealSecret(v.key)}
+                        onRevealedChange={(open) => {
+                          if (!open) forget(v.key)
+                        }}
+                        copyValue={() => revealedRef.current[v.key] ?? fetchSecret(v.key)}
+                        onCopy={() => toast.success(`Copied ${v.key}`)}
+                        size="compact"
+                      />
+                    ) : (
                       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                         <Lock className="size-3.5" />
                         •••••••• (secret)
                       </span>
-                    ) : (
-                      <span className="text-foreground/90">{displayValue}</span>
                     )}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">
-                    {v.is_secret && canEdit && (
+                    {displayValue !== null && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-compact"
-                        disabled={revealingKey === v.key}
-                        onClick={() => void toggleReveal(v.key)}
-                        title={revealedVal !== undefined ? 'Hide secret' : 'Reveal secret'}
-                        aria-label={revealedVal !== undefined ? 'Hide secret' : 'Reveal secret'}
-                      >
-                        {revealedVal !== undefined ? <EyeOff /> : <Eye />}
-                      </Button>
-                    )}
-                    {(displayValue !== null || canEdit) && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        onClick={async () => {
-                          let val = displayValue
-                          if (val === null) {
-                            if (!canEdit) return
-                            try {
-                              const res = await desktopApi.revealEnvVar(serverId, appId, v.key)
-                              val = res.value
-                            } catch (err) {
-                              toast.error(String(err))
-                              return
-                            }
-                          }
-                          void navigator.clipboard.writeText(val)
-                          toast.success(`Copied ${v.key}`)
-                        }}
+                        onClick={() =>
+                          void copyText(displayValue).then((ok) =>
+                            ok ? toast.success(`Copied ${v.key}`) : toast.error('Copy blocked'),
+                          )
+                        }
                         title="Copy value"
                         aria-label={`Copy ${v.key}`}
                       >
@@ -589,7 +566,10 @@ export function EnvDiffPanel({
                           variant="ghost"
                           size="icon-compact"
                           disabled={deletingKey === v.key}
-                          onClick={() => setConfirmDeleteKey(v.key)}
+                          onClick={() => {
+                            setConfirmDeleteKey(v.key)
+                            setConfirmOpen(true)
+                          }}
                           title="Delete variable"
                           aria-label={`Delete ${v.key}`}
                           className="text-muted-foreground hover:text-fail"
@@ -608,50 +588,17 @@ export function EnvDiffPanel({
 
       {/* Drag-and-drop .env bulk importer */}
       {canEdit && (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-          className={cn(
-            'flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-6 text-center transition-colors',
-            dragging
-              ? 'border-primary bg-primary/10'
-              : 'border-border bg-card/60 hover:border-primary/40',
-          )}
-        >
-          <FileUp className="mb-2 size-5 text-primary" />
-          <div className="text-body font-medium text-foreground">
-            Bulk import from a{' '}
-            <code className="rounded bg-surface px-1.5 py-0.5 font-mono">.env</code> file
-          </div>
-          <p className="mt-1 text-caption text-muted-foreground">
-            Drop a file or paste contents to preview changes — existing secrets stay masked and
-            unchecked by default.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".env,.env.*,text/plain"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) void f.text().then(runDiff)
-                e.target.value = ''
-              }}
-            />
-            <Button
-              type="button"
-              variant="tertiary"
-              size="compact"
-              leadingIcon={Upload}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Choose .env file
-            </Button>
+        <div className="space-y-2">
+          <FileUpload
+            key={`${serverId}:${appId}:${importEpoch}`}
+            accept=".env,.env.*,text/plain"
+            label="Bulk import from a .env file"
+            hint="Drop a file or paste contents to preview changes. Existing secrets stay masked and unchecked."
+            busy={busy}
+            onFile={async (file) => runDiff(await file.text())}
+            onClear={() => setPreview(null)}
+          />
+          <div className="flex justify-center">
             <Button
               type="button"
               variant="ghost"
@@ -680,7 +627,7 @@ export function EnvDiffPanel({
                 variant="primary"
                 loading={busy}
                 disabled={!pasteText.trim()}
-                onClick={() => void runDiff(pasteText)}
+                onClick={() => void runDiff(pasteText).catch((e) => toast.error(String(e)))}
               >
                 Preview Diff
               </Button>
@@ -740,7 +687,10 @@ export function EnvDiffPanel({
                 type="button"
                 variant="ghost"
                 size="compact"
-                onClick={() => setPreview(null)}
+                onClick={() => {
+                  setPreview(null)
+                  setImportEpoch((n) => n + 1)
+                }}
               >
                 Discard
               </Button>
@@ -856,17 +806,14 @@ export function EnvDiffPanel({
       )}
 
       <ConfirmDialog
-        open={confirmDeleteKey !== null}
-        onOpenChange={(open) => !open && setConfirmDeleteKey(null)}
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
         title={`Delete ${confirmDeleteKey ?? 'variable'}?`}
         description="Removed on the next deploy. The stored value cannot be recovered."
         confirmLabel="Delete variable"
         tone="danger"
         onConfirm={async () => {
-          if (!confirmDeleteKey) return
-          const key = confirmDeleteKey
-          setConfirmDeleteKey(null)
-          await handleDelete(key)
+          if (confirmDeleteKey) await handleDelete(confirmDeleteKey)
         }}
       />
     </div>

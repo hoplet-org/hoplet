@@ -7,7 +7,6 @@ import {
   Clock,
   Download,
   FileArchive,
-  FolderOpen,
   HardDriveDownload,
   Lock,
   Play,
@@ -17,26 +16,21 @@ import {
   Upload,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
-import { RadioGroup, RadioItem } from '@rig/ui/radio-group'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
+import { Panel } from '@hoplet/ui/app/page'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { FileUpload } from '@hoplet/ui/file-upload'
+import { Input } from '@hoplet/ui/input'
+import { JobChip, type JobStatus } from '@hoplet/ui/job-chip'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { RadioGroup, RadioItem } from '@hoplet/ui/radio-group'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Switch } from '@hoplet/ui/switch'
+import { toast } from '@hoplet/ui/toast'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
@@ -53,7 +47,7 @@ import type {
   SnapshotRestoreMode,
   SnapshotRestoreReport,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface ServerSnapshotPanelProps {
   server: ServerView
@@ -123,44 +117,48 @@ export function formatNextReminderLabel(
   return { label: formatted, isSnoozed: false, isDue: false }
 }
 
-function dumpStateBadge(state: SnapshotDatabaseDumpState): {
-  label: string
-  color: 'emerald' | 'amber' | 'red' | 'gray'
-} {
+function dumpStateJob(state: SnapshotDatabaseDumpState): { label: string; status: JobStatus } {
   switch (state) {
     case 'imported':
-      return { label: 'Imported', color: 'emerald' }
+      return { label: 'Imported', status: 'success' }
     case 'scheduled':
-      return { label: 'Queued', color: 'amber' }
+      return { label: 'Queued', status: 'queued' }
     case 'importing':
-      return { label: 'Importing…', color: 'amber' }
+      return { label: 'Importing…', status: 'running' }
     case 'failed':
-      return { label: 'Failed', color: 'red' }
+      return { label: 'Failed', status: 'error' }
     case 'staged_unscheduled':
-      return { label: 'Dump staged (not imported)', color: 'amber' }
+      return { label: 'Dump staged (not imported)', status: 'queued' }
     case 'unsupported_engine':
-      return { label: 'Not supported (Redis)', color: 'gray' }
+      return { label: 'Not supported (Redis)', status: 'cancelled' }
     case 'skipped_existing':
-      return { label: 'Skipped (exists)', color: 'gray' }
+      return { label: 'Skipped (exists)', status: 'cancelled' }
     case 'no_dump':
     default:
-      return { label: 'Schema only', color: 'gray' }
+      return { label: 'Schema only', status: 'cancelled' }
   }
 }
 
-function deployStateColor(status: string): 'emerald' | 'amber' | 'red' | 'gray' {
+function deployJobStatus(status: string): JobStatus {
   switch (status) {
     case 'running':
-      return 'emerald'
+      return 'success'
     case 'failed':
-      return 'red'
+      return 'error'
     case 'queued':
+      return 'queued'
     case 'building':
     case 'deploying':
-      return 'amber'
+      return 'running'
     default:
-      return 'gray'
+      return 'cancelled'
   }
+}
+
+interface JobTiming {
+  status: JobStatus
+  startedAt: number
+  finishedAt?: number
 }
 
 export function ServerSnapshotPanel({
@@ -195,6 +193,7 @@ export function ServerSnapshotPanel({
   const [exportPass, setExportPass] = useState('')
   const [exportPassConfirm, setExportPassConfirm] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [exportJob, setExportJob] = useState<JobTiming | null>(null)
   const [exportProgress, setExportProgress] = useState<SnapshotExportProgress | null>(null)
 
   // Restore snapshot state
@@ -211,10 +210,10 @@ export function ServerSnapshotPanel({
   const [startDatabases, setStartDatabases] = useState(true)
   const [deployRunningApps, setDeployRunningApps] = useState(true)
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [replaceConfirmText, setReplaceConfirmText] = useState('')
-  const [restoring, setRestoring] = useState(false)
+  const [restoreJob, setRestoreJob] = useState<JobTiming | null>(null)
   const [report, setReport] = useState<SnapshotRestoreReport | null>(null)
   const [importingDbKey, setImportingDbKey] = useState<string | null>(null)
+  const [importConfirm, setImportConfirm] = useState<SnapshotDatabaseRestoreOutcome | null>(null)
 
   useEffect(() => {
     setRemEnabled(reminder?.enabled ?? false)
@@ -226,6 +225,8 @@ export function ServerSnapshotPanel({
     setPreview(null)
     setInspectError(null)
     setReport(null)
+    setRestoreJob(null)
+    setExportJob(null)
   }, [server.id])
 
   useEffect(() => {
@@ -354,9 +355,9 @@ export function ServerSnapshotPanel({
       server.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'rig-server'
+        .replace(/^-|-$/g, '') || 'hoplet-server'
     const stamp = new Date().toISOString().slice(0, 10)
-    const ext = encrypt ? 'rig-snapshot.tar.zst.enc' : 'rig-snapshot.tar.zst'
+    const ext = encrypt ? 'hoplet-snapshot.tar.zst.enc' : 'hoplet-snapshot.tar.zst'
     const dest = await saveDialog({
       title: `Save Full Snapshot of ${server.name}`,
       defaultPath: `${slug}-${stamp}.${ext}`,
@@ -369,7 +370,9 @@ export function ServerSnapshotPanel({
     })
     if (!dest) return
 
+    const startedAt = Date.now()
     setExporting(true)
+    setExportJob({ status: 'running', startedAt })
     setExportProgress({ phase: 'preparing' })
     try {
       const res = await desktopApi.exportServerSnapshot(
@@ -383,6 +386,7 @@ export function ServerSnapshotPanel({
         dest,
         (progress) => setExportProgress(progress),
       )
+      setExportJob({ status: 'success', startedAt, finishedAt: Date.now() })
       toast.success(`Saved server snapshot (${formatBytes(res.bytes)})`, {
         description: res.path,
       })
@@ -390,6 +394,7 @@ export function ServerSnapshotPanel({
       setExportPassConfirm('')
       onServersChanged()
     } catch (err) {
+      setExportJob({ status: 'error', startedAt, finishedAt: Date.now() })
       toast.error(String(err))
     } finally {
       setExporting(false)
@@ -402,6 +407,7 @@ export function ServerSnapshotPanel({
     setInspecting(true)
     setInspectError(null)
     setReport(null)
+    setRestoreJob(null)
     try {
       const res = await desktopApi.inspectServerSnapshot(srvId, path, pass || null)
       setPreview(res)
@@ -434,11 +440,21 @@ export function ServerSnapshotPanel({
     }
   }
 
+  function clearSnapshotFile() {
+    setRestorePath('')
+    setPreview(null)
+    setInspectError(null)
+    setReport(null)
+    setRestoreJob(null)
+  }
+
   async function executeRestore() {
     if (!restorePath || !preview) return
-    setRestoring(true)
+    const startedAt = Date.now()
+    setRestoreJob({ status: 'running', startedAt })
+    let res: SnapshotRestoreReport
     try {
-      const res = await desktopApi.restoreServerSnapshot(
+      res = await desktopApi.restoreServerSnapshot(
         targetServerId,
         restorePath,
         {
@@ -451,21 +467,18 @@ export function ServerSnapshotPanel({
         },
         restorePass || null,
       )
-      setReport(res)
-      setConfirmOpen(false)
-      setReplaceConfirmText('')
-      const hasFailures = (res.database_dumps_failed ?? 0) > 0
-      if (hasFailures) {
-        toast.warning(`Restored snapshot onto ${targetServer.name} with database import warnings`)
-      } else {
-        toast.success(`Restored snapshot onto ${targetServer.name}`)
-      }
-      onRefreshServer()
     } catch (err) {
-      toast.error(String(err))
-    } finally {
-      setRestoring(false)
+      setRestoreJob({ status: 'error', startedAt, finishedAt: Date.now() })
+      throw new Error(String(err))
     }
+    setReport(res)
+    const hasFailures = (res.database_dumps_failed ?? 0) > 0
+    if (hasFailures) {
+      toast.warning(`Restored snapshot onto ${targetServer.name} with database import warnings`)
+    } else {
+      toast.success(`Restored snapshot onto ${targetServer.name}`)
+    }
+    onRefreshServer()
   }
 
   async function importStagedDump(db: SnapshotDatabaseRestoreOutcome) {
@@ -537,15 +550,11 @@ export function ServerSnapshotPanel({
           database_dumps_failed: outcomes.filter((o) => o.dump_state === 'failed').length,
         }
       })
-      toast.error(msg)
+      throw new Error(msg)
     } finally {
       setImportingDbKey(null)
     }
   }
-
-  const needsReplaceConfirm = restoreMode === 'replace'
-  const replaceConfirmed =
-    !needsReplaceConfirm || replaceConfirmText.trim() === targetServer.name
 
   const replaceAlertClause = restoreAlerts
     ? `and all ${preview?.target_alert_channel_count ?? 0} existing alert channels`
@@ -586,6 +595,21 @@ export function ServerSnapshotPanel({
       title: `Snapshot Restored onto ${targetServer.name}`,
     }
   }, [report, hasPendingAsyncWork, targetServer.name])
+
+  const restoreStatus: JobStatus | null =
+    !report || !reportBannerMeta
+      ? (restoreJob?.status ?? null)
+      : reportBannerMeta.status === 'error'
+        ? 'error'
+        : hasPendingAsyncWork
+          ? 'running'
+          : 'success'
+
+  // The restore is over once its queued imports and deploys settle.
+  useEffect(() => {
+    if (!report || hasPendingAsyncWork) return
+    setRestoreJob((job) => (job && !job.finishedAt ? { ...job, finishedAt: Date.now() } : job))
+  }, [report, hasPendingAsyncWork])
 
   return (
     <div className="space-y-4">
@@ -705,8 +729,20 @@ export function ServerSnapshotPanel({
                 )}
               </div>
 
+              {exportJob && !exporting && (
+                <div className="px-4 py-3">
+                  <JobChip
+                    status={exportJob.status}
+                    label={exportJob.status === 'success' ? 'Snapshot saved' : 'Export failed'}
+                    startedAt={exportJob.startedAt}
+                    finishedAt={exportJob.finishedAt}
+                  />
+                </div>
+              )}
+
               {exporting && exportProgress && (
                 <div className="space-y-1.5 px-4 py-3 text-caption">
+                  {exportJob && <JobChip status={exportJob.status} startedAt={exportJob.startedAt} />}
                   <div className="flex items-center justify-between gap-2 tabular-nums">
                     <span className="font-medium text-foreground">
                       {exportProgress.phase === 'preparing'
@@ -938,22 +974,13 @@ export function ServerSnapshotPanel({
 
               <Field>
                 <FieldLabel>Snapshot Archive File</FieldLabel>
-                <div className="flex items-center gap-2">
-                  <Input
-                    readOnly
-                    value={restorePath}
-                    placeholder="Choose a .rig-snapshot.tar.zst or .enc file…"
-                    className="flex-1 bg-surface/60 font-mono text-caption"
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    leadingIcon={FolderOpen}
-                    onClick={() => void pickSnapshotFile()}
-                  >
-                    Browse…
-                  </Button>
-                </div>
+                <FileUpload
+                  label="Choose a .hoplet-snapshot.tar.zst or .enc file"
+                  onBrowse={() => void pickSnapshotFile()}
+                  fileName={restorePath || null}
+                  onClear={clearSnapshotFile}
+                  busy={inspecting}
+                />
               </Field>
             </div>
 
@@ -1000,7 +1027,7 @@ export function ServerSnapshotPanel({
                       <Archive className="size-4 text-muted-foreground" />
                       <span className="break-all">{preview.source_org_name}{preview.source_url && ` (${preview.source_url})`}</span>
                       <Badge variant="solid" color="gray" size="compact" className="font-mono">
-                        v{preview.rig_version}
+                        v{preview.hoplet_version}
                       </Badge>
                       {preview.encrypted && (
                         <Badge variant="solid" color="emerald" size="compact" icon={ShieldCheck}>
@@ -1312,10 +1339,7 @@ export function ServerSnapshotPanel({
                       type="button"
                       variant={restoreMode === 'replace' ? 'destructive' : 'primary'}
                       leadingIcon={RotateCcw}
-                      onClick={() => {
-                        setReplaceConfirmText('')
-                        setConfirmOpen(true)
-                      }}
+                      onClick={() => setConfirmOpen(true)}
                     >
                       Restore onto {targetServer.name}…
                     </Button>
@@ -1325,6 +1349,25 @@ export function ServerSnapshotPanel({
                     </span>
                   )}
                 </div>
+              </div>
+            )}
+
+            {restoreStatus && restoreJob && (
+              <div className="px-4 py-3">
+                <JobChip
+                  status={restoreStatus}
+                  label={
+                    restoreStatus === 'running'
+                      ? 'Restoring'
+                      : restoreStatus === 'success'
+                        ? 'Restored'
+                        : report
+                          ? 'Restored with issues'
+                          : 'Restore failed'
+                  }
+                  startedAt={restoreJob.startedAt}
+                  finishedAt={restoreStatus === 'running' ? null : restoreJob.finishedAt}
+                />
               </div>
             )}
 
@@ -1360,7 +1403,7 @@ export function ServerSnapshotPanel({
                         <div className="divide-y divide-border/60">
                           {(report.database_outcomes ?? []).map((db) => {
                             const key = `${db.project_slug}/${db.slug}`
-                            const badge = dumpStateBadge(db.dump_state)
+                            const job = dumpStateJob(db.dump_state)
                             const busy = importingDbKey === key
                             return (
                               <div
@@ -1377,9 +1420,7 @@ export function ServerSnapshotPanel({
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  <Badge variant="solid" color={badge.color} size="compact">
-                                    {badge.label}
-                                  </Badge>
+                                  <JobChip status={job.status} label={job.label} size="compact" />
                                   {db.staged_backup_id &&
                                     db.database_id &&
                                     (db.dump_state === 'staged_unscheduled' ||
@@ -1393,7 +1434,7 @@ export function ServerSnapshotPanel({
                                         }
                                         loading={busy}
                                         disabled={importingDbKey !== null && !busy}
-                                        onClick={() => void importStagedDump(db)}
+                                        onClick={() => setImportConfirm(db)}
                                       >
                                         {db.dump_state === 'staged_unscheduled'
                                           ? 'Start & import'
@@ -1425,13 +1466,11 @@ export function ServerSnapshotPanel({
                                   <div className="text-caption text-fail">{dep.error}</div>
                                 )}
                               </div>
-                              <Badge
-                                variant="solid"
-                                color={deployStateColor(dep.status)}
+                              <JobChip
+                                status={deployJobStatus(dep.status)}
+                                label={dep.status}
                                 size="compact"
-                              >
-                                {dep.status}
-                              </Badge>
+                              />
                             </div>
                           ))}
                         </div>
@@ -1455,100 +1494,75 @@ export function ServerSnapshotPanel({
       )}
 
       {/* Final Restore Confirmation Dialog */}
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {restoreMode === 'replace' ? (
-                <AlertTriangle className="size-4.5 text-fail" />
-              ) : (
-                <Server className="size-4.5 text-primary" />
-              )}
-              Confirm Snapshot Restore
-            </DialogTitle>
-            <DialogDescription>
-              {restoreMode === 'replace'
-                ? `REPLACE mode will remove all existing projects, apps, and databases ${replaceAlertClause} on ${targetServer.name} (${targetServer.url}) before restoring from "${preview?.source_org_name}". Target users and paired devices are preserved.`
-                : `MERGE mode will restore missing projects, apps, databases, and vault secrets from "${preview?.source_org_name}" onto ${targetServer.name} (${targetServer.url}).`}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-1 rounded-lg border border-border/80 bg-surface/60 px-3 py-2.5 text-caption text-muted-foreground">
-              <div>
-                <strong className="font-medium text-foreground">Source:</strong>{' '}
-                {preview?.source_org_name} {preview?.source_url && <span className="break-all font-mono">({preview.source_url})</span>}
-              </div>
-              <div>
-                <strong className="font-medium text-foreground">Destination:</strong>{' '}
-                {targetServer.name} <span className="font-mono">({targetServer.url})</span>
-              </div>
-              {restoreMode === 'replace' && targetOnlyCount > 0 && (
-                <div className="text-fail">
-                  <strong className="font-medium">Target-only resources removed:</strong>{' '}
-                  {preview?.target_only_projects?.length ?? 0} project(s),{' '}
-                  {preview?.target_only_apps?.length ?? 0} app(s),{' '}
-                  {preview?.target_only_databases?.length ?? 0} database(s)
-                </div>
-              )}
-              {restoreBranding && (preview?.branding_changes?.length ?? 0) > 0 && (
-                <div>
-                  <strong className="font-medium text-foreground">Branding:</strong>{' '}
-                  {preview?.branding_changes?.join(' · ')}
-                </div>
-              )}
-              {restoreAlerts && (
-                <div>
-                  <strong className="font-medium text-foreground">Alert channels:</strong>{' '}
-                  {restoreMode === 'replace'
-                    ? `Clears ${preview?.target_alert_channel_count ?? 0} existing, imports ${preview?.alert_channel_count ?? 0}`
-                    : `Adds ${alertMergeStats.added} new, skips ${alertMergeStats.skipped} existing`}
-                </div>
-              )}
-              {restoreGithub && preview?.has_github_app && (
-                <div className="text-warn-text">
-                  <strong className="font-medium">GitHub App:</strong> Replaces target GitHub App
-                  even in Merge mode.
-                </div>
-              )}
-            </div>
-
-            {needsReplaceConfirm && (
-              <Field>
-                <FieldLabel htmlFor="snap-replace-confirm">
-                  Type <code className="font-mono text-foreground">{targetServer.name}</code> to
-                  confirm replacement
-                </FieldLabel>
-                <Input
-                  id="snap-replace-confirm"
-                  type="text"
-                  autoFocus
-                  value={replaceConfirmText}
-                  onChange={(e) => setReplaceConfirmText(e.target.value)}
-                  placeholder={targetServer.name}
-                  className="font-mono"
-                />
-              </Field>
-            )}
-
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setConfirmOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant={restoreMode === 'replace' ? 'destructive' : 'primary'}
-                leadingIcon={RotateCcw}
-                loading={restoring}
-                disabled={!replaceConfirmed}
-                onClick={() => void executeRestore()}
-              >
-                {restoring ? 'Restoring…' : `Restore to ${targetServer.name}`}
-              </Button>
-            </DialogFooter>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Confirm Snapshot Restore"
+        description={
+          restoreMode === 'replace'
+            ? `REPLACE mode will remove all existing projects, apps, and databases ${replaceAlertClause} on ${targetServer.name} (${targetServer.url}) before restoring from "${preview?.source_org_name}". Target users and paired devices are preserved.`
+            : `MERGE mode will restore missing projects, apps, databases, and vault secrets from "${preview?.source_org_name}" onto ${targetServer.name} (${targetServer.url}).`
+        }
+        target={targetServer.name}
+        requireTypedTarget={restoreMode === 'replace'}
+        confirmLabel={`Restore to ${targetServer.name}`}
+        tone={restoreMode === 'replace' ? 'danger' : 'warning'}
+        icon={restoreMode === 'replace' ? AlertTriangle : Server}
+        onConfirm={executeRestore}
+      >
+        <div className="space-y-1 rounded-lg border border-border/80 bg-surface/60 px-3 py-2.5 text-caption text-muted-foreground">
+          <div>
+            <strong className="font-medium text-foreground">Source:</strong>{' '}
+            {preview?.source_org_name} {preview?.source_url && <span className="break-all font-mono">({preview.source_url})</span>}
           </div>
-        </DialogContent>
-      </Dialog>
+          <div>
+            <strong className="font-medium text-foreground">Destination:</strong>{' '}
+            {targetServer.name} <span className="font-mono">({targetServer.url})</span>
+          </div>
+          {restoreMode === 'replace' && targetOnlyCount > 0 && (
+            <div className="text-fail">
+              <strong className="font-medium">Target-only resources removed:</strong>{' '}
+              {preview?.target_only_projects?.length ?? 0} project(s),{' '}
+              {preview?.target_only_apps?.length ?? 0} app(s),{' '}
+              {preview?.target_only_databases?.length ?? 0} database(s)
+            </div>
+          )}
+          {restoreBranding && (preview?.branding_changes?.length ?? 0) > 0 && (
+            <div>
+              <strong className="font-medium text-foreground">Branding:</strong>{' '}
+              {preview?.branding_changes?.join(' · ')}
+            </div>
+          )}
+          {restoreAlerts && (
+            <div>
+              <strong className="font-medium text-foreground">Alert channels:</strong>{' '}
+              {restoreMode === 'replace'
+                ? `Clears ${preview?.target_alert_channel_count ?? 0} existing, imports ${preview?.alert_channel_count ?? 0}`
+                : `Adds ${alertMergeStats.added} new, skips ${alertMergeStats.skipped} existing`}
+            </div>
+          )}
+          {restoreGithub && preview?.has_github_app && (
+            <div className="text-warn-text">
+              <strong className="font-medium">GitHub App:</strong> Replaces target GitHub App
+              even in Merge mode.
+            </div>
+          )}
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(importConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setImportConfirm(null)
+        }}
+        title="Import Archived Dump"
+        description={`Restores the archived dump into this database on ${targetServer.name}, overwriting its current data.`}
+        target={importConfirm ? `${importConfirm.project_slug}/${importConfirm.name}` : undefined}
+        confirmLabel="Import Dump"
+        onConfirm={async () => {
+          if (importConfirm) await importStagedDump(importConfirm)
+        }}
+      />
     </div>
   )
 }

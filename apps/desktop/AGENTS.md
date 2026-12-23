@@ -1,10 +1,10 @@
 # Hoplet Desktop (`apps/desktop`) — Agent & Developer Guide
 
-Hoplet Desktop is a Tauri 2 native multi-server control app for Hoplet (Linux, macOS, Windows), backed by `crates/rig-client` and `crates/rig-api`.
+Hoplet Desktop is a Tauri 2 native multi-server control app for Hoplet (Linux, macOS, Windows), backed by `crates/hoplet-client` and `crates/hoplet-api`.
 
 ## Architectural Rules (Do Not Violate)
 
-1. **Zero HTTP in the Webview**: `src/` NEVER calls `fetch()` or opens browser `WebSocket`s directly against Hoplet servers, and NEVER touches bearer tokens. All network calls (including authenticated `/api/v1/media/*` image fetches via `fetch_media_data_url`, streaming backup downloads, and full server snapshot export/inspect/restore) go through `src/lib/ipc.ts` -> `src-tauri/src/commands.rs` -> `crates/rig-client`.
+1. **Zero HTTP in the Webview**: `src/` NEVER calls `fetch()` or opens browser `WebSocket`s directly against Hoplet servers, and NEVER touches bearer tokens. All network calls (including authenticated `/api/v1/media/*` image fetches via `fetch_media_data_url`, streaming backup downloads, and full server snapshot export/inspect/restore) go through `src/lib/ipc.ts` -> `src-tauri/src/commands.rs` -> `crates/hoplet-client`.
 2. **Tokens Stay in the OS Keychain**: Device tokens live in `src-tauri/src/keychain.rs` (Keychain / Credential Manager / Secret Service). `servers.json` (`src-tauri/src/registry.rs`) stores only non-secret metadata, TLS pins, per-server `BackupReminder` schedules/history, and cached read-only snapshots.
 3. **Heavy Work Stays in Native Rust**:
    - Log ring buffers (50k lines/stream), zero-regex ANSI SGR parsing, and search live in `src-tauri/src/log_engine.rs`.
@@ -12,10 +12,10 @@ Hoplet Desktop is a Tauri 2 native multi-server control app for Hoplet (Linux, m
    - `.env` parsing & masked secret diffing live in `src-tauri/src/env_diff.rs`.
    - Local Git inspection & zstd deduplicated source uploads live in `src-tauri/src/local_git.rs`.
    - Container terminal WebSockets live in `src-tauri/src/terminal.rs`.
-   - Streaming database backup downloads and full-server snapshot export/inspect/restore run directly over `rig-client` file streams (`src-tauri/src/commands.rs`).
+   - Streaming database backup downloads and full-server snapshot export/inspect/restore run directly over `hoplet-client` file streams (`src-tauri/src/commands.rs`).
 4. **Connection & Reminder Lifecycle**:
    - Every paired server maintains one lightweight `GET /api/v1/events` SSE loop (`src-tauri/src/connection.rs`) driving left-rail health dots and OS notifications.
-   - A background ticker in `src-tauri/src/lib.rs` checks `BackupReminder` schedules every 15 minutes (throttled to 12h per server), emitting native OS notifications and `rig://backup-reminder-due` events.
+   - A background ticker in `src-tauri/src/lib.rs` checks `BackupReminder` schedules every 15 minutes (throttled to 12h per server), emitting native OS notifications and `hoplet://backup-reminder-due` events.
    - Switching servers immediately cancels view-level streams (log SSEs + terminals) and switches via cached snapshots for `< 100ms` latency.
 5. **WebKitGTK Discipline**: Keep CSS animations minimal and avoid `backdrop-filter: blur(...)` on scrolling log/table panes. Use `@tanstack/react-virtual` for logs and long lists, and lightweight zero-dependency SVG charts (`src/panels/UsagePanel.tsx`) for historical `1h`/`6h`/`24h` metrics.
 6. **UI & Layout Discipline**: Follow the `app-ui-architecture` skill (strict Desktop vs Server vs Account vs Project vs App scope boundaries, zero-fluff signal-only copy, orphan-free grid/row symmetry, smart control placement) and cross-verify UI edits with `impeccable` (Operate mode), `web-design-guidelines`, `interface-design`, `ux-heuristics`, `apple-design` / `emil-design-eng`, `refactoring-ui`, `ui-ux-pro-max`, and `ux-writing` (see root `AGENTS.md`).
@@ -35,13 +35,13 @@ Hoplet Desktop is a Tauri 2 native multi-server control app for Hoplet (Linux, m
 pnpm --dir apps/desktop build
 
 # Run Rust desktop unit tests (registry, ANSI parser, ring buffer, .env diff)
-cargo test -p rig-desktop
+cargo test -p hoplet-desktop
 
 # Launch desktop app in dev mode (Vite HMR + native Tauri window; or `pnpm dev:desktop` from repo root)
 pnpm --dir apps/desktop tauri:dev
 
 # Standalone release binary (embeds ../dist via custom-protocol)
-pnpm --dir apps/desktop build && cargo build --release -p rig-desktop --features custom-protocol
+pnpm --dir apps/desktop build && cargo build --release -p hoplet-desktop --features custom-protocol
 
 # Run server + client + CLI workspace tests
 cargo test

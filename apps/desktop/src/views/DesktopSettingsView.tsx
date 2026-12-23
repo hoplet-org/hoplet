@@ -30,17 +30,18 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
-import { toast } from 'sonner'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
-import { Input } from '@rig/ui/input'
-import { KeyCaps } from '@rig/ui/lib/key-cap'
-import { Switch } from '@rig/ui/switch'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Input } from '@hoplet/ui/input'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { KeyCaps } from '@hoplet/ui/lib/key-cap'
+import { Switch } from '@hoplet/ui/switch'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
+import { toast } from '@hoplet/ui/toast'
 import { SegmentedControl } from '../components/SegmentedControl'
 import {
   ACCENT_COLORS,
@@ -67,9 +68,9 @@ import {
   type TimeZoneMode,
   type UiDensity,
 } from '@/lib/preferences'
-import type { ShapeVariant } from '@rig/ui/lib/shape-context'
+import type { ShapeVariant } from '@hoplet/ui/lib/shape-context'
 import type { ServerView, UpdateCheckResult } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export type DesktopSettingsTab = 'general' | 'appearance' | 'servers' | 'cli' | 'updates'
 
@@ -84,11 +85,16 @@ interface DesktopSettingsViewProps {
   onAddServer: () => void
   onReauthServer?: (server: ServerView) => void
   onVerifyTlsServer?: (server: ServerView) => void
-  onRemoveServer: (id: string) => void
+  onRemoveServer: (id: string) => Promise<void>
   onReorderServers: (orderedIds: string[]) => void
 }
 
 const SERVER_ACCENT_KEYS = Object.keys(ACCENT_COLORS)
+
+async function copy(text: string, done: string) {
+  if (await copyText(text)) toast.success(done)
+  else toast.error('Copy blocked. Select the text.')
+}
 
 function SettingRow({
   title,
@@ -133,10 +139,7 @@ function CopyableCodeRow({ label, command }: { label: string; command: string })
         variant="ghost"
         size="icon-compact"
         aria-label={`Copy ${label}`}
-        onClick={() => {
-          void navigator.clipboard.writeText(command)
-          toast.success(`Copied ${label}`)
-        }}
+        onClick={() => void copy(command, `Copied ${label}`)}
       >
         <Copy />
       </Button>
@@ -357,12 +360,12 @@ export function DesktopSettingsView({
   }
 
   const activeServer = servers.find((s) => s.id === activeServerId) ?? servers[0] ?? null
-  const rigBin = appInfo?.cli.binary_path || 'hoplet'
+  const hopletBin = appInfo?.cli.binary_path || 'hoplet'
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
         hoplet: {
-          command: rigBin,
+          command: hopletBin,
           args: ['mcp'],
         },
       },
@@ -370,8 +373,8 @@ export function DesktopSettingsView({
     null,
     2,
   )
-  const claudeCodeCmd = `claude mcp add hoplet -- ${rigBin} mcp`
-  const codexCmd = `codex mcp add hoplet -- ${rigBin} mcp`
+  const claudeCodeCmd = `claude mcp add hoplet -- ${hopletBin} mcp`
+  const codexCmd = `codex mcp add hoplet -- ${hopletBin} mcp`
 
   return (
     <Page
@@ -944,10 +947,7 @@ export function DesktopSettingsView({
                           type="button"
                           variant="ghost"
                           size="icon-compact"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(srv.url)
-                            toast.success(`Copied ${srv.url}`)
-                          }}
+                          onClick={() => void copy(srv.url, `Copied ${srv.url}`)}
                           title="Copy server URL"
                           aria-label={`Copy ${srv.name} URL`}
                         >
@@ -1067,7 +1067,7 @@ export function DesktopSettingsView({
               <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
                 <dt className="text-caption text-muted-foreground">CLI Config File</dt>
                 <dd className="break-all font-mono text-caption text-foreground">
-                  {appInfo?.cli.config_path ?? '~/.config/rig/config.toml'}
+                  {appInfo?.cli.config_path ?? '~/.config/hoplet/config.toml'}
                   {appInfo?.cli.config_exists ? '' : ' (not created yet)'}
                 </dd>
               </div>
@@ -1102,7 +1102,7 @@ export function DesktopSettingsView({
               />
               <CopyableCodeRow
                 label="Install or upgrade Hoplet on a Linux host"
-                command="curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash"
+                command="curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash"
               />
             </div>
           </Panel>
@@ -1127,8 +1127,7 @@ export function DesktopSettingsView({
                       : mcpClientTab === 'codex'
                         ? codexCmd
                         : mcpSnippet
-                  void navigator.clipboard.writeText(text)
-                  toast.success('Copied MCP setup')
+                  void copy(text, 'Copied MCP setup')
                 }}
               >
                 Copy
@@ -1443,8 +1442,8 @@ export function DesktopSettingsView({
         target={confirmRemove ? `${confirmRemove.name} (${confirmRemove.url})` : undefined}
         confirmLabel="Remove Server"
         tone="danger"
-        onConfirm={() => {
-          if (confirmRemove) onRemoveServer(confirmRemove.id)
+        onConfirm={async () => {
+          if (confirmRemove) await onRemoveServer(confirmRemove.id)
         }}
       />
     </Page>

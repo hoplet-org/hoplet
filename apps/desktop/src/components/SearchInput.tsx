@@ -1,6 +1,6 @@
 import { Search, X } from 'lucide-react'
-import { Input } from '@rig/ui/input'
-import { cn } from '@rig/ui/lib/utils'
+import { Input } from '@hoplet/ui/input'
+import { cn } from '@hoplet/ui/lib/utils'
 
 /** Consistent filter input with leading search icon and accessible clear button. */
 export function SearchInput({

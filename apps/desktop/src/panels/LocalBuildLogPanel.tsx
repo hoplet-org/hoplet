@@ -1,22 +1,19 @@
 import {
   ArrowDown,
-  Ban,
-  CheckCircle2,
   Copy,
   ExternalLink,
   GitBranch,
-  Loader2,
   ScrollText,
   Square,
   X,
-  XCircle,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { formatDurationMs } from '@/lib/format'
+import { toast } from '@hoplet/ui/toast'
+import { JobChip, type JobStatus } from '@hoplet/ui/job-chip'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
 import {
@@ -25,7 +22,14 @@ import {
   stageLabel,
   type LocalBuildJob,
 } from '@/lib/localBuilds'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
+
+const CHIP_STATUS: Record<LocalBuildJob['status'], JobStatus> = {
+  running: 'running',
+  succeeded: 'success',
+  failed: 'error',
+  cancelled: 'cancelled',
+}
 
 interface LocalBuildLogPanelProps {
   job: LocalBuildJob
@@ -45,7 +49,6 @@ export function LocalBuildLogPanel({
   const scrollRef = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
   const [cancelling, setCancelling] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     setCancelling(false)
@@ -55,27 +58,10 @@ export function LocalBuildLogPanel({
   }, [job.id, job.status])
 
   useEffect(() => {
-    if (job.status !== 'running') return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [job.status])
-
-  useEffect(() => {
     if (!follow) return
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [follow, job.logs.length])
-
-  const elapsedMs = Math.max(0, (job.finishedAt ?? now) - job.startedAt)
-
-  const statusColor =
-    job.status === 'running'
-      ? 'blue'
-      : job.status === 'succeeded'
-        ? 'emerald'
-        : job.status === 'cancelled'
-          ? 'amber'
-          : 'red'
 
   const modeTitle =
     job.mode === 'local'
@@ -91,15 +77,6 @@ export function LocalBuildLogPanel({
           className="flex min-w-0 flex-wrap items-center gap-2 text-caption"
           aria-live="polite"
         >
-          {job.status === 'running' ? (
-            <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
-          ) : job.status === 'succeeded' ? (
-            <CheckCircle2 className="size-3.5 shrink-0 text-ok-text" />
-          ) : job.status === 'cancelled' ? (
-            <Ban className="size-3.5 shrink-0 text-warn-text" />
-          ) : (
-            <XCircle className="size-3.5 shrink-0 text-fail" />
-          )}
           <span className="font-medium text-foreground">{modeTitle}</span>
           {job.targetKind === 'preview' && job.previewName ? (
             <Badge variant="solid" color="blue" size="compact" icon={GitBranch} className="font-mono">
@@ -110,12 +87,13 @@ export function LocalBuildLogPanel({
               main
             </Badge>
           )}
-          <Badge variant="solid" color={statusColor} size="compact" className="font-mono">
-            {job.status === 'running' ? stageLabel(job.stage, job.mode) : job.stage}
-          </Badge>
-          <span className="font-mono text-caption text-muted-foreground tabular-nums">
-            {formatDurationMs(elapsedMs)}
-          </span>
+          <JobChip
+            size={compact ? 'compact' : 'default'}
+            status={CHIP_STATUS[job.status]}
+            label={job.status === 'running' ? stageLabel(job.stage, job.mode) : undefined}
+            startedAt={job.startedAt}
+            finishedAt={job.finishedAt ?? null}
+          />
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -178,8 +156,12 @@ export function LocalBuildLogPanel({
             aria-label="Copy build logs"
             onClick={() => {
               const text = job.logs.map((e) => `[${e.stage}] ${e.line}`).join('\n')
-              void navigator.clipboard.writeText(text)
-              toast.success(`Copied ${job.logs.length} log line${job.logs.length === 1 ? '' : 's'}`)
+              const count = job.logs.length
+              void copyText(text).then((ok) =>
+                ok
+                  ? toast.success(`Copied ${count} log line${count === 1 ? '' : 's'}`)
+                  : toast.error('Copy blocked'),
+              )
             }}
           >
             <Copy />

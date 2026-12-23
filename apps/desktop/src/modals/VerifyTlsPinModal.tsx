@@ -1,8 +1,7 @@
 import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -10,7 +9,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
+} from '@hoplet/ui/dialog'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { toast } from '@hoplet/ui/toast'
 import { formatFingerprintRows, sentenceCaseError } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { ProbeServerResult, ServerView } from '@/lib/types'
@@ -28,6 +29,11 @@ function hostPortFromUrl(rawUrl: string): string {
   } catch {
     return rawUrl
   }
+}
+
+async function copy(text: string, done: string) {
+  if (await copyText(text)) toast.success(done)
+  else toast.error('Copy blocked. Select the text.')
 }
 
 export function TlsFingerprintCard({
@@ -55,10 +61,7 @@ export function TlsFingerprintCard({
                 variant="ghost"
                 size="compact"
                 leadingIcon={Copy}
-                onClick={() => {
-                  void navigator.clipboard.writeText(fingerprint)
-                  toast.success('Copied SHA-256 fingerprint')
-                }}
+                onClick={() => void copy(fingerprint, 'Copied SHA-256 fingerprint')}
               >
                 Copy
               </Button>
@@ -89,10 +92,7 @@ export function TlsFingerprintCard({
             variant="ghost"
             size="icon-compact"
             aria-label="Copy OpenSSL verification command"
-            onClick={() => {
-              void navigator.clipboard.writeText(verifyCommand)
-              toast.success('Copied verification command')
-            }}
+            onClick={() => void copy(verifyCommand, 'Copied verification command')}
           >
             <Copy />
           </Button>

@@ -8,8 +8,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useShapeContext, type ShapeVariant } from '@rig/ui/lib/shape-context'
-import { useSizeContext } from '@rig/ui/lib/size-context'
+import { useShapeContext, type ShapeVariant } from '@hoplet/ui/lib/shape-context'
+import { useSizeContext } from '@hoplet/ui/lib/size-context'
 import { desktopApi } from './ipc'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -75,7 +75,7 @@ export const SURFACE_PRESETS: {
   { value: 'slate', label: 'Midnight Slate', bg: '#0c1324', card: '#152039' },
 ]
 
-const STORAGE_KEY = 'rig-desktop-prefs'
+const STORAGE_KEY = 'hoplet-desktop-prefs'
 
 function loadPrefs(): DesktopPreferences {
   try {

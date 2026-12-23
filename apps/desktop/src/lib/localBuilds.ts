@@ -6,7 +6,7 @@
  * deploy buttons prematurely, and NEVER drops live or finished build logs.
  */
 import { useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { formatBytes } from './format'
 import { desktopApi } from './ipc'
 import type { App, DiscoveredRepo, LocalBuildProgress } from './types'
@@ -18,7 +18,7 @@ export type LocalDeployTargetKind = 'main' | 'preview'
 export type LocalDeployMode = 'local' | 'remote' | 'binary'
 export type LocalBuildJobStatus = 'running' | 'succeeded' | 'failed' | 'cancelled'
 
-const EXTRA_ROOTS_STORAGE_KEY = 'rig.desktop.localScanRoots'
+const EXTRA_ROOTS_STORAGE_KEY = 'hoplet.desktop.localScanRoots'
 
 export function loadExtraScanRoots(): string[] {
   try {
@@ -69,7 +69,7 @@ export interface LocalBuildJob {
 // ---------------------------------------------------------------------------
 
 function appFolderKey(serverId: string, appId: string) {
-  return `rig.desktop.appLocalDir.${serverId}.${appId}`
+  return `hoplet.desktop.appLocalDir.${serverId}.${appId}`
 }
 
 export function getLinkedAppFolder(serverId: string, appId: string): string | null {
@@ -129,7 +129,7 @@ function normalizeName(raw?: string | null): string {
 
 /**
  * Finds local repositories that specifically match THIS app (never unrelated repos):
- * 1. Exact `rig.toml` app/project match (synced with CLI `rig link`).
+ * 1. Exact `hoplet.toml` app/project match (synced with CLI `hoplet link`).
  * 2. Exact normalized Git remote URL match (`app.git_url` == `repo.remote_url`).
  * 3. Exact repo folder name match against `app.name` or `app.slug`.
  */
@@ -140,15 +140,15 @@ export function findMatchingLocalRepos(
   const appSlug = normalizeName(app.slug)
   const appName = normalizeName(app.name)
   const appProject = normalizeName(app.project_name)
-  const byRigToml = repos.filter((r) => {
-    const linkedApp = normalizeName(r.rig_toml_app)
+  const byHopletToml = repos.filter((r) => {
+    const linkedApp = normalizeName(r.hoplet_toml_app)
     if (!linkedApp) return false
     const matchesApp = linkedApp === appSlug || linkedApp === appName
     if (!matchesApp) return false
-    const linkedProj = normalizeName(r.rig_toml_project)
+    const linkedProj = normalizeName(r.hoplet_toml_project)
     return !linkedProj || !appProject || linkedProj === appProject
   })
-  if (byRigToml.length > 0) return byRigToml
+  if (byHopletToml.length > 0) return byHopletToml
 
   const appGit = normalizeGitUrl(app.git_url)
   if (appGit) {
@@ -163,12 +163,12 @@ export function findMatchingLocalRepos(
 
 /**
  * Finds an existing non-preview app on this server that corresponds to a discovered
- * local repository (checking saved folder links first, then `rig.toml`, then Git remote URL,
+ * local repository (checking saved folder links first, then `hoplet.toml`, then Git remote URL,
  * then name/slug).
  */
 export function findMatchingAppForRepo(
   serverId: string,
-  repo: Pick<DiscoveredRepo, 'name' | 'path' | 'remote_url' | 'rig_toml_app' | 'rig_toml_project'>,
+  repo: Pick<DiscoveredRepo, 'name' | 'path' | 'remote_url' | 'hoplet_toml_app' | 'hoplet_toml_project'>,
   apps: App[],
 ): App | null {
   const primaryApps = apps.filter((a) => !a.parent_app_id)
@@ -177,10 +177,10 @@ export function findMatchingAppForRepo(
     const linked = getLinkedAppFolder(serverId, app.id)
     if (linked && linked === repo.path) return app
   }
-  // 2. `rig.toml` link match (keeps Desktop aligned with CLI `rig link`)
-  const tomlApp = normalizeName(repo.rig_toml_app)
+  // 2. `hoplet.toml` link match (keeps Desktop aligned with CLI `hoplet link`)
+  const tomlApp = normalizeName(repo.hoplet_toml_app)
   if (tomlApp) {
-    const tomlProj = normalizeName(repo.rig_toml_project)
+    const tomlProj = normalizeName(repo.hoplet_toml_project)
     const byToml = primaryApps.find((a) => {
       const appMatch = normalizeName(a.slug) === tomlApp || normalizeName(a.name) === tomlApp
       if (!appMatch) return false

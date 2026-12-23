@@ -1,19 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, RefreshCw, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { EmptyState } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { Panel } from '@hoplet/ui/app/page'
+import { EmptyState } from '@hoplet/ui/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { toast } from '@hoplet/ui/toast'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { formatBytes, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { SpecPlan } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface ApprovalInboxProps {
   serverId: string
@@ -60,8 +60,6 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', projectId] })
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'project-spec', projectId] })
       onApplied?.()
-    } catch (err) {
-      toast.error(String(err))
     } finally {
       setBusyId(null)
     }
@@ -72,7 +70,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
       setConfirmDestructivePlan(plan)
       return
     }
-    void executeApproveAndApply(plan)
+    void executeApproveAndApply(plan).catch((err) => toast.error(String(err)))
   }
 
   async function handleReject(plan: SpecPlan) {
@@ -346,10 +344,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
         confirmLabel="Approve & Apply"
         tone="danger"
         onConfirm={async () => {
-          if (!confirmDestructivePlan) return
-          const target = confirmDestructivePlan
-          setConfirmDestructivePlan(null)
-          await executeApproveAndApply(target)
+          if (confirmDestructivePlan) await executeApproveAndApply(confirmDestructivePlan)
         }}
       />
     </div>

@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "@fontsource-variable/schibsted-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@rig/ui/styles.css";
+@import "@hoplet/ui/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -13,7 +13,7 @@
   --color-terminal-muted: var(--terminal-muted);
 }
 
-/* Desktop-specific extensions on top of @rig/ui/styles.css:
+/* Desktop-specific extensions on top of @hoplet/ui/styles.css:
    - Multi-server rail surface token
    - Semantic terminal / log pane tokens harmonized with every surface preset
    - Slightly larger default type scale for desktop HiDPI readability

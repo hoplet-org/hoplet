@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
   ArrowLeft,
-  Check,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -25,15 +24,16 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
+import { Stepper } from '@hoplet/ui/stepper'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
 import { LocalBuildLogPanel } from '../panels/LocalBuildLogPanel'
 import { SearchInput } from '../components/SearchInput'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Checkbox } from '@rig/ui/checkbox'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Checkbox } from '@hoplet/ui/checkbox'
 import {
   Combobox,
   ComboboxContent,
@@ -41,17 +41,17 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-} from '@rig/ui/combobox'
+} from '@hoplet/ui/combobox'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 import { suggestAppName } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import {
@@ -71,7 +71,7 @@ import type {
   Project,
   SourceKind,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface DeployModalProps {
   open: boolean
@@ -428,7 +428,7 @@ export function DeployModal({
           (localBuildEnv.has_railpack || localBuildEnv.can_auto_fetch_railpack))),
   )
 
-  // Match CLI `rig up` default: prefer local build on local folders when local Docker/Podman
+  // Match CLI `hoplet up` default: prefer local build on local folders when local Docker/Podman
   // is capable, unless the user explicitly toggled Build on Server.
   useEffect(() => {
     if (!open || buildLocallyTouched) return
@@ -742,54 +742,13 @@ export function DeployModal({
             </DialogTitle>
           </div>
 
-          <nav aria-label="Deployment steps" className="flex items-center gap-2 pt-0.5">
-            {STEPS.map((s, idx) => {
-              const active = step === s.id
-              const completed = step > s.id
-              const clickable = !busy && (s.id < step || (s.id === 1 && sourceValid))
-              return (
-                <div key={s.id} className="flex flex-1 items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!clickable && !active}
-                    onClick={() => goToStep(s.id)}
-                    className={cn(
-                      'flex items-center gap-2 rounded-lg px-2 py-1 text-left text-caption font-medium transition-colors',
-                      active
-                        ? 'text-foreground'
-                        : completed
-                          ? 'text-foreground/80 hover:text-foreground cursor-pointer'
-                          : clickable
-                            ? 'text-muted-foreground hover:text-foreground cursor-pointer'
-                            : 'text-muted-foreground/60 cursor-default',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'flex size-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold transition-colors',
-                        active
-                          ? 'bg-primary text-primary-foreground'
-                          : completed
-                            ? 'bg-primary/20 text-primary'
-                            : 'border border-border bg-surface text-muted-foreground',
-                      )}
-                    >
-                      {completed ? <Check className="size-3" strokeWidth={2.5} /> : idx + 1}
-                    </span>
-                    <span className="truncate">{s.label}</span>
-                  </button>
-                  {idx < STEPS.length - 1 && (
-                    <div
-                      className={cn(
-                        'h-px flex-1 transition-colors',
-                        completed ? 'bg-primary/40' : 'bg-border/80',
-                      )}
-                    />
-                  )}
-                </div>
-              )
-            })}
-          </nav>
+          <Stepper
+            aria-label="Deployment steps"
+            steps={STEPS.map((s) => ({ ...s, disabled: busy || Boolean(createdApp) }))}
+            current={step}
+            onStepSelect={goToStep}
+            className="pt-0.5"
+          />
         </DialogHeader>
 
         {/* Scrollable Step Body */}

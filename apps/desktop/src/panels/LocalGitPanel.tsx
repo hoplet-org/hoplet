@@ -15,13 +15,13 @@ import {
   Unlink,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
-import { Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { toast } from '@hoplet/ui/toast'
+import { Panel } from '@hoplet/ui/app/page'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { Field, FieldDescription, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { LocalBuildLogPanel } from './LocalBuildLogPanel'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { desktopApi } from '@/lib/ipc'
@@ -41,7 +41,7 @@ import type {
   App,
   LocalGitStatus,
 } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface LocalGitPanelProps {
   serverId: string

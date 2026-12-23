@@ -5,7 +5,6 @@ import {
   Archive,
   ChevronDown,
   ChevronUp,
-  Copy,
   Database as DbIcon,
   Download,
   Ellipsis,
@@ -21,12 +20,11 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
-import { Page, Panel } from '@rig/ui/app/page'
-import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Banner, BannerDescription } from '@rig/ui/banner'
-import { Button } from '@rig/ui/button'
-import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
+import { Button } from '@hoplet/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -34,24 +32,28 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
+} from '@hoplet/ui/dialog'
 import {
   DropdownContent,
   DropdownMenu,
   DropdownSeparator,
   DropdownTrigger,
   MenuItem,
-} from '@rig/ui/dropdown'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { EngineMark } from '@rig/ui/marks'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
+} from '@hoplet/ui/dropdown'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { JobChip } from '@hoplet/ui/job-chip'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { EngineMark } from '@hoplet/ui/marks'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { toast } from '@hoplet/ui/toast'
 import { SearchInput } from '../components/SearchInput'
 import { UsagePanel } from '../panels/UsagePanel'
 import { formatBytes, relativeTime, WORKLOAD_STATUS_ORDER } from '@/lib/format'
 import {
   backupDownloadExtension,
+  backupJobStatus,
   backupRowActions,
   databaseActionState,
   databaseActionToast,
@@ -106,13 +108,6 @@ function dbStatusTone(status: string) {
   return statusTone(status)
 }
 
-function backupStatusTone(status: string) {
-  const s = status.toLowerCase()
-  if (s === 'ok') return 'ok' as const
-  if (s === 'running') return 'busy' as const
-  return statusTone(status)
-}
-
 const FALLBACK_ENGINES: DatabaseEngineInfo[] = [
   { engine: 'postgres', label: 'PostgreSQL', versions: ['17', '16', '15'], port: 5432 },
   { engine: 'mysql', label: 'MySQL', versions: ['8.4', '8.0'], port: 3306 },
@@ -137,7 +132,10 @@ export function DatabasesView({
   const canAdminDb = canAdminDatabase(role)
   const [search, setSearch] = useState('')
   const [highlightedDbId, setHighlightedDbId] = useState<string | null>(null)
+  const [credsOpen, setCredsOpen] = useState<Record<string, boolean>>({})
   const [revealed, setRevealed] = useState<Record<string, DatabaseCredentials>>({})
+  /** Bumped on hide so a late credential response is dropped. */
+  const revealRequest = useRef<Record<string, number>>({})
   const [expandedBackups, setExpandedBackups] = useState<Record<string, Backup[]>>({})
   const [expandedMetrics, setExpandedMetrics] = useState<Record<string, boolean>>({})
   const [downloadingBackupId, setDownloadingBackupId] = useState<string | null>(null)
@@ -300,27 +298,48 @@ export function DatabasesView({
       }
       toast.success(databaseActionToast(db.name, action))
       onRefresh()
-    } catch (e) {
-      toast.error(String(e))
     } finally {
       setBusyId(null)
     }
   }
 
-  async function reveal(db: Database) {
-    if (revealed[db.id]) {
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[db.id]
-        return next
-      })
+  async function fetchCredentials(db: Database) {
+    try {
+      return await desktopApi.revealDatabase(serverId, db.id)
+    } catch (e) {
+      toast.error(String(e))
+      throw e
+    }
+  }
+
+  async function revealCredentials(db: Database) {
+    const request = (revealRequest.current[db.id] ?? 0) + 1
+    revealRequest.current[db.id] = request
+    const creds = await fetchCredentials(db)
+    if (revealRequest.current[db.id] !== request) return false
+    setRevealed((prev) => ({ ...prev, [db.id]: creds }))
+    return true
+  }
+
+  function hideCredentials(dbId: string) {
+    revealRequest.current[dbId] = (revealRequest.current[dbId] ?? 0) + 1
+    setRevealed((prev) => {
+      const next = { ...prev }
+      delete next[dbId]
+      return next
+    })
+  }
+
+  async function toggleCredentials(db: Database) {
+    if (credsOpen[db.id]) {
+      setCredsOpen((prev) => ({ ...prev, [db.id]: false }))
+      hideCredentials(db.id)
       return
     }
     try {
-      const creds = await desktopApi.revealDatabase(serverId, db.id)
-      setRevealed((prev) => ({ ...prev, [db.id]: creds }))
-    } catch (e) {
-      toast.error(String(e))
+      if (await revealCredentials(db)) setCredsOpen((prev) => ({ ...prev, [db.id]: true }))
+    } catch {
+      // fetchCredentials has already reported it
     }
   }
 
@@ -376,8 +395,6 @@ export function DatabasesView({
       await desktopApi.deleteDatabase(serverId, db.id)
       toast.success(`Deleted database ${db.name}`)
       onRefresh()
-    } catch (e) {
-      toast.error(String(e))
     } finally {
       setBusyId(null)
     }
@@ -496,10 +513,10 @@ export function DatabasesView({
                     const creds = revealed[db.id]
                     const backups = expandedBackups[db.id]
                     const metricsOpen = Boolean(expandedMetrics[db.id])
-                    const cliCmd = creds ? quickConnectCommand(db, creds) : null
+                    const showCreds = Boolean(credsOpen[db.id])
                     const actionState = databaseActionState(db.status)
                     const hasRunningBackup = backups?.some((b) => isBackupInProgress(b.status)) ?? false
-                    const hasDetailRow = Boolean(db.error || creds || metricsOpen || backups)
+                    const hasDetailRow = Boolean(db.error || showCreds || metricsOpen || backups)
                     return (
                       <Fragment key={db.id}>
                         <TableRow
@@ -592,8 +609,8 @@ export function DatabasesView({
                                     <MenuItem
                                       index={1}
                                       icon={KeyRound}
-                                      label={creds ? 'Hide credentials' : 'Credentials'}
-                                      onSelect={() => void reveal(db)}
+                                      label={showCreds ? 'Hide credentials' : 'Credentials'}
+                                      onSelect={() => void toggleCredentials(db)}
                                     />
                                   )}
                                   {canLifecycle && (
@@ -628,7 +645,9 @@ export function DatabasesView({
                                         icon={Play}
                                         label="Start database"
                                         disabled={busyId !== null}
-                                        onSelect={() => void toggleDb(db, 'start')}
+                                        onSelect={() =>
+                                          void toggleDb(db, 'start').catch((e) => toast.error(String(e)))
+                                        }
                                       />
                                     )
                                   )}
@@ -667,68 +686,65 @@ export function DatabasesView({
                                 </div>
                               )}
 
-                              {creds && (
+                              {showCreds && (
                                 <div className="space-y-2 border-t border-border/70 px-5 py-3.5 font-mono text-caption">
                                   <div className="flex items-center gap-3">
                                     <span className="w-20 shrink-0 font-sans text-muted-foreground">URL</span>
-                                    <span className="min-w-0 flex-1 select-all truncate text-foreground">
-                                      {creds.url}
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-compact"
-                                      aria-label="Copy connection URL"
-                                      onClick={() => {
-                                        void navigator.clipboard.writeText(creds.url)
-                                        toast.success('Copied connection URL')
+                                    <KeyReveal
+                                      className="flex-1"
+                                      size="compact"
+                                      aria-label="connection URL"
+                                      value={creds?.url}
+                                      revealed={creds !== undefined}
+                                      onReveal={async () => {
+                                        await revealCredentials(db)
                                       }}
-                                    >
-                                      <Copy />
-                                    </Button>
+                                      onRevealedChange={(next) => {
+                                        if (!next) hideCredentials(db.id)
+                                      }}
+                                      copyValue={async () => (creds ?? (await fetchCredentials(db))).url}
+                                      onCopy={() => toast.success('Copied connection URL')}
+                                    />
                                   </div>
                                   <div className="flex items-center gap-3">
                                     <span className="w-20 shrink-0 font-sans text-muted-foreground">Password</span>
-                                    <span className="min-w-0 flex-1 select-all truncate text-foreground">
-                                      {creds.password}
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-compact"
-                                      aria-label="Copy password"
-                                      onClick={() => {
-                                        void navigator.clipboard.writeText(creds.password)
-                                        toast.success('Copied password')
+                                    <KeyReveal
+                                      className="flex-1"
+                                      size="compact"
+                                      aria-label="password"
+                                      value={creds?.password}
+                                      revealed={creds !== undefined}
+                                      onReveal={async () => {
+                                        await revealCredentials(db)
                                       }}
-                                    >
-                                      <Copy />
-                                    </Button>
+                                      onRevealedChange={(next) => {
+                                        if (!next) hideCredentials(db.id)
+                                      }}
+                                      copyValue={async () => (creds ?? (await fetchCredentials(db))).password}
+                                      onCopy={() => toast.success('Copied password')}
+                                    />
                                   </div>
-                                  {cliCmd && (
-                                    <div className="flex items-center gap-3">
-                                      <span className="inline-flex w-20 shrink-0 items-center gap-1 font-sans text-muted-foreground">
-                                        <Terminal className="size-3" />
-                                        CLI
-                                      </span>
-                                      <span className="min-w-0 flex-1 select-all truncate text-foreground">
-                                        {cliCmd}
-                                      </span>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-compact"
-                                        aria-label="Copy CLI command"
-                                        title="Copy CLI connect command"
-                                        onClick={() => {
-                                          void navigator.clipboard.writeText(cliCmd)
-                                          toast.success('Copied CLI connect command')
-                                        }}
-                                      >
-                                        <Copy />
-                                      </Button>
-                                    </div>
-                                  )}
+                                  <div className="flex items-center gap-3">
+                                    <span className="inline-flex w-20 shrink-0 items-center gap-1 font-sans text-muted-foreground">
+                                      <Terminal className="size-3" />
+                                      CLI
+                                    </span>
+                                    <KeyReveal
+                                      className="flex-1"
+                                      size="compact"
+                                      aria-label="CLI command"
+                                      value={creds && quickConnectCommand(db, creds)}
+                                      revealed={creds !== undefined}
+                                      onReveal={async () => {
+                                        await revealCredentials(db)
+                                      }}
+                                      onRevealedChange={(next) => {
+                                        if (!next) hideCredentials(db.id)
+                                      }}
+                                      copyValue={async () => quickConnectCommand(db, creds ?? (await fetchCredentials(db)))}
+                                      onCopy={() => toast.success('Copied CLI connect command')}
+                                    />
+                                  </div>
                                   <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2 text-micro text-muted-foreground tabular-nums">
                                     <span>user: {db.username}</span>
                                     <span>host: {db.host}</span>
@@ -796,9 +812,7 @@ export function DatabasesView({
                                     </div>
                                   </div>
                                   {backups.length === 0 ? (
-                                    <div className="px-5 py-5 text-center text-body text-muted-foreground">
-                                      No backups yet.
-                                    </div>
+                                    <EmptyState icon={Archive} title="No backups yet" className="py-5" />
                                   ) : (
                                     <div className="divide-y divide-border/70">
                                       {backups.map((b) => {
@@ -811,9 +825,12 @@ export function DatabasesView({
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                               <div className="flex flex-wrap items-center gap-2.5">
                                                 <span className="font-mono text-foreground">{b.id.slice(-8)}</span>
-                                                <Status tone={backupStatusTone(b.status)} size="compact">
-                                                  {b.status}
-                                                </Status>
+                                                <JobChip
+                                                  size="compact"
+                                                  status={backupJobStatus(b.status)}
+                                                  startedAt={b.created_at}
+                                                  finishedAt={b.finished_at}
+                                                />
                                                 {b.size_bytes != null && (
                                                   <span className="text-caption text-muted-foreground tabular-nums">
                                                     {formatBytes(b.size_bytes)}
@@ -855,12 +872,8 @@ export function DatabasesView({
                                                         confirmLabel: 'Restore Backup',
                                                         tone: 'warning',
                                                         action: async () => {
-                                                          try {
-                                                            await desktopApi.restoreBackup(serverId, b.id)
-                                                            toast.success('Backup restored')
-                                                          } catch (err) {
-                                                            toast.error(String(err))
-                                                          }
+                                                          await desktopApi.restoreBackup(serverId, b.id)
+                                                          toast.success('Backup restored')
                                                         },
                                                       })
                                                     }
@@ -883,13 +896,9 @@ export function DatabasesView({
                                                         confirmLabel: 'Delete Backup',
                                                         tone: 'danger',
                                                         action: async () => {
-                                                          try {
-                                                            await desktopApi.deleteBackup(serverId, b.id)
-                                                            toast.success('Backup deleted')
-                                                            await reloadBackups(db.id)
-                                                          } catch (err) {
-                                                            toast.error(String(err))
-                                                          }
+                                                          await desktopApi.deleteBackup(serverId, b.id)
+                                                          toast.success('Backup deleted')
+                                                          await reloadBackups(db.id)
                                                         },
                                                       })
                                                     }

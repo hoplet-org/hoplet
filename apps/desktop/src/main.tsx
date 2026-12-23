@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Toaster } from 'sonner'
+import { Toaster } from '@hoplet/ui/toast'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { TooltipProvider } from '@rig/ui/tooltip'
-import { FluidProvider } from '@rig/ui/lib/fluid-provider'
-import { FluidPreferencesSync, PreferencesProvider, usePreferences } from './lib/preferences'
+import { TooltipProvider } from '@hoplet/ui/tooltip'
+import { FluidProvider } from '@hoplet/ui/lib/fluid-provider'
+import { FluidPreferencesSync, PreferencesProvider } from './lib/preferences'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -19,24 +19,6 @@ const queryClient = new QueryClient({
   },
 })
 
-function ThemedToaster() {
-  const { resolvedTheme } = usePreferences()
-  return (
-    <Toaster
-      position="bottom-right"
-      theme={resolvedTheme}
-      richColors
-      closeButton
-      toastOptions={{
-        style: {
-          fontFamily: 'var(--font-sans)',
-          fontSize: '13.5px',
-        },
-      }}
-    />
-  )
-}
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -47,7 +29,7 @@ createRoot(document.getElementById('root')!).render(
             <ErrorBoundary title="Hoplet Desktop hit an unexpected error">
               <App />
             </ErrorBoundary>
-            <ThemedToaster />
+            <Toaster />
           </PreferencesProvider>
         </TooltipProvider>
       </FluidProvider>

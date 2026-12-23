@@ -375,7 +375,7 @@ export interface SnapshotInspectResult {
   format_version: number
   encrypted: boolean
   created_at: string
-  rig_version: string
+  hoplet_version: string
   source_url?: string | null
   source_org_name: string
   source_org_slug: string
@@ -595,7 +595,7 @@ export interface Backup {
   size_bytes?: number | null
   error?: string | null
   restorable: boolean
-  /** Taken by the schedule in rig.toml. */
+  /** Taken by the schedule in hoplet.toml. */
   scheduled?: boolean
   created_at: string
   finished_at?: string | null
@@ -927,8 +927,8 @@ export interface LocalGitStatus {
   unpushed_commits: number
   has_dockerfile: boolean
   stacks: string[]
-  rig_toml_app?: string | null
-  rig_toml_project?: string | null
+  hoplet_toml_app?: string | null
+  hoplet_toml_project?: string | null
 }
 
 export interface LocalGitDirtyFile {
@@ -975,8 +975,8 @@ export interface DiscoveredRepo {
   has_dockerfile: boolean
   stacks: string[]
   modified_epoch: number
-  rig_toml_app?: string | null
-  rig_toml_project?: string | null
+  hoplet_toml_app?: string | null
+  hoplet_toml_project?: string | null
 }
 
 export type TerminalFrame =
@@ -1029,7 +1029,7 @@ export interface UpdateCheckResult {
   error?: string | null
 }
 
-// ---- rig.toml v2, Source Deploys, Spec Sync, Budget, Vault Secrets & Previews ----
+// ---- hoplet.toml v2, Source Deploys, Spec Sync, Budget, Vault Secrets & Previews ----
 
 export interface DetectHint {
   code: string
@@ -1396,7 +1396,7 @@ export interface LocalSyncState {
   base_hash: string
 }
 
-export interface LocalRigTomlState {
+export interface LocalHopletTomlState {
   dir: string
   path: string
   exists: boolean
@@ -1410,7 +1410,7 @@ export interface LocalRigTomlState {
   sync_state?: LocalSyncState | null
 }
 
-export interface LocalRigTomlPatchResult {
+export interface LocalHopletTomlPatchResult {
   path: string
   previous_text: string
   next_text: string
@@ -1508,7 +1508,7 @@ export interface AdoptPreview {
   mounts: DiscoveredMount[]
   domains: AddDomainRequest[]
   env_keys: AdoptEnvPreview[]
-  rig_toml: string
+  hoplet_toml: string
   quadlet_container: string
   quadlet_network: string
   quadlet_files?: AdoptQuadletFile[]
@@ -1539,7 +1539,7 @@ export interface AdoptExecuteResult {
   domains_registered: string[]
   volumes_preserved: DiscoveredMount[]
   secrets_encrypted: number
-  rig_toml: string
+  hoplet_toml: string
   quadlet_container: string
   quadlet_network: string
   quadlet_files?: AdoptQuadletFile[]
