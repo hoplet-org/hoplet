@@ -273,6 +273,8 @@ pub enum TokenKind {
     #[default]
     Api,
     Device,
+    /// A remote MCP connection (ChatGPT, Gemini, Claude, …) authorized over OAuth.
+    Oauth,
 }
 
 impl TokenKind {
@@ -280,15 +282,108 @@ impl TokenKind {
         match self {
             TokenKind::Api => "api",
             TokenKind::Device => "device",
+            TokenKind::Oauth => "oauth",
         }
     }
 
     pub fn parse(s: &str) -> Self {
         match s {
             "device" => TokenKind::Device,
+            "oauth" => TokenKind::Oauth,
             _ => TokenKind::Api,
         }
     }
+}
+
+// -------------------------------------------------------------- remote MCP
+
+/// Why chat apps cannot connect over OAuth yet, most fundamental first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteMcpIssue {
+    /// No dashboard domain is set, so there is no stable public URL.
+    NoDomain,
+    /// The dashboard domain is served over plain HTTP.
+    NoHttps,
+    /// Dashboard access is limited to the LAN, tailnet or this machine.
+    NotPublic,
+    /// The certificate is not publicly trusted (`internal` or `tailscale` TLS).
+    PrivateCertificate,
+    /// Headless servers have no dashboard to approve a connection on; API tokens still work.
+    Headless,
+}
+
+/// State of the remote MCP endpoint (`/mcp`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct RemoteMcpStatus {
+    pub enabled: bool,
+    /// The URL to paste into a chat app. Missing without an HTTPS dashboard domain.
+    pub url: Option<String>,
+    /// What stops cloud chat apps from connecting, if anything.
+    pub issue: Option<RemoteMcpIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct UpdateRemoteMcpRequest {
+    pub enabled: bool,
+}
+
+/// An app connected to remote MCP on your behalf.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct McpConnection {
+    pub id: String,
+    /// Name the app gave itself. Not verified; show `client_host` next to it.
+    pub name: String,
+    /// Host approvals are sent back to, e.g. `chatgpt.com`.
+    pub client_host: String,
+    pub role: Role,
+    pub last_ip: Option<String>,
+    pub last_used_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct UpdateMcpConnectionRequest {
+    /// New role ceiling: `viewer`, `developer` or `admin`, never above your own role.
+    pub role: Role,
+}
+
+/// A connection request waiting for approval on the consent page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct OauthConsent {
+    /// Name the app gave itself. Not verified.
+    pub client_name: String,
+    /// Host the browser is sent back to after the decision.
+    pub client_host: String,
+    /// The app published its identity on `client_host` over HTTPS, so the name can be trusted
+    /// as far as that host can.
+    pub verified: bool,
+    /// The app runs on the same computer as the browser (`localhost`).
+    pub local: bool,
+    /// Role to preselect.
+    pub suggested_role: Role,
+    /// Highest role you may grant.
+    pub max_role: Role,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ApproveOauthRequest {
+    pub role: Role,
+}
+
+/// Where the consent page sends the browser next.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct OauthRedirect {
+    pub redirect_to: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

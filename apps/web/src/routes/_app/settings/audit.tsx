@@ -64,7 +64,7 @@ function actionDotClass(action: string): string {
   if (action.includes('delete') || action.includes('revoke') || action.includes('disable') || action.includes('remove')) {
     return 'bg-fail'
   }
-  if (action.includes('deploy') || action.includes('create') || action.includes('enable') || action.includes('add')) {
+  if (action.includes('deploy') || action.includes('create') || action.includes('enable') || action.includes('add') || action.includes('approve')) {
     return 'bg-ok'
   }
   if (action.includes('reveal') || action.includes('rotate') || action.includes('reset')) return 'bg-warn'
@@ -448,7 +448,11 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClo
             {entry.token_name ? (
               <div className="space-y-1">
                 <dt className="text-caption font-medium text-muted-foreground">
-                  {entry.token_kind === 'device' ? 'Paired device' : 'API token'}
+                  {entry.token_kind === 'device'
+                    ? 'Paired device'
+                    : entry.token_kind === 'oauth'
+                      ? 'Connected app'
+                      : 'API token'}
                 </dt>
                 <dd className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
                   <span className="min-w-0 flex-1 break-all text-foreground">{entry.token_name}</span>

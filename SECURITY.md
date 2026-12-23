@@ -37,7 +37,8 @@ Please give us a reasonable chance to ship a fix before public disclosure.
 In scope:
 
 - `hoplet-server` (API, auth, vault, proxy/Caddy configuration, builds, previews, snapshots)
-- `hoplet-cli`, including the `hoplet mcp` MCP server
+- `hoplet-cli`, including the `hoplet mcp` stdio server and `hoplet mcp remote` commands
+- `hoplet-mcp` (shared MCP protocol and tool definitions) and the remote `/mcp` and `/oauth/*` endpoints in `hoplet-server`
 - Hoplet Desktop (`apps/desktop`)
 - `install.sh` and the release bundle / systemd unit
 
@@ -60,6 +61,6 @@ is in [docs/security-audit-2026-11-22.md](docs/security-audit-2026-11-22.md).
 - **Passwords and 2FA:** Argon2id password hashing; optional TOTP two-factor authentication with recovery codes.
 - **Access control:** role-based access (`Viewer`, `Developer`, `Admin`, `Owner`) enforced per endpoint. Cookie sessions require a CSRF header. Device and API tokens are revalidated on long-lived streams, so revoking a token ends its streams.
 - **Desktop:** bearer tokens are kept in the OS keychain, all network calls run in the native Rust core (not the webview), and LAN or internal-CA servers use pinned TLS certificate fingerprints, with a mismatch surfaced as an explicit error rather than silently accepted.
-- **MCP:** the server-wide MCP apply policy defaults to `approval`, so `hoplet.toml` plans created by AI agents wait for human approval. Admins and Owners can change it to `allow` or `deny`.
+- **MCP:** the server-wide MCP apply policy defaults to `approval`, so `hoplet.toml` plans created by AI agents wait for human approval. Admins and Owners can change it to `allow` or `deny`. Remote MCP (`/mcp` with OAuth 2.1) is off by default; OAuth access tokens last 1 hour, work only on `/mcp` (never directly on `/api/v1/*`), are capped at the approver's role and below Owner, and use rotated 60-day refresh tokens that revoke the connection on reuse.
 - **Host hardening:** the shipped systemd unit sets `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome` and `PrivateTmp`. The installer verifies the release tarball against its published SHA-256 before installing.
 - **Server snapshots:** can be wrapped in an Argon2id + XChaCha20-Poly1305 envelope with a passphrase. Plaintext snapshots contain decrypted secrets, so protect them accordingly.

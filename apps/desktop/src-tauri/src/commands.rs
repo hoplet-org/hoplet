@@ -17,16 +17,17 @@ use hoplet_api::{
     CreatePairingRequest, CreatePreviewRequest, CreateProjectRequest, CreatedAlertChannel,
     CreatedApiToken, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment, DetectReport,
     DeviceLoginRequest, DiscoveredContainer, Domain, DriftReport, EnvVar, ExchangePairingRequest,
-    GithubBranch, GithubRepo, GithubStatus, LogLine, McpPolicySetting, Me, Member,
+    GithubBranch, GithubRepo, GithubStatus, LogLine, McpConnection, McpPolicySetting, Me, Member,
     MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, Organization, PairingCode,
-    PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta, RecoveryCodes, RevealedEnvVar,
-    RevealedSecret, Role, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest, SetupRequest,
-    SetupStatus, SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions,
-    SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange, SpecConflict, SpecHead,
-    SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest, SpecRevisionDetail,
-    SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment, TotpStatus,
-    UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest, UpdateOrganizationRequest,
-    UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest, User,
+    PasswordConfirm, PreviewInfo, Project, ProjectSecretMeta, RecoveryCodes, RemoteMcpStatus,
+    RevealedEnvVar, RevealedSecret, Role, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest,
+    SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
+    SnapshotRestoreOptions, SnapshotRestoreReport, SpecApplyRequest, SpecApplyResult, SpecChange,
+    SpecConflict, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest,
+    SpecRevisionDetail, SpecRevisionSummary, SystemInfo, TotpCode, TotpDisable, TotpEnrollment,
+    TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
+    UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest,
+    User,
 };
 use hoplet_client::{AppLogQuery, Client, ClientError, ClientOptions, MIN_API_VERSION, TlsProbe};
 use serde::{Deserialize, Serialize};
@@ -369,6 +370,7 @@ pub async fn probe_server(
         user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
+        extra_headers: Vec::new(),
     })
     .map_err(|e| e.to_string())?;
 
@@ -437,6 +439,7 @@ pub async fn init_server_setup(
         user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
+        extra_headers: Vec::new(),
     })
     .map_err(|e| e.to_string())?;
 
@@ -499,6 +502,7 @@ pub async fn pair_server(
         user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
+        extra_headers: Vec::new(),
     })
     .map_err(|e| e.to_string())?;
 
@@ -565,6 +569,7 @@ pub async fn login_server(
         user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
         verbose: false,
         warn_skew: false,
+        extra_headers: Vec::new(),
     })
     .map_err(|e| e.to_string())?;
 
@@ -3331,6 +3336,78 @@ pub async fn set_mcp_policy(
         .map_err(|e| e.to_string())
 }
 
+fn map_remote_mcp_status_result(
+    res: Result<RemoteMcpStatus, ClientError>,
+) -> Result<Option<RemoteMcpStatus>, String> {
+    match res {
+        Ok(status) => Ok(Some(status)),
+        // Older servers without `/api/v1/mcp` return 404; hide the section quietly.
+        Err(ClientError::NotFound(_)) | Err(ClientError::Api { status: 404, .. }) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn get_remote_mcp(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Option<RemoteMcpStatus>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    map_remote_mcp_status_result(client.remote_mcp_status().await)
+}
+
+#[tauri::command]
+pub async fn set_remote_mcp(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    enabled: bool,
+) -> Result<RemoteMcpStatus, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .set_remote_mcp(enabled)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_mcp_connections(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<McpConnection>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_mcp_connections()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_mcp_connection(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+    role: Role,
+) -> Result<McpConnection, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .update_mcp_connection(&id, role)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn revoke_mcp_connection(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .revoke_mcp_connection(&id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn set_dashboard_access(
     state: State<'_, DesktopState>,
@@ -3587,5 +3664,44 @@ mod tests {
         assert!(v("0.0.1-1") < v("0.0.1-alpha"));
         assert!(v("0.0.1") < v("0.0.2"));
         assert!(v("0.0.1+build.1") < v("0.0.2"));
+    }
+
+    #[test]
+    fn maps_remote_mcp_404_to_none_and_preserves_other_errors() {
+        let status = RemoteMcpStatus {
+            enabled: true,
+            url: Some("https://hoplet.example.com/mcp".into()),
+            issue: None,
+        };
+        assert_eq!(
+            map_remote_mcp_status_result(Ok(status.clone())).unwrap(),
+            Some(status)
+        );
+        assert_eq!(
+            map_remote_mcp_status_result(Err(ClientError::not_found("missing"))).unwrap(),
+            None
+        );
+        assert_eq!(
+            map_remote_mcp_status_result(Err(ClientError::Api {
+                status: 404,
+                code: "not_found".into(),
+                message: "route missing".into(),
+            }))
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            map_remote_mcp_status_result(Err(ClientError::auth("forbidden"))).unwrap_err(),
+            "forbidden"
+        );
+        assert_eq!(
+            map_remote_mcp_status_result(Err(ClientError::Api {
+                status: 500,
+                code: "internal".into(),
+                message: "boom".into(),
+            }))
+            .unwrap_err(),
+            "boom"
+        );
     }
 }

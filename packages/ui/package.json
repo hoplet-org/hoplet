@@ -59,6 +59,7 @@
     "./lib/font-weight": "./src/lib/font-weight.ts",
     "./lib/icon-context": "./src/lib/icon-context.tsx",
     "./lib/key-cap": "./src/lib/key-cap.tsx",
+    "./lib/mcp-clients": "./src/lib/mcp-clients.ts",
     "./lib/link-context": "./src/lib/link-context.tsx",
     "./lib/omit": "./src/lib/omit.ts",
     "./lib/popup": "./src/lib/popup.ts",

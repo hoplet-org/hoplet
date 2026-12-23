@@ -3,7 +3,7 @@ import path from 'node:path';
 
 /**
  * Section and minimum RBAC role metadata for every MCP tool
- * registered in `crates/hoplet-cli/src/mcp/tools.rs`.
+ * registered in `crates/hoplet-mcp/src/tools.rs`.
  *
  * Adding or removing a tool in Rust without updating this map (or regenerating
  * `tools-reference.mdx`) fails the drift check in `validate-docs.mjs`.
@@ -278,21 +278,27 @@ function parseRustInt(expr) {
   return Number.parseInt(expr.replace(/_/g, '').trim(), 10);
 }
 
-function parseParamStruct(body) {
-  const fields = {};
-  for (const entry of splitTopLevel(body)) {
-    const colon = entry.indexOf(':');
-    if (colon === -1) continue;
-    const key = entry.slice(0, colon).trim();
-    const val = entry.slice(colon + 1).trim();
-    fields[key] = val;
+function parseParamExpr(expr) {
+  const clean = expr.trim();
+  const match = clean.match(/^param\s*\(/);
+  if (!match) {
+    throw new Error(`Expected param(...), got: ${clean}`);
+  }
+  const openParen = clean.indexOf('(');
+  const closeParen = findMatching(clean, openParen, '(', ')');
+  const args = splitTopLevel(clean.slice(openParen + 1, closeParen));
+  if (args.length !== 4) {
+    throw new Error(`Expected 4 arguments in param(...), got ${args.length}: ${clean}`);
   }
 
-  const name = parseRustString(fields.name);
-  const about = parseRustString(fields.about);
-  const required = fields.required === 'true';
+  const name = parseRustString(args[0]);
+  const kindRaw = args[1].trim();
+  const required = args[2].trim() === 'true';
+  const about = parseRustString(args[3]);
+  const suffix = clean.slice(closeParen + 1);
+  const localOnly = suffix.includes('.local()');
+  const remoteRequired = suffix.includes('.remote_required()');
 
-  const kindRaw = fields.kind;
   let type;
   let min;
   let max;
@@ -312,18 +318,15 @@ function parseParamStruct(body) {
     throw new Error(`Unsupported Param kind "${kindRaw}" for param "${name}"`);
   }
 
-  return { name, type, required, about, min, max };
+  return { name, type, required, remoteRequired, localOnly, about, min, max };
 }
 
 function parseConstParams(rustSrc) {
   const consts = new Map();
-  const re = /const\s+([A-Z0-9_]+)\s*:\s*Param\s*=\s*Param\s*\{/g;
+  const re = /const\s+([A-Z0-9_]+)\s*:\s*Param\s*=\s*(param\s*\([\s\S]*?\));/g;
   let match;
   while ((match = re.exec(rustSrc)) !== null) {
-    const openBrace = rustSrc.indexOf('{', match.index);
-    const closeBrace = findMatching(rustSrc, openBrace, '{', '}');
-    const body = rustSrc.slice(openBrace + 1, closeBrace);
-    consts.set(match[1], parseParamStruct(body));
+    consts.set(match[1], parseParamExpr(match[2]));
   }
   return consts;
 }
@@ -343,26 +346,38 @@ function parseParamsSlice(expr, constParams) {
     if (constParams.has(clean)) {
       return { ...constParams.get(clean) };
     }
-    if (clean.startsWith('Param')) {
-      const openBrace = clean.indexOf('{');
-      const closeBrace = findMatching(clean, openBrace, '{', '}');
-      return parseParamStruct(clean.slice(openBrace + 1, closeBrace));
+    if (clean.startsWith('param')) {
+      return parseParamExpr(clean);
     }
     throw new Error(`Unrecognized Param entry in TOOLS slice: ${clean}`);
   });
 }
 
+function parseRole(expr) {
+  const map = {
+    'Role::Viewer': 'Viewer',
+    'Role::Developer': 'Developer',
+    'Role::Admin': 'Admin',
+    'Role::Owner': 'Owner',
+  };
+  const role = map[expr.trim()];
+  if (!role) {
+    throw new Error(`Unsupported Role "${expr}"`);
+  }
+  return role;
+}
+
 /**
- * Parses `crates/hoplet-cli/src/mcp/tools.rs` and returns the canonical list of
+ * Parses `crates/hoplet-mcp/src/tools.rs` and returns the canonical list of
  * MCP tool definitions declared in `pub static TOOLS`.
  */
 export function parseRustMcpRegistry(repoRoot) {
-  const toolsPath = path.join(repoRoot, 'crates/hoplet-cli/src/mcp/tools.rs');
+  const toolsPath = path.join(repoRoot, 'crates/hoplet-mcp/src/tools.rs');
   const src = fs.readFileSync(toolsPath, 'utf8');
 
   const headerMatch = src.match(/pub\s+static\s+TOOLS\s*:\s*\[Tool\s*;\s*(\d+)\]\s*=\s*\[/);
   if (!headerMatch) {
-    throw new Error('Could not find `pub static TOOLS: [Tool; N] = [` in crates/hoplet-cli/src/mcp/tools.rs');
+    throw new Error('Could not find `pub static TOOLS: [Tool; N] = [` in crates/hoplet-mcp/src/tools.rs');
   }
   const declaredCount = Number.parseInt(headerMatch[1], 10);
   const openBracket = src.indexOf('[', headerMatch.index + headerMatch[0].length - 1);
@@ -381,26 +396,29 @@ export function parseRustMcpRegistry(repoRoot) {
     const openParen = entry.indexOf('(');
     const closeParen = findMatching(entry, openParen, '(', ')');
     const args = splitTopLevel(entry.slice(openParen + 1, closeParen));
+    const suffix = entry.slice(closeParen + 1);
 
-    if (kind === 'read' && args.length !== 3) {
-      throw new Error(`Expected 3 arguments in read(...), got ${args.length}: ${entry.slice(0, 80)}`);
+    if (kind === 'read' && args.length !== 4) {
+      throw new Error(`Expected 4 arguments in read(...), got ${args.length}: ${entry.slice(0, 80)}`);
     }
-    if (kind === 'write' && args.length !== 4) {
-      throw new Error(`Expected 4 arguments in write(...), got ${args.length}: ${entry.slice(0, 80)}`);
+    if (kind === 'write' && args.length !== 5) {
+      throw new Error(`Expected 5 arguments in write(...), got ${args.length}: ${entry.slice(0, 80)}`);
     }
 
     const name = parseRustString(args[0]);
-    const about = parseRustString(args[1]);
-    const params = parseParamsSlice(args[2], constParams);
+    const minRole = parseRole(args[1]);
+    const about = parseRustString(args[2]);
+    const params = parseParamsSlice(args[3], constParams);
     const readOnly = kind === 'read';
-    const destructive = kind === 'write' ? args[3].trim() === 'true' : false;
+    const destructive = kind === 'write' ? args[4].trim() === 'true' : false;
+    const localOnly = suffix.includes('.local()');
 
-    return { name, about, params, readOnly, destructive };
+    return { name, minRole, localOnly, about, params, readOnly, destructive };
   });
 
   if (tools.length !== declaredCount) {
     throw new Error(
-      `Parsed ${tools.length} MCP tools from crates/hoplet-cli/src/mcp/tools.rs, but TOOLS declares ${declaredCount}.`,
+      `Parsed ${tools.length} MCP tools from crates/hoplet-mcp/src/tools.rs, but TOOLS declares ${declaredCount}.`,
     );
   }
 
@@ -418,19 +436,19 @@ function validateMetadataCoverage(tools) {
 
   if (missingMeta.length > 0) {
     throw new Error(
-      `MCP tools in crates/hoplet-cli/src/mcp/tools.rs missing metadata in docs/scripts/mcp-registry.mjs: ${missingMeta.join(', ')}`,
+      `MCP tools in crates/hoplet-mcp/src/tools.rs missing metadata in docs/scripts/mcp-registry.mjs: ${missingMeta.join(', ')}`,
     );
   }
   if (extraMeta.length > 0) {
     throw new Error(
-      `Stale MCP tools in docs/scripts/mcp-registry.mjs not present in crates/hoplet-cli/src/mcp/tools.rs: ${extraMeta.join(', ')}`,
+      `Stale MCP tools in docs/scripts/mcp-registry.mjs not present in crates/hoplet-mcp/src/tools.rs: ${extraMeta.join(', ')}`,
     );
   }
 }
 
 /**
  * Deterministically renders `docs/content/docs/mcp/tools-reference.mdx` from
- * the Rust MCP registry in `crates/hoplet-cli/src/mcp/tools.rs`.
+ * the Rust MCP registry in `crates/hoplet-mcp/src/tools.rs`.
  */
 export function renderMcpToolsReference(tools) {
   validateMetadataCoverage(tools);
@@ -442,7 +460,7 @@ export function renderMcpToolsReference(tools) {
     `description: All ${tools.length} tools an agent can call through hoplet mcp, with the role and arguments each one needs.`,
     '---',
     '',
-    '{/* Generated from crates/hoplet-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
+    '{/* Generated from crates/hoplet-mcp/src/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
     '',
     `\`hoplet mcp\` has **${tools.length} tools**. Unknown arguments are rejected. Results come back as JSON.`,
     '',

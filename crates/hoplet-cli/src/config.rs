@@ -40,6 +40,20 @@ impl Context {
     }
 }
 
+impl From<Context> for hoplet_client::ClientOptions {
+    fn from(ctx: Context) -> Self {
+        Self {
+            base_url: ctx.url,
+            token: Some(ctx.token),
+            pinned_tls_sha256: ctx.pinned_tls_sha256,
+            user_agent: concat!("hoplet-cli/", env!("CARGO_PKG_VERSION")).into(),
+            verbose: false,
+            warn_skew: true,
+            extra_headers: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
     pub current: Option<String>,

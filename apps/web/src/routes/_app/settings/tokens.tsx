@@ -87,7 +87,11 @@ function TokensPage() {
         <ErrorState error={tokens.error} onRetry={() => void tokens.refetch()} />
       ) : tokens.data.length === 0 ? (
         <EmptyState icon={KeyRound} title="No access tokens" action={newButton}>
-          Create a token to authenticate the Hoplet CLI or an MCP client.
+          Create a token for the Hoplet CLI, scripts, or header-based MCP clients. Chat apps connect in{' '}
+          <Link to="/settings/connections" className="text-foreground underline underline-offset-4 hover:text-primary">
+            Connections
+          </Link>
+          .
         </EmptyState>
       ) : (
         <Panel flush>

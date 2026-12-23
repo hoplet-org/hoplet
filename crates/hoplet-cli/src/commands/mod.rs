@@ -19,6 +19,7 @@ pub mod exec;
 pub mod github;
 pub mod link;
 pub mod logs;
+pub mod mcp;
 pub mod members;
 pub mod metrics;
 pub mod network;
@@ -136,6 +137,6 @@ pub enum Command {
     Github(github::GithubArgs),
     /// Generate shell completion scripts.
     Completions(completions::CompletionsArgs),
-    /// Run a Model Context Protocol server on stdio, for AI agents.
-    Mcp,
+    /// Run a Model Context Protocol server on stdio, or manage remote MCP (`remote`).
+    Mcp(mcp::McpArgs),
 }

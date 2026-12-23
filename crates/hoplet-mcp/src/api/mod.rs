@@ -1,4 +1,4 @@
-//! Thin CLI adapter over [`hoplet_client::Client`], mapping [`hoplet_client::ClientError`]
+//! Thin adapter over [`hoplet_client::Client`], mapping [`hoplet_client::ClientError`]
 //! into [`crate::error::CliError`] exit codes.
 
 pub mod sse;
@@ -13,17 +13,17 @@ use hoplet_api::{
     CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel,
     CreatedApiToken, DashboardAccessRequest, DashboardDomainRequest, Database, DatabaseCredentials,
     DatabaseEngineInfo, Deployment, DiscoveredContainer, Domain, EnvVar, GithubBranch, GithubRepo,
-    GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, Me, Member,
+    GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, McpConnection, Me, Member,
     MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, PairingCode, Project,
-    RevealedEnvVar, ServerMeta, SetEnvVarRequest, SnapshotExportRequest, SnapshotInspectResult,
-    SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo,
-    UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest, UpdateProjectRequest,
+    RemoteMcpStatus, RevealedEnvVar, Role, ServerMeta, SetEnvVarRequest, SnapshotExportRequest,
+    SnapshotInspectResult, SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob,
+    StoredBlobBatch, SystemInfo, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
+    UpdateProjectRequest,
 };
 pub use hoplet_client::{AppLogQuery, DeploymentListQuery, metric_range_str, segment};
 use hoplet_client::{Client as InnerClient, ClientOptions};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::config::Context;
 use crate::error::CliResult;
 use sse::SseEvent;
 
@@ -33,22 +33,29 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(ctx: Context) -> CliResult<Self> {
-        Self::with_options(ctx, false, true)
+    pub fn new(opts: impl Into<ClientOptions>) -> CliResult<Self> {
+        Ok(Self {
+            inner: InnerClient::build(opts.into())?,
+        })
     }
 
-    pub fn with_options(ctx: Context, verbose: bool, warn_skew: bool) -> CliResult<Self> {
-        let opts = ClientOptions {
-            base_url: ctx.url,
-            token: Some(ctx.token),
-            pinned_tls_sha256: ctx.pinned_tls_sha256,
-            user_agent: concat!("hoplet-cli/", env!("CARGO_PKG_VERSION")).into(),
-            verbose,
-            warn_skew,
-        };
-        Ok(Self {
-            inner: InnerClient::build(opts)?,
-        })
+    pub fn from_inner(inner: InnerClient) -> Self {
+        Self { inner }
+    }
+
+    pub fn inner(&self) -> &InnerClient {
+        &self.inner
+    }
+
+    pub fn with_options(
+        opts: impl Into<ClientOptions>,
+        verbose: bool,
+        warn_skew: bool,
+    ) -> CliResult<Self> {
+        let mut opts = opts.into();
+        opts.verbose = verbose;
+        opts.warn_skew = warn_skew;
+        Self::new(opts)
     }
 
     pub fn base(&self) -> &str {
@@ -744,6 +751,28 @@ impl Client {
 
     pub async fn get_mcp_policy(&self) -> CliResult<hoplet_api::McpPolicySetting> {
         Ok(self.inner.get_mcp_policy().await?)
+    }
+
+    // ------------------------------------------------------------ remote MCP
+
+    pub async fn remote_mcp_status(&self) -> CliResult<RemoteMcpStatus> {
+        Ok(self.inner.remote_mcp_status().await?)
+    }
+
+    pub async fn set_remote_mcp(&self, enabled: bool) -> CliResult<RemoteMcpStatus> {
+        Ok(self.inner.set_remote_mcp(enabled).await?)
+    }
+
+    pub async fn list_mcp_connections(&self) -> CliResult<Vec<McpConnection>> {
+        Ok(self.inner.list_mcp_connections().await?)
+    }
+
+    pub async fn update_mcp_connection(&self, id: &str, role: Role) -> CliResult<McpConnection> {
+        Ok(self.inner.update_mcp_connection(id, role).await?)
+    }
+
+    pub async fn revoke_mcp_connection(&self, id: &str) -> CliResult<()> {
+        Ok(self.inner.revoke_mcp_connection(id).await?)
     }
 
     pub async fn plan_project_spec_raw(

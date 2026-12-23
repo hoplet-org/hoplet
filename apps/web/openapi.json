@@ -4221,6 +4221,182 @@
         }
       }
     },
+    "/api/v1/mcp": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Remote MCP status and any blocking configuration issue.",
+        "operationId": "get_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteMcpStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Enable or disable the remote MCP endpoint (`/mcp`) and OAuth authorization server.",
+        "operationId": "update_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRemoteMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteMcpStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/connections": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Your connected remote MCP apps in this organization, newest first.",
+        "operationId": "list_connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpConnection"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/connections/{id}": {
+      "delete": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Disconnect one of your remote MCP connections and revoke all of its tokens.",
+        "operationId": "delete_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Change the role ceiling of one of your remote MCP connections.",
+        "operationId": "update_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMcpConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpConnection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/{id}": {
       "get": {
         "tags": [
@@ -4489,6 +4665,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ServerMeta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{id}": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Load a pending OAuth authorization request for the browser consent page.",
+        "operationId": "get_oauth_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthConsent"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Approve a pending OAuth request and return the client redirect URI with an authorization code.",
+        "operationId": "approve_oauth_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveOauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthRedirect"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/requests/{id}/deny": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Deny a pending OAuth request and return the client redirect URI with `access_denied`.",
+        "operationId": "deny_oauth_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OauthRedirect"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -7057,6 +7387,17 @@
         "properties": {
           "acknowledge_warnings": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApproveOauthRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
           }
         }
       },
@@ -9674,6 +10015,48 @@
           }
         }
       },
+      "McpConnection": {
+        "type": "object",
+        "description": "An app connected to remote MCP on your behalf.",
+        "required": [
+          "id",
+          "name",
+          "client_host",
+          "role",
+          "created_at"
+        ],
+        "properties": {
+          "client_host": {
+            "type": "string",
+            "description": "Host approvals are sent back to, e.g. `chatgpt.com`."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Name the app gave itself. Not verified; show `client_host` next to it."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
       "McpPolicySetting": {
         "type": "object",
         "required": [
@@ -9926,6 +10309,60 @@
               "null"
             ],
             "description": "The address this request came from, as Hoplet sees it."
+          }
+        }
+      },
+      "OauthConsent": {
+        "type": "object",
+        "description": "A connection request waiting for approval on the consent page.",
+        "required": [
+          "client_name",
+          "client_host",
+          "verified",
+          "local",
+          "suggested_role",
+          "max_role",
+          "expires_at"
+        ],
+        "properties": {
+          "client_host": {
+            "type": "string",
+            "description": "Host the browser is sent back to after the decision."
+          },
+          "client_name": {
+            "type": "string",
+            "description": "Name the app gave itself. Not verified."
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "The app runs on the same computer as the browser (`localhost`)."
+          },
+          "max_role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Highest role you may grant."
+          },
+          "suggested_role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Role to preselect."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The app published its identity on `client_host` over HTTPS, so the name can be trusted\nas far as that host can."
+          }
+        }
+      },
+      "OauthRedirect": {
+        "type": "object",
+        "description": "Where the consent page sends the browser next.",
+        "required": [
+          "redirect_to"
+        ],
+        "properties": {
+          "redirect_to": {
+            "type": "string"
           }
         }
       },
@@ -10484,6 +10921,47 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RemoteMcpIssue": {
+        "type": "string",
+        "description": "Why chat apps cannot connect over OAuth yet, most fundamental first.",
+        "enum": [
+          "no_domain",
+          "no_https",
+          "not_public",
+          "private_certificate",
+          "headless"
+        ]
+      },
+      "RemoteMcpStatus": {
+        "type": "object",
+        "description": "State of the remote MCP endpoint (`/mcp`).",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "issue": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteMcpIssue",
+                "description": "What stops cloud chat apps from connecting, if anything."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The URL to paste into a chat app. Missing without an HTTPS dashboard domain."
           }
         }
       },
@@ -12119,7 +12597,8 @@
         "type": "string",
         "enum": [
           "api",
-          "device"
+          "device",
+          "oauth"
         ]
       },
       "TotpCode": {
@@ -12425,6 +12904,18 @@
           }
         }
       },
+      "UpdateMcpConnectionRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "New role ceiling: `viewer`, `developer` or `admin`, never above your own role."
+          }
+        }
+      },
       "UpdateMemberRequest": {
         "type": "object",
         "required": [
@@ -12505,6 +12996,17 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "UpdateRemoteMcpRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         }
       },

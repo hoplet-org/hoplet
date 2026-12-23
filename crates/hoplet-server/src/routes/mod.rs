@@ -9,8 +9,11 @@ pub mod devices;
 mod events;
 pub mod github;
 pub mod hooks;
+mod mcp;
+pub(crate) mod mcp_http;
 pub mod members;
 mod metrics;
+mod oauth;
 pub(crate) mod org;
 mod previews;
 mod projects;
@@ -116,6 +119,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(spec::router())
         .merge(secrets::router())
         .merge(previews::router())
+        .merge(mcp::router())
 }
 
 /// The OpenAPI document, without building a server. Used by `hoplet-server openapi`.
@@ -190,7 +194,9 @@ pub fn app(state: AppState) -> Router {
         )
     };
     router
+        .merge(oauth::router())
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
+        .merge(mcp_http::router())
         .merge(wake_router)
         .merge(uploads::streaming_router())
         .merge(snapshot::streaming_router())

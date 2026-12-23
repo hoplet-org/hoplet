@@ -26,6 +26,21 @@ An agent changes `hoplet.toml` in two steps. It makes a plan, then applies that 
 
 An Admin approves plans in the dashboard, in Hoplet Desktop, or with `hoplet plans approve <id>` (pass `--project <name>` outside a folder with `hoplet.toml`). An API token can't approve anything.
 
+## Remote connections
+
+When you connect ChatGPT, Gemini, Claude, or another OAuth client over `/mcp`:
+
+- **Off by default.** Remote MCP stays off until an Admin turns it on in **Settings → Connections** or with `hoplet mcp remote enable`.
+- **Scoped to `/mcp`.** Access tokens issued to connected apps work only on `/mcp`, not on the REST API (`/api/v1/*`).
+- **Short-lived and revocable.** Access tokens expire after 1 hour. Refresh tokens last 60 days from last use and rotate on each refresh; reusing an old refresh token disconnects the app.
+- **Role ceiling.** A connected app can never have the **Owner** role and never has more access than the person who approved it.
+- **No self-approval.** Connected apps can't approve their own `hoplet.toml` plans.
+- **Audited under the app's name.** Every change appears in the audit log with the connected app's name.
+
+<Callout type="warn" title="Tool output goes to the chat provider">
+  Anything a tool returns, including container and build logs, is sent to the chat provider (such as OpenAI, Google, or Anthropic). Text inside logs can also mislead a connected assistant into running unintended tool calls. Start with **Read only** access.
+</Callout>
+
 <Callout type="warn" title="Give the agent a token, not your sign-in">
   An agent that uses your own sign-in and can run shell commands could approve its own plan. With an API token, it can't.
 </Callout>

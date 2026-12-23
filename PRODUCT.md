@@ -10,7 +10,7 @@ web
 
 - **Solo developers and indie builders** deploying web apps, workers, static sites, Compose stacks, and managed databases on their own VPS or homelab.
 - **Small engineering teams** operating multiple Hoplet servers across environments (production, staging, homelab) with role-based access control (`viewer`, `developer`, `admin`, `owner`), audit logs, and shared organization branding.
-- **AI-assisted developers** driving deployments and infrastructure changes through `hoplet` CLI and `hoplet mcp` stdio tools while reviewing and approving `hoplet.toml` config plans in Hoplet Desktop or the web dashboard.
+- **AI-assisted developers** driving deployments and infrastructure changes through the `hoplet` CLI, `hoplet mcp`, and chat apps connected over remote MCP, while reviewing and approving `hoplet.toml` config plans in Hoplet Desktop or the web dashboard.
 
 ## Product Purpose
 

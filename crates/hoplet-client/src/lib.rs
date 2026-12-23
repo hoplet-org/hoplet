@@ -97,6 +97,8 @@ pub struct ClientOptions {
     pub user_agent: String,
     pub verbose: bool,
     pub warn_skew: bool,
+    /// Sent with every request. Used by the server's own `/mcp` loopback calls.
+    pub extra_headers: Vec<(&'static str, String)>,
 }
 
 impl ClientOptions {
@@ -108,6 +110,7 @@ impl ClientOptions {
             user_agent: concat!("hoplet-client/", env!("CARGO_PKG_VERSION")).into(),
             verbose: false,
             warn_skew: false,
+            extra_headers: Vec::new(),
         }
     }
 }
@@ -135,6 +138,17 @@ impl Client {
             .tcp_nodelay(true)
             // Tokens must not follow a redirect to another host.
             .redirect(reqwest::redirect::Policy::none());
+
+        if !opts.extra_headers.is_empty() {
+            let mut headers = header::HeaderMap::new();
+            for (name, value) in &opts.extra_headers {
+                let mut value = header::HeaderValue::from_str(value)
+                    .with_context(|| format!("invalid value for header {name}"))?;
+                value.set_sensitive(true);
+                headers.insert(header::HeaderName::from_static(name), value);
+            }
+            builder = builder.default_headers(headers);
+        }
 
         let mut tls_mismatch = None;
         if let Some(fp) = opts
@@ -2246,6 +2260,40 @@ impl Client {
 
     pub async fn get_mcp_policy(&self) -> ClientResult<hoplet_api::McpPolicySetting> {
         self.get("/api/v1/system/mcp-policy").await
+    }
+
+    /// Whether remote MCP is on, its URL, and what blocks chat apps from connecting.
+    pub async fn remote_mcp_status(&self) -> ClientResult<hoplet_api::RemoteMcpStatus> {
+        self.get("/api/v1/mcp").await
+    }
+
+    pub async fn set_remote_mcp(&self, enabled: bool) -> ClientResult<hoplet_api::RemoteMcpStatus> {
+        self.put(
+            "/api/v1/mcp",
+            &hoplet_api::UpdateRemoteMcpRequest { enabled },
+        )
+        .await
+    }
+
+    pub async fn list_mcp_connections(&self) -> ClientResult<Vec<hoplet_api::McpConnection>> {
+        self.get("/api/v1/mcp/connections").await
+    }
+
+    pub async fn update_mcp_connection(
+        &self,
+        id: &str,
+        role: hoplet_api::Role,
+    ) -> ClientResult<hoplet_api::McpConnection> {
+        self.patch(
+            &format!("/api/v1/mcp/connections/{}", segment(id)),
+            &hoplet_api::UpdateMcpConnectionRequest { role },
+        )
+        .await
+    }
+
+    pub async fn revoke_mcp_connection(&self, id: &str) -> ClientResult<()> {
+        self.delete(&format!("/api/v1/mcp/connections/{}", segment(id)))
+            .await
     }
 
     pub async fn set_mcp_policy(&self, policy: &str) -> ClientResult<hoplet_api::McpPolicySetting> {

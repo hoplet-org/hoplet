@@ -95,7 +95,7 @@ It is a Rust binary with a React dashboard, Caddy as the proxy, SQLite as its da
 | Web terminal | [xterm.js](https://xtermjs.org) over WebSocket | Shell into containers |
 | API contract | [utoipa](https://github.com/juhaku/utoipa) OpenAPI → TypeScript client (dashboard) and Rust client (CLI) | No drift between API, UI and CLI |
 | CLI | Rust, same workspace | One language, shared types |
-| MCP | Built into Hoplet (HTTP) and `hoplet mcp` (stdio, via the CLI) | Works with Claude Code, Cursor, others |
+| MCP | Shared `hoplet-mcp` crate used by `hoplet-server` (remote Streamable HTTP `/mcp` with OAuth 2.1) and `hoplet mcp` (local stdio via the CLI) | Works with ChatGPT, Gemini, Claude, Claude Code, Cursor, others |
 | Backups | Native dump tools per database, [restic](https://restic.net) for volumes, SQLite backup API for Hoplet's own state | S3-compatible, encrypted |
 
 ## 8. Architecture
@@ -251,8 +251,8 @@ Each app (and each domain on it) has a visibility: **public**, **LAN**, or **Tai
 
 ### MCP
 - **Two ways to connect:**
-  - Built into Hoplet (HTTP transport).
-  - `hoplet mcp` (stdio, through the CLI's current context), for local tools like Claude Code.
+  - Remote `/mcp` (Streamable HTTP with OAuth 2.1 or API token), for ChatGPT, Gemini, Claude, and other HTTP clients.
+  - `hoplet mcp` (local stdio, through the CLI's current context), for local coding agents that also need files on disk.
 - **Tools:** list apps, deploy, read logs, roll back, status and metrics, manage env vars (secrets stay masked unless the token allows reading), run backups.
 - **Safety:**
   - Every MCP call uses a scoped API token and is audited.

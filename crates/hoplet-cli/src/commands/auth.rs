@@ -90,6 +90,7 @@ fn build_unauthed_client(
         user_agent: concat!("hoplet-cli/", env!("CARGO_PKG_VERSION")).into(),
         verbose,
         warn_skew,
+        extra_headers: Vec::new(),
     })?)
 }
 

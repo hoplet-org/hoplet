@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 143 endpoints, the role each one needs, and which refuse API tokens.
+description: All 151 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -226,3 +226,16 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /github/repos/{owner}/{repo}/branches` | Developer | Branches of one repository the GitHub App is installed on, default first |
 | `POST /github/repos/{owner}/{repo}/clone-token` | Developer, signed in | Get a short-lived, read-only token to clone one repository |
 | `POST /hooks/github/{org_id}` | Public | Push and pull request events from the organization's GitHub App |
+
+## Remote MCP
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /mcp` | Viewer | Remote MCP status and any blocking configuration issue |
+| `PUT /mcp` | Admin, signed in | Enable or disable the remote MCP endpoint (`/mcp`) and OAuth authorization server |
+| `GET /mcp/connections` | Viewer | Your connected remote MCP apps in this organization, newest first |
+| `PATCH /mcp/connections/{id}` | Viewer, signed in | Change the role ceiling of one of your remote MCP connections |
+| `DELETE /mcp/connections/{id}` | Viewer, signed in | Disconnect one of your remote MCP connections and revoke all of its tokens |
+| `GET /oauth/requests/{id}` | Viewer | Load a pending OAuth authorization request for the browser consent page |
+| `POST /oauth/requests/{id}/approve` | Viewer | Approve a pending OAuth request and return the client redirect URI with an authorization code |
+| `POST /oauth/requests/{id}/deny` | Viewer | Deny a pending OAuth request and return the client redirect URI with `access_denied` |

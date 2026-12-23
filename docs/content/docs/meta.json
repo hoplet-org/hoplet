@@ -21,6 +21,7 @@
     "platform/dashboard-and-rbac",
     "---Coding agents---",
     "mcp/index",
+    "mcp/remote",
     "mcp/client-setup",
     "mcp/security-and-guardrails",
     "mcp/tools-reference",

@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
+import { meQuery, setupStatusQuery } from '@/api/queries'
 import { CommandPill } from '@/components/app/command-pill'
 import { ImagePicker } from '@/components/app/image-picker'
 import { OrgMark } from '@hoplet/ui/app/logo'
@@ -24,12 +24,6 @@ import { cn } from '@hoplet/ui/lib/utils'
 const snapshotCommand =
   'HOPLET_SNAPSHOT_PASSPHRASE="${HOPLET_SNAPSHOT_PASSPHRASE:?Set a snapshot passphrase}" hoplet snapshot download'
 
-const MCP_POLICY_LABELS: Record<string, string> = {
-  allow: 'Allow safe',
-  approval: 'Require approval',
-  deny: 'Deny all',
-}
-
 export const Route = createFileRoute('/_app/settings/general')({
   staticData: { crumb: 'General' },
   component: GeneralSettingsPage,
@@ -40,15 +34,6 @@ function GeneralSettingsPage() {
   const { data: me } = useQuery(meQuery)
   const isAdmin = me ? hasRole(me.role, 'admin') : false
   const isOwner = me ? hasRole(me.role, 'owner') : false
-  const mcpPolicy = useQuery(mcpPolicyQuery)
-  const updateMcpPolicy = useMutation({
-    mutationFn: (mcp_apply: 'allow' | 'approval' | 'deny') =>
-      unwrap(api.PUT('/api/v1/system/mcp-policy', { body: { mcp_apply } })),
-    meta: { success: 'MCP apply policy saved' },
-    onSuccess: (data) => {
-      queryClient.setQueryData(mcpPolicyQuery.queryKey, data)
-    },
-  })
   const org = me?.org
 
   const [name, setName] = useState(org?.name ?? '')
@@ -120,7 +105,6 @@ function GeneralSettingsPage() {
       (envLabel.trim() !== '' && envColor !== (org.env_color ?? 'emerald')))
 
   const busy = updateOrg.isPending || uploadLogo.isPending || removeLogo.isPending
-  const currentPolicy = mcpPolicy.data?.mcp_apply ?? 'approval'
   const orgEnvColor: EnvBadgeColor = isEnvBadgeColor(org?.env_color) ? org.env_color : 'emerald'
 
   return (
@@ -254,44 +238,6 @@ function GeneralSettingsPage() {
           />
         </Panel>
       ) : null}
-
-      <Panel
-        title="MCP agent config policy"
-        description={isAdmin ? 'Applies immediately.' : undefined}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-body text-muted-foreground">
-            {currentPolicy === 'deny'
-              ? 'All MCP and non-interactive config changes are blocked.'
-              : 'Destructive operations always require human approval.'}
-            {!isAdmin ? ' Admin role required to change.' : ''}
-          </p>
-          {isAdmin ? (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="MCP apply policy">
-              {(['allow', 'approval', 'deny'] as const).map((mode) => {
-                const active = currentPolicy === mode
-                return (
-                  <Button
-                    key={mode}
-                    type="button"
-                    size="sm"
-                    aria-pressed={active}
-                    variant={active ? 'default' : 'outline'}
-                    disabled={updateMcpPolicy.isPending}
-                    onClick={() => updateMcpPolicy.mutate(mode)}
-                  >
-                    {MCP_POLICY_LABELS[mode]}
-                  </Button>
-                )
-              })}
-            </div>
-          ) : (
-            <Badge variant="solid" color="gray" size="compact">
-              {MCP_POLICY_LABELS[currentPolicy] ?? currentPolicy}
-            </Badge>
-          )}
-        </div>
-      </Panel>
 
       {isAdmin ? (
         <Panel title="Server snapshots" flush>

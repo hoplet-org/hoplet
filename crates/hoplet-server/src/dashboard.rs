@@ -69,8 +69,16 @@ pub async fn serve(method: Method, uri: Uri, headers: HeaderMap) -> Response {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let path = uri.path().trim_start_matches('/');
-    // API typos should be a JSON-ish 404, not the dashboard's HTML.
-    if path == "api" || path.starts_with("api/") {
+    // API typos and disabled protocol paths should be 404, not the dashboard's HTML.
+    if path == "api"
+        || path.starts_with("api/")
+        || path == "mcp"
+        || path.starts_with("mcp/")
+        || path == "oauth"
+        || path.starts_with("oauth/")
+        || path == ".well-known"
+        || path.starts_with(".well-known/")
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     if !path.is_empty()
@@ -279,5 +287,26 @@ mod tests {
         inm.insert(header::IF_NONE_MATCH, HeaderValue::from_str(&etag).unwrap());
         let not_mod = serve(Method::GET, uri, inm).await;
         assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn reserved_protocol_paths_return_404_never_html() {
+        for p in [
+            "/mcp",
+            "/mcp/",
+            "/mcp/messages",
+            "/oauth",
+            "/oauth/register",
+            "/oauth/authorize",
+            "/.well-known",
+            "/.well-known/openid-configuration",
+            "/.well-known/oauth-authorization-server",
+            "/api",
+            "/api/unknown",
+        ] {
+            let uri: Uri = p.parse().unwrap();
+            let res = serve(Method::GET, uri, HeaderMap::new()).await;
+            assert_eq!(res.status(), StatusCode::NOT_FOUND, "path {p} should 404");
+        }
     }
 }

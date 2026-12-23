@@ -76,6 +76,7 @@ const SECTIONS = [
   ['Adopting containers', ['adopt']],
   ['Alerts', ['alerts']],
   ['GitHub and webhooks', ['github']],
+  ['Remote MCP', ['mcp']],
 ];
 
 function balancedEnd(src, open) {

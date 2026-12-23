@@ -157,6 +157,12 @@ impl<R: MinRole> FromRequestParts<AppState> for Auth<R> {
             Some(token) => from_api_token(state, token, ip.as_deref()).await?,
             None => from_session(state, parts).await?,
         };
+        // OAuth access tokens only work on /mcp and on internal loopback calls made by it.
+        if auth.token_kind == Some(TokenKind::Oauth)
+            && !crate::remote_mcp::has_internal_header(&parts.headers)
+        {
+            return Err(ApiError::Unauthorized);
+        }
         if auth.must_change_password
             && (auth.via == Via::ApiToken || !allowed_during_password_reset(parts.uri.path()))
         {
@@ -200,7 +206,10 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 /// when the caller presents valid credentials (e.g. `GET /api/v1/meta`).
 pub async fn is_authenticated_request(state: &AppState, headers: &HeaderMap) -> bool {
     if let Some(token) = bearer(headers) {
-        return from_api_token(state, token, None).await.is_ok();
+        return from_api_token(state, token, None).await.is_ok_and(|auth| {
+            auth.token_kind != Some(TokenKind::Oauth)
+                || crate::remote_mcp::has_internal_header(headers)
+        });
     }
     let jar = CookieJar::from_headers(headers);
     let Some(token) = jar.get(SESSION_COOKIE).map(Cookie::value) else {
@@ -225,6 +234,47 @@ pub async fn is_authenticated_request(state: &AppState, headers: &HeaderMap) -> 
     .is_some()
 }
 
+/// Authenticates a remote MCP (`/mcp`) call using a bearer token only (never cookies).
+/// Accepts `api` tokens and `oauth` access tokens bound to `resource`; refuses `device` tokens.
+pub async fn mcp_principal(
+    state: &AppState,
+    headers: &HeaderMap,
+    ip: Option<&str>,
+    resource: &str,
+) -> ApiResult<Auth<Viewer>> {
+    if !crate::remote_mcp::is_enabled(&state.db).await? {
+        return Err(ApiError::NotFound("remote MCP"));
+    }
+    let token = bearer(headers).ok_or(ApiError::Unauthorized)?;
+    let mut auth = from_api_token(state, token, ip).await?;
+    if auth.must_change_password {
+        return Err(ApiError::Forbidden(
+            "you must change your temporary password before continuing",
+        ));
+    }
+    match auth.token_kind {
+        Some(TokenKind::Api) => {}
+        Some(TokenKind::Oauth) => {
+            let token_id = auth.token_id.as_deref().ok_or(ApiError::Unauthorized)?;
+            let bound: Option<String> =
+                sqlx::query_scalar("SELECT resource FROM oauth_connections WHERE token_id = ?")
+                    .bind(token_id)
+                    .fetch_optional(&state.db)
+                    .await?;
+            if bound.as_deref() != Some(resource) {
+                return Err(ApiError::Unauthorized);
+            }
+        }
+        Some(TokenKind::Device) | None => {
+            return Err(ApiError::Forbidden(
+                "device tokens cannot be used with remote MCP; create an API token in Settings instead",
+            ));
+        }
+    }
+    auth.ip = ip.map(str::to_owned);
+    Ok(auth)
+}
+
 async fn from_api_token(
     state: &AppState,
     token: &str,
@@ -232,7 +282,7 @@ async fn from_api_token(
 ) -> ApiResult<Auth<Viewer>> {
     let hash = crypto::hash_token(token);
     let current_now = now();
-    let row = sqlx::query(
+    let direct = sqlx::query(
         "SELECT t.id, t.name AS token_name, t.user_id, t.org_id, t.role AS token_role, t.kind AS token_kind, t.last_used_at,
                 m.role AS member_role, u.email, u.must_change_password
          FROM api_tokens t
@@ -243,8 +293,26 @@ async fn from_api_token(
     .bind(&hash)
     .bind(&current_now)
     .fetch_optional(&state.db)
-    .await?
-    .ok_or(ApiError::Unauthorized)?;
+    .await?;
+    let row = match direct {
+        Some(r) => r,
+        None => sqlx::query(
+            "SELECT t.id, t.name AS token_name, t.user_id, t.org_id, t.role AS token_role, t.kind AS token_kind, t.last_used_at,
+                    m.role AS member_role, u.email, u.must_change_password
+             FROM oauth_tokens ot
+             JOIN api_tokens t ON t.id = ot.token_id AND t.kind = 'oauth'
+             JOIN users u ON u.id = t.user_id AND u.disabled = 0
+             JOIN memberships m ON m.org_id = t.org_id AND m.user_id = t.user_id
+             WHERE ot.token_hash = ? AND ot.kind = 'access' AND ot.expires_at > ?
+               AND (t.expires_at IS NULL OR t.expires_at > ?)",
+        )
+        .bind(&hash)
+        .bind(&current_now)
+        .bind(&current_now)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(ApiError::Unauthorized)?,
+    };
 
     // A token can never exceed its owner's current role.
     let token_role = parse_role(row.get("token_role"))?;
@@ -384,7 +452,7 @@ pub async fn verify_still_valid(state: &AppState, snap: &AuthSnapshot, min_role:
                 .is_some_and(|r| r >= min_role)
         }
         Via::ApiToken => {
-            let row: Option<(String, String)> = sqlx::query_as(
+            let direct: Option<(String, String)> = sqlx::query_as(
                 "SELECT t.role, m.role
                  FROM api_tokens t
                  JOIN users u ON u.id = t.user_id AND u.disabled = 0 AND u.must_change_password = 0
@@ -400,6 +468,28 @@ pub async fn verify_still_valid(state: &AppState, snap: &AuthSnapshot, min_role:
             .await
             .ok()
             .flatten();
+            let row = match direct {
+                Some(r) => Some(r),
+                None => sqlx::query_as(
+                    "SELECT t.role, m.role
+                     FROM oauth_tokens ot
+                     JOIN api_tokens t ON t.id = ot.token_id AND t.kind = 'oauth'
+                     JOIN users u ON u.id = t.user_id AND u.disabled = 0 AND u.must_change_password = 0
+                     JOIN memberships m ON m.org_id = t.org_id AND m.user_id = t.user_id
+                     WHERE ot.token_hash = ? AND ot.kind = 'access' AND ot.expires_at > ?
+                       AND t.user_id = ? AND t.org_id = ?
+                       AND (t.expires_at IS NULL OR t.expires_at > ?)",
+                )
+                .bind(&snap.credential_hash)
+                .bind(&current_now)
+                .bind(&snap.user_id)
+                .bind(&snap.org_id)
+                .bind(&current_now)
+                .fetch_optional(&state.db)
+                .await
+                .ok()
+                .flatten(),
+            };
             row.and_then(|(tr, mr)| Some(Role::parse(&tr)?.min(Role::parse(&mr)?)))
                 .is_some_and(|r| r >= min_role)
         }
@@ -673,6 +763,7 @@ pub async fn prune_expired(db: &sqlx::SqlitePool) {
     {
         tracing::warn!("pruning expired 2fa challenges: {e}");
     }
+    crate::remote_mcp::prune_expired(db).await;
 }
 
 // ------------------------------------------------------------------- audit
