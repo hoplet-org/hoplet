@@ -5,8 +5,6 @@ import {
   Check,
   Copy,
   Download,
-  Eye,
-  EyeOff,
   FileCode2,
   GitBranch,
   History,
@@ -19,8 +17,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { SECRET_UPDATED_EVENT } from '@/hooks/use-server-events'
 import {
@@ -30,11 +31,11 @@ import {
   projectSecretsQuery,
   projectSpecQuery,
 } from '@/api/queries'
-import { Panel } from '@rig/ui/app/page'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Checkbox } from '@rig/ui/checkbox'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Checkbox } from '@hoplet/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -42,24 +43,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { bytes, timeAgo } from '@/lib/format'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 function formatDriftKind(kind: string): string {
   switch (kind) {
@@ -110,8 +101,11 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
             variant="outline"
             size="sm"
             onClick={() => {
-              void navigator.clipboard.writeText(text)
-              toast.success('Copied hoplet.toml')
+              void copyText(text).then((ok) =>
+                ok
+                  ? toast.success('Copied hoplet.toml')
+                  : toast.error('Copying is blocked by the browser. Select the text and copy it manually.'),
+              )
             }}
           >
             <Copy data-icon="inline-start" />
@@ -150,6 +144,7 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
   })
 
   const revert = useMutation({
+    meta: { quietError: true },
     mutationFn: async (rev: number) => {
       const target = await unwrap(
         api.GET('/api/v1/projects/{id}/spec/revisions/{rev}', {
@@ -183,7 +178,6 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
       )
     },
     onSuccess: (res) => {
-      setRevertRev(null)
       if (res.status === 'pending_approval') {
         toast.info('Revert plan submitted for admin approval')
       } else {
@@ -265,25 +259,18 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={revertRev !== null} onOpenChange={(open) => !open && setRevertRev(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revert to revision {revertRev}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Creates a new revision restoring this project&apos;s configuration to rev {revertRev}. Services may be updated to match.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={revert.isPending}
-              onClick={() => revertRev !== null && revert.mutate(revertRev)}
-            >
-              Revert to rev {revertRev}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={revertRev !== null}
+        onOpenChange={(open) => !open && setRevertRev(null)}
+        tone="warning"
+        icon={RotateCcw}
+        title={`Revert to revision ${revertRev ?? ''}?`}
+        description={`Creates a new revision restoring this project's configuration to rev ${revertRev ?? ''}. Services may be updated to match.`}
+        confirmLabel={`Revert to rev ${revertRev ?? ''}`}
+        onConfirm={async () => {
+          if (revertRev !== null) await revert.mutateAsync(revertRev)
+        }}
+      />
     </>
   )
 }
@@ -301,13 +288,12 @@ export function ProjectSecretsTab({
   const secrets = useQuery(projectSecretsQuery(projectId))
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
-  const [revealed, setRevealed] = useState<Record<string, string>>({})
+  // Part of each row's key: bumping it remounts the row and drops a revealed value.
+  const [allDrops, setAllDrops] = useState(0)
+  const [savedDrops, setSavedDrops] = useState<Record<string, number>>({})
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  const scopeRef = useRef(projectId)
 
   useEffect(() => {
-    scopeRef.current = projectId
-    setRevealed({})
     setName('')
     setValue('')
     setDeleteTarget(null)
@@ -317,7 +303,7 @@ export function ProjectSecretsTab({
     const onSecretUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent<{ projectId: string | null }>).detail
       if (!detail?.projectId || detail.projectId === projectId) {
-        setRevealed({})
+        setAllDrops((n) => n + 1)
       }
     }
     window.addEventListener(SECRET_UPDATED_EVENT, onSecretUpdated)
@@ -337,11 +323,7 @@ export function ProjectSecretsTab({
       const saved = name.trim()
       setName('')
       setValue('')
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[saved]
-        return next
-      })
+      setSavedDrops((prev) => ({ ...prev, [saved]: (prev[saved] ?? 0) + 1 }))
       void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'secrets'] })
     },
   })
@@ -353,34 +335,23 @@ export function ProjectSecretsTab({
           params: { path: { id: projectId, path: secretPath } },
         }),
       ),
-    meta: { success: 'Vault secret deleted' },
+    meta: { success: 'Vault secret deleted', quietError: true },
     onSuccess: () => {
-      setDeleteTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'secrets'] })
     },
   })
 
-  async function toggleReveal(secretPath: string) {
-    if (revealed[secretPath] !== undefined) {
-      setRevealed((prev) => {
-        const next = { ...prev }
-        delete next[secretPath]
-        return next
-      })
-      return
-    }
-    const reqProjectId = projectId
+  async function revealSecret(secretPath: string) {
     try {
       const res = await unwrap(
         api.POST('/api/v1/projects/{id}/secrets/reveal/{*path}', {
-          params: { path: { id: reqProjectId, path: secretPath } },
+          params: { path: { id: projectId, path: secretPath } },
         }),
       )
-      if (scopeRef.current !== reqProjectId) return
-      setRevealed((prev) => ({ ...prev, [secretPath]: res.value }))
+      return res.value
     } catch (e) {
-      if (scopeRef.current !== reqProjectId) return
       toast.error(e instanceof Error ? e.message : String(e))
+      throw e
     }
   }
 
@@ -449,12 +420,13 @@ export function ProjectSecretsTab({
         ) : (
           <ul className="divide-y divide-border/80">
             {(secrets.data ?? []).map((sec) => {
-              const plain = revealed[sec.path]
               const refs = sec.referenced_by ?? []
               const refsSummary =
                 refs.length > 3 ? `${refs.length} services` : refs.join(', ')
               return (
-                <li key={sec.path} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <li
+                  key={`${sec.path}:${sec.version}:${allDrops}:${savedDrops[sec.path] ?? 0}`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Lock className="size-3.5 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -476,37 +448,18 @@ export function ProjectSecretsTab({
                         </>
                       ) : null}
                     </div>
-                    {plain !== undefined ? (
-                      <div className="mt-1.5 flex items-center gap-2 rounded-md bg-surface/80 px-2.5 py-1.5 font-mono text-caption">
-                        <span className="min-w-0 flex-1 select-all break-all">{plain}</span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          aria-label={`Copy value of ${sec.path}`}
-                          onClick={() => {
-                            void navigator.clipboard.writeText(plain)
-                            toast.success(`Copied ${sec.path}`)
-                          }}
-                        >
-                          <Copy data-icon="inline-start" className="size-3.5" strokeWidth={1.75} />
-                          Copy
-                        </Button>
-                      </div>
+                    {canReveal ? (
+                      <KeyReveal
+                        size="compact"
+                        wrap
+                        className="mt-1.5"
+                        aria-label={`secret ${sec.path}`}
+                        onReveal={() => revealSecret(sec.path)}
+                        onCopy={() => toast.success(`Copied ${sec.path}`)}
+                      />
                     ) : null}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {canReveal ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => void toggleReveal(sec.path)}
-                        aria-label={plain !== undefined ? 'Hide secret' : 'Reveal secret'}
-                      >
-                        {plain !== undefined ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </Button>
-                    ) : null}
                     {canEdit ? (
                       <Button
                         type="button"
@@ -527,26 +480,22 @@ export function ProjectSecretsTab({
         )}
       </Panel>
 
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete secret &ldquo;{deleteTarget}&rdquo;?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Services referencing <code className="font-mono">vault:{deleteTarget}</code> will fail on next deploy until a new value is set.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep secret</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() => deleteTarget && remove.mutate(deleteTarget)}
-            >
-              Delete secret
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete secret “${deleteTarget ?? ''}”?`}
+        description={
+          <>
+            Services referencing <code className="font-mono">vault:{deleteTarget}</code> will fail on next deploy
+            until a new value is set.
+          </>
+        }
+        confirmLabel="Delete secret"
+        cancelLabel="Keep secret"
+        onConfirm={async () => {
+          if (deleteTarget) await remove.mutateAsync(deleteTarget)
+        }}
+      />
     </div>
   )
 }
@@ -567,8 +516,9 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
         }),
       )
     },
+    // The confirm dialog shows its own errors; the one-click path toasts below.
+    meta: { quietError: true },
     onSuccess: (res) => {
-      setConfirmDestructive(null)
       toast.success(
         `Plan approved and applied (rev ${res.revision ?? ''})`.trim(),
         res.message ? { description: res.message } : undefined,
@@ -769,7 +719,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                         variant={destructive ? 'destructive' : 'default'}
                         size="sm"
                         disabled={expired || hasErrors || !warningsAcked || approve.isPending || reject.isPending}
-                        onClick={() => (destructive ? setConfirmDestructive(plan) : approve.mutate(plan))}
+                        onClick={() => (destructive ? setConfirmDestructive(plan) : approve.mutate(plan, { onError: (e) => toast.error(e.message) }))}
                       >
                         <Check data-icon="inline-start" />
                         Approve & Apply
@@ -783,31 +733,16 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
         )
       })}
 
-      <AlertDialog
+      <ConfirmDialog
         open={confirmDestructive !== null}
         onOpenChange={(open) => !open && setConfirmDestructive(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Approve destructive plan?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmDestructive
-                ? `This will permanently apply: ${(confirmDestructive.destructive_ops ?? []).join(', ')}.`
-                : ''}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={approve.isPending}
-              onClick={() => confirmDestructive && approve.mutate(confirmDestructive)}
-            >
-              Approve & Apply
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="Approve destructive plan?"
+        description={`This will permanently apply: ${(confirmDestructive?.destructive_ops ?? []).join(', ')}.`}
+        confirmLabel="Approve & Apply"
+        onConfirm={async () => {
+          if (confirmDestructive) await approve.mutateAsync(confirmDestructive)
+        }}
+      />
     </div>
   )
 }

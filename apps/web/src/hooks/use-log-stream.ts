@@ -21,7 +21,7 @@ export interface LogStreamStatusEvent {
 export const MAX_RETAINED_LINES = 5000
 
 /**
- * Follows a Rig log endpoint (server-sent events).
+ * Follows a Hoplet log endpoint (server-sent events).
  *
  * Lines are buffered and flushed once per animation frame, so a chatty
  * build costs one render per frame rather than one per line.

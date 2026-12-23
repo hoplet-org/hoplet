@@ -4,11 +4,12 @@ import { Ellipsis, KeyRound, ShieldAlert, Trash2, UserPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { membersQuery, meQuery } from '@/api/queries'
-import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
-import { Page, Panel } from '@rig/ui/app/page'
+import { SecretRevealDialog } from '@/components/app/secret-reveal'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { UserAvatar } from '@/components/app/user-avatar'
-import { Badge } from '@rig/ui/badge'
+import { Badge } from '@hoplet/ui/badge'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -16,29 +17,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
+} from '@hoplet/ui/dialog'
 import {
   DropdownContent,
   DropdownMenu,
   DropdownSeparator,
   DropdownTrigger,
   MenuItem,
-} from '@rig/ui/dropdown'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Tooltip } from '@rig/ui/tooltip'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dropdown'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -404,7 +396,12 @@ function HandoverDialog({ handover, onClose }: { handover: Handover | null; onCl
       }
       onDone={onClose}
     >
-      <SecretValue label="Temporary password" value={handover?.temporary_password ?? ''} />
+      <KeyReveal
+        key={handover?.temporary_password}
+        label="Temporary password"
+        value={handover?.temporary_password ?? ''}
+        defaultRevealed
+      />
     </SecretRevealDialog>
   )
 }
@@ -420,52 +417,45 @@ function MemberConfirmDialog({
 }) {
   const queryClient = useQueryClient()
   const done = async () => {
-    onClose()
     await queryClient.invalidateQueries({ queryKey: membersQuery.queryKey })
   }
   const remove = useMutation({
     mutationFn: (user_id: string) => unwrap(api.DELETE('/api/v1/members/{user_id}', { params: { path: { user_id } } })),
-    meta: { success: 'Member removed' },
+    meta: { quietError: true, success: 'Member removed' },
     onSuccess: done,
   })
   const reset = useMutation({
     mutationFn: (user_id: string) =>
       unwrap(api.POST('/api/v1/members/{user_id}/reset-password', { params: { path: { user_id } } })),
+    meta: { quietError: true },
     onSuccess: async (result) => {
       onReset(result)
       await done()
     },
   })
-  const removing = confirm?.kind === 'remove'
-  const name = confirm?.member.name
+  // Keeps the text in place while the dialog closes.
+  const [shown, setShown] = useState(confirm)
+  if (confirm && confirm !== shown) setShown(confirm)
+  const removing = shown?.kind === 'remove'
+  const name = shown?.member.name ?? ''
 
   return (
-    <AlertDialog open={confirm !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{removing ? `Remove ${name}?` : `Reset ${name}'s password?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {removing
-              ? 'Signs them out immediately and revokes their access tokens. Deployed apps remain unaffected.'
-              : 'Invalidates their current password and active sessions, generating a new temporary password.'}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {confirm ? (
-          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
-            {confirm.member.email}
-          </div>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant={removing ? 'destructive' : 'default'}
-            disabled={remove.isPending || reset.isPending}
-            onClick={() => confirm && (removing ? remove : reset).mutate(confirm.member.user_id)}
-          >
-            {removing ? 'Remove member' : 'Reset password'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={confirm !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={removing ? `Remove ${name}?` : `Reset ${name}'s password?`}
+      description={
+        removing
+          ? 'Signs them out immediately and revokes their access tokens. Deployed apps remain unaffected.'
+          : 'Invalidates their current password and active sessions, generating a new temporary password.'
+      }
+      target={shown?.member.email}
+      tone={removing ? 'danger' : 'warning'}
+      icon={removing ? undefined : KeyRound}
+      confirmLabel={removing ? 'Remove member' : 'Reset password'}
+      onConfirm={async () => {
+        if (confirm) await (removing ? remove : reset).mutateAsync(confirm.member.user_id)
+      }}
+    />
   )
 }

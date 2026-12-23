@@ -4,10 +4,10 @@ import { ChevronRight, ScrollText, Search, ShieldAlert, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { auditInfiniteQuery, type AuditEntry } from '@/api/audit'
 import { meQuery } from '@/api/queries'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -15,10 +15,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Input } from '@rig/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Tooltip } from '@rig/ui/tooltip'
+} from '@hoplet/ui/dialog'
+import { Input } from '@hoplet/ui/input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'

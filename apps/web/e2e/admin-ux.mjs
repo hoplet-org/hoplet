@@ -1,5 +1,5 @@
 // Regression checks for web admin UX fixes (auth, shell, nav, command menu, settings, account, tokens, audit, network, github).
-// Serves built React output (RIG_WEB_DIST or apps/web/dist) with disposable API fixtures — no running Rig server needed.
+// Serves built React output (HOPLET_WEB_DIST or apps/web/dist) with disposable API fixtures — no running Hoplet server needed.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { launch } from './browser.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const distDir = path.resolve(process.env.RIG_WEB_DIST || path.join(here, '../dist'))
+const distDir = path.resolve(process.env.HOPLET_WEB_DIST || path.join(here, '../dist'))
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -96,7 +96,7 @@ const TOKENS = [
   {
     id: 'tok-active',
     name: 'CI Deploy',
-    prefix: 'rig_act1',
+    prefix: 'hoplet_act1',
     role: 'developer',
     created_at: pastIso,
     last_used_at: nowIso,
@@ -105,7 +105,7 @@ const TOKENS = [
   {
     id: 'tok-expired',
     name: 'CI Deploy',
-    prefix: 'rig_exp2',
+    prefix: 'hoplet_exp2',
     role: 'viewer',
     created_at: pastIso,
     last_used_at: null,
@@ -117,7 +117,7 @@ const DEVICES = [
   {
     id: 'dev-1',
     name: 'Work Laptop',
-    prefix: 'rig_dev1',
+    prefix: 'hoplet_dev1',
     role: 'admin',
     current: false,
     created_at: pastIso,
@@ -127,7 +127,7 @@ const DEVICES = [
   {
     id: 'dev-2',
     name: 'Work Laptop',
-    prefix: 'rig_dev2',
+    prefix: 'hoplet_dev2',
     role: 'viewer',
     current: false,
     created_at: pastIso,
@@ -256,7 +256,7 @@ async function attachApiFixtures(page, role, calls, options = {}) {
           tailscale: null,
           your_address: '127.0.0.1',
           dashboard_access: 'lan',
-          dashboard_domain: { host: 'rig.internal.test', tls_mode: 'internal' },
+          dashboard_domain: { host: 'hoplet.internal.test', tls_mode: 'internal' },
         },
       })
     }
@@ -282,7 +282,7 @@ async function attachApiFixtures(page, role, calls, options = {}) {
       return route.fulfill({
         json: {
           app: options.githubConnected
-            ? { name: 'rig-app', owner: 'northstar', html_url: 'https://github.com/apps/rig-app', install_url: 'https://github.com/apps/rig-app/installations/new', created_at: pastIso }
+            ? { name: 'hoplet-app', owner: 'northstar', html_url: 'https://github.com/apps/hoplet-app', install_url: 'https://github.com/apps/hoplet-app/installations/new', created_at: pastIso }
             : null,
           webhook_url: '/api/v1/hooks/github',
           webhook_full_url: 'http://127.0.0.1:8080/api/v1/hooks/github',
@@ -318,7 +318,7 @@ async function attachApiFixtures(page, role, calls, options = {}) {
     if (p === '/api/v1/audit') {
       if (rank < 2) return route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'admin required' } } })
       return route.fulfill({
-        headers: { 'x-rig-has-more': 'false' },
+        headers: { 'x-hoplet-has-more': 'false' },
         json: AUDIT_ENTRIES,
       })
     }
@@ -349,7 +349,7 @@ try {
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
     await ctx.addInitScript(() => {
-      localStorage.setItem('rig-prefs', JSON.stringify({ pinnedProjects: ['proj-alpha'] }))
+      localStorage.setItem('hoplet-prefs', JSON.stringify({ pinnedProjects: ['proj-alpha'] }))
     })
     const page = await ctx.newPage()
     const pageErrors = []
@@ -398,7 +398,7 @@ try {
     // Tokens at 390px: Expired badge visible, unique aria-labels, no horizontal overflow
     await page.goto(`${base}/settings/tokens`)
     await page.getByRole('heading', { level: 1, name: 'Access tokens' }).waitFor()
-    await page.getByText('rig_exp2…').first().waitFor()
+    await page.getByText('hoplet_exp2…').first().waitFor()
     await check('tokens at 390px show Active and Expired statuses without overflow', async () => {
       assert.equal(await page.getByText('Expired', { exact: true }).locator('visible=true').count(), 1)
       assert.equal(await page.getByText('Active', { exact: true }).locator('visible=true').count(), 1)
@@ -410,7 +410,7 @@ try {
       assert.equal(new Set(revokeLabels).size, 2, `Duplicate revoke labels: ${JSON.stringify(revokeLabels)}`)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       assert.ok(overflow <= 1, `Horizontal overflow: ${overflow}px`)
-      await page.screenshot({ path: '/tmp/rig-admin-shots/tokens-390.png', fullPage: true })
+      await page.screenshot({ path: '/tmp/hoplet-admin-shots/tokens-390.png', fullPage: true })
     })
 
     // Account at 390px: iPhone UA detected properly, unique Revoke labels, tab persisted across reload
@@ -429,7 +429,7 @@ try {
       assert.equal(new Set(sessRevoke).size, 2, `Duplicate session revoke labels: ${JSON.stringify(sessRevoke)}`)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       assert.ok(overflow <= 1, `Horizontal overflow: ${overflow}px`)
-      await page.screenshot({ path: '/tmp/rig-admin-shots/account-390.png', fullPage: true })
+      await page.screenshot({ path: '/tmp/hoplet-admin-shots/account-390.png', fullPage: true })
     })
 
     await check('account selected tab persists across reload', async () => {
@@ -461,7 +461,7 @@ try {
     await check('network at 390px has no horizontal overflow', async () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       assert.ok(overflow <= 1, `Horizontal overflow: ${overflow}px`)
-      await page.screenshot({ path: '/tmp/rig-admin-shots/network-390.png', fullPage: true })
+      await page.screenshot({ path: '/tmp/hoplet-admin-shots/network-390.png', fullPage: true })
     })
 
     await check('no uncaught page errors in mobile owner run', async () => {
@@ -518,7 +518,7 @@ try {
       // Values stay readable for all roles
       assert.ok((await page.getByText('Northstar Ops').count()) >= 1)
       if (role === 'viewer') {
-        await page.screenshot({ path: '/tmp/rig-admin-shots/general-viewer-1280.png', fullPage: true })
+        await page.screenshot({ path: '/tmp/hoplet-admin-shots/general-viewer-1280.png', fullPage: true })
       }
     })
 
@@ -546,7 +546,7 @@ try {
       await page.getByRole('heading', { level: 1, name: 'Network' }).waitFor()
       assert.equal(await page.getByRole('button', { name: 'Save address' }).count(), isOwner ? 1 : 0)
       assert.equal(await page.getByRole('radio', { name: /Local network/ }).count(), isOwner ? 1 : 0)
-      assert.ok((await page.getByText('rig.internal.test').count()) >= 1)
+      assert.ok((await page.getByText('hoplet.internal.test').count()) >= 1)
     })
 
     await check(`${role}: direct /settings/github/callback avoids forbidden mutation`, async () => {

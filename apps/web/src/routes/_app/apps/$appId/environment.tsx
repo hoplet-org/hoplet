@@ -3,8 +3,6 @@ import { createFileRoute } from '@tanstack/react-router'
 import {
   AlertTriangle,
   Download,
-  Eye,
-  EyeOff,
   FileUp,
   KeyRound,
   Lock,
@@ -12,35 +10,25 @@ import {
   Plus,
   ShieldAlert,
   Trash2,
-  Upload,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 
 import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, envQuery, meQuery } from '@/api/queries'
-import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { ENV_UPDATED_EVENT } from '@/hooks/use-server-events'
 import { diffDotenv, formatDotenv, maskEnvPreview, type DotenvDiffPreview } from '@/lib/dotenv'
 import { hasRole } from '@/lib/nav'
-import { Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Checkbox } from '@rig/ui/checkbox'
+import { Panel } from '@hoplet/ui/app/page'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { FileUpload } from '@hoplet/ui/file-upload'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
 import {
   Dialog,
   DialogContent,
@@ -48,18 +36,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Textarea } from '@rig/ui/textarea'
-import { Tooltip } from '@rig/ui/tooltip'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { Textarea } from '@hoplet/ui/textarea'
+import { Tooltip } from '@hoplet/ui/tooltip'
 
 type EnvVar = Schemas['EnvVar']
 type DialogTarget = EnvVar | 'new' | null
-
-const MASK = '••••••••••••'
 
 export const Route = createFileRoute('/_app/apps/$appId/environment')({
   staticData: { crumb: 'Environment' },
@@ -79,6 +65,8 @@ function AppEnvironment() {
   const [deleting, setDeleting] = useState<EnvVar | null>(null)
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const scopeRef = useRef(appId)
+  /** Counts hides per key so a reveal answered after a hide is dropped. */
+  const hides = useRef<Record<string, number>>({})
 
   useEffect(() => {
     scopeRef.current = appId
@@ -108,12 +96,19 @@ function AppEnvironment() {
   const reveal = useMutation({
     mutationFn: ({ reqAppId, key }: { reqAppId: string; key: string }) =>
       unwrap(api.POST('/api/v1/apps/{id}/env/{key}/reveal', { params: { path: { id: reqAppId, key } } })),
-    onSuccess: (data, variables) => {
-      if (scopeRef.current !== variables.reqAppId) return
-      setRevealed((prev) => ({ ...prev, [data.key]: data.value }))
-    },
   })
-  const revealing = reveal.isPending ? reveal.variables?.key : undefined
+
+  async function show(key: string) {
+    const ticket = hides.current[key] ?? 0
+    const data = await reveal.mutateAsync({ reqAppId: appId, key })
+    if (scopeRef.current !== appId || (hides.current[key] ?? 0) !== ticket) return
+    setRevealed((prev) => ({ ...prev, [data.key]: data.value }))
+  }
+
+  function hide(key: string) {
+    hides.current[key] = (hides.current[key] ?? 0) + 1
+    forget(key)
+  }
 
   function handleExportDotenv() {
     if (!vars.data?.length) return
@@ -197,8 +192,6 @@ function AppEnvironment() {
           {/* Mobile stacked layout (< sm) so row actions stay visible without horizontal scroll */}
           <ul className="divide-y divide-border/80 sm:hidden">
             {vars.data.map((v) => {
-              const shown: string | undefined = v.is_secret ? revealed[v.key] : (v.value ?? '')
-              const isRevealed = v.is_secret && revealed[v.key] !== undefined
               return (
                 <li key={v.key} className="flex flex-col gap-1.5 px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
@@ -219,20 +212,6 @@ function AppEnvironment() {
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                      {v.is_secret && canEdit ? (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
-                          disabled={revealing === v.key}
-                          onClick={() =>
-                            isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
-                          }
-                        >
-                          {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
-                        </Button>
-                      ) : null}
-                      {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
                       {canEdit ? (
                         <>
                           <Button
@@ -255,9 +234,14 @@ function AppEnvironment() {
                       ) : null}
                     </div>
                   </div>
-                  <code className="block truncate text-caption text-muted-foreground" title={shown}>
-                    {shown ?? MASK}
-                  </code>
+                  <EnvValue
+                    key={`${appId}:${v.key}:${v.is_secret}`}
+                    variable={v}
+                    revealed={revealed[v.key]}
+                    canReveal={canEdit}
+                    onShow={show}
+                    onHide={hide}
+                  />
                 </li>
               )
             })}
@@ -271,13 +255,11 @@ function AppEnvironment() {
                   <TableHead className="pl-4">Key</TableHead>
                   <TableHead className="w-20">Visibility</TableHead>
                   <TableHead>Value</TableHead>
-                  <TableHead className="w-36 pr-4" />
+                  <TableHead className="w-24 pr-4" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {vars.data.map((v, index) => {
-                  const shown: string | undefined = v.is_secret ? revealed[v.key] : (v.value ?? '')
-                  const isRevealed = v.is_secret && revealed[v.key] !== undefined
                   return (
                     <TableRow key={v.key} index={index}>
                       <TableCell className="min-w-0 pl-4">
@@ -303,32 +285,18 @@ function AppEnvironment() {
                           <span className="text-caption text-muted-foreground">Plain</span>
                         )}
                       </TableCell>
-                      <TableCell className="min-w-0">
-                        <code
-                          className="block truncate text-body text-muted-foreground"
-                          title={shown}
-                        >
-                          {shown ?? MASK}
-                        </code>
+                      <TableCell className="w-full max-w-0">
+                        <EnvValue
+                          key={`${appId}:${v.key}:${v.is_secret}`}
+                          variable={v}
+                          revealed={revealed[v.key]}
+                          canReveal={canEdit}
+                          onShow={show}
+                          onHide={hide}
+                        />
                       </TableCell>
                       <TableCell className="pr-4">
                         <div className="flex items-center justify-end gap-0.5">
-                          {v.is_secret && canEdit ? (
-                            <Tooltip content={isRevealed ? 'Hide value' : 'Reveal value'}>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
-                                disabled={revealing === v.key}
-                                onClick={() =>
-                                  isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
-                                }
-                              >
-                                {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
-                              </Button>
-                            </Tooltip>
-                          ) : null}
-                          {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
                           {canEdit ? (
                             <>
                               <Tooltip content="Edit">
@@ -375,6 +343,42 @@ function AppEnvironment() {
       />
       <DeleteVariableDialog appId={appId} variable={deleting} onClose={() => setDeleting(null)} onDeleted={forget} />
     </div>
+  )
+}
+
+function EnvValue({
+  variable: v,
+  revealed,
+  canReveal,
+  onShow,
+  onHide,
+}: {
+  variable: EnvVar
+  revealed: string | undefined
+  canReveal: boolean
+  onShow: (key: string) => Promise<void>
+  onHide: (key: string) => void
+}) {
+  const props = {
+    size: 'compact',
+    'aria-label': `value of ${v.key}`,
+    className: '[&_code]:max-h-24 [&_code]:overflow-auto',
+  } as const
+  if (!v.is_secret) return <KeyReveal {...props} value={v.value ?? ''} defaultRevealed />
+  return (
+    <KeyReveal
+      {...props}
+      value={revealed}
+      revealed={revealed !== undefined}
+      onReveal={canReveal ? () => onShow(v.key) : undefined}
+      onRevealedChange={
+        canReveal
+          ? (next) => {
+              if (!next) onHide(v.key)
+            }
+          : undefined
+      }
+    />
   )
 }
 
@@ -578,7 +582,6 @@ function BulkImportDialog({
   onImported: () => void
 }) {
   const queryClient = useQueryClient()
-  const fileRef = useRef<HTMLInputElement>(null)
   const [rawText, setRawText] = useState('')
   const [preview, setPreview] = useState<DotenvDiffPreview | null>(null)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -655,36 +658,17 @@ function BulkImportDialog({
 
         {!preview ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-caption text-muted-foreground">
-                Paste <code className="font-mono">.env</code> content or upload a file.
-              </span>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".env,.env.*,text/plain"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) {
-                    void file.text().then((text) => {
-                      setRawText(text)
-                      buildPreview(text)
-                    })
-                  }
-                  e.target.value = ''
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileRef.current?.click()}
-              >
-                <Upload data-icon="inline-start" />
-                Choose file
-              </Button>
-            </div>
+            <FileUpload
+              compact
+              accept=".env,.env.*,text/plain"
+              label="Upload a .env file"
+              hint="Or paste below."
+              onFile={async (file) => {
+                const text = await file.text()
+                setRawText(text)
+                buildPreview(text)
+              }}
+            />
             <Textarea
               rows={8}
               value={rawText}
@@ -862,34 +846,24 @@ function DeleteVariableDialog({
   const remove = useMutation({
     mutationFn: (key: string) =>
       unwrap(api.DELETE('/api/v1/apps/{id}/env/{key}', { params: { path: { id: appId, key } } })),
-    meta: { success: 'Variable deleted' },
+    meta: { success: 'Variable deleted', quietError: true },
     onSuccess: async (_data, key) => {
       onDeleted(key)
-      onClose()
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
     },
   })
 
   return (
-    <AlertDialog open={variable !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete {variable?.key}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Removed on the next deploy. The stored value cannot be recovered.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep variable</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={() => variable && remove.mutate(variable.key)}
-          >
-            Delete variable
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={variable !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Delete ${variable?.key ?? 'variable'}?`}
+      description="Removed on the next deploy. The stored value cannot be recovered."
+      confirmLabel="Delete variable"
+      cancelLabel="Keep variable"
+      onConfirm={async () => {
+        if (variable) await remove.mutateAsync(variable.key)
+      }}
+    />
   )
 }

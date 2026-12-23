@@ -2,14 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { Bell, Pencil, Plus, Send, ShieldAlert, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { alertChannelsQuery, meQuery } from '@/api/queries'
-import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
-import { Page, Panel } from '@rig/ui/app/page'
+import { SecretRevealDialog } from '@/components/app/secret-reveal'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { CheckboxGroup, CheckboxItem } from '@rig/ui/checkbox-group'
+import { Badge } from '@hoplet/ui/badge'
+import { CheckboxGroup, CheckboxItem } from '@hoplet/ui/checkbox-group'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -17,21 +18,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Switch } from '@rig/ui/switch'
-import { Tooltip } from '@rig/ui/tooltip'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Switch } from '@hoplet/ui/switch'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -464,13 +456,18 @@ function SecretDialog({ created, onClose }: { created: Schemas['CreatedAlertChan
       title="Channel added"
       description={
         <>
-          Alerts to “{created?.channel.name}” include <code className="font-mono">x-rig-signature: sha256=…</code>.
+          Alerts to “{created?.channel.name}” include <code className="font-mono">x-hoplet-signature: sha256=…</code>.
           Shown once.
         </>
       }
       onDone={onClose}
     >
-      <SecretValue label="Signing secret" value={created?.signing_secret ?? ''} />
+      <KeyReveal
+        key={created?.signing_secret}
+        label="Signing secret"
+        value={created?.signing_secret ?? ''}
+        defaultRevealed
+      />
     </SecretRevealDialog>
   )
 }
@@ -479,36 +476,26 @@ function RemoveDialog({ channel, onClose }: { channel: Channel | null; onClose: 
   const queryClient = useQueryClient()
   const remove = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/alerts/channels/{id}', { params: { path: { id } } })),
-    meta: { success: 'Alert channel removed' },
+    meta: { quietError: true, success: 'Alert channel removed' },
     onSuccess: async () => {
-      onClose()
       await queryClient.invalidateQueries({ queryKey: alertChannelsQuery.queryKey })
     },
   })
+  // Keeps the text in place while the dialog closes.
+  const [shown, setShown] = useState(channel)
+  if (channel && channel !== shown) setShown(channel)
 
   return (
-    <AlertDialog open={channel !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove “{channel?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>Hoplet will stop sending alerts to this destination.</AlertDialogDescription>
-        </AlertDialogHeader>
-        {channel ? (
-          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
-            {channel.url_host}
-          </div>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={() => channel && remove.mutate(channel.id)}
-          >
-            Remove channel
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={channel !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Remove “${shown?.name ?? ''}”?`}
+      description="Hoplet will stop sending alerts to this destination."
+      target={shown?.url_host}
+      confirmLabel="Remove channel"
+      onConfirm={async () => {
+        if (channel) await remove.mutateAsync(channel.id)
+      }}
+    />
   )
 }

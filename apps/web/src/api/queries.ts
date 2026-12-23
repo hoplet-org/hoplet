@@ -171,7 +171,7 @@ export const backupsQuery = (databaseId: string) =>
     refetchInterval: (q) => (q.state.data?.some((b) => b.status === 'running') ? 1_500 : false),
   })
 
-// The offered engines only change with a Rig upgrade.
+// The offered engines only change with a Hoplet upgrade.
 export const databaseEnginesQuery = queryOptions({
   queryKey: ['databases', 'engines'],
   queryFn: () => unwrap(api.GET('/api/v1/databases/engines')),

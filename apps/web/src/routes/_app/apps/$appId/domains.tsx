@@ -3,14 +3,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { ChevronDown, ChevronRight, ExternalLink, Globe, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, composeServicesQuery, domainsQuery, meQuery, networkQuery, systemQuery } from '@/api/queries'
-import { ACCESS_KEYS, ACCESS_LABEL, TLS_HINT, TLS_KEYS, TLS_LABEL } from '@rig/ui/app/domain'
-import { Panel } from '@rig/ui/app/page'
+import { ACCESS_KEYS, ACCESS_LABEL, TLS_HINT, TLS_KEYS, TLS_LABEL } from '@hoplet/ui/app/domain'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -18,26 +18,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Checkbox } from '@rig/ui/checkbox'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Tooltip } from '@rig/ui/tooltip'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { Tooltip } from '@hoplet/ui/tooltip'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import {
   DOMAIN_RECHECK_NOTE,
   dismissDomainWarning,
@@ -48,7 +38,7 @@ import {
 } from '@/lib/domain-warnings'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Domain = Schemas['Domain']
 type TlsMode = Schemas['TlsMode']
@@ -823,10 +813,9 @@ function RemoveDomainDialog({
       unwrap(
         api.DELETE('/api/v1/apps/{id}/domains/{domain_id}', { params: { path: { id: appId, domain_id: domainId } } }),
       ),
-    meta: { success: 'Domain removed' },
+    meta: { success: 'Domain removed', quietError: true },
     onSuccess: async (_data, domainId) => {
       onRemoved(domainId)
-      onClose()
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
     },
   })
@@ -834,33 +823,16 @@ function RemoveDomainDialog({
   const pathSuffix = domain?.path && domain.path !== '/' ? domain.path : ''
 
   return (
-    <AlertDialog open={domain !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            Remove {domain?.host}
-            {pathSuffix}?
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            This route stops forwarding traffic and its certificate is discarded if no other path uses the host. You can
-            add it back later.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep domain</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={(e) => {
-              e.preventDefault()
-              if (domain) remove.mutate(domain.id)
-            }}
-          >
-            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Remove domain
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={domain !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Remove ${domain?.host ?? 'domain'}${pathSuffix}?`}
+      description="This route stops forwarding traffic and its certificate is discarded if no other path uses the host. You can add it back later."
+      confirmLabel="Remove domain"
+      cancelLabel="Keep domain"
+      onConfirm={async () => {
+        if (domain) await remove.mutateAsync(domain.id)
+      }}
+    />
   )
 }

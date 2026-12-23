@@ -1,11 +1,11 @@
-import { FluidProvider } from '@rig/ui/lib/fluid-provider'
-import type { LinkComponentProps } from '@rig/ui/lib/link-context'
-import { TooltipProvider } from '@rig/ui/tooltip'
+import { FluidProvider } from '@hoplet/ui/lib/fluid-provider'
+import type { LinkComponentProps } from '@hoplet/ui/lib/link-context'
+import { TooltipProvider } from '@hoplet/ui/tooltip'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Toaster } from '@/components/ui/sonner'
+import { Toaster } from '@hoplet/ui/toast'
 import { FluidPreferencesSync, PreferencesProvider, usePreferences } from '@/lib/preferences'
 import { queryClient, setSignedOutHandler } from '@/lib/query'
 import { ThemeProvider } from '@/lib/theme'
@@ -34,7 +34,7 @@ setSignedOutHandler(() => {
   void router.navigate({ to: '/login', search: { next: pathname } })
 })
 
-/** Bridges `@rig/ui` clickable links (e.g. Card) onto the TanStack Router instance. */
+/** Bridges `@hoplet/ui` clickable links (e.g. Card) onto the TanStack Router instance. */
 function RouterLink({ href, onClick, target, ...rest }: LinkComponentProps) {
   return (
     <a
@@ -70,7 +70,7 @@ createRoot(document.getElementById('root')!).render(
           <QueryClientProvider client={queryClient}>
             <TooltipProvider delayDuration={300}>
               <RouterProvider router={router} />
-              <Toaster position="bottom-right" closeButton />
+              <Toaster position="bottom-right" />
             </TooltipProvider>
           </QueryClientProvider>
         </FluidWithPreferences>

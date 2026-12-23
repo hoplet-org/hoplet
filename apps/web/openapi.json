@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hoplet API",
-    "description": "Self-hosted deployment platform. Authenticate with the session cookie (plus `x-rig-csrf` on writes) or `Authorization: Bearer rig_...`.",
+    "description": "Self-hosted deployment platform. Authenticate with the session cookie (plus `x-hoplet-csrf` on writes) or `Authorization: Bearer hoplet_...`.",
     "license": {
       "name": "FSL-1.1-ALv2",
       "identifier": "FSL-1.1-ALv2"
@@ -2442,7 +2442,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Paginated, filterable audit log entries for the organization.\nReturns `X-Rig-Has-More` (`true`/`false`) and `X-Rig-Next-Cursor` headers when more rows exist.",
+        "summary": "Paginated, filterable audit log entries for the organization.\nReturns `X-Hoplet-Has-More` (`true`/`false`) and `X-Hoplet-Next-Cursor` headers when more rows exist.",
         "operationId": "list_audit",
         "parameters": [
           {
@@ -2459,7 +2459,7 @@
           {
             "name": "before",
             "in": "query",
-            "description": "Cursor from `X-Rig-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID.",
+            "description": "Cursor from `X-Hoplet-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2514,13 +2514,13 @@
         "responses": {
           "200": {
             "headers": {
-              "x-rig-has-more": {
+              "x-hoplet-has-more": {
                 "schema": {
                   "type": "string"
                 },
                 "description": "Whether older matching entries exist (`true` or `false`)"
               },
-              "x-rig-next-cursor": {
+              "x-hoplet-next-cursor": {
                 "schema": {
                   "type": "string"
                 },
@@ -5695,7 +5695,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Limit who may open the dashboard and API to the local network or the\ntailnet. Deploy webhooks stay reachable. Refused if it would lock out the\naddress you are using now. On the server,\n`rig-server dashboard-access public` undoes it.",
+        "summary": "Limit who may open the dashboard and API to the local network or the\ntailnet. Deploy webhooks stay reachable. Refused if it would lock out the\naddress you are using now. On the server,\n`hoplet-server dashboard-access public` undoes it.",
         "operationId": "set_dashboard_access",
         "requestBody": {
           "content": {
@@ -5734,7 +5734,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Serve the dashboard on a domain of its own (with a certificate unless\n`tls_mode` is `off`), or send `host: null` to serve it on the machine's\naddresses over plain HTTP again. Point the name's DNS at this server\nfirst: the old address stops serving the dashboard. On the server,\n`rig-server dashboard-domain --clear` undoes it.",
+        "summary": "Serve the dashboard on a domain of its own (with a certificate unless\n`tls_mode` is `off`), or send `host: null` to serve it on the machine's\naddresses over plain HTTP again. Point the name's DNS at this server\nfirst: the old address stops serving the dashboard. On the server,\n`hoplet-server dashboard-domain --clear` undoes it.",
         "operationId": "set_dashboard_domain",
         "requestBody": {
           "content": {
@@ -6341,7 +6341,7 @@
           "domains_registered",
           "volumes_preserved",
           "secrets_encrypted",
-          "rig_toml",
+          "hoplet_toml",
           "quadlet_container",
           "quadlet_network"
         ],
@@ -6357,6 +6357,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "hoplet_toml": {
+            "type": "string"
           },
           "old_container_id": {
             "type": "string"
@@ -6381,9 +6384,6 @@
             }
           },
           "quadlet_network": {
-            "type": "string"
-          },
-          "rig_toml": {
             "type": "string"
           },
           "secrets_encrypted": {
@@ -6416,7 +6416,7 @@
           "mounts",
           "domains",
           "env_keys",
-          "rig_toml",
+          "hoplet_toml",
           "quadlet_container",
           "quadlet_network",
           "cutover_strategy",
@@ -6458,6 +6458,10 @@
               "string",
               "null"
             ]
+          },
+          "hoplet_toml": {
+            "type": "string",
+            "description": "Preview of the generated `hoplet.toml`."
           },
           "image": {
             "type": "string"
@@ -6507,10 +6511,6 @@
           "quadlet_network": {
             "type": "string",
             "description": "Preview of the generated Podman Quadlet `.network` unit."
-          },
-          "rig_toml": {
-            "type": "string",
-            "description": "Preview of the generated `hoplet.toml`."
           },
           "warnings": {
             "type": "array",
@@ -7453,6 +7453,12 @@
           "description": {
             "type": "string"
           },
+          "docs": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "health_path": {
             "type": [
               "string",
@@ -7465,6 +7471,10 @@
           "image": {
             "type": "string"
           },
+          "license": {
+            "type": "string",
+            "description": "SPDX id where one applies. Empty when the server predates this field."
+          },
           "memory_mb": {
             "type": "integer",
             "format": "int32",
@@ -7473,10 +7483,34 @@
           "name": {
             "type": "string"
           },
+          "notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A risk to know about before deploying, such as an archived project."
+          },
           "port": {
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "repository": {
+            "type": "string",
+            "description": "Source code repository. Empty when the server predates this field."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Empty for single images. Bundled Compose recipes use web as ingress."
+          },
+          "setup": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "variables": {
             "type": "array",
@@ -7516,6 +7550,10 @@
           },
           "key": {
             "type": "string"
+          },
+          "public_url": {
+            "type": "boolean",
+            "description": "A user-supplied public HTTPS origin for apps that need one before startup."
           },
           "required": {
             "type": "boolean"
@@ -8609,7 +8647,7 @@
       },
       "DetectReport": {
         "type": "object",
-        "description": "Output of `rig_config::detect` (client-side or via `POST /api/v1/detect`).",
+        "description": "Output of `hoplet_config::detect` (client-side or via `POST /api/v1/detect`).",
         "required": [
           "framework_id",
           "framework_label",
@@ -9546,7 +9584,7 @@
           },
           "image_ref": {
             "type": "string",
-            "description": "Image reference / tag inside the saved archive (e.g. `rig/my-app:up-1a2b3c4d`)."
+            "description": "Image reference / tag inside the saved archive (e.g. `hoplet/my-app:up-1a2b3c4d`)."
           },
           "label": {
             "type": [
@@ -9650,7 +9688,7 @@
       },
       "Me": {
         "type": "object",
-        "description": "The signed-in principal. `csrf_token` must be echoed in `x-rig-csrf`\non every state-changing request made with the session cookie.",
+        "description": "The signed-in principal. `csrf_token` must be echoed in `x-hoplet-csrf`\non every state-changing request made with the session cookie.",
         "required": [
           "user",
           "org",

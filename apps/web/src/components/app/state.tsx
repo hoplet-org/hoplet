@@ -1,8 +1,8 @@
-import { EmptyState } from '@rig/ui/app/state'
+import { EmptyState } from '@hoplet/ui/app/state'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-export { EmptyState, Status, statusTone, type Tone } from '@rig/ui/app/state'
+export { EmptyState, Status, statusTone, type Tone } from '@hoplet/ui/app/state'
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const message = error instanceof Error ? error.message : 'Something went wrong.'

@@ -1,3 +1,4 @@
+import { isCatalogStack } from '@hoplet/ui/lib/catalog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { ExternalLink, FileCode2, GitBranch, Package, Play, RefreshCw, RotateCw, Square } from 'lucide-react'
@@ -7,21 +8,11 @@ import { api, unwrap } from '@/api/client'
 import { appQuery, deploymentsQuery, domainsQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { ErrorState, Status } from '@/components/app/state'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { hasRole } from '@/lib/nav'
 import { APP_STATUS } from '@/lib/status'
 
@@ -110,11 +101,8 @@ function AppLayout() {
 
   const stop = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/stop', { params: { path: { id: appId } } })),
-    meta: { success: 'App stopped' },
-    onSuccess: () => {
-      setConfirmStop(false)
-      return refresh()
-    },
+    meta: { success: 'App stopped', quietError: true },
+    onSuccess: refresh,
   })
 
   const wake = useMutation({
@@ -149,7 +137,7 @@ function AppLayout() {
   const basePath = `/apps/${appId}`
   const isCompose = app.build_type === 'compose'
   const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
-  const isLocal = app.source_kind === 'local'
+  const isLocal = app.source_kind === 'local' && !isCatalogStack(app)
   const hasPriorRelease = Boolean(
     app.current_deployment_id ||
       deployments?.some((d) => d.status === 'running' || d.status === 'superseded' || d.image_ref),
@@ -192,7 +180,7 @@ function AppLayout() {
               <span className="truncate font-mono" title={app.source_kind === 'git' ? (app.git_url ?? undefined) : isLocal ? undefined : (app.image ?? undefined)}>
                 {app.source_kind === 'git'
                   ? app.git_url
-                  : isLocal
+                  : isCatalogStack(app) ? 'Catalog' : isLocal
                     ? 'Local upload (hoplet up)'
                     : app.image}
               </span>
@@ -368,32 +356,23 @@ function AppLayout() {
 
       <Outlet />
 
-      <AlertDialog open={confirmStop} onOpenChange={setConfirmStop}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Stop {app.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {isCompose
-                ? 'All services in this Docker Compose stack are stopped and routed domains stop answering until the next deploy. Settings and history stay intact.'
-                : 'The container is removed and domains stop answering until the next deploy. Settings and history stay intact.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep running</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={stop.isPending}
-              onClick={(e) => {
-                e.preventDefault()
-                stop.mutate()
-              }}
-            >
-              {stop.isPending ? <Spinner data-icon="inline-start" /> : null}
-              {isCompose ? 'Stop stack' : 'Stop app'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmStop}
+        onOpenChange={setConfirmStop}
+        tone="warning"
+        icon={Square}
+        title={`Stop ${app.name}?`}
+        description={
+          isCompose
+            ? 'All services in this Docker Compose stack are stopped and routed domains stop answering until the next deploy. Settings and history stay intact.'
+            : 'The container is removed and domains stop answering until the next deploy. Settings and history stay intact.'
+        }
+        confirmLabel={isCompose ? 'Stop stack' : 'Stop app'}
+        cancelLabel="Keep running"
+        onConfirm={async () => {
+          await stop.mutateAsync()
+        }}
+      />
     </div>
   )
 }

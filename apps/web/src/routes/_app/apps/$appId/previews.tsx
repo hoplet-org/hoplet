@@ -5,26 +5,16 @@ import { useState, type FormEvent } from 'react'
 import { api, unwrap } from '@/api/client'
 import { appPreviewsQuery, appQuery, githubQuery, meQuery, projectSpecQuery } from '@/api/queries'
 import { DeploymentsSubNav } from '@/components/app/deployments-sub-nav'
-import { Panel } from '@rig/ui/app/page'
-import { ErrorState, Status } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { Panel } from '@hoplet/ui/app/page'
+import { EmptyState, ErrorState, Status } from '@/components/app/state'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Field, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { InputCopy } from '@hoplet/ui/input-copy'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { APP_STATUS } from '@/lib/status'
@@ -87,11 +77,8 @@ function PreviewsPage() {
           params: { path: { id: appId, name: previewName } },
         }),
       ),
-    meta: { success: 'Preview deleted' },
-    onSuccess: () => {
-      setDeletingName(null)
-      invalidatePreviews()
-    },
+    meta: { success: 'Preview deleted', quietError: true },
+    onSuccess: () => invalidatePreviews(),
   })
 
   const wake = useMutation({
@@ -255,19 +242,15 @@ function PreviewsPage() {
                 <ErrorState error={previews.error} onRetry={() => void previews.refetch()} />
               </div>
             ) : (previews.data ?? []).length === 0 ? (
-              <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
-                <GitBranch className="size-5 text-muted-foreground" aria-hidden="true" />
-                <p className="text-subtitle font-medium text-foreground">No active previews</p>
-                <p className="text-body text-muted-foreground">
-                  {isLocal ? (
-                    <>
-                      Run <code className="font-mono text-foreground">hoplet up --preview pr-42</code> from your project directory.
-                    </>
-                  ) : (
-                    'Create a preview above or push a pull request branch.'
-                  )}
-                </p>
-              </div>
+              <EmptyState icon={GitBranch} title="No active previews">
+                {isLocal ? (
+                  <>
+                    Run <code className="font-mono text-foreground">hoplet up --preview pr-42</code> from your project directory.
+                  </>
+                ) : (
+                  'Create a preview above or push a pull request branch.'
+                )}
+              </EmptyState>
             ) : (
               <ul className="divide-y divide-border/80">
                 {(previews.data ?? []).map((p) => {
@@ -366,30 +349,17 @@ function PreviewsPage() {
         </>
       )}
 
-      <AlertDialog open={deletingName !== null} onOpenChange={(open) => !open && setDeletingName(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete preview &ldquo;{deletingName}&rdquo;?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Stops and removes this preview environment and its temporary route. Production is unaffected.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep preview</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={(e) => {
-                e.preventDefault()
-                if (deletingName) remove.mutate(deletingName)
-              }}
-            >
-              {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Delete preview
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={deletingName !== null}
+        onOpenChange={(open) => !open && setDeletingName(null)}
+        title={`Delete preview “${deletingName ?? ''}”?`}
+        description="Stops and removes this preview environment and its temporary route. Production is unaffected."
+        confirmLabel="Delete preview"
+        cancelLabel="Keep preview"
+        onConfirm={async () => {
+          if (deletingName) await remove.mutateAsync(deletingName)
+        }}
+      />
     </div>
   )
 }

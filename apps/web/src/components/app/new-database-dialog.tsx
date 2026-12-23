@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { databaseEnginesQuery, databasesQuery, projectsQuery } from '@/api/queries'
 import { EngineMark } from '@/components/app/service-icons'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -11,13 +11,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Engine = Schemas['DatabaseEngine']
 

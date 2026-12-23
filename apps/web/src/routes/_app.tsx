@@ -8,6 +8,7 @@ import { AppSidebar } from '@/components/app/app-sidebar'
 import { AuthLayout } from '@/components/app/auth-layout'
 import { CommandMenu } from '@/components/app/command-menu'
 import { DiskBanner } from '@/components/app/disk-banner'
+import { JobIsland } from '@/components/app/job-island'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import {
   Breadcrumb,
@@ -15,16 +16,16 @@ import {
   BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
-} from '@rig/ui/breadcrumb'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { PasswordInput } from '@rig/ui/password-input'
+} from '@hoplet/ui/breadcrumb'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { PasswordInput } from '@hoplet/ui/password-input'
 import {
   SIDEBAR_COOKIE_NAME,
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
-} from '@rig/ui/sidebar'
+} from '@hoplet/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
@@ -149,8 +150,8 @@ function AppLayout() {
   // while still letting the user click Overview in the sidebar anytime.
   useEffect(() => {
     try {
-      if (sessionStorage.getItem('rig-home-applied')) return
-      sessionStorage.setItem('rig-home-applied', '1')
+      if (sessionStorage.getItem('hoplet-home-applied')) return
+      sessionStorage.setItem('hoplet-home-applied', '1')
     } catch {
       return
     }
@@ -178,6 +179,7 @@ function AppLayout() {
           <SidebarTrigger className="pointer-coarse:size-11" />
           <Crumbs />
           <div className="ml-auto flex items-center gap-1.5">
+            <JobIsland />
             <CommandMenu me={me} />
             <ThemeToggle />
           </div>

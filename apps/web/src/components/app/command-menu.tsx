@@ -13,9 +13,9 @@ import {
   CommandMenuInput,
   CommandMenuList,
   type CommandMenuItemData,
-} from '@rig/ui/command-menu'
+} from '@hoplet/ui/command-menu'
 import { Button } from '@/components/ui/button'
-import { KeyCaps } from '@rig/ui/lib/key-cap'
+import { KeyCaps } from '@hoplet/ui/lib/key-cap'
 import { navFor } from '@/lib/nav'
 import { APP_STATUS } from '@/lib/status'
 import { useTheme } from '@/lib/theme'

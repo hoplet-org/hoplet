@@ -1,31 +1,24 @@
-import { restoreBehaviorNote } from '@rig/ui/app/database'
+import { restoreBehaviorNote } from '@hoplet/ui/app/database'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, Download, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { backupsQuery } from '@/api/queries'
-import { EmptyState, ErrorState, Status } from '@/components/app/state'
-import { Tooltip } from '@rig/ui/tooltip'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { EmptyState, ErrorState } from '@/components/app/state'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { JobChip, type JobStatus } from '@hoplet/ui/job-chip'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { bytes, fullDate, timeAgo } from '@/lib/format'
 import { BACKUP_STATUS } from '@/lib/status'
 
 type Database = Schemas['Database']
 type Backup = Schemas['Backup']
 type Pending = { kind: 'restore' | 'delete'; backup: Backup }
+
+const JOB_STATUS: Record<Backup['status'], JobStatus> = { running: 'running', ok: 'success', failed: 'error' }
 
 /** Side panel listing a database's backups, with take / download / restore / delete. */
 export function BackupsSheet({
@@ -114,7 +107,7 @@ function Body({ database, canBackup, canManage }: { database: Database; canBacku
         )}
       </div>
 
-      <ConfirmDialog database={database} pending={pending} onClose={() => setPending(null)} onDone={refresh} />
+      <BackupConfirm database={database} pending={pending} onClose={() => setPending(null)} onDone={refresh} />
     </>
   )
 }
@@ -141,15 +134,19 @@ function BackupRow({
             <span className="text-caption text-muted-foreground tabular-nums">{bytes(b.size_bytes)}</span>
           ) : null}
         </div>
+        <JobChip
+          status={JOB_STATUS[b.status]}
+          label={look.label}
+          startedAt={b.created_at}
+          finishedAt={b.finished_at}
+          size="compact"
+          className="mt-0.5"
+        />
         {b.status === 'failed' && b.error ? (
           <p className="mt-0.5 line-clamp-2 text-caption text-destructive" title={b.error}>
             {b.error}
           </p>
-        ) : (
-          <Status tone={look.tone} size="compact" className="mt-0.5 text-muted-foreground">
-            {look.label}
-          </Status>
-        )}
+        ) : null}
       </div>
       {canManage ? (
         <div className="flex shrink-0 items-center gap-0.5">
@@ -200,7 +197,7 @@ function BackupRow({
   )
 }
 
-function ConfirmDialog({
+function BackupConfirm({
   database,
   pending,
   onClose,
@@ -213,48 +210,32 @@ function ConfirmDialog({
 }) {
   const restore = useMutation({
     mutationFn: (id: string) => unwrap(api.POST('/api/v1/backups/{id}/restore', { params: { path: { id } } })),
-    meta: { success: `${database.name} restored` },
-    onSuccess: onClose,
+    meta: { success: `${database.name} restored`, quietError: true },
   })
   const remove = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/backups/{id}', { params: { path: { id } } })),
-    meta: { success: 'Backup deleted' },
-    onSuccess: async () => {
-      onClose()
-      await onDone()
-    },
+    meta: { success: 'Backup deleted', quietError: true },
+    onSuccess: onDone,
   })
-  const busy = restore.isPending || remove.isPending
   const isRestore = pending?.kind === 'restore'
   const when = pending ? timeAgo(pending.backup.created_at) : ''
 
   return (
-    <AlertDialog open={pending !== null} onOpenChange={(open) => (open || busy ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{isRestore ? `Restore ${database.name}?` : 'Delete this backup?'}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {isRestore
-              ? `Restores the backup from ${when} into ${database.name}. ${restoreBehaviorNote(database.engine)}`
-              : `The backup from ${when} will be permanently deleted from the server.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={busy}
-            onClick={() => {
-              if (!pending) return
-              if (isRestore) restore.mutate(pending.backup.id)
-              else remove.mutate(pending.backup.id)
-            }}
-          >
-            {busy ? <Spinner data-icon="inline-start" /> : null}
-            {isRestore ? 'Restore' : 'Delete backup'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={pending !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      icon={isRestore ? RotateCcw : Trash2}
+      title={isRestore ? `Restore ${database.name}?` : 'Delete this backup?'}
+      description={
+        isRestore
+          ? `Restores the backup from ${when} into ${database.name}. ${restoreBehaviorNote(database.engine)}`
+          : `The backup from ${when} will be permanently deleted from the server.`
+      }
+      confirmLabel={isRestore ? 'Restore' : 'Delete backup'}
+      onConfirm={async () => {
+        if (!pending) return
+        await (pending.kind === 'restore' ? restore : remove).mutateAsync(pending.backup.id)
+      }}
+    />
   )
 }

@@ -4,10 +4,10 @@ import { Boxes, ChevronRight, Pin, PinOff, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Schemas } from '@/api/client'
 import { appsQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { NewProjectDialog } from '@/components/app/project-dialogs'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
-import { Tooltip } from '@rig/ui/tooltip'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { timeAgo } from '@/lib/format'
@@ -19,7 +19,7 @@ import {
   summarizeProjectHealth,
   type ProjectServiceCounts,
 } from '@/lib/project-health'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Project = Schemas['Project']
 

@@ -16,16 +16,20 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { devicesQuery, membersQuery, meQuery, sessionsQuery, tokensQuery } from '@/api/queries'
-import { CopyButton } from '@/components/app/copy-button'
 import { ImagePicker } from '@/components/app/image-picker'
-import { SecretValue } from '@/components/app/secret-reveal'
 import { SegmentedControl } from '@/components/app/segmented-control'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { EmptyState } from '@/components/app/state'
 import { UserAvatar } from '@/components/app/user-avatar'
-import { Badge } from '@rig/ui/badge'
+import { Badge } from '@hoplet/ui/badge'
+import { CodeSlots } from '@hoplet/ui/code-slots'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { Stepper } from '@hoplet/ui/stepper'
+import { toast } from '@hoplet/ui/toast'
 import {
   Dialog,
   DialogContent,
@@ -33,23 +37,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { PasswordInput } from '@hoplet/ui/password-input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Switch } from '@hoplet/ui/switch'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -65,10 +59,10 @@ import {
   type TimeZoneMode,
   usePreferences,
 } from '@/lib/preferences'
-import type { ShapeVariant } from '@rig/ui/lib/shape-context'
-import type { SizeVariant } from '@rig/ui/lib/size-context'
+import type { ShapeVariant } from '@hoplet/ui/lib/shape-context'
+import type { SizeVariant } from '@hoplet/ui/lib/size-context'
 import { useTheme, type Theme } from '@/lib/theme'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/settings/account')({
   staticData: { crumb: 'Account' },
@@ -606,9 +600,8 @@ function PairedDevicesPanel() {
   const revoke = useMutation({
     mutationFn: (id: string) =>
       unwrap(api.DELETE('/api/v1/devices/{id}', { params: { path: { id } } })),
-    meta: { success: 'Paired device revoked' },
+    meta: { quietError: true, success: 'Paired device revoked' },
     onSuccess: async () => {
-      setRevoking(null)
       await queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey })
     },
   })
@@ -660,15 +653,18 @@ function PairedDevicesPanel() {
                   Dismiss
                 </Button>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-title font-semibold tracking-[0.2em] text-foreground tabular-nums select-all">
-                  {pairing.code}
-                </span>
-                <CopyButton value={pairing.code} label="Copy code" />
-              </div>
-              <SecretValue
-                label="CLI command"
+              <KeyReveal
+                key={pairing.code}
+                value={pairing.code}
+                defaultRevealed
+                label="Pairing code"
+              />
+              <KeyReveal
+                key={`cli-${pairing.code}`}
                 value={`hoplet login ${window.location.origin} --pair ${pairing.code}`}
+                defaultRevealed
+                wrap
+                label="CLI command"
               />
             </div>
           </div>
@@ -682,9 +678,9 @@ function PairedDevicesPanel() {
         ) : devices.isError ? (
           <div className="px-4 py-4 text-body text-fail">{devices.error.message}</div>
         ) : devices.data.length === 0 ? (
-          <div className="px-4 py-6 text-body text-muted-foreground">
-            No paired Hoplet Desktop or CLI devices yet.
-          </div>
+          <EmptyState icon={Laptop} title="No paired devices">
+            Pair Hoplet Desktop or the CLI to see it here.
+          </EmptyState>
         ) : (
           <div className="divide-y divide-border/80">
             {devices.data.map((d) => (
@@ -724,7 +720,9 @@ function PairedDevicesPanel() {
                     size="sm"
                     className="text-muted-foreground hover:border-fail/30 hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
                     aria-label={`Revoke device ${d.name} (${d.prefix}…)`}
-                    onClick={() => setRevoking(d)}
+                    onClick={() => {
+                      setRevoking(d)
+                    }}
                   >
                     <Trash2 data-icon="inline-start" />
                     Revoke
@@ -791,31 +789,17 @@ function PairedDevicesPanel() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={revoking !== null} onOpenChange={(open) => (!open ? setRevoking(null) : undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revoke “{revoking?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This device is immediately disconnected and its active event and log streams are closed.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {revoking ? (
-            <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
-              {revoking.name} ({revoking.prefix}…)
-            </div>
-          ) : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={revoke.isPending}
-              onClick={() => revoking && revoke.mutate(revoking.id)}
-            >
-              Revoke device
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(open) => (!open ? setRevoking(null) : undefined)}
+        title={`Revoke “${revoking?.name ?? ''}”?`}
+        description="This device is immediately disconnected and its active event and log streams are closed."
+        target={revoking ? `${revoking.name} (${revoking.prefix}…)` : undefined}
+        confirmLabel="Revoke device"
+        onConfirm={async () => {
+          if (revoking) await revoke.mutateAsync(revoking.id)
+        }}
+      />
     </>
   )
 }
@@ -823,14 +807,12 @@ function PairedDevicesPanel() {
 function ActiveSessionsPanel() {
   const queryClient = useQueryClient()
   const sessions = useQuery(sessionsQuery)
-  const [revokingId, setRevokingId] = useState<string | null>(null)
+  const [revoking, setRevoking] = useState<Schemas['SessionInfo'] | null>(null)
 
   const revoke = useMutation({
     mutationFn: (id: string) =>
       unwrap(api.DELETE('/api/v1/account/sessions/{id}', { params: { path: { id } } })),
-    meta: { success: 'Session signed out' },
-    onMutate: (id) => setRevokingId(id),
-    onSettled: () => setRevokingId(null),
+    meta: { quietError: true, success: 'Session signed out' },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: sessionsQuery.queryKey }),
   })
 
@@ -851,7 +833,7 @@ function ActiveSessionsPanel() {
       ) : sessions.isError ? (
         <div className="px-4 py-4 text-body text-fail">{sessions.error.message}</div>
       ) : sessions.data.length === 0 ? (
-        <div className="px-4 py-6 text-body text-muted-foreground">No active browser sessions.</div>
+        <EmptyState icon={Globe} title="No active browser sessions" />
       ) : (
         <div className="divide-y divide-border/80">
           {sessions.data.map((s) => (
@@ -886,14 +868,9 @@ function ActiveSessionsPanel() {
                     size="sm"
                     className="text-muted-foreground hover:border-fail/30 hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
                     aria-label={`Revoke session ${formatSessionAgent(s.user_agent)}${s.ip ? ` from ${s.ip}` : ''}, active ${timeAgo(s.last_active_at ?? s.created_at)} (${s.id.slice(-6)})`}
-                    disabled={revoke.isPending && revokingId === s.id}
-                    onClick={() => revoke.mutate(s.id)}
+                    onClick={() => setRevoking(s)}
                   >
-                    {revoke.isPending && revokingId === s.id ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : (
-                      <Trash2 data-icon="inline-start" />
-                    )}
+                    <Trash2 data-icon="inline-start" />
                     Revoke
                   </Button>
                 </div>
@@ -902,6 +879,16 @@ function ActiveSessionsPanel() {
           ))}
         </div>
       )}
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(open) => (!open ? setRevoking(null) : undefined)}
+        title="Revoke session?"
+        description="That browser is signed out and has to sign in again."
+        confirmLabel="Revoke session"
+        onConfirm={async () => {
+          if (revoking) await revoke.mutateAsync(revoking.id)
+        }}
+      />
     </Panel>
   )
 }
@@ -915,6 +902,12 @@ function SecurityPanel() {
   const expiredTokens = (tokens.data?.length ?? 0) - activeTokens
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   const [dialogError, setDialogError] = useState('')
+  const [confirmAction, setConfirmAction] = useState<'disable' | 'regenerate'>('disable')
+  const askConfirm = (action: 'disable' | 'regenerate') => {
+    setDialogError('')
+    setConfirmAction(action)
+    setStep({ kind: 'confirm', action })
+  }
   const close = () => {
     setDialogError('')
     setStep({ kind: 'idle' })
@@ -936,7 +929,7 @@ function SecurityPanel() {
     meta: { quietError: true, success: 'Two-factor sign-in is on. Other sessions were signed out.' },
     onMutate: () => setDialogError(''),
     onSuccess: ({ codes }) => {
-      setStep({ kind: 'codes', codes })
+      setStep({ kind: 'codes', codes, setup: true })
       refresh()
     },
     onError: (e) => setDialogError(e.message),
@@ -944,22 +937,15 @@ function SecurityPanel() {
   const disable = useMutation({
     mutationFn: (body: Schemas['TotpDisable']) => unwrap(api.POST('/api/v1/account/totp/disable', { body })),
     meta: { quietError: true, success: 'Two-factor sign-in is off.' },
-    onMutate: () => setDialogError(''),
-    onSuccess: () => {
-      close()
-      refresh()
-    },
-    onError: (e) => setDialogError(e.message),
+    onSuccess: refresh,
   })
   const regenerate = useMutation({
     mutationFn: (body: Schemas['TotpDisable']) => unwrap(api.POST('/api/v1/account/totp/recovery-codes', { body })),
     meta: { quietError: true, success: 'New recovery codes made. The old ones no longer work.' },
-    onMutate: () => setDialogError(''),
     onSuccess: ({ codes }) => {
-      setStep({ kind: 'codes', codes })
+      setStep({ kind: 'codes', codes, setup: false })
       refresh()
     },
-    onError: (e) => setDialogError(e.message),
   })
 
   const data = status.data
@@ -1013,10 +999,7 @@ function SecurityPanel() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setDialogError('')
-                    setStep({ kind: 'confirm', action: 'regenerate' })
-                  }}
+                  onClick={() => askConfirm('regenerate')}
                 >
                   New recovery codes
                 </Button>
@@ -1024,10 +1007,7 @@ function SecurityPanel() {
                   variant="outline"
                   size="sm"
                   className="ml-1 border-fail/30 text-fail hover:bg-destructive-light hover:text-fail"
-                  onClick={() => {
-                    setDialogError('')
-                    setStep({ kind: 'confirm', action: 'disable' })
-                  }}
+                  onClick={() => askConfirm('disable')}
                 >
                   Turn off
                 </Button>
@@ -1072,7 +1052,7 @@ function SecurityPanel() {
       <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
 
       <Dialog
-        open={step.kind !== 'idle'}
+        open={step.kind !== 'idle' && step.kind !== 'confirm'}
         dismissible={step.kind !== 'codes'}
         onOpenChange={(open) => !open && step.kind !== 'codes' && close()}
       >
@@ -1093,18 +1073,20 @@ function SecurityPanel() {
               onSubmit={(code) => enable.mutate(code)}
             />
           ) : step.kind === 'codes' ? (
-            <CodesStep codes={step.codes} onDone={close} />
-          ) : step.kind === 'confirm' ? (
-            <ConfirmStep
-              action={step.action}
-              pending={disable.isPending || regenerate.isPending}
-              error={dialogError}
-              onCancel={close}
-              onSubmit={(body) => (step.action === 'disable' ? disable.mutate(body) : regenerate.mutate(body))}
-            />
+            <CodesStep codes={step.codes} setup={step.setup} onDone={close} />
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <TotpConfirmDialog
+        open={step.kind === 'confirm'}
+        action={confirmAction}
+        // A finished regenerate has already moved on to the codes.
+        onClose={() => setStep((s) => (s.kind === 'confirm' ? { kind: 'idle' } : s))}
+        onSubmit={async (body) => {
+          await (confirmAction === 'disable' ? disable : regenerate).mutateAsync(body)
+        }}
+      />
     </Panel>
   )
 }
@@ -1203,8 +1185,18 @@ type Step =
   | { kind: 'idle' }
   | { kind: 'password' }
   | { kind: 'scan'; enrollment: Schemas['TotpEnrollment'] }
-  | { kind: 'codes'; codes: string[] }
+  | { kind: 'codes'; codes: string[]; setup: boolean }
   | { kind: 'confirm'; action: 'disable' | 'regenerate' }
+
+const SETUP_STEPS = [
+  { id: 'password', label: 'Password' },
+  { id: 'scan', label: 'Scan' },
+  { id: 'codes', label: 'Recovery codes' },
+] as const
+
+function SetupStepper({ current }: { current: (typeof SETUP_STEPS)[number]['id'] }) {
+  return <Stepper steps={SETUP_STEPS} current={current} className="pr-8" aria-label="Two-factor setup" />
+}
 
 function PasswordStep({
   pending,
@@ -1225,6 +1217,7 @@ function PasswordStep({
       }}
       className="contents"
     >
+      <SetupStepper current="password" />
       <DialogHeader>
         <DialogTitle>Confirm your password</DialogTitle>
       </DialogHeader>
@@ -1267,15 +1260,22 @@ function ScanStep({
 }) {
   const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrollment.qr_svg)}`
   const grouped = enrollment.secret.match(/.{1,4}/g)?.join(' ') ?? enrollment.secret
+  const [code, setCode] = useState('')
+  // A rejected code is cleared for the next attempt.
+  const [lastError, setLastError] = useState(error)
+  if (error !== lastError) {
+    setLastError(error)
+    if (error) setCode('')
+  }
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        const raw = String(new FormData(e.currentTarget).get('code') ?? '').trim()
-        onSubmit(raw.replace(/[\s-]+/g, ''))
+        onSubmit(code)
       }}
       className="contents"
     >
+      <SetupStepper current="scan" />
       <DialogHeader>
         <DialogTitle>Scan with your authenticator</DialogTitle>
         <DialogDescription>Enter the six-digit code it generates to finish.</DialogDescription>
@@ -1291,26 +1291,18 @@ function ScanStep({
           <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
             Can't scan? Enter the key by hand
           </summary>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 select-text break-all rounded bg-card px-2 py-1 font-mono text-caption">{grouped}</code>
-            <CopyButton value={enrollment.secret} label="Copy key" />
-          </div>
+          <KeyReveal
+            className="mt-2"
+            aria-label="authenticator key"
+            value={grouped}
+            copyValue={() => enrollment.secret}
+            wrap
+          />
         </details>
       </div>
       <Field>
         <FieldLabel htmlFor="tfa-code">Code</FieldLabel>
-        <Input
-          id="tfa-code"
-          name="code"
-          required
-          autoFocus
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          spellCheck={false}
-          maxLength={12}
-          placeholder="123 456"
-          className="max-w-[14rem] text-center font-mono text-title tracking-[0.28em] tabular-nums"
-        />
+        <CodeSlots id="tfa-code" name="code" required autoFocus value={code} onChange={setCode} invalid={Boolean(error)} groupSize={3} />
       </Field>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
@@ -1325,7 +1317,7 @@ function ScanStep({
   )
 }
 
-function CodesStep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+function CodesStep({ codes, setup, onDone }: { codes: string[]; setup: boolean; onDone: () => void }) {
   const [copied, setCopied] = useState(false)
   const text = codes.join('\n')
 
@@ -1336,30 +1328,22 @@ function CodesStep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   }, [copied])
 
   async function copyAll() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-    } catch {
-      toast.error('Copying is blocked by the browser. Select the codes and copy them manually.')
-    }
+    if (await copyText(text)) setCopied(true)
+    else toast.error('Copying is blocked by the browser. Select the codes and copy them manually.')
   }
 
   return (
     <>
+      {setup ? <SetupStepper current="codes" /> : null}
       <DialogHeader>
         <DialogTitle>Save your recovery codes</DialogTitle>
         <DialogDescription>
           Each code works once if you lose your authenticator. Shown once.
         </DialogDescription>
       </DialogHeader>
-      <ul
-        className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-body tabular-nums select-text"
-        data-testid="recovery-codes"
-      >
-        {codes.map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-      </ul>
+      <div data-testid="recovery-codes">
+        <KeyReveal aria-label="recovery codes" value={text} defaultRevealed wrap copyable={false} />
+      </div>
       <DialogFooter className="flex-wrap">
         <Button type="button" variant="outline" onClick={() => void copyAll()}>
           {copied ? <Check className="text-ok-text" data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
@@ -1382,60 +1366,91 @@ function CodesStep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   )
 }
 
-function ConfirmStep({
+function TotpConfirmDialog({
+  open,
   action,
-  pending,
-  error,
-  onCancel,
+  onClose,
   onSubmit,
 }: {
+  open: boolean
   action: 'disable' | 'regenerate'
-  pending: boolean
-  error: string
-  onCancel: () => void
-  onSubmit: (body: Schemas['TotpDisable']) => void
+  onClose: () => void
+  onSubmit: (body: Schemas['TotpDisable']) => Promise<void>
 }) {
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [useRecovery, setUseRecovery] = useState(false)
+
+  // Nothing typed here outlives the dialog.
+  if (!open && (password || code || useRecovery)) {
+    setPassword('')
+    setCode('')
+    setUseRecovery(false)
+  }
+
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        const form = new FormData(e.currentTarget)
-        onSubmit({ password: String(form.get('password') ?? ''), code: String(form.get('code') ?? '').trim() })
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => (!next ? onClose() : undefined)}
+      title={action === 'disable' ? 'Turn off two-factor sign-in' : 'Make new recovery codes'}
+      description={
+        action === 'disable'
+          ? 'Your password will be enough to sign in again. Other sessions are signed out.'
+          : 'Existing recovery codes will stop working.'
+      }
+      tone={action === 'disable' ? 'danger' : 'warning'}
+      confirmLabel={action === 'disable' ? 'Turn off' : 'Make new codes'}
+      confirmDisabled={!password || (useRecovery ? !code.trim() : code.length !== 6)}
+      onConfirm={async () => {
+        try {
+          await onSubmit({ password, code: code.trim() })
+        } catch (e) {
+          if (!useRecovery) setCode('')
+          throw e
+        }
       }}
-      className="contents"
     >
-      <DialogHeader>
-        <DialogTitle>{action === 'disable' ? 'Turn off two-factor sign-in' : 'Make new recovery codes'}</DialogTitle>
-        <DialogDescription>
-          {action === 'disable'
-            ? 'Your password will be enough to sign in again. Other sessions are signed out.'
-            : 'Existing recovery codes will stop working.'}
-        </DialogDescription>
-      </DialogHeader>
       <FieldGroup>
-        {error ? (
-          <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail">
-            {error}
-          </div>
-        ) : null}
         <Field>
           <FieldLabel htmlFor="tfa-confirm-password">Password</FieldLabel>
-          <PasswordInput id="tfa-confirm-password" name="password" required autoFocus autoComplete="current-password" />
+          <PasswordInput
+            id="tfa-confirm-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            autoFocus
+            autoComplete="current-password"
+          />
         </Field>
         <Field>
-          <FieldLabel htmlFor="tfa-confirm-code">Authenticator or recovery code</FieldLabel>
-          <Input id="tfa-confirm-code" name="code" required autoComplete="one-time-code" spellCheck={false} className="font-mono tabular-nums" />
+          <FieldLabel htmlFor="tfa-confirm-code">{useRecovery ? 'Recovery code' : 'Authenticator code'}</FieldLabel>
+          {useRecovery ? (
+            <Input
+              id="tfa-confirm-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              autoComplete="one-time-code"
+              spellCheck={false}
+              className="font-mono tabular-nums"
+            />
+          ) : (
+            <CodeSlots id="tfa-confirm-code" required value={code} onChange={setCode} groupSize={3} />
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => {
+              setCode('')
+              setUseRecovery((r) => !r)
+            }}
+          >
+            {useRecovery ? 'Use authenticator app' : 'Use a recovery code'}
+          </Button>
         </Field>
       </FieldGroup>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" variant={action === 'disable' ? 'destructive' : 'default'} disabled={pending}>
-          {pending ? <Spinner data-icon="inline-start" /> : null}
-          {action === 'disable' ? 'Turn off' : 'Make new codes'}
-        </Button>
-      </DialogFooter>
-    </form>
+    </ConfirmDialog>
   )
 }

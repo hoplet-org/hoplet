@@ -2,9 +2,9 @@
 // to skip `pnpm exec playwright install chromium`.
 import { chromium } from 'playwright'
 
-export const base = process.env.RIG_URL || 'http://localhost:5199'
-export const email = process.env.RIG_EMAIL || 'ada@example.com'
-export const password = process.env.RIG_PASSWORD || 'correct horse 1'
+export const base = process.env.HOPLET_URL || 'http://localhost:5199'
+export const email = process.env.HOPLET_EMAIL || 'ada@example.com'
+export const password = process.env.HOPLET_PASSWORD || 'correct horse 1'
 
 export async function launch() {
   try {

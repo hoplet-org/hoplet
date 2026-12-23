@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -11,22 +12,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 import { Button } from '@/components/ui/button'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Project = Schemas['Project']
 type Database = Schemas['Database']
@@ -178,31 +169,31 @@ export function DeleteProjectDialog({
   onClose: () => void
   onDeleted?: () => void
 }) {
-  return (
-    <AlertDialog open={project !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        {project ? (
-          <DeleteProjectBody
-            key={project.id}
-            project={project}
-            databases={databases}
-            others={projects.filter((p) => p.id !== project.id)}
-            onClose={onClose}
-            onDeleted={onDeleted}
-          />
-        ) : null}
-      </AlertDialogContent>
-    </AlertDialog>
-  )
+  // Keeps the body mounted through the closing animation.
+  const [shown, setShown] = useState(project)
+  if (project && project !== shown) setShown(project)
+  return shown ? (
+    <DeleteProjectConfirm
+      key={shown.id}
+      open={project !== null}
+      project={shown}
+      databases={databases}
+      others={projects.filter((p) => p.id !== shown.id)}
+      onClose={onClose}
+      onDeleted={onDeleted}
+    />
+  ) : null
 }
 
-function DeleteProjectBody({
+function DeleteProjectConfirm({
+  open,
   project,
   databases,
   others,
   onClose,
   onDeleted,
 }: {
+  open: boolean
   project: Project
   databases: Database[]
   others: Project[]
@@ -210,9 +201,11 @@ function DeleteProjectBody({
   onDeleted?: () => void
 }) {
   const queryClient = useQueryClient()
-  const [fate, setFate] = useState<'move' | 'delete'>(others.length ? 'move' : 'delete')
-  const [target, setTarget] = useState(others[0]?.id ?? '')
-  const [typed, setTyped] = useState('')
+  // Null until the user picks, so each opening starts from the defaults.
+  const [chosenFate, setFate] = useState<'move' | 'delete' | null>(null)
+  const [chosenTarget, setTarget] = useState<string | null>(null)
+  const fate = chosenFate ?? (others.length ? 'move' : 'delete')
+  const target = chosenTarget ?? others[0]?.id ?? ''
   const remove = useMutation({
     mutationFn: () =>
       unwrap(
@@ -223,9 +216,8 @@ function DeleteProjectBody({
           },
         }),
       ),
-    meta: { success: 'Project deleted' },
+    meta: { success: 'Project deleted', quietError: true },
     onSuccess: async () => {
-      onClose()
       onDeleted?.()
       await Promise.all(['projects', 'apps', 'databases'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
     },
@@ -236,23 +228,33 @@ function DeleteProjectBody({
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
   const requiresNameConfirm = apps > 0 || (dbs > 0 && fate === 'delete')
   const moveReady = dbs === 0 || fate === 'delete' || target !== ''
-  const ready = !remove.isPending && moveReady && (!requiresNameConfirm || typed.trim() === project.name)
   const targetName = others.find((p) => p.id === target)?.name
+  const consequence = apps
+    ? `Its ${plural(apps, 'app')} will stop and be deleted along with deployments, variables, domains and volumes.`
+    : dbs
+      ? 'This project has no apps.'
+      : 'This project is empty.'
 
   return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
-        <AlertDialogDescription>
-          {apps
-            ? `Its ${plural(apps, 'app')} will stop and be deleted along with deployments, variables, domains and volumes.`
-            : dbs
-              ? 'This project has no apps.'
-              : 'This project is empty.'}{' '}
-          This cannot be undone.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) return
+        setFate(null)
+        setTarget(null)
+        onClose()
+      }}
+      title={`Delete “${project.name}”?`}
+      description={`${consequence} This cannot be undone.`}
+      target={requiresNameConfirm ? project.name : undefined}
+      requireTypedTarget={requiresNameConfirm}
+      confirmDisabled={!moveReady}
+      confirmLabel={dbs && fate === 'move' && targetName ? `Delete and move to ${targetName}` : 'Delete project'}
+      cancelLabel="Keep project"
+      onConfirm={async () => {
+        await remove.mutateAsync()
+      }}
+    >
       {dbs ? (
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-body font-medium">
@@ -300,36 +302,7 @@ function DeleteProjectBody({
           </RadioGroup>
         </fieldset>
       ) : null}
-
-      {requiresNameConfirm ? (
-        <Field>
-          <FieldLabel htmlFor="confirm-project-name" className="text-caption font-medium text-foreground">
-            Type {project.name} to confirm
-          </FieldLabel>
-          <Input
-            id="confirm-project-name"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-      ) : null}
-
-      <AlertDialogFooter>
-        <AlertDialogCancel>Keep project</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          disabled={!ready}
-          onClick={(e) => {
-            e.preventDefault()
-            remove.mutate()
-          }}
-        >
-          {dbs && fate === 'move' && targetName ? `Delete and move to ${targetName}` : 'Delete project'}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </>
+    </ConfirmDialog>
   )
 }
 

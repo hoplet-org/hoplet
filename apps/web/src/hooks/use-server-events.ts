@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 
 import type { Schemas } from '@/api/client'
 
-export const ENV_UPDATED_EVENT = 'rig:env-updated'
-export const SECRET_UPDATED_EVENT = 'rig:secret-updated'
+export const ENV_UPDATED_EVENT = 'hoplet:env-updated'
+export const SECRET_UPDATED_EVENT = 'hoplet:secret-updated'
 
 /**
  * Keeps open Web Dashboard views fresh when another client (CLI, Desktop, MCP,

@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { ApiError } from '@/api/client'
 
 declare module '@tanstack/react-query' {

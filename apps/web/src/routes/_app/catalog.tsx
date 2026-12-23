@@ -1,36 +1,28 @@
-import { CatalogCard } from '@rig/ui/catalog-card'
+import { CatalogCard, CatalogFields, CatalogLinks, CatalogSetup } from '@hoplet/ui/catalog-card'
+import { CatalogMark } from '@hoplet/ui/marks'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Box, KeyRound, Search, X } from 'lucide-react'
+import { Box, Search, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, projectsQuery } from '@/api/queries'
 import { AdoptContainerDialog } from '@/components/app/adopt-container-dialog'
 import { EmptyState } from '@/components/app/state'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import {
   CATALOG,
   CATALOG_CATEGORIES,
   catalogGridColsClass,
-  generateSecret,
+  prepareCatalogApp,
   type CatalogCategory,
   type CatalogTemplate,
 } from '@/lib/catalog'
 import { hasRole } from '@/lib/nav'
-import { Page } from '@rig/ui/app/page'
-import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Page } from '@hoplet/ui/app/page'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -38,16 +30,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
-import { PasswordInput } from '@rig/ui/password-input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+} from '@hoplet/ui/dialog'
+import { Field, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 
 const CATEGORIES = ['all', ...CATALOG_CATEGORIES] as const
-const RECENT_CATALOG_APP_KEY = 'rig-catalog-recent-app'
+const RECENT_CATALOG_APP_KEY = 'hoplet-catalog-recent-app'
 
 interface RecentCatalogApp {
   id: string
@@ -127,7 +118,7 @@ function CatalogPage() {
         (t) =>
           (category === 'all' || t.category === category) &&
           (!needle ||
-            `${t.name} ${t.description} ${t.category} ${t.image}`
+            `${t.id} ${t.name} ${t.description} ${t.category} ${t.image} ${t.services ? 'compose ' + t.services.join(' ') : ''}`
               .toLowerCase()
               .includes(needle)),
       ),
@@ -158,7 +149,7 @@ function CatalogPage() {
           <BannerTitle>{recentApp.name} was created</BannerTitle>
           <BannerDescription>
             {recentApp.hasSecrets
-              ? 'Generated credentials are stored encrypted under Environment, where authorized roles can reveal or rotate them.'
+              ? 'Generated credentials are stored encrypted under Environment, where authorized roles can reveal them.'
               : 'Open the app to check deployment progress and domains.'}
           </BannerDescription>
           <BannerActions>
@@ -260,15 +251,6 @@ function CatalogPage() {
             <CatalogCard
               key={t.id}
               template={t}
-              website={
-                <a href={t.website} target="_blank" rel="noopener noreferrer"
-                  className="cursor-pointer rounded-sm text-left underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Open ${t.name} website`}
-                  title={t.website}
-                >
-                  {t.name}
-                </a>
-              }
               action={canDeploy && (
                 <Button size="sm" variant="outline" onClick={() => setPicked(t)} aria-label={`Deploy ${t.name}`}>
                   Deploy
@@ -417,6 +399,7 @@ function DeployForm({
 
   const deploy = useMutation({
     mutationFn: async () => {
+      const { source, env, generatedSecrets } = prepareCatalogApp(t, varValues)
       let targetProjectId = projectId
       if (targetProjectId === '__new__') {
         const createdProj = await unwrap(
@@ -427,29 +410,15 @@ function DeployForm({
         targetProjectId = createdProj.id
       }
 
-      const generatedSecrets: { key: string; value: string; description?: string }[] = []
-      const env = t.variables.flatMap((v) => {
-        const hasKey = Object.prototype.hasOwnProperty.call(varValues, v.key)
-        const raw = hasKey ? (varValues[v.key] ?? '').trim() : (v.value ?? '').trim()
-        if (v.generate === 'password' && !raw) {
-          const val = generateSecret(32)
-          generatedSecrets.push({ key: v.key, value: val, description: v.description })
-          return [{ key: v.key, value: val, is_secret: true }]
-        }
-        return raw ? [{ key: v.key, value: raw, is_secret: Boolean(v.secret || v.generate) }] : []
-      })
-
       const app = await unwrap(
         api.POST('/api/v1/apps', {
           body: {
             project_id: targetProjectId,
             name: appName.trim(),
-            source_kind: 'image',
-            image: t.image,
+            ...source,
             port: t.port,
             memory_mb: Number(memoryMb) || t.memoryMb,
             health_path: t.healthPath,
-            volumes: [...t.volumes],
             env,
           },
         }),
@@ -541,15 +510,13 @@ function DeployForm({
         <DialogHeader className="pr-8">
           <DialogTitle>{createdResult.app.name} created</DialogTitle>
           <DialogDescription>
-            Save these generated credentials now. They are stored encrypted under{' '}
-            <span className="font-medium text-foreground">Environment</span>, where developers and admins can reveal
-            them or edit a value and restart/redeploy to rotate it.
+            Credentials are encrypted in Environment. {t.setup}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           {createdResult.generatedSecrets.map((s) => (
             <div key={s.key} className="space-y-1">
-              <InputCopy label={s.key} value={s.value} variant="button" />
+              <KeyReveal label={s.key} value={s.value} />
               {s.description ? (
                 <p className="text-caption text-muted-foreground">{s.description}</p>
               ) : null}
@@ -569,27 +536,20 @@ function DeployForm({
           </Button>
         </DialogFooter>
 
-        <AlertDialog open={confirmDismiss} onOpenChange={setConfirmDismiss}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Close generated credentials?</AlertDialogTitle>
-              <AlertDialogDescription>
-                These values are saved encrypted in {createdResult.app.name} → Environment. Authorized users can
-                reveal them there, or replace a secret and restart/redeploy to rotate it. Closing hides this
-                summary and keeps a link to {createdResult.app.name} on the Catalog page.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-wrap gap-2">
-              <AlertDialogCancel>Keep credentials open</AlertDialogCancel>
-              <Button type="button" variant="outline" onClick={() => void openCreatedApp('default')}>
-                Open {createdResult.app.name}
-              </Button>
-              <AlertDialogAction onClick={confirmLeaveOnCatalog}>
-                Close summary
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmDialog
+          open={confirmDismiss}
+          onOpenChange={setConfirmDismiss}
+          tone="warning"
+          title="Close generated credentials?"
+          description={`These values are saved encrypted in ${createdResult.app.name} → Environment. Authorized users can reveal them there. Closing hides this summary and keeps a link to ${createdResult.app.name} on the Catalog page.`}
+          confirmLabel="Close summary"
+          cancelLabel="Keep credentials open"
+          onConfirm={confirmLeaveOnCatalog}
+        >
+          <Button type="button" variant="outline" onClick={() => void openCreatedApp('default')}>
+            Open {createdResult.app.name}
+          </Button>
+        </ConfirmDialog>
       </div>
     )
   }
@@ -597,13 +557,22 @@ function DeployForm({
   return (
     <form onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle>Deploy {t.name}</DialogTitle>
+        <DialogTitle className="flex items-center gap-2.5">
+          <CatalogMark id={t.id} />
+          Deploy {t.name}
+        </DialogTitle>
         <DialogDescription>
-          Runs <span className="font-mono text-foreground">{t.image}</span> · port{' '}
-          <span className="font-mono tabular-nums text-foreground">{t.port}</span>.
+          {t.description}
         </DialogDescription>
+        <CatalogLinks template={t} />
+        <CatalogSetup template={t} />
       </DialogHeader>
       <FieldGroup>
+        {t.notice ? (
+          <Banner status="warning" size="compact">
+            <BannerDescription>{t.notice}</BannerDescription>
+          </Banner>
+        ) : null}
         {error ? (
           <Banner role="alert" status="error" contrast="high" size="compact">
             <BannerDescription>{error}</BannerDescription>
@@ -673,9 +642,10 @@ function DeployForm({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="cat-memory">Memory Limit (MB)</FieldLabel>
+            <FieldLabel htmlFor="cat-memory">{t.services?.length ? 'Memory budget (MB)' : 'Memory limit (MB)'}</FieldLabel>
             <Input
               id="cat-memory"
+              readOnly={Boolean(t.services?.length)}
               type="number"
               min={64}
               max={65536}
@@ -687,66 +657,17 @@ function DeployForm({
           </Field>
         </div>
 
-        {t.variables.length > 0 ? (
-          <div className="space-y-3 rounded-lg border border-border/80 bg-surface/60 p-3.5">
-            <div className="flex items-center gap-1.5 text-caption font-medium text-foreground">
-              <KeyRound className="size-3.5 text-primary" />
-              Environment &amp; Secrets
-            </div>
-            {t.variables.map((v) => {
-              const isSecret = Boolean(v.secret || v.generate)
-              const val = varValues[v.key] ?? ''
-              return (
-                <Field key={v.key}>
-                  <FieldLabel htmlFor={`var-${v.key}`} className="font-mono text-caption">
-                    {v.key}
-                    {v.generate === 'password' ? (
-                      <span className="ml-2 font-sans text-caption font-normal text-muted-foreground">
-                        (leave blank to auto-generate)
-                      </span>
-                    ) : null}
-                  </FieldLabel>
-                  {isSecret ? (
-                    <PasswordInput
-                      id={`var-${v.key}`}
-                      name={`var-${v.key}`}
-                      required={Boolean(v.required && !v.generate)}
-                      autoComplete="new-password"
-                      value={val}
-                      onChange={(e) =>
-                        setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
-                      }
-                      placeholder={
-                        v.generate === 'password' ? 'Auto-generated 32-char secret' : v.value ?? ''
-                      }
-                      className="font-mono"
-                    />
-                  ) : (
-                    <Input
-                      id={`var-${v.key}`}
-                      name={`var-${v.key}`}
-                      required={Boolean(v.required && !v.generate)}
-                      autoComplete="off"
-                      value={val}
-                      onChange={(e) =>
-                        setVarValues((prev) => ({ ...prev, [v.key]: e.target.value }))
-                      }
-                      placeholder={v.value ?? ''}
-                      className="font-mono"
-                    />
-                  )}
-                  {v.description ? <FieldDescription>{v.description}</FieldDescription> : null}
-                </Field>
-              )
-            })}
-          </div>
-        ) : null}
+        <CatalogFields
+          template={t}
+          values={varValues}
+          onChange={(key, value) => setVarValues(prev => ({ ...prev, [key]: value }))}
+        />
 
         <dl className="grid gap-2 rounded-lg border border-border/80 bg-surface/60 p-3 text-caption">
           <div className="flex gap-2">
             <dt className="w-24 shrink-0 text-muted-foreground">Storage</dt>
             <dd className="min-w-0 font-mono text-xs leading-5 break-all">
-              {t.volumes.length ? t.volumes.join(', ') : 'Stateless'}
+              {t.services?.length ? 'Compose volumes' : t.volumes.length ? t.volumes.join(', ') : 'Stateless'}
             </dd>
           </div>
         </dl>

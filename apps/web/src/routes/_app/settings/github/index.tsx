@@ -2,34 +2,24 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ExternalLink, GitBranch, Lock, RefreshCw, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
-import { SecretValue } from '@/components/app/secret-reveal'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { BrandMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Field, FieldError, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldError, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { InputCopy } from '@hoplet/ui/input-copy'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/settings/github/')({
   staticData: { crumb: 'GitHub' },
@@ -193,8 +183,8 @@ function Connected({
 
   const disconnect = useMutation({
     mutationFn: () => unwrap(api.DELETE('/api/v1/github')),
+    meta: { quietError: true },
     onSuccess: () => {
-      setConfirm(false)
       toast.success('GitHub disconnected', {
         description: 'Delete the App on GitHub too if you no longer need it.',
       })
@@ -296,22 +286,21 @@ function Connected({
               <ErrorState error={repos.error} onRetry={() => repos.refetch()} />
             </div>
           ) : allRepos.length === 0 ? (
-            <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
-              <GitBranch className="size-5 text-muted-foreground" aria-hidden="true" />
-              <p className="text-subtitle font-medium text-foreground">No repositories installed</p>
-              <p className="text-body text-muted-foreground">
-                Install the App on the repositories you want to deploy.
-              </p>
-            </div>
+            <EmptyState icon={GitBranch} title="No repositories installed">
+              Install the App on the repositories you want to deploy.
+            </EmptyState>
           ) : filteredRepos.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <p className="text-body text-muted-foreground">
-                No repositories match &ldquo;{filter.trim()}&rdquo;.
-              </p>
-              <Button type="button" variant="outline" size="sm" onClick={() => setFilter('')}>
-                Clear filter
-              </Button>
-            </div>
+            <EmptyState
+              icon={GitBranch}
+              title="No matching repositories"
+              action={
+                <Button type="button" variant="outline" size="sm" onClick={() => setFilter('')}>
+                  Clear filter
+                </Button>
+              }
+            >
+              No repositories match &ldquo;{filter.trim()}&rdquo;.
+            </EmptyState>
           ) : (
             <ul className="divide-y divide-border/80">
               {filteredRepos.map((r) => (
@@ -341,26 +330,17 @@ function Connected({
         </Panel>
       ) : null}
 
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect GitHub?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Hoplet removes the App&apos;s keys. Private repos stop cloning and push deploys stop. Delete the App on GitHub too if no longer needed.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
-            {app.name}
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
-              {disconnect.isPending && <Spinner data-icon="inline-start" />}
-              Disconnect
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Disconnect GitHub?"
+        description="Hoplet removes the App's keys. Private repos stop cloning and push deploys stop. Delete the App on GitHub too if no longer needed."
+        target={app.name}
+        confirmLabel="Disconnect"
+        onConfirm={async () => {
+          await disconnect.mutateAsync()
+        }}
+      />
     </>
   )
 }
@@ -386,7 +366,7 @@ function Polling({ status }: { status: GithubStatus }) {
               : 'GitHub webhooks cannot reach this private or loopback origin, and polling is disabled (--poll-interval 0).'}
           </p>
         ) : null}
-        <SecretValue label="Webhook URL" value={webhook} className="mt-3" />
+        <InputCopy label="Webhook URL" value={webhook} className="mt-3" />
       </BannerDescription>
     </Banner>
   )

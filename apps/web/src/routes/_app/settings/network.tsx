@@ -7,24 +7,25 @@ import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, networkQuery } from '@/api/queries'
 import { CommandPill } from '@/components/app/command-pill'
 import { CopyButton } from '@/components/app/copy-button'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { Badge } from '@hoplet/ui/badge'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Access = Schemas['Access']
 type TlsMode = Schemas['TlsMode']
 type DashboardDomain = Schemas['DashboardDomain']
 
-const RECOVERY_ACCESS_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public'
-const RECOVERY_DOMAIN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear'
+const RECOVERY_ACCESS_CMD = 'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-access public'
+const RECOVERY_DOMAIN_CMD = 'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-domain --clear'
 
 const TLS_ITEMS: { value: TlsMode; label: string }[] = [
   { value: 'auto', label: "Automatic (Let's Encrypt)" },
@@ -287,6 +288,7 @@ function DashboardDomainPanel({
   const [dirty, setDirty] = useState(false)
   const [fieldError, setFieldError] = useState('')
   const [savedUrl, setSavedUrl] = useState<string | null>(null)
+  const [clearing, setClearing] = useState(false)
 
   const currentHost = current?.host ?? ''
   const currentTls: TlsMode = current?.tls_mode ?? 'auto'
@@ -443,7 +445,7 @@ function DashboardDomainPanel({
                 disabled={save.isPending}
                 onClick={() => {
                   setFieldError('')
-                  save.mutate({ host: null, tls_mode: 'off' })
+                  setClearing(true)
                 }}
               >
                 Clear domain
@@ -474,6 +476,17 @@ function DashboardDomainPanel({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={clearing}
+        onOpenChange={setClearing}
+        title="Clear dashboard domain?"
+        description="The dashboard stops being served at this address."
+        target={current?.host}
+        confirmLabel="Clear domain"
+        onConfirm={async () => {
+          await save.mutateAsync({ host: null, tls_mode: 'off' })
+        }}
+      />
     </Panel>
   )
 }

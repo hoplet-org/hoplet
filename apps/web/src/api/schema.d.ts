@@ -766,7 +766,7 @@ export interface paths {
         };
         /**
          * Paginated, filterable audit log entries for the organization.
-         *     Returns `X-Rig-Has-More` (`true`/`false`) and `X-Rig-Next-Cursor` headers when more rows exist.
+         *     Returns `X-Hoplet-Has-More` (`true`/`false`) and `X-Hoplet-Next-Cursor` headers when more rows exist.
          */
         get: operations["list_audit"];
         put?: never;
@@ -1873,7 +1873,7 @@ export interface paths {
          * Limit who may open the dashboard and API to the local network or the
          *     tailnet. Deploy webhooks stay reachable. Refused if it would lock out the
          *     address you are using now. On the server,
-         *     `rig-server dashboard-access public` undoes it.
+         *     `hoplet-server dashboard-access public` undoes it.
          */
         put: operations["set_dashboard_access"];
         post?: never;
@@ -1896,7 +1896,7 @@ export interface paths {
          *     `tls_mode` is `off`), or send `host: null` to serve it on the machine's
          *     addresses over plain HTTP again. Point the name's DNS at this server
          *     first: the old address stops serving the dashboard. On the server,
-         *     `rig-server dashboard-domain --clear` undoes it.
+         *     `hoplet-server dashboard-domain --clear` undoes it.
          */
         put: operations["set_dashboard_domain"];
         post?: never;
@@ -2142,6 +2142,7 @@ export interface components {
             app: components["schemas"]["App"];
             deployment: components["schemas"]["Deployment"];
             domains_registered: string[];
+            hoplet_toml: string;
             old_container_id: string;
             old_container_removed: boolean;
             old_container_stopped: boolean;
@@ -2150,7 +2151,6 @@ export interface components {
             quadlet_container: string;
             quadlet_files?: components["schemas"]["AdoptQuadletFile"][];
             quadlet_network: string;
-            rig_toml: string;
             secrets_encrypted: number;
             volumes_preserved: components["schemas"]["DiscoveredMount"][];
             /** @description Non-fatal post-cutover warnings (e.g., unreachable proxy or old container stop error). */
@@ -2167,6 +2167,8 @@ export interface components {
             domains: components["schemas"]["AddDomainRequest"][];
             env_keys: components["schemas"]["AdoptEnvPreview"][];
             health_path?: string | null;
+            /** @description Preview of the generated `hoplet.toml`. */
+            hoplet_toml: string;
             image: string;
             /** Format: int32 */
             memory_mb?: number | null;
@@ -2181,8 +2183,6 @@ export interface components {
             quadlet_files?: components["schemas"]["AdoptQuadletFile"][];
             /** @description Preview of the generated Podman Quadlet `.network` unit. */
             quadlet_network: string;
-            /** @description Preview of the generated `hoplet.toml`. */
-            rig_toml: string;
             warnings: string[];
         };
         /** @description Request a dry-run preview of adopting an external container. */
@@ -2455,14 +2455,24 @@ export interface components {
         CatalogTemplate: {
             category: string;
             description: string;
+            docs?: string | null;
             health_path?: string | null;
             id: string;
             image: string;
+            /** @description SPDX id where one applies. Empty when the server predates this field. */
+            license?: string;
             /** Format: int32 */
             memory_mb: number;
             name: string;
+            /** @description A risk to know about before deploying, such as an archived project. */
+            notice?: string | null;
             /** Format: int32 */
             port: number;
+            /** @description Source code repository. Empty when the server predates this field. */
+            repository?: string;
+            /** @description Empty for single images. Bundled Compose recipes use web as ingress. */
+            services?: string[];
+            setup?: string | null;
             variables: components["schemas"]["CatalogVariable"][];
             volumes: string[];
             website: string;
@@ -2472,6 +2482,8 @@ export interface components {
             description?: string | null;
             generate?: string | null;
             key: string;
+            /** @description A user-supplied public HTTPS origin for apps that need one before startup. */
+            public_url?: boolean;
             required?: boolean;
             secret?: boolean;
             value?: string | null;
@@ -2785,7 +2797,7 @@ export interface components {
             /** @description `"info"`, `"warning"`, or `"error"`. */
             severity: string;
         };
-        /** @description Output of `rig_config::detect` (client-side or via `POST /api/v1/detect`). */
+        /** @description Output of `hoplet_config::detect` (client-side or via `POST /api/v1/detect`). */
         DetectReport: {
             build_cmd?: string | null;
             /** @description Public build-time env var prefixes (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `REACT_APP_`). */
@@ -3065,7 +3077,7 @@ export interface components {
         LocalImageDeployRequest: {
             /** @description Ordered entries that reconstruct the Docker/OCI image tarball from cached blobs. */
             entries: components["schemas"]["ArchiveBlobEntry"][];
-            /** @description Image reference / tag inside the saved archive (e.g. `rig/my-app:up-1a2b3c4d`). */
+            /** @description Image reference / tag inside the saved archive (e.g. `hoplet/my-app:up-1a2b3c4d`). */
             image_ref: string;
             /** @description Optional label recorded on the deployment. */
             label?: string | null;
@@ -3102,7 +3114,7 @@ export interface components {
             mcp_apply: string;
         };
         /**
-         * @description The signed-in principal. `csrf_token` must be echoed in `x-rig-csrf`
+         * @description The signed-in principal. `csrf_token` must be echoed in `x-hoplet-csrf`
          *     on every state-changing request made with the session cookie.
          */
         Me: {
@@ -5727,7 +5739,7 @@ export interface operations {
             query?: {
                 /** @description Maximum number of entries to return (1–200, default 200). */
                 limit?: number;
-                /** @description Cursor from `X-Rig-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID. */
+                /** @description Cursor from `X-Hoplet-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID. */
                 before?: string;
                 /** @description Case-insensitive substring match across action, actor, token name, target, detail, and IP. */
                 q?: string;
@@ -5749,9 +5761,9 @@ export interface operations {
             200: {
                 headers: {
                     /** @description Whether older matching entries exist (`true` or `false`) */
-                    "x-rig-has-more"?: string;
+                    "x-hoplet-has-more"?: string;
                     /** @description Cursor to pass as `before` to fetch older entries */
-                    "x-rig-next-cursor"?: string;
+                    "x-hoplet-next-cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {

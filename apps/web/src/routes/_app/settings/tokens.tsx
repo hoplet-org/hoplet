@@ -4,10 +4,11 @@ import { ArrowLeft, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, tokensQuery } from '@/api/queries'
-import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
-import { Page, Panel } from '@rig/ui/app/page'
+import { SecretRevealDialog } from '@/components/app/secret-reveal'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
+import { Badge } from '@hoplet/ui/badge'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -15,22 +16,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import { Tooltip } from '@rig/ui/tooltip'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { InputCopy } from '@hoplet/ui/input-copy'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -328,9 +321,15 @@ function SecretDialog({ created, onClose }: { created: Schemas['CreatedApiToken'
       description={`Shown once for “${created?.token.name}”. Hoplet stores only its hash.`}
       onDone={onClose}
     >
-      <SecretValue label="Token secret" value={secret} />
-      <SecretValue label="CLI sign-in (prompts without echoing secret)" value={cliCmd} />
-      <SecretValue label="Environment variables (CI / scripts)" value={envCmd} />
+      <KeyReveal key={secret} label="Token secret" value={secret} defaultRevealed />
+      <InputCopy label="CLI sign-in (prompts without echoing secret)" value={cliCmd} />
+      <KeyReveal
+        key={envCmd}
+        label="Environment variables (CI / scripts)"
+        value={envCmd}
+        defaultRevealed
+        wrap
+      />
       <p className="text-caption text-muted-foreground">
         Avoid passing <code className="font-mono">--token</code> on the command line so the secret stays out of shell history.
       </p>
@@ -342,38 +341,26 @@ function RevokeDialog({ token, onClose }: { token: Token | null; onClose: () => 
   const queryClient = useQueryClient()
   const revoke = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/tokens/{id}', { params: { path: { id } } })),
-    meta: { success: 'Token revoked' },
+    meta: { quietError: true, success: 'Token revoked' },
     onSuccess: async () => {
-      onClose()
       await queryClient.invalidateQueries({ queryKey: tokensQuery.queryKey })
     },
   })
+  // Keeps the text in place while the dialog closes.
+  const [shown, setShown] = useState(token)
+  if (token && token !== shown) setShown(token)
 
   return (
-    <AlertDialog open={token !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Revoke “{token?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Anything using this token stops authenticating immediately. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {token ? (
-          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
-            {token.name} ({token.prefix}…)
-          </div>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={revoke.isPending}
-            onClick={() => token && revoke.mutate(token.id)}
-          >
-            Revoke token
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={token !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Revoke “${shown?.name ?? ''}”?`}
+      description="Anything using this token stops authenticating immediately. This cannot be undone."
+      target={shown ? `${shown.name} (${shown.prefix}…)` : undefined}
+      confirmLabel="Revoke token"
+      onConfirm={async () => {
+        if (token) await revoke.mutateAsync(token.id)
+      }}
+    />
   )
 }

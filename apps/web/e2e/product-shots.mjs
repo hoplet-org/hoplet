@@ -1,5 +1,5 @@
 // Captures the Hoplet dashboard screenshots used on the public website from the built
-// dashboard (RIG_WEB_DIST or apps/web/dist) using mocked API responses — no running server needed.
+// dashboard (HOPLET_WEB_DIST or apps/web/dist) using mocked API responses — no running server needed.
 //
 // Usage:
 //   node apps/web/e2e/product-shots.mjs
@@ -9,6 +9,8 @@
 //   docs/public/product/catalog.webp
 //   docs/public/product/database.webp
 //   docs/public/product/spec.webp
+// And the homepage laptop screen (1200x900 at 2x, a busier 8 GB demo server):
+//   docs/public/product/dashboard.webp
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
@@ -19,7 +21,7 @@ import { launch } from './browser.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '../../..')
-const distDir = path.resolve(process.env.RIG_WEB_DIST || path.join(here, '../dist'))
+const distDir = path.resolve(process.env.HOPLET_WEB_DIST || path.join(here, '../dist'))
 const outDir = path.resolve(process.env.HOPLET_PRODUCT_SHOTS_OUT || path.join(repoRoot, 'docs/public/product'))
 
 const VIEWPORT = { width: 1360, height: 820 }
@@ -442,7 +444,77 @@ const BUDGET = {
   errors: [],
 }
 
-async function attachApiFixtures(page, unexpectedCalls) {
+// The busier demo server shown on the homepage laptop.
+function buildFleet() {
+  const total = 8 * GiB
+  const app = (project, name, domain, minutes, memory_mb) => ({
+    ...APPS[0],
+    id: `app-${project}-${name}`,
+    project_id: `proj-${project}`,
+    project_name: project,
+    name,
+    slug: name,
+    domains: domain ? [domain] : [],
+    primary_url: domain ? `https://${domain}` : null,
+    memory_mb,
+    memory_high_mb: Math.round(memory_mb * 0.75),
+    updated_at: ago(minutes),
+  })
+  const apps = [
+    app('shop', 'storefront', 'shop.example.com', 4, 1024),
+    app('shop', 'api', 'api.example.com', 18, 1024),
+    app('shop', 'worker', null, 42, 512),
+    app('analytics', 'dashboard', 'stats.example.com', 60 * 3, 768),
+    app('blog', 'site', 'blog.example.com', 60 * 26, 256),
+  ]
+  const db = (project, name, engine, version) => ({
+    ...DATABASES[0],
+    id: `db-${project}-${name}`,
+    project_id: `proj-${project}`,
+    project_name: project,
+    name,
+    engine,
+    version,
+  })
+  const databases = [
+    db('shop', 'db', 'postgres', '17'),
+    db('shop', 'cache', 'redis', '7.4'),
+    db('analytics', 'events', 'postgres', '17'),
+  ]
+  const bump = (i, at, width) => Math.exp(-(((i - at) / width) ** 2))
+  const points = HOST_METRICS.points.map((point, i) => {
+    const ripple = Math.sin(i * 0.9) * 1.6 + Math.sin(i * 0.37 + 2) * 2.4 + Math.cos(i * 1.7) * 1.1
+    const load = bump(i, 22, 7) * 22 + bump(i, 58, 11) * 34 + bump(i, 96, 6) * 27
+    return {
+      ts: point.ts,
+      cpu_percent: Number((27 + ripple + load + i * 0.06).toFixed(1)),
+      memory_bytes: Math.round((4.1 + i * 0.005 + load * 0.014 + Math.sin(i * 0.21) * 0.06) * GiB),
+      net_rx_bps: i === 0 ? null : Math.round(420_000 + ripple * 22_000 + load * 38_000),
+      net_tx_bps: i === 0 ? null : Math.round(980_000 + ripple * 46_000 + load * 92_000),
+    }
+  })
+  const last = points.at(-1)
+  return {
+    apps,
+    databases,
+    metrics: { ...HOST_METRICS, memory_total: total, points },
+    system: {
+      ...SYSTEM_INFO,
+      apps_running: apps.length,
+      apps_total: apps.length,
+      cpu_percent: last.cpu_percent,
+      memory_total: total,
+      memory_used: last.memory_bytes,
+      disk_total: 160 * GiB,
+      disk_used: 67 * GiB,
+    },
+    budget: { ...BUDGET, host_total_bytes: total, available_bytes: 7 * GiB, guaranteed_high_bytes: 3.5 * GiB, overcommit_ratio: 0.5 },
+  }
+}
+
+const SMALL_SERVER = { apps: APPS, databases: DATABASES, metrics: HOST_METRICS, system: SYSTEM_INFO, budget: BUDGET }
+
+async function attachApiFixtures(page, unexpectedCalls, server = SMALL_SERVER) {
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -467,9 +539,9 @@ async function attachApiFixtures(page, unexpectedCalls) {
       })
     }
     if (p === '/api/v1/auth/me') return route.fulfill({ json: ME })
-    if (p === '/api/v1/system') return route.fulfill({ json: SYSTEM_INFO })
-    if (p === '/api/v1/system/metrics') return route.fulfill({ json: HOST_METRICS })
-    if (p === '/api/v1/system/budget') return route.fulfill({ json: BUDGET })
+    if (p === '/api/v1/system') return route.fulfill({ json: server.system })
+    if (p === '/api/v1/system/metrics') return route.fulfill({ json: server.metrics })
+    if (p === '/api/v1/system/budget') return route.fulfill({ json: server.budget })
     if (p === '/api/v1/projects') return route.fulfill({ json: PROJECTS })
     if (p === '/api/v1/projects/proj-shop') return route.fulfill({ json: PROJECTS[0] })
     if (p === '/api/v1/projects/proj-blog') return route.fulfill({ json: PROJECTS[1] })
@@ -491,8 +563,8 @@ async function attachApiFixtures(page, unexpectedCalls) {
       })
     }
     if (p.endsWith('/secrets')) return route.fulfill({ json: [] })
-    if (p === '/api/v1/apps') return route.fulfill({ json: APPS })
-    if (p === '/api/v1/databases') return route.fulfill({ json: DATABASES })
+    if (p === '/api/v1/apps') return route.fulfill({ json: server.apps })
+    if (p === '/api/v1/databases') return route.fulfill({ json: server.databases })
     if (p === '/api/v1/databases/engines') return route.fulfill({ json: DATABASE_ENGINES })
 
     unexpectedCalls.push(`${req.method()} ${p}`)
@@ -525,18 +597,16 @@ const unexpectedCalls = []
 const captured = []
 
 try {
-  const ctx = await browser.newContext({
-    viewport: VIEWPORT,
-    deviceScaleFactor: 1,
+  const contextOptions = {
     colorScheme: 'dark',
     locale: LOCALE,
     timezoneId: TIMEZONE,
     reducedMotion: 'reduce',
-  })
-  await ctx.addInitScript(() => {
-    localStorage.setItem('rig-theme', 'dark')
+  }
+  const usePreferences = () => {
+    localStorage.setItem('hoplet-theme', 'dark')
     localStorage.setItem(
-      'rig-prefs',
+      'hoplet-prefs',
       JSON.stringify({
         timeZone: 'utc',
         hourCycle: '24h',
@@ -544,23 +614,27 @@ try {
         defaultHome: '/',
       }),
     )
-  })
-
-  const page = await ctx.newPage()
+  }
   let activeShot = 'init'
+  const openPage = async (viewport, deviceScaleFactor, fixtures) => {
+    const ctx = await browser.newContext({ ...contextOptions, viewport, deviceScaleFactor })
+    await ctx.addInitScript(usePreferences)
+    const page = await ctx.newPage()
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(`[${activeShot}] ${msg.text()}`)
+      }
+    })
+    page.on('pageerror', (err) => {
+      pageErrors.push(`[${activeShot}] ${err.message}`)
+    })
+    await attachApiFixtures(page, unexpectedCalls, fixtures)
+    return page
+  }
 
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      consoleErrors.push(`[${activeShot}] ${msg.text()}`)
-    }
-  })
-  page.on('pageerror', (err) => {
-    pageErrors.push(`[${activeShot}] ${err.message}`)
-  })
+  const page = await openPage(VIEWPORT, 1)
 
-  await attachApiFixtures(page, unexpectedCalls)
-
-  const takeShot = async (fileName) => {
+  const takeShot = async (fileName, page) => {
     const pngPath = path.join(tmpDir, fileName.replace(/\.webp$/, '.png'))
     const webpPath = path.join(outDir, fileName)
     await page.screenshot({ path: pngPath, fullPage: false, animations: 'disabled' })
@@ -577,7 +651,7 @@ try {
   await page.getByText('docker 27.5.1').waitFor()
   await page.waitForFunction(() => document.querySelectorAll('figure svg path[d]').length >= 8)
   await waitSettled(page)
-  await takeShot('overview.webp')
+  await takeShot('overview.webp', page)
 
   // 2. Catalog (/catalog)
   activeShot = 'catalog'
@@ -586,7 +660,7 @@ try {
   await page.getByRole('button', { name: 'Adopt container' }).waitFor()
   await page.getByText('Uptime Kuma').first().waitFor()
   await waitSettled(page)
-  await takeShot('catalog.webp')
+  await takeShot('catalog.webp', page)
 
   // 3. Databases + create-database dialog (/databases)
   activeShot = 'database'
@@ -601,7 +675,7 @@ try {
     await dialog.getByRole('radio', { name: label }).waitFor()
   }
   await waitSettled(page)
-  await takeShot('database.webp')
+  await takeShot('database.webp', page)
 
   // 4. Project hoplet.toml tab (/projects/proj-shop?tab=toml)
   activeShot = 'spec'
@@ -610,9 +684,16 @@ try {
   await page.getByText('hoplet.toml · rev 4').first().waitFor()
   await page.locator('pre', { hasText: '[services.storefront]' }).waitFor()
   await waitSettled(page)
-  await takeShot('spec.webp')
+  await takeShot('spec.webp', page)
 
-  await ctx.close()
+  // 5. Homepage laptop: 4:3, sharp enough to fill the screen
+  activeShot = 'dashboard'
+  const laptop = await openPage({ width: 1200, height: 900 }, 2, buildFleet())
+  await laptop.goto(`${base}/`, { waitUntil: 'networkidle' })
+  await laptop.getByText('storefront').first().waitFor()
+  await laptop.waitForFunction(() => document.querySelectorAll('figure svg path[d]').length >= 8)
+  await waitSettled(laptop)
+  await takeShot('dashboard.webp', laptop)
 } finally {
   await browser.close()
   server.close()

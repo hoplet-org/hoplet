@@ -1,5 +1,28 @@
 import { Link } from '@tanstack/react-router'
-import { cn } from '@rig/ui/lib/utils'
+import { JobChip } from '@hoplet/ui/job-chip'
+import { cn } from '@hoplet/ui/lib/utils'
+
+import type { Schemas } from '@/api/client'
+import { DEPLOYMENT_JOB, DEPLOYMENT_STATUS } from '@/lib/status'
+
+export function DeploymentChip({
+  deployment: d,
+  className,
+}: {
+  deployment: Schemas['Deployment']
+  className?: string
+}) {
+  return (
+    <JobChip
+      size="compact"
+      status={DEPLOYMENT_JOB[d.status]}
+      label={DEPLOYMENT_STATUS[d.status].label}
+      startedAt={d.started_at}
+      finishedAt={d.finished_at}
+      className={className}
+    />
+  )
+}
 
 /** Secondary underline nav shared by Deployments (History) and Previews. */
 export function DeploymentsSubNav({ appId, active }: { appId: string; active: 'history' | 'previews' }) {

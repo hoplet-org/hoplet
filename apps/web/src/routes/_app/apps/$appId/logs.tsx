@@ -6,13 +6,13 @@ import { RefreshCw, ScrollText, TriangleAlert } from 'lucide-react'
 import { appQuery, composeServicesQuery, deploymentsQuery } from '@/api/queries'
 import { ComposeServiceFilter } from '@/components/app/compose-service-filter'
 import { LogViewer } from '@/components/app/log-viewer'
-import { Panel } from '@rig/ui/app/page'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState, Status } from '@/components/app/state'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import { Button } from '@/components/ui/button'
 import { useLogStream } from '@/hooks/use-log-stream'
 import { fullDate, timeAgo } from '@/lib/format'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 interface ProbeResult {
   url: string

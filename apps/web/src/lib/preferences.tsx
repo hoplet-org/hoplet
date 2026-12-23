@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useShapeContext, type ShapeVariant } from '@rig/ui/lib/shape-context'
-import { useSizeContext, type SizeVariant } from '@rig/ui/lib/size-context'
+import { useShapeContext, type ShapeVariant } from '@hoplet/ui/lib/shape-context'
+import { useSizeContext, type SizeVariant } from '@hoplet/ui/lib/size-context'
 
 export type SidebarStyleVariant = 'sidebar' | 'floating' | 'inset'
 export type SidebarPeekMode = 'none' | 'hover'
@@ -48,7 +48,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   logWrap: true,
 }
 
-const STORAGE_KEY = 'rig-prefs'
+const STORAGE_KEY = 'hoplet-prefs'
 
 export function isEnvBadgeColor(v: unknown): v is EnvBadgeColor {
   return typeof v === 'string' && ENV_COLORS.some((c) => c.value === v)

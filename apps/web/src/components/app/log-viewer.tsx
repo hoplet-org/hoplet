@@ -11,8 +11,8 @@ import {
   type ReactNode,
 } from 'react'
 import { CopyButton } from '@/components/app/copy-button'
-import { Input } from '@rig/ui/input'
-import { Tooltip } from '@rig/ui/tooltip'
+import { Input } from '@hoplet/ui/input'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { DisplayLogLine } from '@/hooks/use-log-stream'
@@ -26,7 +26,7 @@ import {
 import { logTime } from '@/lib/format'
 import { usePreferences, type HourCycleMode, type TimeZoneMode } from '@/lib/preferences'
 import { useTheme } from '@/lib/theme'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 /** How close to the bottom still counts as "following". */
 const STICKY_PX = 32

@@ -9,15 +9,15 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { projectsQuery } from '@/api/queries'
 import { EmptyState } from '@/components/app/state'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Checkbox } from '@rig/ui/checkbox'
+import { Checkbox } from '@hoplet/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -25,13 +25,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+} from '@hoplet/ui/dialog'
+import { Field, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Stepper } from '@hoplet/ui/stepper'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
 
 type DiscoveredContainer = Schemas['DiscoveredContainer']
 type AdoptPreview = Schemas['AdoptPreview']
+type AdoptStep = 'select' | 'review'
+
+const ADOPT_STEPS: { id: AdoptStep; label: string }[] = [
+  { id: 'select', label: 'Select container' },
+  { id: 'review', label: 'Review and adopt' },
+]
 
 export function AdoptContainerDialog({
   open,
@@ -200,6 +207,12 @@ function AdoptContainerFlow({
     })
   }
 
+  function backToContainers() {
+    setSelected(null)
+    setPreview(null)
+    setError(null)
+  }
+
   function handleExecute(e: FormEvent) {
     e.preventDefault()
     setError(null)
@@ -216,6 +229,7 @@ function AdoptContainerFlow({
           <DialogDescription>
             Bring running Docker, Podman, Compose, Coolify, or Dokploy containers under Hoplet with preserved mounts and encrypted secrets.
           </DialogDescription>
+          <Stepper<AdoptStep> steps={ADOPT_STEPS} current="select" className="mt-3" />
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
@@ -348,11 +362,7 @@ function AdoptContainerFlow({
             size="icon-sm"
             aria-label="Back to containers"
             className="-ml-1.5"
-            onClick={() => {
-              setSelected(null)
-              setPreview(null)
-              setError(null)
-            }}
+            onClick={backToContainers}
           >
             <ArrowLeft />
           </Button>
@@ -362,6 +372,12 @@ function AdoptContainerFlow({
           <span className="font-mono text-foreground">{selected.image}</span> ·{' '}
           {preview?.cutover_strategy ?? (hasWritableMounts ? 'stop-start-with-rollback' : 'zero-downtime')}
         </DialogDescription>
+        <Stepper<AdoptStep>
+          steps={ADOPT_STEPS.map((step) => ({ ...step, disabled: executeMutation.isPending }))}
+          current="review"
+          onStepSelect={backToContainers}
+          className="mt-3"
+        />
       </DialogHeader>
 
       <FieldGroup className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -570,7 +586,7 @@ function AdoptContainerFlow({
               {showArtifacts ? (
                 <div className="mt-2 space-y-2">
                   <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
-                    {preview.rig_toml}
+                    {preview.hoplet_toml}
                   </pre>
                   <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                     {preview.quadlet_container}

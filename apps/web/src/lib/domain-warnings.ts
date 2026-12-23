@@ -13,7 +13,7 @@ interface StorageLike {
   removeItem(key: string): void
 }
 
-const STORAGE_PREFIX = 'rig-domain-warnings:'
+const STORAGE_PREFIX = 'hoplet-domain-warnings:'
 
 function defaultStorage(): StorageLike | null {
   try {

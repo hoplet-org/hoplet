@@ -6,11 +6,11 @@ import { api, unwrap, type Schemas } from '@/api/client'
 import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
 import { CommandPill } from '@/components/app/command-pill'
 import { ImagePicker } from '@/components/app/image-picker'
-import { OrgMark } from '@rig/ui/app/logo'
-import { Page, Panel } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
-import { Field, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+import { OrgMark } from '@hoplet/ui/app/logo'
+import { Page, Panel } from '@hoplet/ui/app/page'
+import { Badge } from '@hoplet/ui/badge'
+import { Field, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { hasRole } from '@/lib/nav'
@@ -19,7 +19,7 @@ import {
   isEnvBadgeColor,
   type EnvBadgeColor,
 } from '@/lib/preferences'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 const snapshotCommand =
   'HOPLET_SNAPSHOT_PASSPHRASE="${HOPLET_SNAPSHOT_PASSPHRASE:?Set a snapshot passphrase}" hoplet snapshot download'

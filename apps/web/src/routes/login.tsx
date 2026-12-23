@@ -5,14 +5,14 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, setCsrfToken, unwrap, type Schemas } from '@/api/client'
 import { meQuery, setupStatusQuery } from '@/api/queries'
 import { AuthLayout } from '@/components/app/auth-layout'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
+import { CodeSlots } from '@hoplet/ui/code-slots'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { PasswordInput } from '@hoplet/ui/password-input'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
 import { getDefaultHome } from '@/lib/preferences'
-import { cn } from '@rig/ui/lib/utils'
 
 /** Only same-site paths are followed after sign-in. */
 function safeNext(next: unknown): string | undefined {
@@ -43,6 +43,7 @@ function LoginPage() {
   const [error, setError] = useState('')
   const [challenge, setChallenge] = useState<{ email: string; token: string } | null>(null)
   const [useRecovery, setUseRecovery] = useState(false)
+  const [totp, setTotp] = useState('')
 
   const branding = status?.branding
   useSyncBranding({
@@ -57,13 +58,14 @@ function LoginPage() {
       setCsrfToken(me.csrf_token)
       queryClient.setQueryData(['me'], me)
       try {
-        sessionStorage.setItem('rig-home-applied', '1')
+        sessionStorage.setItem('hoplet-home-applied', '1')
       } catch {
         // Ignore storage errors.
       }
       await navigate({ to: next ?? getDefaultHome() })
     },
     onError: (e, body) => {
+      if (body.code) setTotp('')
       if (e instanceof ApiError && e.code === 'second_factor_required' && e.challengeToken) {
         setChallenge({ email: body.email ?? '', token: e.challengeToken })
         return
@@ -91,13 +93,11 @@ function LoginPage() {
     setError('')
     const form = new FormData(e.currentTarget)
     if (challenge) {
-      const rawCode = String(form.get('code') ?? '').trim()
-      const normalized = useRecovery ? rawCode : rawCode.replace(/[\s-]+/g, '')
       login.mutate({
         email: '',
         password: '',
         challenge_token: challenge.token,
-        code: normalized,
+        code: String(form.get('code') ?? '').trim(),
       })
       return
     }
@@ -131,24 +131,31 @@ function LoginPage() {
           <FieldGroup>
             <Field data-invalid={error ? true : undefined}>
               <FieldLabel htmlFor="code">{useRecovery ? 'Recovery code' : 'Authenticator code'}</FieldLabel>
-              <Input
-                id="code"
-                name="code"
-                required
-                autoFocus
-                autoComplete="one-time-code"
-                spellCheck={false}
-                aria-invalid={error ? true : undefined}
-                className={cn(
-                  'font-mono tabular-nums',
-                  useRecovery
-                    ? 'text-body tracking-[0.06em]'
-                    : 'max-w-[14rem] text-center text-title tracking-[0.28em]',
-                )}
-                {...(useRecovery
-                  ? { placeholder: 'xxxx-xxxx-xxxx-xxxx', maxLength: 32 }
-                  : { inputMode: 'numeric' as const, placeholder: '123 456', maxLength: 12 })}
-              />
+              {useRecovery ? (
+                <Input
+                  id="code"
+                  name="code"
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  spellCheck={false}
+                  aria-invalid={error ? true : undefined}
+                  className="font-mono text-body tracking-[0.06em] tabular-nums"
+                  placeholder="xxxx-xxxx-xxxx-xxxx"
+                  maxLength={32}
+                />
+              ) : (
+                <CodeSlots
+                  id="code"
+                  name="code"
+                  required
+                  autoFocus
+                  value={totp}
+                  onChange={setTotp}
+                  invalid={Boolean(error)}
+                  groupSize={3}
+                />
+              )}
               {error ? <FieldError>{error}</FieldError> : null}
             </Field>
             <Button type="submit" size="lg" className="w-full" disabled={login.isPending}>
@@ -163,6 +170,7 @@ function LoginPage() {
               className="rounded-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 setError('')
+                setTotp('')
                 setUseRecovery((r) => !r)
               }}
             >
@@ -174,6 +182,7 @@ function LoginPage() {
               onClick={() => {
                 setError('')
                 setUseRecovery(false)
+                setTotp('')
                 setChallenge(null)
               }}
             >

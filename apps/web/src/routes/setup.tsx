@@ -5,9 +5,9 @@ import { api, setCsrfToken, unwrap } from '@/api/client'
 import { setupStatusQuery } from '@/api/queries'
 import { AuthLayout } from '@/components/app/auth-layout'
 import { CommandPill } from '@/components/app/command-pill'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { PasswordInput } from '@rig/ui/password-input'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { PasswordInput } from '@hoplet/ui/password-input'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
@@ -20,7 +20,7 @@ export const Route = createFileRoute('/setup')({
   component: SetupPage,
 })
 
-const SETUP_TOKEN_CMD = 'sudo -u rig rig-server --data-dir /var/lib/rig setup-token'
+const SETUP_TOKEN_CMD = 'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token'
 
 function SetupPage() {
   const navigate = useNavigate()

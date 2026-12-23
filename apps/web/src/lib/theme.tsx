@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useState, type Rea
 
 export type Theme = 'system' | 'light' | 'dark'
 
-const KEY = 'rig-theme'
+const KEY = 'hoplet-theme'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
 type ThemeContext = {

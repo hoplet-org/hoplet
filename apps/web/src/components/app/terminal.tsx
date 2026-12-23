@@ -1,4 +1,4 @@
-import { terminalTheme } from '@rig/ui/terminal-theme'
+import { terminalTheme } from '@hoplet/ui/terminal-theme'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal as Xterm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Status } from '@/components/app/state'
 import { Button } from '@/components/ui/button'
 import { usePreferences } from '@/lib/preferences'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Phase = 'connecting' | 'open' | 'closed'
 

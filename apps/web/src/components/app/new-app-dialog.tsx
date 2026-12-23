@@ -2,14 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink, GitBranch, Globe, Lock, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 import { api, ApiError, unwrap, type Schemas } from '@/api/client'
 import { githubBranchesQuery, githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { BrandMark } from '@/components/app/service-icons'
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@rig/ui/accordion'
-import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Checkbox } from '@rig/ui/checkbox'
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@rig/ui/combobox'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@hoplet/ui/accordion'
+import { Banner, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from '@hoplet/ui/combobox'
 import {
   Dialog,
   DialogContent,
@@ -17,14 +17,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
+} from '@hoplet/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { keepComboboxEnter } from '@/lib/forms'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Provider = 'github' | 'git' | 'image'
 type BuildType = Schemas['BuildType']

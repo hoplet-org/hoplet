@@ -1,6 +1,7 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { copyText } from '@hoplet/ui/lib/clipboard'
+import { toast } from '@hoplet/ui/toast'
 import { Button } from '@/components/ui/button'
 
 export function CopyButton({
@@ -21,12 +22,8 @@ export function CopyButton({
   }, [copied])
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(getValue ? getValue() : (value ?? ''))
-      setCopied(true)
-    } catch {
-      toast.error('Copying is blocked by the browser. Select the text and copy it manually.')
-    }
+    if (await copyText(getValue ? getValue() : (value ?? ''))) setCopied(true)
+    else toast.error('Copying is blocked by the browser. Select the text and copy it manually.')
   }
 
   return (

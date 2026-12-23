@@ -8,15 +8,15 @@ import {
 
 test('parseAuditPaginationHeaders handles new headers and older servers without headers', () => {
   const withMore = new Headers({
-    'x-rig-has-more': 'true',
-    'x-rig-next-cursor': '2026-11-22T12:00:00.000Z|aud-9',
+    'x-hoplet-has-more': 'true',
+    'x-hoplet-next-cursor': '2026-11-22T12:00:00.000Z|aud-9',
   })
   assert.deepEqual(parseAuditPaginationHeaders(withMore), {
     nextCursor: '2026-11-22T12:00:00.000Z|aud-9',
     hasMore: true,
   })
 
-  const end = new Headers({ 'x-rig-has-more': 'false' })
+  const end = new Headers({ 'x-hoplet-has-more': 'false' })
   assert.deepEqual(parseAuditPaginationHeaders(end), { nextCursor: null, hasMore: false })
 
   const legacy = new Headers()

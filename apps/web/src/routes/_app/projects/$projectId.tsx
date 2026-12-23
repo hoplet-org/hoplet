@@ -1,3 +1,4 @@
+import { isCatalogStack } from '@hoplet/ui/lib/catalog'
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, notFound, useNavigate } from '@tanstack/react-router'
 import {
@@ -38,19 +39,19 @@ import {
   ProjectSecretsTab,
   ProjectTomlTab,
 } from '@/components/app/project-config-panels'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { DeleteProjectDialog, EditProjectDialog } from '@/components/app/project-dialogs'
 import { EngineMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 import {
   DropdownContent,
   DropdownMenu,
   DropdownSeparator,
   DropdownTrigger,
   MenuItem,
-} from '@rig/ui/dropdown'
-import { Tooltip } from '@rig/ui/tooltip'
+} from '@hoplet/ui/dropdown'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { timeAgo } from '@/lib/format'
@@ -58,7 +59,7 @@ import { appSortRank } from '@/lib/monitoring'
 import { hasRole } from '@/lib/nav'
 import { usePreferences } from '@/lib/preferences'
 import { APP_STATUS, DATABASE_STATUS } from '@/lib/status'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 import { ConnectionDialog } from '@/routes/_app/databases/index'
 
 type App = Schemas['App']
@@ -494,7 +495,7 @@ function AppRow({ app }: { app: App }) {
         ? `${app.git_url.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, '').replace(/\.git$/, '')}${app.git_branch ? ` · ${app.git_branch}` : ''}`
         : ''
       : app.source_kind === 'local'
-        ? 'Local upload (hoplet up)'
+        ? isCatalogStack(app) ? 'Catalog' : 'Local upload (hoplet up)'
         : (app.image ?? '')
   return (
     <li>

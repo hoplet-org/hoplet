@@ -1,5 +1,5 @@
 /**
- * Quote-aware `.env` parser, diff engine, and formatter matching `rig-config/src/dotenv.rs`.
+ * Quote-aware `.env` parser, diff engine, and formatter matching `hoplet-config/src/dotenv.rs`.
  */
 
 export interface ParsedDotenvEntry {
@@ -81,7 +81,7 @@ export function looksLikeSecret(key: string, value = ''): boolean {
     value.startsWith('gho_') ||
     value.startsWith('glpat-') ||
     value.startsWith('xoxb-') ||
-    value.startsWith('rig_')
+    value.startsWith('hoplet_')
   ) {
     return true
   }

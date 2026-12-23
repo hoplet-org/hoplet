@@ -5,7 +5,7 @@ import { lazy, Suspense } from 'react'
 
 import { appQuery, composeServicesQuery, meQuery } from '@/api/queries'
 import { ComposeServiceFilter } from '@/components/app/compose-service-filter'
-import { Panel } from '@rig/ui/app/page'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState } from '@/components/app/state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { hasRole } from '@/lib/nav'

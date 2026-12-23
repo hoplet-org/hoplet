@@ -1,12 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
 import { ImageOff, Link2, Sparkles, Trash2, Upload } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
-import { AVATAR_PRESETS } from '@/components/app/user-avatar'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+import { useEffect, useId, useState } from 'react'
+import { meQuery } from '@/api/queries'
+import { AvatarPicker } from '@hoplet/ui/avatar-picker'
+import { FileUpload } from '@hoplet/ui/file-upload'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Tabs, TabsItem } from '@hoplet/ui/tabs'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { cn } from '@rig/ui/lib/utils'
 
 const MAX_RAW_UPLOAD_BYTES = 5 * 1024 * 1024 // 5 MB raw before client resize
 const MAX_SERVER_BYTES = 750 * 1024
@@ -159,10 +160,10 @@ export function ImagePicker({
   const [tabIndex, setTabIndex] = useState(0)
   const [urlValue, setUrlValue] = useState(initialExternal)
   const [urlBroken, setUrlBroken] = useState(false)
-  const [dragging, setDragging] = useState(false)
+  const [uploadKey, setUploadKey] = useState(0)
+  const me = useQuery({ ...meQuery, enabled: showPresets })
   const [localError, setLocalError] = useState('')
   const [processing, setProcessing] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setUrlValue(initialExternal)
@@ -172,29 +173,19 @@ export function ImagePicker({
   const activeMode = modes[tabIndex]?.id ?? 'upload'
   const busy = pending || processing
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return
+  async function handleFile(file: File) {
     setLocalError('')
     setProcessing(true)
     try {
       const payload = await prepareImageUpload(file, { square })
       onUpload(payload)
     } catch (e) {
-      setLocalError(e instanceof Error ? e.message : 'Could not read that image.')
+      const message = e instanceof Error ? e.message : 'Could not read that image.'
+      setLocalError(message)
+      throw new Error(message)
     } finally {
       setProcessing(false)
-      if (inputRef.current) inputRef.current.value = ''
     }
-  }
-
-  function onFileChange(e: ChangeEvent<HTMLInputElement>) {
-    void handleFile(e.target.files?.[0])
-  }
-
-  function onDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault()
-    setDragging(false)
-    void handleFile(e.dataTransfer.files?.[0])
   }
 
   function applyLink() {
@@ -227,75 +218,33 @@ export function ImagePicker({
       </div>
 
       {activeMode === 'presets' && showPresets ? (
-        <div className="grid grid-cols-4 gap-2 pt-0.5 sm:grid-cols-6">
-          {AVATAR_PRESETS.map((preset) => {
-            const selected = currentUrl === preset.id
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={busy}
-                title={preset.label}
-                aria-label={`Choose ${preset.label} avatar`}
-                aria-pressed={selected}
-                onClick={() => onSelectPreset?.(preset.id)}
-                className={cn(
-                  'group relative aspect-square overflow-hidden rounded-xl border transition-[transform,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  selected
-                    ? 'border-primary ring-2 ring-primary/35'
-                    : 'border-border/80 hover:scale-[1.04] hover:border-foreground/30',
-                )}
-              >
-                {preset.render('size-full block')}
-              </button>
-            )
-          })}
-        </div>
+        <AvatarPicker
+          value={currentUrl}
+          previewUrl={currentUrl}
+          name={me.data?.user.name ?? ''}
+          disabled={busy}
+          allowInitials={!!onRemove}
+          selectOnArrow={false}
+          onChange={(id) => {
+            if (id) onSelectPreset?.(id)
+            else if (currentUrl) onRemove?.()
+          }}
+        />
       ) : null}
 
       {activeMode === 'upload' ? (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cn(
-            'flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-5 text-center transition-colors',
-            dragging
-              ? 'border-primary bg-primary/5'
-              : 'border-border bg-surface/50 hover:border-foreground/25',
-          )}
-        >
-          <input
-            ref={inputRef}
-            type="file"
-            aria-label="Upload image file"
-            accept={ACCEPTED_TYPES}
-            onChange={onFileChange}
-            className="hidden"
-          />
-          <div className="grid size-9 place-items-center rounded-lg bg-card text-muted-foreground shadow-[var(--shadow-1)]">
-            {busy ? <Spinner /> : <Upload className="size-4" />}
-          </div>
-          <div className="space-y-0.5">
-            <p className="text-body font-medium text-foreground">
-              Drop an image here, or{' '}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => inputRef.current?.click()}
-                className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                browse files
-              </button>
-            </p>
-            <p className="text-caption text-muted-foreground">
-              PNG, JPEG, WebP, or GIF. Large images are automatically resized.
-            </p>
-          </div>
-        </div>
+        <FileUpload
+          key={uploadKey}
+          label="Drop an image here"
+          hint="PNG, JPEG, WebP, or GIF. Large images are automatically resized."
+          accept={ACCEPTED_TYPES}
+          busy={busy}
+          error={localError}
+          // The parent mutation reports the result, so no success mark here.
+          showSuccess={false}
+          onFile={handleFile}
+          onClear={() => setLocalError('')}
+        />
       ) : null}
 
       {activeMode === 'link' ? (
@@ -358,11 +307,17 @@ export function ImagePicker({
         </div>
       ) : null}
 
-      {localError ? <FieldError>{localError}</FieldError> : null}
+      {localError && activeMode !== 'upload' ? <FieldError>{localError}</FieldError> : null}
 
       {currentUrl && onRemove ? (
         <div className="flex justify-end">
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onRemove}>
+          <Button type="button" variant="ghost" size="sm" disabled={busy}
+            onClick={() => {
+              setLocalError('')
+              setUploadKey((k) => k + 1)
+              onRemove()
+            }}
+          >
             <Trash2 data-icon="inline-start" />
             {removeLabel}
           </Button>

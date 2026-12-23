@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import type { JobStatus } from '@hoplet/ui/job-chip'
 import type { Tone } from '@/components/app/state'
 
 type Look = { tone: Tone; label: string }
@@ -26,6 +27,16 @@ export const DEPLOYMENT_STATUS: Record<Schemas['DeploymentStatus'], Look> = {
   superseded: { tone: 'idle', label: 'Replaced' },
   failed: { tone: 'fail', label: 'Failed' },
   cancelled: { tone: 'idle', label: 'Cancelled' },
+}
+
+export const DEPLOYMENT_JOB: Record<Schemas['DeploymentStatus'], JobStatus> = {
+  queued: 'queued',
+  building: 'running',
+  deploying: 'running',
+  running: 'success',
+  superseded: 'success',
+  failed: 'error',
+  cancelled: 'cancelled',
 }
 
 export function deploymentInProgress(status: Schemas['DeploymentStatus']): boolean {

@@ -2,22 +2,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Play, RefreshCw, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@hoplet/ui/toast'
 
 import { api, type Schemas, unwrap } from '@/api/client'
 import { appQuery, deploymentsQuery, meQuery } from '@/api/queries'
-import { DeploymentsSubNav } from '@/components/app/deployments-sub-nav'
+import { DeploymentChip, DeploymentsSubNav } from '@/components/app/deployments-sub-nav'
 import { LogViewer } from '@/components/app/log-viewer'
-import { Panel } from '@rig/ui/app/page'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerDescription } from '@hoplet/ui/banner'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLogStream, type DisplayLogLine } from '@/hooks/use-log-stream'
-import { duration, fullDate, timeAgo } from '@/lib/format'
+import { fullDate, timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
-import { DEPLOYMENT_STATUS, deploymentInProgress, triggerLabel } from '@/lib/status'
-import { cn } from '@rig/ui/lib/utils'
+import { deploymentInProgress, triggerLabel } from '@/lib/status'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Deployment = Schemas['Deployment']
 
@@ -76,9 +77,7 @@ function Deployments() {
         <Panel flush className="lg:h-full lg:overflow-y-auto">
           <ul className="divide-y divide-border/80">
             {deployments.data.map((d) => {
-              const s = DEPLOYMENT_STATUS[d.status]
               const active = d.id === selected.id
-              const took = d.started_at ? duration(d.started_at, d.finished_at) : null
               return (
                 <li key={d.id}>
                   <button
@@ -107,19 +106,14 @@ function Deployments() {
                         {timeAgo(d.created_at)}
                       </time>
                     </span>
-                    <span className="flex min-w-0 items-center justify-between gap-2 text-caption text-muted-foreground">
-                      <span className="flex min-w-0 items-center gap-2 truncate">
-                        <Status tone={s.tone} className="shrink-0">
-                          {s.label}
-                        </Status>
-                        <span className="truncate">
-                          {triggerLabel(d.trigger)}
-                          {d.commit_sha ? (
-                            <span className="ml-1.5 font-mono text-micro">{d.commit_sha.slice(0, 7)}</span>
-                          ) : null}
-                        </span>
+                    <span className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+                      <DeploymentChip deployment={d} className="shrink-0" />
+                      <span className="truncate">
+                        {triggerLabel(d.trigger)}
+                        {d.commit_sha ? (
+                          <span className="ml-1.5 font-mono text-micro">{d.commit_sha.slice(0, 7)}</span>
+                        ) : null}
                       </span>
-                      {took ? <span className="shrink-0 tabular-nums">{took}</span> : null}
                     </span>
                   </button>
                 </li>
@@ -154,7 +148,7 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
   } | null>(null)
 
   const inProgress = deploymentInProgress(d.status)
-  const s = DEPLOYMENT_STATUS[d.status]
+  const [confirmRollback, setConfirmRollback] = useState(false)
   const canDeploy = Boolean(me && hasRole(me.role, 'developer'))
 
   useEffect(() => {
@@ -243,7 +237,7 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
   const rollback = useMutation({
     mutationFn: () =>
       unwrap(api.POST('/api/v1/deployments/{id}/rollback', { params: { path: { id: d.id } } })),
-    meta: { success: 'Rollback started' },
+    meta: { success: 'Rollback started', quietError: true },
     onSuccess: async (next) => {
       await queryClient.invalidateQueries({ queryKey: ['apps'] })
       await navigate({ search: { d: next.id }, replace: true })
@@ -274,7 +268,7 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body">
           <dt className="text-muted-foreground">Status</dt>
           <dd className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            <Status tone={s.tone}>{s.label}</Status>
+            <DeploymentChip deployment={d} />
             <time
               dateTime={d.created_at}
               title={fullDate(d.created_at)}
@@ -300,10 +294,6 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
               <dd className="truncate font-mono text-caption leading-5">{d.image_ref}</dd>
             </>
           ) : null}
-          <dt className="text-muted-foreground">Duration</dt>
-          <dd className="tabular-nums">
-            {d.started_at ? duration(d.started_at, d.finished_at) : 'Queued'}
-          </dd>
         </dl>
         <div className="flex items-center gap-2">
           {canCancel ? (
@@ -323,7 +313,7 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
               variant="outline"
               size="sm"
               loading={rollback.isPending}
-              onClick={() => rollback.mutate()}
+              onClick={() => setConfirmRollback(true)}
               disabled={rollback.isPending}
             >
               <Undo2 data-icon="inline-start" />
@@ -376,14 +366,29 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
         className="h-96 min-h-72 lg:h-auto lg:min-h-0 lg:flex-1"
         status={
           inProgress && state !== 'ended' && state !== 'error' ? (
-            <Status tone="busy">{state === 'reconnecting' ? 'Reconnecting' : s.label}</Status>
+            state === 'reconnecting' ? <Status tone="busy">Reconnecting</Status> : <DeploymentChip deployment={d} />
           ) : state === 'error' ? (
             <Status tone="fail">Could not load output</Status>
           ) : (
-            <Status tone={s.tone}>{s.label}</Status>
+            <DeploymentChip deployment={d} />
           )
         }
         empty={inProgress ? 'Waiting for output.' : 'No build output recorded.'}
+      />
+
+      <ConfirmDialog
+        open={confirmRollback}
+        onOpenChange={setConfirmRollback}
+        tone="warning"
+        icon={Undo2}
+        title="Roll back to this deployment?"
+        description="The live release is replaced with this earlier one."
+        target={d.commit_sha?.slice(0, 7) ?? d.image_ref ?? undefined}
+        confirmLabel="Roll back"
+        cancelLabel="Keep current release"
+        onConfirm={async () => {
+          await rollback.mutateAsync()
+        }}
       />
     </div>
   )

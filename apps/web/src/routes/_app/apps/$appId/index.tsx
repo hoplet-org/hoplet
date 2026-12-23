@@ -1,3 +1,4 @@
+import { isCatalogStack } from '@hoplet/ui/lib/catalog'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import {
@@ -24,17 +25,19 @@ import {
   meQuery,
 } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
-import { Panel } from '@rig/ui/app/page'
+import { DeploymentChip } from '@/components/app/deployments-sub-nav'
+import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState, Status } from '@/components/app/state'
 import { UsagePanel } from '@/components/app/usage'
-import { Badge } from '@rig/ui/badge'
-import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Tooltip } from '@rig/ui/tooltip'
+import { Badge } from '@hoplet/ui/badge'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Tooltip } from '@hoplet/ui/tooltip'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { bytes, duration, fullDate, timeAgo } from '@/lib/format'
+import { bytes, fullDate, timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
-import { DEPLOYMENT_STATUS, triggerLabel } from '@/lib/status'
+import { triggerLabel } from '@/lib/status'
 
 export const Route = createFileRoute('/_app/apps/$appId/')({
   loader: ({ context, params }) => void context.queryClient.prefetchQuery(deploymentsQuery(params.appId)),
@@ -42,7 +45,6 @@ export const Route = createFileRoute('/_app/apps/$appId/')({
 })
 
 function RecentDeploymentRow({ appId, d }: { appId: string; d: Schemas['Deployment'] }) {
-  const s = DEPLOYMENT_STATUS[d.status]
   return (
     <li>
       <Link
@@ -51,9 +53,9 @@ function RecentDeploymentRow({ appId, d }: { appId: string; d: Schemas['Deployme
         search={{ d: d.id }}
         className="flex items-center gap-3 px-4 py-2.5 text-body transition-colors hover:bg-hover"
       >
-        <Status tone={s.tone} className="w-24 shrink-0">
-          {s.label}
-        </Status>
+        <span className="flex w-36 shrink-0">
+          <DeploymentChip deployment={d} />
+        </span>
         <span className="min-w-0 flex-1 truncate">
           <span
             className={
@@ -68,9 +70,6 @@ function RecentDeploymentRow({ appId, d }: { appId: string; d: Schemas['Deployme
             {triggerLabel(d.trigger)}
             {d.commit_sha ? ` · ${d.commit_sha.slice(0, 7)}` : ''}
           </span>
-        </span>
-        <span className="hidden shrink-0 text-caption text-muted-foreground tabular-nums sm:inline">
-          {d.started_at ? duration(d.started_at, d.finished_at) : ''}
         </span>
         <time
           dateTime={d.created_at}
@@ -291,7 +290,7 @@ function AppOverview() {
           <Skeleton className="h-5 w-4/5" />
         </div>
       ) : recent.length === 0 ? (
-        app.source_kind === 'local' ? (
+        app.source_kind === 'local' && !isCatalogStack(app) ? (
           <EmptyState icon={Play} title="Not deployed yet">
             <div className="flex flex-col items-center gap-2">
               <span>
@@ -387,7 +386,7 @@ function ComposeStackOverview({
   const [busyKey, setBusyKey] = useState<string | null>(null)
 
   const serviceAction = useMutation({
-    mutationFn: ({ service, action }: { service: string; action: 'start' | 'stop' | 'restart' }) =>
+    mutationFn: ({ service, action }: { service: string; action: 'start' | 'restart' }) =>
       unwrap(
         api.POST('/api/v1/apps/{id}/compose/services/{service}/{action}', {
           params: { path: { id: appId, service, action } },
@@ -398,6 +397,21 @@ function ComposeStackOverview({
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['apps', appId] })
     },
+  })
+
+  const [stopTarget, setStopTarget] = useState('')
+  const [confirmStop, setConfirmStop] = useState(false)
+  const stopService = useMutation({
+    mutationFn: (service: string) =>
+      unwrap(
+        api.POST('/api/v1/apps/{id}/compose/services/{service}/{action}', {
+          params: { path: { id: appId, service, action: 'stop' } },
+        }),
+      ),
+    meta: { quietError: true },
+    onMutate: (service) => setBusyKey(`${service}:stop`),
+    onSettled: () => setBusyKey(null),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['apps', appId] }),
   })
 
   const serviceList = services.data ?? []
@@ -415,7 +429,7 @@ function ComposeStackOverview({
 
   const stackConfigRows: { label: string; value: ReactNode }[] = [
     { label: 'Project', value: app.project_name },
-    { label: 'Source', value: app.source_kind === 'git' ? 'Git repository' : 'Local upload (hoplet up)' },
+    { label: 'Source', value: app.source_kind === 'git' ? 'Git repository' : isCatalogStack(app) ? 'Catalog' : 'Local upload (hoplet up)' },
     { label: 'Build type', value: 'Docker Compose' },
     ...(app.source_kind === 'git' ? [{ label: 'Branch', value: app.git_branch ?? 'Default branch' }] : []),
     {
@@ -576,7 +590,10 @@ function ComposeStackOverview({
                               size="sm"
                               loading={busyKey === `${svc.name}:stop`}
                               disabled={busyKey !== null}
-                              onClick={() => serviceAction.mutate({ service: svc.name, action: 'stop' })}
+                              onClick={() => {
+                                setStopTarget(svc.name)
+                                setConfirmStop(true)
+                              }}
                             >
                               <Square data-icon="inline-start" />
                               Stop
@@ -765,6 +782,20 @@ function ComposeStackOverview({
             </ul>
           )}
         </Panel>
+
+        <ConfirmDialog
+          open={confirmStop}
+          onOpenChange={setConfirmStop}
+          tone="warning"
+          icon={Square}
+          title={`Stop ${stopTarget}?`}
+          description="The service stops answering until it is started again."
+          confirmLabel="Stop service"
+          cancelLabel="Keep running"
+          onConfirm={async () => {
+            await stopService.mutateAsync(stopTarget)
+          }}
+        />
 
         <Panel title="Stack Configuration" flush>
           <dl className="divide-y divide-border/70">

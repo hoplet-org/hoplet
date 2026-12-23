@@ -4,10 +4,11 @@ import { Boxes, ChevronRight, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { appsQuery, budgetQuery, databasesQuery, metricsQuery, systemQuery } from '@/api/queries'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState, Status, type Tone } from '@/components/app/state'
 import { UsagePanel } from '@/components/app/usage'
-import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { SlidingNumber } from '@hoplet/ui/sliding-number'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bytes, fullDate, percent, timeAgo } from '@/lib/format'
@@ -20,7 +21,7 @@ import {
 } from '@/lib/monitoring'
 import { usePreferences } from '@/lib/preferences'
 import { APP_STATUS } from '@/lib/status'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 export const Route = createFileRoute('/_app/')({
   staticData: { crumb: 'Overview' },
@@ -373,7 +374,11 @@ function Gauge({
         {ready ? (
           <>
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="shrink-0 text-title font-semibold tracking-tight tabular-nums">{used}%</span>
+              <SlidingNumber
+                value={used}
+                format={(n) => `${n}%`}
+                className="shrink-0 text-title font-semibold tracking-tight"
+              />
               <span className="min-w-0 truncate text-caption text-muted-foreground tabular-nums">{detail}</span>
             </span>
             <span

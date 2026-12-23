@@ -1,5 +1,5 @@
 import { CopyButton } from '@/components/app/copy-button'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 /** Copyable inline command pill shared across setup and settings screens. */
 export function CommandPill({

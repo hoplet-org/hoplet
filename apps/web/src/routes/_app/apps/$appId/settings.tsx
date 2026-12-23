@@ -1,35 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { RefreshCw } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { BranchField, GithubSource } from '@/components/app/new-app-dialog'
-import { Panel } from '@rig/ui/app/page'
-import { normalizeSleepValue, sleepOptionsFor } from '@rig/ui/app/domain'
+import { Panel } from '@hoplet/ui/app/page'
+import { normalizeSleepValue, sleepOptionsFor } from '@hoplet/ui/app/domain'
 import { ErrorState } from '@/components/app/state'
-import { Checkbox } from '@rig/ui/checkbox'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { Checkbox } from '@hoplet/ui/checkbox'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@hoplet/ui/field'
+import { Input } from '@hoplet/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@hoplet/ui/select'
+import { Switch } from '@hoplet/ui/switch'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
 import { keepComboboxEnter } from '@/lib/forms'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type App = Schemas['App']
 type BuildType = Schemas['BuildType']
@@ -651,16 +643,9 @@ function DeleteAppDialog({
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [typed, setTyped] = useState('')
-
-  const close = (next: boolean) => {
-    if (!next) setTyped('')
-    onOpenChange(next)
-  }
-
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE('/api/v1/apps/{id}', { params: { path: { id: app.id } } })),
-    meta: { success: 'App deleted' },
+    meta: { success: 'App deleted', quietError: true },
     onSuccess: async () => {
       queryClient.setQueryData<Schemas['App'][]>(['apps'], (list) => list?.filter((a) => a.id !== app.id))
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -673,42 +658,23 @@ function DeleteAppDialog({
   const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
 
   return (
-    <AlertDialog open={open} onOpenChange={close}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{app.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {isSpa
-              ? 'Static releases, deployments, variables, and domains will be permanently removed.'
-              : 'Containers, volumes, deployments, variables, and domains will be permanently removed.'}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <Field>
-          <FieldLabel htmlFor="app-delete-confirm">Type {app.name} to confirm</FieldLabel>
-          <Input
-            id="app-delete-confirm"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep app</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={remove.isPending || typed !== app.name}
-            onClick={(e) => {
-              e.preventDefault()
-              remove.mutate()
-            }}
-          >
-            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Delete app
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Delete “${app.name}”?`}
+      description={
+        isSpa
+          ? 'Static releases, deployments, variables, and domains will be permanently removed.'
+          : 'Containers, volumes, deployments, variables, and domains will be permanently removed.'
+      }
+      target={app.name}
+      requireTypedTarget
+      confirmLabel="Delete app"
+      cancelLabel="Keep app"
+      onConfirm={async () => {
+        await remove.mutateAsync()
+      }}
+    />
   )
 }
 
@@ -721,11 +687,8 @@ function WebhookPanel({ app }: { app: Schemas['App'] }) {
   })
   const rotate = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/apps/{id}/webhook/rotate', { params: { path: { id: app.id } } })),
-    onSuccess: (next) => {
-      setHook(next)
-      setConfirmRotate(false)
-    },
-    meta: { success: 'New webhook secret created. Update it wherever the old one is used' },
+    onSuccess: setHook,
+    meta: { success: 'New webhook secret created. Update it wherever the old one is used', quietError: true },
   })
   const url = hook ? `${window.location.origin}${hook.path}` : null
   const busy = reveal.isPending || rotate.isPending
@@ -750,15 +713,14 @@ function WebhookPanel({ app }: { app: Schemas['App'] }) {
           </div>
           <div className="grid gap-1.5">
             <dt className="text-caption font-medium text-muted-foreground">Secret</dt>
-            <dd className="flex min-w-0 items-center gap-1 rounded-lg border border-border/80 bg-surface/60 py-1 pr-1 pl-3">
-              <code className="min-w-0 flex-1 truncate font-mono text-xs">{hook.secret}</code>
-              <CopyButton value={hook.secret} label="Copy secret" />
+            <dd className="min-w-0">
+              <KeyReveal aria-label="secret" value={hook.secret} defaultRevealed />
             </dd>
           </div>
           <p className="text-caption text-muted-foreground">
             Send <code className="font-mono">application/json</code> signed with{' '}
             <code className="font-mono">X-Hub-Signature-256</code>, <code className="font-mono">X-Gitlab-Token</code>, or{' '}
-            <code className="font-mono">X-Rig-Signature: sha256=&lt;hex&gt;</code>.
+            <code className="font-mono">X-Hoplet-Signature: sha256=&lt;hex&gt;</code>.
           </p>
           <div>
             <Button variant="outline" size="sm" loading={rotate.isPending} disabled={busy} onClick={() => setConfirmRotate(true)}>
@@ -771,30 +733,18 @@ function WebhookPanel({ app }: { app: Schemas['App'] }) {
           Show webhook
         </Button>
       )}
-      <AlertDialog open={confirmRotate} onOpenChange={setConfirmRotate}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Rotate webhook secret?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The current secret stops working immediately. Any GitHub, GitLab, or CI webhook still using it will fail with 401 until updated.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep current secret</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={rotate.isPending}
-              onClick={(e) => {
-                e.preventDefault()
-                rotate.mutate()
-              }}
-            >
-              {rotate.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Rotate secret
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmRotate}
+        onOpenChange={setConfirmRotate}
+        icon={RefreshCw}
+        title="Rotate webhook secret?"
+        description="The current secret stops working immediately. Any GitHub, GitLab, or CI webhook still using it will fail with 401 until updated."
+        confirmLabel="Rotate secret"
+        cancelLabel="Keep current secret"
+        onConfirm={async () => {
+          await rotate.mutateAsync()
+        }}
+      />
     </Panel>
   )
 }

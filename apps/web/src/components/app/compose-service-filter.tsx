@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/client'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 /** Shared compact compose service selector used by Logs and Terminal tabs. */
 export function ComposeServiceFilter({

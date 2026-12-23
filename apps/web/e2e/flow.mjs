@@ -1,4 +1,4 @@
-// The main UI flow against a running Rig: project → app → deploy → secret →
+// The main UI flow against a running Hoplet: project → app → deploy → secret →
 // forced error → delete, asserting the toast after each step.
 import { createHmac } from 'node:crypto'
 import os from 'node:os'
@@ -33,6 +33,15 @@ async function toast(text, what) {
   } catch {
     fail(`${what} | toasts: ${JSON.stringify(await page.locator('[data-sonner-toast]').allInnerTexts())}`)
   }
+}
+
+/** Presses and holds the confirm button of the open confirmation dialog. */
+async function confirm(label) {
+  const button = page.getByRole('alertdialog').getByRole('button', { name: label })
+  await button.hover()
+  await page.mouse.down()
+  await page.waitForTimeout(1100)
+  await page.mouse.up()
 }
 
 const name = `Flow ${Date.now() % 100000}`
@@ -86,8 +95,8 @@ await page.getByRole('button', { name: 'Add variable' }).first().click()
 await page.fill('#env-key', 'FLOW_TOKEN')
 await page.fill('#env-value', 's3cret-value')
 // New variables default to secret; make sure it stays on.
-const secretSwitch = page.getByRole('switch', { name: 'Secret' })
-if ((await secretSwitch.getAttribute('aria-checked')) !== 'true') await secretSwitch.click()
+const secretBox = page.getByRole('checkbox', { name: 'Secret' })
+if ((await secretBox.getAttribute('aria-checked')) !== 'true') await secretBox.click()
 const dialog = page.getByRole('dialog')
 await dialog.locator('button[type=submit]').click()
 await toast('Variable saved', 'variable saved')
@@ -127,10 +136,10 @@ const res = await page.request.get(base + href)
 if (res.ok() && (await res.body()).length > 0) ok('backup downloads')
 else fail(`backup download returned ${res.status()}`)
 await sheet.getByRole('button', { name: 'Restore backup' }).click()
-await page.getByRole('alertdialog').getByRole('button', { name: 'Restore' }).click()
+await confirm('Restore')
 await toast(`${dbName} restored`, 'backup restored')
 await sheet.getByRole('button', { name: 'Delete backup' }).click()
-await page.getByRole('alertdialog').getByRole('button', { name: 'Delete backup' }).click()
+await confirm('Delete backup')
 await toast('Backup deleted', 'backup deleted')
 await sheet.getByText('No backups yet').waitFor()
 await page.keyboard.press('Escape')
@@ -191,6 +200,7 @@ const firstSecret = await page.locator('dd code').nth(1).textContent()
 if (firstSecret && firstSecret.length >= 24) ok('webhook URL and secret shown')
 else fail('webhook URL and secret shown')
 await page.getByRole('button', { name: 'Rotate secret' }).click()
+await confirm('Rotate secret')
 await toast('New webhook secret created', 'webhook secret rotated')
 const secondSecret = await page.locator('dd code').nth(1).textContent()
 if (secondSecret && secondSecret !== firstSecret) ok('rotated secret replaces the old one')
@@ -216,9 +226,9 @@ await toast('Dashboard access saved', 'dashboard limited to the LAN')
 await page.getByRole('radio', { name: /Anywhere/ }).click()
 await page.getByRole('button', { name: 'Save', exact: true }).click()
 await toast('Dashboard access saved', 'dashboard open again')
-await page.getByLabel('Domain').fill('rig.flow.test')
+await page.fill('#dashboard-host', 'hoplet.flow.test')
 if (!(await page.getByRole('button', { name: 'Save address' }).isEnabled())) throw new Error('Save address stays disabled')
-await page.getByLabel('Domain').fill('')
+await page.fill('#dashboard-host', '')
 ok('dashboard address form is editable')
 
 await page.goto(base + '/settings/github')
@@ -231,7 +241,7 @@ ok('forged GitHub callback is refused')
 await page.goto(base + '/settings/alerts')
 await page.getByRole('button', { name: 'New channel' }).first().click()
 await page.fill('#alert-name', 'Flow alerts')
-await page.fill('#alert-url', 'http://127.0.0.1:9/flow-hook')
+await page.fill('#alert-url', 'https://alerts.invalid/flow-hook')
 await page.getByRole('dialog').getByRole('button', { name: 'Add channel' }).click()
 const secretDialog = page.getByRole('dialog', { name: 'Channel added' })
 await secretDialog.waitFor()
@@ -247,19 +257,19 @@ await page.getByRole('switch', { name: 'Send alerts to Flow alerts' }).click()
 await page.waitForFunction(() => document.querySelector('[aria-label="Send alerts to Flow alerts"]')?.getAttribute('aria-checked') === 'false')
 ok('alert channel paused')
 await page.getByRole('button', { name: 'Remove Flow alerts' }).click()
-await page.getByRole('alertdialog').getByRole('button', { name: 'Remove channel' }).click()
+await confirm('Remove channel')
 await toast('Alert channel removed', 'alert channel removed')
 
 await page.goto(base + appPath + '/settings')
 await page.getByRole('button', { name: /Delete app/ }).first().click()
-await page.fill('#app-delete-confirm', 'flow')
-await page.getByRole('alertdialog').getByRole('button', { name: /Delete/ }).click()
+await page.getByRole('alertdialog').getByRole('textbox').fill('flow')
+await confirm(/Delete/)
 await toast('App deleted', 'app deleted')
 // Deleting an app returns to its project, which offers the delete.
 await page.waitForURL(/\/projects\/[^/]+$/)
 await page.getByRole('button', { name: 'Project actions' }).click()
 await page.getByRole('menuitem', { name: 'Delete project' }).click()
-await page.getByRole('alertdialog').getByRole('button', { name: /Delete/ }).click()
+await confirm(/Delete/)
 await toast('Project deleted', 'project deleted')
 
 // Two-factor sign-in: turn it on, sign in with a code in a fresh browser,
@@ -271,11 +281,13 @@ await page.getByRole('button', { name: 'Continue' }).click()
 await page.getByRole('img', { name: /QR code/ }).waitFor()
 ok('2fa: QR code shown')
 await page.getByText("Can't scan?").click()
+await page.getByRole('button', { name: 'Show authenticator key' }).click()
+await page.locator('details code', { hasText: /^[A-Z2-7 ]+$/ }).waitFor()
 const secret = (await page.locator('details code').innerText()).replaceAll(' ', '')
 await page.fill('#tfa-code', totp(secret))
 await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click()
 await toast('Two-factor sign-in is on', '2fa: turned on')
-const codes = await page.getByTestId('recovery-codes').locator('li').allInnerTexts()
+const codes = (await page.getByTestId('recovery-codes').locator('code').innerText()).trim().split('\n')
 codes.length === 10 ? ok('2fa: ten recovery codes shown') : fail(`2fa: ${codes.length} recovery codes`)
 await page.getByRole('button', { name: 'I saved them' }).click()
 try {
@@ -299,8 +311,9 @@ try {
   // Always turn it off again so the dev account keeps working.
   await page.getByRole('button', { name: 'Turn off' }).click()
   await page.fill('#tfa-confirm-password', password)
+  await page.getByRole('button', { name: 'Use a recovery code' }).click()
   await page.fill('#tfa-confirm-code', codes[0] ?? '')
-  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
+  await confirm('Turn off')
   await toast('Two-factor sign-in is off', '2fa: turned off with a recovery code')
 }
 

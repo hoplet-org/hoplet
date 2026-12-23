@@ -6,7 +6,7 @@ import type { components, paths } from './schema'
  * wildcards (e.g. `/api/v1/projects/{id}/secrets/{*path}`), encoding each `/`
  * segment individually so nested paths like `prod/stripe_key` serialize cleanly.
  */
-export function serializeRigPath(pathname: string, pathParams: Record<string, unknown>): string {
+export function serializeHopletPath(pathname: string, pathParams: Record<string, unknown>): string {
   const expanded = pathname.replace(/\{\*([^}]+)\}/g, (match, name: string) => {
     const raw = pathParams[name]
     if (raw === undefined || raw === null) return match
@@ -21,7 +21,7 @@ export function serializeRigPath(pathname: string, pathParams: Record<string, un
 
 export type Schemas = components['schemas']
 
-/** An error returned by the Rig API, or a network failure (status 0). */
+/** An error returned by the Hoplet API, or a network failure (status 0). */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -48,12 +48,12 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const csrf: Middleware = {
   onRequest({ request }) {
     if (csrfToken && !SAFE_METHODS.has(request.method)) {
-      request.headers.set('x-rig-csrf', csrfToken)
+      request.headers.set('x-hoplet-csrf', csrfToken)
     }
     return request
   },
   onResponse({ response }) {
-    const rotated = response.headers.get('x-rig-csrf')
+    const rotated = response.headers.get('x-hoplet-csrf')
     if (rotated) {
       csrfToken = rotated
     }
@@ -64,7 +64,7 @@ const csrf: Middleware = {
 export const api = createClient<paths>({
   baseUrl: '/',
   credentials: 'same-origin',
-  pathSerializer: serializeRigPath,
+  pathSerializer: serializeHopletPath,
 })
 api.use(csrf)
 

@@ -2,8 +2,8 @@ export function parseAuditPaginationHeaders(headers: Pick<Headers, 'get'>): {
   nextCursor: string | null
   hasMore: boolean
 } {
-  const rawCursor = headers.get('x-rig-next-cursor')?.trim() || null
-  const rawHasMore = headers.get('x-rig-has-more')?.trim().toLowerCase()
+  const rawCursor = headers.get('x-hoplet-next-cursor')?.trim() || null
+  const rawHasMore = headers.get('x-hoplet-has-more')?.trim().toLowerCase()
   const hasMore = rawHasMore === 'true' || rawCursor !== null
   return { nextCursor: rawCursor, hasMore }
 }

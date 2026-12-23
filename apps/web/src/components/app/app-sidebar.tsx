@@ -1,20 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
-import { BookOpen, Boxes, ChevronsUpDown, LogOut, PinOff } from 'lucide-react'
+import { BookOpen, Boxes, PinOff } from 'lucide-react'
 import { useMemo } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { projectsQuery } from '@/api/queries'
-import { OrgMark } from '@rig/ui/app/logo'
-import { UserAvatar } from '@/components/app/user-avatar'
-import { Badge } from '@rig/ui/badge'
-import {
-  DropdownContent,
-  DropdownLabel,
-  DropdownMenu,
-  DropdownSeparator,
-  DropdownTrigger,
-  MenuItem,
-} from '@rig/ui/dropdown'
+import { OrgMark } from '@hoplet/ui/app/logo'
+import { Badge } from '@hoplet/ui/badge'
+import { ProfileMenu } from '@hoplet/ui/profile-menu'
 import {
   Sidebar,
   SidebarContent,
@@ -28,7 +20,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
-} from '@rig/ui/sidebar'
+} from '@hoplet/ui/sidebar'
 import { PERSONAL_NAV, sidebarNavFor } from '@/lib/nav'
 import { isEnvBadgeColor, usePreferences } from '@/lib/preferences'
 
@@ -185,63 +177,34 @@ function UserMenu({ me, onNavigate }: { me: Schemas['Me']; onNavigate: () => voi
     },
   })
 
+  const go = (to: (typeof PERSONAL_NAV.items)[number]['to']) => () => {
+    onNavigate()
+    void navigate({ to })
+  }
+
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownTrigger
-            render={
-              <SidebarMenuButton size="lg" aria-label="Account menu" className="w-full" />
-            }
-          >
-            <UserAvatar
-              name={me.user.name}
-              avatarUrl={me.user.avatar_url}
-              className="size-7 rounded-md"
-            />
-            <span className="grid min-w-0 flex-1 text-left leading-tight">
-              <span className="truncate text-body font-medium text-foreground">{me.user.name}</span>
-              <span className="truncate text-micro text-muted-foreground capitalize">{me.role}</span>
-            </span>
-            <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
-          </DropdownTrigger>
-          <DropdownContent side="top" align="start" className="w-60">
-            <DropdownLabel className="py-1.5">
-              <span className="block truncate text-body font-medium text-foreground">{me.user.name}</span>
-              <span className="block truncate text-caption font-normal text-muted-foreground">{me.user.email}</span>
-            </DropdownLabel>
-            <DropdownSeparator />
-            {PERSONAL_NAV.items.map((item, idx) => (
-              <MenuItem
-                key={item.to}
-                index={idx}
-                icon={item.icon}
-                label={item.title}
-                onSelect={() => {
-                  onNavigate()
-                  void navigate({ to: item.to })
-                }}
-              />
-            ))}
-            <DropdownSeparator />
-            <MenuItem
-              index={PERSONAL_NAV.items.length}
-              icon={BookOpen}
-              label="API reference"
-              onSelect={() => window.open('/api/docs', '_blank', 'noreferrer')}
-            />
-            <DropdownSeparator />
-            <MenuItem
-              index={PERSONAL_NAV.items.length + 1}
-              icon={LogOut}
-              label="Sign out"
-              destructive
-              disabled={signOut.isPending}
-              onSelect={() => signOut.mutate()}
-            />
-          </DropdownContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
+    <ProfileMenu
+      name={me.user.name}
+      detail={<span className="capitalize">{me.role}</span>}
+      menuDetail={me.user.email}
+      avatarUrl={me.user.avatar_url}
+      items={[
+        ...PERSONAL_NAV.items.map((item) => ({
+          id: item.to,
+          label: item.title,
+          icon: item.icon,
+          onSelect: go(item.to),
+        })),
+        {
+          id: 'api-reference',
+          label: 'API reference',
+          icon: BookOpen,
+          separated: true,
+          onSelect: () => window.open('/api/docs', '_blank', 'noreferrer'),
+        },
+      ]}
+      onSignOut={() => signOut.mutate()}
+      signingOut={signOut.isPending}
+    />
   )
 }

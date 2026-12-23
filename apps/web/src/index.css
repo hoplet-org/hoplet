@@ -3,6 +3,6 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/schibsted-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@rig/ui/styles.css";
+@import "@hoplet/ui/styles.css";
 
 @custom-variant dark (&:is(.dark *));

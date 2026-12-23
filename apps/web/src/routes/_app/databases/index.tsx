@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Activity, Archive, ChevronDown, ChevronRight, Database as DatabaseIcon, Ellipsis, Eye, EyeOff, KeyRound, Play, Plus, Square, Trash2, X } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Activity, Archive, ChevronDown, ChevronRight, Database as DatabaseIcon, Ellipsis, KeyRound, Play, Plus, Square, Trash2, X } from 'lucide-react'
+import { Fragment, useRef, useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { databaseEnginesQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
 import { BackupsSheet } from '@/components/app/backups-sheet'
 import { CopyButton } from '@/components/app/copy-button'
 import { NewDatabaseDialog } from '@/components/app/new-database-dialog'
 import { UsagePanel } from '@/components/app/usage'
-import { Page, Panel } from '@rig/ui/app/page'
+import { Page, Panel } from '@hoplet/ui/app/page'
 import { EngineMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
 import {
@@ -18,35 +18,24 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@rig/ui/dialog'
+} from '@hoplet/ui/dialog'
 import {
   DropdownContent,
   DropdownMenu,
   DropdownSeparator,
   DropdownTrigger,
   MenuItem,
-} from '@rig/ui/dropdown'
-import { Field, FieldLabel } from '@rig/ui/field'
-import { Input } from '@rig/ui/input'
-import { Tooltip } from '@rig/ui/tooltip'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+} from '@hoplet/ui/dropdown'
+import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { KeyReveal } from '@hoplet/ui/key-reveal'
+import { Tooltip } from '@hoplet/ui/tooltip'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hoplet/ui/table'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { DATABASE_STATUS } from '@/lib/status'
-import { cn } from '@rig/ui/lib/utils'
+import { cn } from '@hoplet/ui/lib/utils'
 
 type Database = Schemas['Database']
 type Engine = Schemas['DatabaseEngine']
@@ -71,6 +60,7 @@ function DatabasesPage() {
   const [creating, setCreating] = useState(false)
   const [connecting, setConnecting] = useState<Database | null>(null)
   const [deleting, setDeleting] = useState<Database | null>(null)
+  const [stopping, setStopping] = useState<Database | null>(null)
   const [backingUp, setBackingUp] = useState<Database | null>(null)
   const [inspectedUsageId, setInspectedUsageId] = useState<string | null>(null)
   const inspectedDb = databases.data?.find((d) => d.id === inspectedUsageId) ?? null
@@ -84,7 +74,7 @@ function DatabasesPage() {
   })
   const stop = useMutation({
     mutationFn: (id: string) => unwrap(api.POST('/api/v1/databases/{id}/stop', { params: { path: { id } } })),
-    meta: { success: 'Database stopped' },
+    meta: { success: 'Database stopped', quietError: true },
     onSettled: refresh,
   })
 
@@ -255,7 +245,7 @@ function DatabasesPage() {
                                     icon={Square}
                                     label="Stop"
                                     disabled={stop.isPending}
-                                    onSelect={() => stop.mutate(db.id)}
+                                    onSelect={() => setStopping(db)}
                                   />
                                 ) : (
                                   <MenuItem
@@ -328,6 +318,18 @@ function DatabasesPage() {
       <NewDatabaseDialog open={creating} onOpenChange={setCreating} />
       <ConnectionDialog database={connecting} onClose={() => setConnecting(null)} />
       <DeleteDialog database={deleting} onClose={() => setDeleting(null)} />
+      <ConfirmDialog
+        open={stopping !== null}
+        onOpenChange={(open) => (open ? undefined : setStopping(null))}
+        tone="warning"
+        icon={Square}
+        title={`Stop ${stopping?.name ?? 'database'}?`}
+        description="Apps using this database cannot reach it until it is started again."
+        confirmLabel="Stop"
+        onConfirm={async () => {
+          if (stopping) await stop.mutateAsync(stopping.id)
+        }}
+      />
       <BackupsSheet
         database={backingUp && (databases.data?.find((d) => d.id === backingUp.id) ?? backingUp)}
         canBackup={canEdit}
@@ -352,22 +354,36 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
   const [shown, setShown] = useState(false)
   const reveal = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/databases/{id}/reveal', { params: { path: { id: db.id } } })),
-    onSuccess: () => setShown(true),
+    // The credentials must not outlive the dialog in the mutation cache.
+    gcTime: 0,
   })
-  const secret = shown ? reveal.data : undefined
-  const masked = '••••••••••••'
+  const inFlight = useRef<Promise<unknown> | null>(null)
+  // One request fills both secret rows.
+  const fetchSecret = async () => {
+    const request = (inFlight.current ??= reveal.mutateAsync())
+    try {
+      await request
+    } finally {
+      if (inFlight.current === request) inFlight.current = null
+    }
+  }
+  const setRevealed = (next: boolean) => {
+    setShown(next)
+    if (!next) {
+      inFlight.current = null
+      reveal.reset()
+    }
+  }
 
-  const rows: { label: string; value: string; copy?: string }[] = [
+  const rows: { label: string; value: string }[] = [
     { label: 'Host', value: db.host },
     { label: 'Port', value: String(db.port) },
     { label: 'User', value: db.username },
     { label: 'Database', value: db.db_name },
-    { label: 'Password', value: secret?.password ?? masked, copy: secret?.password },
-    {
-      label: 'URL',
-      value: secret?.url ?? `${db.engine}://${db.username}:${masked}@${db.host}:${db.port}/${db.db_name}`,
-      copy: secret?.url,
-    },
+  ]
+  const secretRows = [
+    { label: 'Password', name: 'password', value: reveal.data?.password },
+    { label: 'URL', name: 'url', value: reveal.data?.url },
   ]
 
   return (
@@ -385,9 +401,22 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
             <dd className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
               <code className="font-mono text-caption">{row.value}</code>
             </dd>
-            {row.copy !== undefined || !['Password', 'URL'].includes(row.label) ? (
-              <CopyButton value={row.copy ?? row.value} label={`Copy ${row.label.toLowerCase()}`} />
-            ) : null}
+            <CopyButton value={row.value} label={`Copy ${row.label.toLowerCase()}`} />
+          </div>
+        ))}
+        {secretRows.map((row) => (
+          <div key={row.name} className="flex min-h-10 items-center gap-3 py-1 pr-1 pl-0">
+            <dt className="w-20 shrink-0 text-muted-foreground">{row.label}</dt>
+            <dd className="min-w-0 flex-1">
+              <KeyReveal
+                size="compact"
+                aria-label={row.name}
+                value={row.value}
+                onReveal={fetchSecret}
+                revealed={shown}
+                onRevealedChange={setRevealed}
+              />
+            </dd>
           </div>
         ))}
       </dl>
@@ -397,14 +426,6 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
         </p>
       ) : null}
       <DialogFooter>
-        <Button
-          variant="outline"
-          disabled={reveal.isPending}
-          onClick={() => (shown ? setShown(false) : reveal.mutate())}
-        >
-          {reveal.isPending ? <Spinner data-icon="inline-start" /> : shown ? <EyeOff data-icon="inline-start" /> : <Eye data-icon="inline-start" />}
-          {shown ? 'Hide password' : 'Show password'}
-        </Button>
         <Button onClick={onClose}>Done</Button>
       </DialogFooter>
     </>
@@ -413,48 +434,25 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
 
 function DeleteDialog({ database, onClose }: { database: Database | null; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const [typed, setTyped] = useState('')
-  const close = () => {
-    setTyped('')
-    onClose()
-  }
   const remove = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/databases/{id}', { params: { path: { id } } })),
-    meta: { success: 'Database deleted' },
-    onSuccess: async () => {
-      close()
-      await queryClient.invalidateQueries({ queryKey: databasesQuery.queryKey })
-    },
+    meta: { success: 'Database deleted', quietError: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: databasesQuery.queryKey }),
   })
 
   return (
-    <AlertDialog open={database !== null} onOpenChange={(open) => (open ? undefined : close())}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{database?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The database, its data, and all backups will be permanently erased. This cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <Field>
-          <FieldLabel htmlFor="db-confirm">Type {database?.name} to confirm</FieldLabel>
-          <Input id="db-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-        </Field>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep database</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={remove.isPending || typed !== database?.name}
-            onClick={(e) => {
-              e.preventDefault()
-              if (database) remove.mutate(database.id)
-            }}
-          >
-            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Delete database
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={database !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={`Delete “${database?.name ?? ''}”?`}
+      description="The database, its data, and all backups will be permanently erased. This cannot be undone."
+      target={database?.name}
+      requireTypedTarget
+      confirmLabel="Delete database"
+      cancelLabel="Keep database"
+      onConfirm={async () => {
+        if (database) await remove.mutateAsync(database.id)
+      }}
+    />
   )
 }
