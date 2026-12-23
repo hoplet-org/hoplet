@@ -25,10 +25,12 @@ git clone https://github.com/ksaurav24/hoplet.git
 cd hoplet
 scripts/package.sh
 # -> dist/hoplet-0.0.1-x86_64-linux.tar.gz and dist/install.sh
-scp dist/hoplet-0.0.1-x86_64-linux.tar.gz you@your-vm:
+scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-vm:
 ssh you@your-vm
-tar xzf hoplet-0.0.1-x86_64-linux.tar.gz && cd hoplet-0.0.1-x86_64-linux
-sudo ./install.sh
+sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
+  tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
+  cd hoplet-0.0.1-x86_64-linux &&
+  sudo ./install.sh
 ```
 
 ### One-liner installer (needs a published GitHub Release)
