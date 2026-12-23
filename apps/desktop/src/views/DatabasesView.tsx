@@ -8,6 +8,7 @@ import {
   Copy,
   Database as DbIcon,
   Download,
+  Ellipsis,
   KeyRound,
   Loader2,
   Play,
@@ -19,11 +20,10 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
-import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
@@ -35,9 +35,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@rig/ui/dialog'
+import {
+  DropdownContent,
+  DropdownMenu,
+  DropdownSeparator,
+  DropdownTrigger,
+  MenuItem,
+} from '@rig/ui/dropdown'
 import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { EngineMark } from '@rig/ui/marks'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import { SearchInput } from '../components/SearchInput'
 import { UsagePanel } from '../panels/UsagePanel'
 import { formatBytes, relativeTime, WORKLOAD_STATUS_ORDER } from '@/lib/format'
@@ -471,425 +480,445 @@ export function DatabasesView({
               Try a different database name, engine, or project.
             </EmptyState>
           ) : (
-            filteredDatabases.map((db) => {
-            const creds = revealed[db.id]
-            const backups = expandedBackups[db.id]
-            const cliCmd = creds ? quickConnectCommand(db, creds) : null
-            const actionState = databaseActionState(db.status)
-            const hasRunningBackup = backups?.some((b) => isBackupInProgress(b.status)) ?? false
-            return (
-              <div
-                key={db.id}
-                id={`db-card-${db.id}`}
-                className={highlightedDbId === db.id ? 'rounded-xl ring-2 ring-primary/70 transition-shadow' : undefined}
-              >
-              <Panel flush>
-                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hover text-busy">
-                      <DbIcon className="size-4.5" strokeWidth={1.7} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-[14.5px] font-semibold text-foreground">{db.name}</span>
-                        <Status tone={dbStatusTone(db.status)} size="compact" variant="dot">
-                          {actionState === 'starting' ? 'Starting' : db.status}
-                        </Status>
-                        {onOpenProject ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenProject(db.project_id)}
-                            className="inline-flex items-center rounded-md border border-border/80 bg-surface px-1.5 py-0.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]"
-                            title={`Open project ${db.project_name} in Topology`}
-                          >
-                            {db.project_name}
-                          </button>
-                        ) : (
-                          <Badge variant="solid" color="gray" size="compact">
-                            {db.project_name}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
-                        {db.engine} {db.version} · {db.host}:{db.port}
-                        {db.db_name ? ` / ${db.db_name}` : ''}
-                        {db.host_port ? ` · host:${db.host_port}` : ''}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="compact"
-                      leadingIcon={Activity}
-                      active={Boolean(expandedMetrics[db.id])}
-                      onClick={() =>
-                        setExpandedMetrics((prev) => ({ ...prev, [db.id]: !prev[db.id] }))
-                      }
-                    >
-                      Metrics
-                    </Button>
-                    {canLifecycle && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="compact"
-                        leadingIcon={KeyRound}
-                        active={Boolean(creds)}
-                        onClick={() => void reveal(db)}
-                      >
-                        {creds ? 'Hide Creds' : 'Credentials'}
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="compact"
-                      leadingIcon={Archive}
-                      trailingIcon={backups ? ChevronUp : ChevronDown}
-                      active={Boolean(backups)}
-                      onClick={() => void toggleBackups(db)}
-                    >
-                      Backups
-                    </Button>
-                    {canLifecycle && (
-                      <>
-                        <span className="mx-1 h-4 w-px bg-border/80" aria-hidden="true" />
-                        {actionState === 'stop' ? (
-                          <Button
-                            type="button"
-                            variant="tertiary"
-                            size="compact"
-                            leadingIcon={Square}
-                            loading={busyId === db.id}
-                            disabled={busyId !== null}
-                            onClick={() =>
-                              setConfirmState({
-                                title: 'Stop Database',
-                                description:
-                                  'Stops the database container immediately. Connected applications will lose database access until it is started again.',
-                                target: `${db.name} (${db.engine} ${db.version})`,
-                                confirmLabel: 'Stop Database',
-                                tone: 'warning',
-                                action: () => toggleDb(db, 'stop'),
-                              })
-                            }
-                          >
-                            Stop
-                          </Button>
-                        ) : actionState === 'starting' ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="compact"
-                            disabled
-                            aria-busy="true"
-                          >
-                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                            Starting…
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="compact"
-                            leadingIcon={Play}
-                            loading={busyId === db.id}
-                            disabled={busyId !== null}
-                            onClick={() => void toggleDb(db, 'start')}
-                          >
-                            Start
-                          </Button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {db.error && (
-                  <div className="border-t border-border/80 px-5 py-3">
-                    <Banner status="error" contrast="high" size="compact">
-                      <BannerDescription>{db.error}</BannerDescription>
-                    </Banner>
-                  </div>
-                )}
-
-                {creds && (
-                  <div className="space-y-2 border-t border-border/80 bg-surface/55 px-5 py-3.5 font-mono text-[12.5px]">
-                    <div className="flex items-center gap-3">
-                      <span className="w-20 shrink-0 text-muted-foreground">URL</span>
-                      <span className="min-w-0 flex-1 truncate text-ok">{creds.url}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label="Copy connection URL"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(creds.url)
-                          toast.success('Copied connection URL')
-                        }}
-                      >
-                        <Copy />
-                      </Button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="w-20 shrink-0 text-muted-foreground">Password</span>
-                      <span className="min-w-0 flex-1 truncate text-foreground">
-                        {creds.password}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-compact"
-                        aria-label="Copy password"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(creds.password)
-                          toast.success('Copied password')
-                        }}
-                      >
-                        <Copy />
-                      </Button>
-                    </div>
-                    {cliCmd && (
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex w-20 shrink-0 items-center gap-1 text-muted-foreground">
-                          <Terminal className="size-3" />
-                          CLI
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-foreground/90">
-                          {cliCmd}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          aria-label="Copy CLI command"
-                          title="Copy CLI connect command"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(cliCmd)
-                            toast.success('Copied CLI connect command')
-                          }}
+            <Panel flush>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Database</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="hidden md:table-cell">Project</TableHead>
+                    <TableHead className="hidden sm:table-cell">Address</TableHead>
+                    <TableHead className="pr-4 text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredDatabases.map((db) => {
+                    const creds = revealed[db.id]
+                    const backups = expandedBackups[db.id]
+                    const metricsOpen = Boolean(expandedMetrics[db.id])
+                    const cliCmd = creds ? quickConnectCommand(db, creds) : null
+                    const actionState = databaseActionState(db.status)
+                    const hasRunningBackup = backups?.some((b) => isBackupInProgress(b.status)) ?? false
+                    const hasDetailRow = Boolean(db.error || creds || metricsOpen || backups)
+                    return (
+                      <Fragment key={db.id}>
+                        <TableRow
+                          id={`db-card-${db.id}`}
+                          className={highlightedDbId === db.id ? 'bg-primary/8' : undefined}
                         >
-                          <Copy />
-                        </Button>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2 text-[11.5px] text-muted-foreground tabular-nums">
-                      <span>user: {db.username}</span>
-                      <span>host: {db.host}</span>
-                      <span>port: {db.port}</span>
-                      {db.db_name && <span>db: {db.db_name}</span>}
-                    </div>
-                  </div>
-                )}
-
-                {expandedMetrics[db.id] && (
-                  <div className="border-t border-border/80 bg-surface/35 p-4">
-                    <UsagePanel
-                      serverId={serverId}
-                      target={{ kind: 'database', id: db.id }}
-                      title={`${db.name} · Usage`}
-                    />
-                  </div>
-                )}
-
-                {backups && (
-                  <div className="border-t border-border/80 bg-surface/55">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-5 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-medium text-foreground tabular-nums">
-                          Backups ({backups.length})
-                        </span>
-                        {db.engine === 'redis' && (
-                          <span className="text-[12px] text-muted-foreground">
-                            Redis backups are download-only.
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-compact"
-                          loading={loadingBackupDb === db.id}
-                          aria-label="Refresh backups"
-                          title="Refresh backups"
-                          onClick={() => void reloadBackups(db.id)}
-                        >
-                          <RefreshCw />
-                        </Button>
-                        {canLifecycle && (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="compact"
-                            leadingIcon={Plus}
-                            loading={loadingBackupDb === db.id}
-                            disabled={db.status !== 'running' || hasRunningBackup}
-                            title={
-                              db.status !== 'running'
-                                ? 'Start the database first'
-                                : hasRunningBackup
-                                  ? 'A backup is already running'
-                                  : undefined
-                            }
-                            onClick={() => void triggerBackup(db)}
-                          >
-                            {hasRunningBackup ? 'Backing up…' : 'Create Backup'}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    {backups.length === 0 ? (
-                      <div className="px-5 py-5 text-center text-[13px] text-muted-foreground">
-                        No backups yet.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-border/80">
-                        {backups.map((b) => {
-                          const actions = backupRowActions(b)
-                          return (
-                          <div
-                            key={b.id}
-                            className="space-y-1.5 px-5 py-2.5 text-[13px]"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2.5 font-mono">
-                                <span className="text-foreground">{b.id.slice(-8)}</span>
-                                <Status tone={backupStatusTone(b.status)} size="compact">
-                                  {b.status}
-                                </Status>
-                                {b.size_bytes != null && (
-                                  <span className="text-[12px] text-muted-foreground tabular-nums">
-                                    {formatBytes(b.size_bytes)}
-                                  </span>
-                                )}
-                                <span className="text-[12px] text-muted-foreground tabular-nums">
-                                  {relativeTime(b.created_at)}
+                          <TableCell className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <EngineMark
+                                engine={db.engine}
+                                className="size-4 shrink-0 text-muted-foreground"
+                              />
+                              <div className="min-w-0">
+                                <span className="block truncate text-body font-medium text-foreground">
+                                  {db.name}
+                                </span>
+                                <span className="block truncate text-caption text-muted-foreground tabular-nums">
+                                  {db.engine} {db.version}
+                                  {db.db_name ? ` · ${db.db_name}` : ''}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                {canAdminDb && actions.canDownload && (
-                                  <Button
-                                    type="button"
-                                    variant="tertiary"
-                                    size="compact"
-                                    leadingIcon={Download}
-                                    loading={downloadingBackupId === b.id}
-                                    disabled={downloadingBackupId !== null}
-                                    onClick={() => void handleDownloadBackup(db, b)}
-                                  >
-                                    Download
-                                  </Button>
-                                )}
-                                {canAdminDb && actions.canRestore && (
-                                  <Button
-                                    type="button"
-                                    variant="tertiary"
-                                    size="compact"
-                                    leadingIcon={RotateCcw}
-                                    onClick={() =>
-                                      setConfirmState({
-                                        title: 'Restore Database Backup',
-                                        description: restoreConfirmDescription(
-                                          db.name,
-                                          db.engine,
-                                          relativeTime(b.created_at),
-                                        ),
-                                        target: `${db.name} ← backup ${b.id.slice(-8)}`,
-                                        confirmLabel: 'Restore Backup',
-                                        tone: 'warning',
-                                        action: async () => {
-                                          try {
-                                            await desktopApi.restoreBackup(serverId, b.id)
-                                            toast.success('Backup restored')
-                                          } catch (err) {
-                                            toast.error(String(err))
-                                          }
-                                        },
-                                      })
-                                    }
-                                  >
-                                    Restore
-                                  </Button>
-                                )}
-                                {canAdminDb && actions.canDelete && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-compact"
-                                    aria-label={`Delete backup ${b.id.slice(-8)} for ${db.name}`}
-                                    onClick={() =>
-                                      setConfirmState({
-                                        title: 'Delete Backup',
-                                        description:
-                                          'Permanently deletes this backup snapshot from the server. This cannot be undone.',
-                                        target: `Backup ${b.id.slice(-8)} (${db.name})`,
-                                        confirmLabel: 'Delete Backup',
-                                        tone: 'danger',
-                                        action: async () => {
-                                          try {
-                                            await desktopApi.deleteBackup(serverId, b.id)
-                                            toast.success('Backup deleted')
-                                            await reloadBackups(db.id)
-                                          } catch (err) {
-                                            toast.error(String(err))
-                                          }
-                                        },
-                                      })
-                                    }
-                                    className="text-muted-foreground hover:text-fail"
-                                  >
-                                    <Trash2 />
-                                  </Button>
-                                )}
-                              </div>
                             </div>
-                            {b.error && (
-                              <div className="text-[12px] text-fail">{b.error}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Status tone={dbStatusTone(db.status)} size="compact" variant="dot">
+                              {actionState === 'starting' ? 'Starting' : db.status}
+                            </Status>
+                          </TableCell>
+                          <TableCell className="hidden text-muted-foreground md:table-cell">
+                            {onOpenProject ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProject(db.project_id)}
+                                className="text-caption text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+                                title={`Open project ${db.project_name} in Topology`}
+                              >
+                                {db.project_name}
+                              </button>
+                            ) : (
+                              <span className="text-caption text-muted-foreground">
+                                {db.project_name}
+                              </span>
                             )}
-                          </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {canAdminDb && (
-                  <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-surface/25 px-5 py-2">
-                    <span className="text-[11.5px] text-muted-foreground">
-                      Danger zone · removes container, volume, and backups
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="compact"
-                      leadingIcon={Trash2}
-                      disabled={busyId !== null || actionState === 'starting'}
-                      onClick={() =>
-                        setConfirmState({
-                          ...deleteDatabaseConfirmConfig(db),
-                          action: () => handleDeleteDb(db),
-                        })
-                      }
-                      aria-label={`Delete ${db.name}`}
-                      title={
-                        actionState === 'starting'
-                          ? 'Wait for database to finish starting'
-                          : 'Delete database'
-                      }
-                      className="text-muted-foreground hover:text-fail"
-                    >
-                      Delete database
-                    </Button>
-                  </div>
-                )}
-              </Panel>
-              </div>
-            )
-          })
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell">
+                            <span className="font-mono text-caption text-foreground tabular-nums">
+                              {db.host}:{db.port}
+                              {db.host_port ? ` (:${db.host_port})` : ''}
+                            </span>
+                          </TableCell>
+                          <TableCell className="pr-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="compact"
+                                leadingIcon={Archive}
+                                trailingIcon={backups ? ChevronUp : ChevronDown}
+                                active={Boolean(backups)}
+                                onClick={() => void toggleBackups(db)}
+                              >
+                                Backups
+                              </Button>
+                              <DropdownMenu>
+                                <DropdownTrigger
+                                  render={
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-compact"
+                                      aria-label={`Actions for ${db.name}`}
+                                    />
+                                  }
+                                >
+                                  <Ellipsis className="size-4" strokeWidth={1.75} />
+                                </DropdownTrigger>
+                                <DropdownContent align="end" className="w-48">
+                                  <MenuItem
+                                    index={0}
+                                    icon={Activity}
+                                    label={metricsOpen ? 'Hide metrics' : 'Metrics'}
+                                    onSelect={() =>
+                                      setExpandedMetrics((prev) => ({
+                                        ...prev,
+                                        [db.id]: !prev[db.id],
+                                      }))
+                                    }
+                                  />
+                                  {canLifecycle && (
+                                    <MenuItem
+                                      index={1}
+                                      icon={KeyRound}
+                                      label={creds ? 'Hide credentials' : 'Credentials'}
+                                      onSelect={() => void reveal(db)}
+                                    />
+                                  )}
+                                  {canLifecycle && (
+                                    actionState === 'stop' ? (
+                                      <MenuItem
+                                        index={2}
+                                        icon={Square}
+                                        label="Stop database"
+                                        disabled={busyId !== null}
+                                        onSelect={() =>
+                                          setConfirmState({
+                                            title: 'Stop Database',
+                                            description:
+                                              'Stops the database container immediately. Connected applications will lose database access until it is started again.',
+                                            target: `${db.name} (${db.engine} ${db.version})`,
+                                            confirmLabel: 'Stop Database',
+                                            tone: 'warning',
+                                            action: () => toggleDb(db, 'stop'),
+                                          })
+                                        }
+                                      />
+                                    ) : actionState === 'starting' ? (
+                                      <MenuItem
+                                        index={2}
+                                        icon={Loader2}
+                                        label="Starting…"
+                                        disabled
+                                      />
+                                    ) : (
+                                      <MenuItem
+                                        index={2}
+                                        icon={Play}
+                                        label="Start database"
+                                        disabled={busyId !== null}
+                                        onSelect={() => void toggleDb(db, 'start')}
+                                      />
+                                    )
+                                  )}
+                                  {canAdminDb && (
+                                    <>
+                                      <DropdownSeparator />
+                                      <MenuItem
+                                        index={3}
+                                        icon={Trash2}
+                                        label="Delete database"
+                                        destructive
+                                        disabled={busyId !== null || actionState === 'starting'}
+                                        onSelect={() =>
+                                          setConfirmState({
+                                            ...deleteDatabaseConfirmConfig(db),
+                                            action: () => handleDeleteDb(db),
+                                          })
+                                        }
+                                      />
+                                    </>
+                                  )}
+                                </DropdownContent>
+                              </DropdownMenu>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+
+                        {hasDetailRow && (
+                          <tr className="bg-surface/40">
+                            <td colSpan={5} className="p-0">
+                              {db.error && (
+                                <div className="border-t border-border/70 px-5 py-3">
+                                  <Banner status="error" contrast="high" size="compact">
+                                    <BannerDescription>{db.error}</BannerDescription>
+                                  </Banner>
+                                </div>
+                              )}
+
+                              {creds && (
+                                <div className="space-y-2 border-t border-border/70 px-5 py-3.5 font-mono text-caption">
+                                  <div className="flex items-center gap-3">
+                                    <span className="w-20 shrink-0 font-sans text-muted-foreground">URL</span>
+                                    <span className="min-w-0 flex-1 select-all truncate text-foreground">
+                                      {creds.url}
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-compact"
+                                      aria-label="Copy connection URL"
+                                      onClick={() => {
+                                        void navigator.clipboard.writeText(creds.url)
+                                        toast.success('Copied connection URL')
+                                      }}
+                                    >
+                                      <Copy />
+                                    </Button>
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                    <span className="w-20 shrink-0 font-sans text-muted-foreground">Password</span>
+                                    <span className="min-w-0 flex-1 select-all truncate text-foreground">
+                                      {creds.password}
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-compact"
+                                      aria-label="Copy password"
+                                      onClick={() => {
+                                        void navigator.clipboard.writeText(creds.password)
+                                        toast.success('Copied password')
+                                      }}
+                                    >
+                                      <Copy />
+                                    </Button>
+                                  </div>
+                                  {cliCmd && (
+                                    <div className="flex items-center gap-3">
+                                      <span className="inline-flex w-20 shrink-0 items-center gap-1 font-sans text-muted-foreground">
+                                        <Terminal className="size-3" />
+                                        CLI
+                                      </span>
+                                      <span className="min-w-0 flex-1 select-all truncate text-foreground">
+                                        {cliCmd}
+                                      </span>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-compact"
+                                        aria-label="Copy CLI command"
+                                        title="Copy CLI connect command"
+                                        onClick={() => {
+                                          void navigator.clipboard.writeText(cliCmd)
+                                          toast.success('Copied CLI connect command')
+                                        }}
+                                      >
+                                        <Copy />
+                                      </Button>
+                                    </div>
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2 text-micro text-muted-foreground tabular-nums">
+                                    <span>user: {db.username}</span>
+                                    <span>host: {db.host}</span>
+                                    <span>port: {db.port}</span>
+                                    {db.db_name && <span>db: {db.db_name}</span>}
+                                  </div>
+                                </div>
+                              )}
+
+                              {metricsOpen && (
+                                <div className="border-t border-border/70 p-4">
+                                  <UsagePanel
+                                    serverId={serverId}
+                                    target={{ kind: 'database', id: db.id }}
+                                    title={`${db.name} · Usage`}
+                                  />
+                                </div>
+                              )}
+
+                              {backups && (
+                                <div className="border-t border-border/70">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-5 py-2.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-body font-medium text-foreground tabular-nums">
+                                        Backups ({backups.length})
+                                      </span>
+                                      {db.engine === 'redis' && (
+                                        <span className="text-caption text-muted-foreground">
+                                          Redis backups are download-only.
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-compact"
+                                        loading={loadingBackupDb === db.id}
+                                        aria-label="Refresh backups"
+                                        title="Refresh backups"
+                                        onClick={() => void reloadBackups(db.id)}
+                                      >
+                                        <RefreshCw />
+                                      </Button>
+                                      {canLifecycle && (
+                                        <Button
+                                          type="button"
+                                          variant="secondary"
+                                          size="compact"
+                                          leadingIcon={Plus}
+                                          loading={loadingBackupDb === db.id}
+                                          disabled={db.status !== 'running' || hasRunningBackup}
+                                          title={
+                                            db.status !== 'running'
+                                              ? 'Start the database first'
+                                              : hasRunningBackup
+                                                ? 'A backup is already running'
+                                                : undefined
+                                          }
+                                          onClick={() => void triggerBackup(db)}
+                                        >
+                                          {hasRunningBackup ? 'Backing up…' : 'Create Backup'}
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {backups.length === 0 ? (
+                                    <div className="px-5 py-5 text-center text-body text-muted-foreground">
+                                      No backups yet.
+                                    </div>
+                                  ) : (
+                                    <div className="divide-y divide-border/70">
+                                      {backups.map((b) => {
+                                        const actions = backupRowActions(b)
+                                        return (
+                                          <div
+                                            key={b.id}
+                                            className="space-y-1.5 px-5 py-2.5 text-body"
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <div className="flex flex-wrap items-center gap-2.5">
+                                                <span className="font-mono text-foreground">{b.id.slice(-8)}</span>
+                                                <Status tone={backupStatusTone(b.status)} size="compact">
+                                                  {b.status}
+                                                </Status>
+                                                {b.size_bytes != null && (
+                                                  <span className="text-caption text-muted-foreground tabular-nums">
+                                                    {formatBytes(b.size_bytes)}
+                                                  </span>
+                                                )}
+                                                <span className="text-caption text-muted-foreground tabular-nums">
+                                                  {relativeTime(b.created_at)}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-1.5">
+                                                {canAdminDb && actions.canDownload && (
+                                                  <Button
+                                                    type="button"
+                                                    variant="tertiary"
+                                                    size="compact"
+                                                    leadingIcon={Download}
+                                                    loading={downloadingBackupId === b.id}
+                                                    disabled={downloadingBackupId !== null}
+                                                    onClick={() => void handleDownloadBackup(db, b)}
+                                                  >
+                                                    Download
+                                                  </Button>
+                                                )}
+                                                {canAdminDb && actions.canRestore && (
+                                                  <Button
+                                                    type="button"
+                                                    variant="tertiary"
+                                                    size="compact"
+                                                    leadingIcon={RotateCcw}
+                                                    onClick={() =>
+                                                      setConfirmState({
+                                                        title: 'Restore Database Backup',
+                                                        description: restoreConfirmDescription(
+                                                          db.name,
+                                                          db.engine,
+                                                          relativeTime(b.created_at),
+                                                        ),
+                                                        target: `${db.name} ← backup ${b.id.slice(-8)}`,
+                                                        confirmLabel: 'Restore Backup',
+                                                        tone: 'warning',
+                                                        action: async () => {
+                                                          try {
+                                                            await desktopApi.restoreBackup(serverId, b.id)
+                                                            toast.success('Backup restored')
+                                                          } catch (err) {
+                                                            toast.error(String(err))
+                                                          }
+                                                        },
+                                                      })
+                                                    }
+                                                  >
+                                                    Restore
+                                                  </Button>
+                                                )}
+                                                {canAdminDb && actions.canDelete && (
+                                                  <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon-compact"
+                                                    aria-label={`Delete backup ${b.id.slice(-8)} for ${db.name}`}
+                                                    onClick={() =>
+                                                      setConfirmState({
+                                                        title: 'Delete Backup',
+                                                        description:
+                                                          'Permanently deletes this backup snapshot from the server. This cannot be undone.',
+                                                        target: `Backup ${b.id.slice(-8)} (${db.name})`,
+                                                        confirmLabel: 'Delete Backup',
+                                                        tone: 'danger',
+                                                        action: async () => {
+                                                          try {
+                                                            await desktopApi.deleteBackup(serverId, b.id)
+                                                            toast.success('Backup deleted')
+                                                            await reloadBackups(db.id)
+                                                          } catch (err) {
+                                                            toast.error(String(err))
+                                                          }
+                                                        },
+                                                      })
+                                                    }
+                                                    className="text-muted-foreground hover:text-fail"
+                                                  >
+                                                    <Trash2 />
+                                                  </Button>
+                                                )}
+                                              </div>
+                                            </div>
+                                            {b.error && (
+                                              <div className="text-caption text-fail">{b.error}</div>
+                                            )}
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </Panel>
           )}
         </div>
       )}
@@ -899,7 +928,7 @@ export function DatabasesView({
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
-              <DbIcon className="size-4.5 text-busy" />
+              <EngineMark engine={engine} className="size-4 text-muted-foreground" />
               Create Managed Database
             </DialogTitle>
             <DialogDescription>

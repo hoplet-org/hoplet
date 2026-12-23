@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { Eye, EyeOff } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, setCsrfToken, unwrap } from '@/api/client'
 import { setupStatusQuery } from '@/api/queries'
 import { AuthLayout } from '@/components/app/auth-layout'
-import { CopyButton } from '@/components/app/copy-button'
+import { CommandPill } from '@/components/app/command-pill'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { PasswordInput } from '@rig/ui/password-input'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
@@ -27,7 +27,6 @@ function SetupPage() {
   const queryClient = useQueryClient()
   const [error, setError] = useState('')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
 
   useSyncBranding(null)
 
@@ -92,14 +91,9 @@ function SetupPage() {
               placeholder="Paste token from server console"
               className="font-mono"
             />
-            <FieldDescription className="flex flex-wrap items-center gap-1">
+            <FieldDescription className="flex flex-wrap items-center gap-1.5">
               <span>Valid 30m. New token on host:</span>
-              <span className="inline-flex w-full min-w-0 max-w-full items-start gap-1.5 rounded border border-border/80 bg-surface/60 py-1 pr-1 pl-1.5 font-mono text-[11px] leading-snug text-foreground sm:items-center sm:py-0.5 sm:pr-0.5">
-                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{SETUP_TOKEN_CMD}</span>
-                <span className="shrink-0">
-                  <CopyButton value={SETUP_TOKEN_CMD} label="Copy setup-token command" />
-                </span>
-              </span>
+              <CommandPill command={SETUP_TOKEN_CMD} label="Copy setup-token command" className="w-full sm:w-full" />
             </FieldDescription>
           </Field>
           <Field>
@@ -129,39 +123,26 @@ function SetupPage() {
               <span
                 className={
                   password.length >= 10
-                    ? 'font-mono text-[11px] text-ok tabular-nums'
-                    : 'font-mono text-[11px] text-muted-foreground tabular-nums'
+                    ? 'text-micro font-medium text-ok-text tabular-nums'
+                    : 'text-micro text-muted-foreground tabular-nums'
                 }
               >
                 {password.length}/10+ chars
               </span>
             </div>
-            <div className="relative">
-              <Input
-                id="password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={10}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 10 characters"
-                autoComplete="new-password"
-                className="pr-10"
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute top-1/2 right-2.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
-            </div>
+            <PasswordInput
+              id="password"
+              name="password"
+              required
+              minLength={10}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="At least 10 characters"
+              autoComplete="new-password"
+            />
           </Field>
           {error ? (
-            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[13px] text-fail">
+            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail">
               {error}
             </div>
           ) : null}

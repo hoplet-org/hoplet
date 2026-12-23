@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { databaseEnginesQuery, databasesQuery, projectsQuery } from '@/api/queries'
 import { EngineMark } from '@/components/app/service-icons'
+import { Banner, BannerDescription } from '@rig/ui/banner'
 import {
   Dialog,
   DialogContent,
@@ -71,18 +72,28 @@ export function NewDatabaseDialog({
               {fixedProject && projectName ? `In ${projectName}. ` : ''}Credentials are generated automatically.
             </DialogDescription>
           </DialogHeader>
+          {create.isError ? (
+            <Banner role="alert" status="error" contrast="high" size="compact" className="mb-3">
+              <BannerDescription>
+                {create.error instanceof Error ? create.error.message : 'Could not create database.'}
+              </BannerDescription>
+            </Banner>
+          ) : null}
           <FieldGroup>
             <Field>
               <FieldLabel id="db-engine-label">Engine</FieldLabel>
               {engines.isPending ? (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                <div className="grid grid-cols-6 gap-2 sm:grid-cols-5">
                   {Array.from({ length: 5 }, (_, i) => (
-                    <Skeleton key={i} className="h-[72px]" />
+                    <Skeleton
+                      key={i}
+                      className={cn('h-[72px]', i < 2 ? 'col-span-3 sm:col-span-1' : 'col-span-2 sm:col-span-1')}
+                    />
                   ))}
                 </div>
               ) : (
-                <div role="radiogroup" aria-labelledby="db-engine-label" className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {(engines.data ?? []).map((e) => {
+                <div role="radiogroup" aria-labelledby="db-engine-label" className="grid grid-cols-6 gap-2 sm:grid-cols-5">
+                  {(engines.data ?? []).map((e, i) => {
                     const selected = e.engine === engine
                     return (
                       <button
@@ -92,7 +103,8 @@ export function NewDatabaseDialog({
                         aria-checked={selected}
                         onClick={() => setEngine(e.engine)}
                         className={cn(
-                          'flex flex-col items-center gap-2 rounded-lg px-2 py-3 text-[13px] outline-none transition-[box-shadow,background-color] duration-150',
+                          'flex flex-col items-center gap-2 rounded-lg px-2 py-3 text-body outline-none transition-[box-shadow,background-color] duration-150',
+                          i < 2 ? 'col-span-3 sm:col-span-1' : 'col-span-2 sm:col-span-1',
                           'shadow-[0_0_0_1px_var(--border)] hover:bg-hover focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
                           selected && 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]',
                         )}

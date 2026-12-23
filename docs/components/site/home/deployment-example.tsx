@@ -37,8 +37,8 @@ export function DeploymentExample() {
         <p>{failed ? 'Rig keeps v1.4 online. Check the logs before retrying.' : 'Rig switches traffic to v1.5 once it passes the health check.'}</p>
       </div>
       <p className="example-note">
-        Stateless app example. Apps with persistent volumes stop before replacement —{' '}
-        <Link href="/docs/platform/apps-and-deployments/#deployment-lifecycle">how stateful deploys work</Link>.
+        Example for an app without volumes. Apps with volumes{' '}
+        <Link href="/docs/architecture/#what-happens-when-you-deploy">have a short gap</Link> instead.
       </p>
     </figure>
   );

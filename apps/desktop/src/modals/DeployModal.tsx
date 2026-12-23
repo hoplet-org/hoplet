@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -46,7 +45,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -733,19 +731,15 @@ export function DeployModal({
       <DialogContent
         size="xl"
         showCloseButton={!busy}
-        className="flex max-h-[88vh] max-w-2xl flex-col overflow-hidden p-0"
+        className="flex max-h-[88vh] flex-col overflow-hidden p-0"
       >
         {/* Header + Stepper */}
         <DialogHeader className="mb-0 shrink-0 space-y-3 border-b border-border/80 px-6 py-4 pr-12">
           <div>
             <DialogTitle className="flex items-center gap-2.5">
-              <Rocket className="size-4.5 text-primary" />
+              <Rocket className="size-4.5 text-muted-foreground" />
               Deploy New Application
             </DialogTitle>
-            <DialogDescription className="mt-0.5">
-              {step === 0 && 'Choose where your code or container image comes from.'}
-              {step === 1 && 'Configure app details, build strategy, and optional resources.'}
-            </DialogDescription>
           </div>
 
           <nav aria-label="Deployment steps" className="flex items-center gap-2 pt-0.5">
@@ -760,7 +754,7 @@ export function DeployModal({
                     disabled={!clickable && !active}
                     onClick={() => goToStep(s.id)}
                     className={cn(
-                      'flex items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] font-medium transition-colors',
+                      'flex items-center gap-2 rounded-lg px-2 py-1 text-left text-caption font-medium transition-colors',
                       active
                         ? 'text-foreground'
                         : completed
@@ -772,7 +766,7 @@ export function DeployModal({
                   >
                     <span
                       className={cn(
-                        'flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold transition-colors',
+                        'flex size-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold transition-colors',
                         active
                           ? 'bg-primary text-primary-foreground'
                           : completed
@@ -850,8 +844,8 @@ export function DeployModal({
                         <Icon className="size-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium leading-tight">{card.label}</div>
-                        <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">
+                        <div className="text-body font-medium leading-tight">{card.label}</div>
+                        <div className="mt-0.5 text-caption leading-snug text-muted-foreground">
                           {card.hint}
                         </div>
                       </div>
@@ -864,7 +858,7 @@ export function DeployModal({
               {sourceMode === 'github' && (
                 <div className="space-y-3.5">
                   {githubStatusQuery.isPending ? (
-                    <div className="rounded-xl border border-border/80 bg-card px-4 py-6 text-center text-[13px] text-muted-foreground">
+                    <div className="rounded-xl border border-border/80 bg-card px-4 py-6 text-center text-body text-muted-foreground">
                       Checking GitHub connection on this server…
                     </div>
                   ) : githubStatusQuery.isError ? (
@@ -894,10 +888,10 @@ export function DeployModal({
                             <GitBranch className="size-4" />
                           </div>
                           <div className="min-w-0 leading-tight">
-                            <div className="truncate text-[13.5px] font-medium text-foreground">
+                            <div className="truncate text-body font-medium text-foreground">
                               {ghApp.owner}
                             </div>
-                            <div className="truncate text-[12px] text-muted-foreground">
+                            <div className="truncate text-caption text-muted-foreground">
                               Connected via {ghApp.name}
                             </div>
                           </div>
@@ -928,7 +922,7 @@ export function DeployModal({
                       <Field>
                         <FieldLabel htmlFor="deploy-gh-repo">Repository</FieldLabel>
                         {githubReposQuery.isPending ? (
-                          <div className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-[13px] text-muted-foreground">
+                          <div className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-body text-muted-foreground">
                             Loading repositories from GitHub…
                           </div>
                         ) : githubReposQuery.isError ? (
@@ -1004,7 +998,7 @@ export function DeployModal({
                           <Field>
                             <FieldLabel htmlFor="deploy-gh-branch">Branch</FieldLabel>
                             {githubBranchesQuery.isPending ? (
-                              <div className="rounded-lg border border-border bg-surface px-3.5 py-2 text-[13px] text-muted-foreground">
+                              <div className="rounded-lg border border-border bg-surface px-3.5 py-2 text-body text-muted-foreground">
                                 Loading branches…
                               </div>
                             ) : githubBranchesQuery.isSuccess && githubBranchItems.length > 0 ? (
@@ -1032,7 +1026,7 @@ export function DeployModal({
                                         <ComboboxItem key={b.name} value={b.name}>
                                           <span className="flex w-full min-w-0 items-center gap-2">
                                             <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
-                                            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                                            <span className="min-w-0 flex-1 truncate font-mono text-body">
                                               {b.name}
                                             </span>
                                             {b.default && (
@@ -1073,10 +1067,10 @@ export function DeployModal({
                               aria-label="Deploy on push"
                             />
                             <span className="min-w-0">
-                              <span className="block text-[13px] font-medium text-foreground">
+                              <span className="block text-body font-medium text-foreground">
                                 Deploy on push
                               </span>
-                              <span className="block truncate text-[11.5px] text-muted-foreground">
+                              <span className="block truncate text-caption text-muted-foreground">
                                 Auto-deploy new commits
                               </span>
                             </span>
@@ -1092,7 +1086,7 @@ export function DeployModal({
               {sourceMode === 'local' && (
                 <div className="space-y-3 rounded-xl border border-border/80 bg-card/60 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <FieldLabel htmlFor="deploy-local-path" className="mb-0 text-[13px] font-medium text-foreground">
+                    <FieldLabel htmlFor="deploy-local-path" className="mb-0 text-body font-medium text-foreground">
                       {localKind === 'binary' ? 'Linux ELF binary' : 'Project directory'}
                     </FieldLabel>
                     <div className="flex items-center gap-2">
@@ -1136,7 +1130,7 @@ export function DeployModal({
                     className="font-mono"
                   />
                   {localKind === 'binary' && (
-                    <div className="text-[12px] text-muted-foreground">
+                    <div className="text-caption text-muted-foreground">
                       Zero Dockerfile required — static ELF binaries wrap directly in{' '}
                       <code className="font-mono text-foreground">FROM scratch</code>; dynamic ELF
                       binaries wrap on distroless.
@@ -1144,11 +1138,11 @@ export function DeployModal({
                   )}
 
                   {detectReport && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/80 bg-surface px-3 py-2 text-[12.5px]">
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/80 bg-surface px-3 py-2 text-caption">
                       <span className="font-medium text-foreground">
                         {detectReport.framework_label}
                       </span>
-                      <Badge variant="solid" color="purple" size="compact">
+                      <Badge variant="solid" color="gray" size="compact">
                         {detectReport.runtime}
                       </Badge>
                       <Badge
@@ -1169,7 +1163,7 @@ export function DeployModal({
                   {localKind === 'folder' && (
                     <div className="pt-1">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="text-[12px] font-medium text-muted-foreground">
+                        <span className="text-caption font-medium text-muted-foreground">
                           Discovered local repos ({filteredLocalRepos.length})
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -1193,7 +1187,7 @@ export function DeployModal({
                       </div>
                       <div className="max-h-44 divide-y divide-border/70 overflow-y-auto rounded-lg border border-border/80 bg-surface">
                         {filteredLocalRepos.length === 0 ? (
-                          <div className="px-4 py-5 text-center text-[12.5px] text-muted-foreground">
+                          <div className="px-4 py-5 text-center text-caption text-muted-foreground">
                             {scanning
                               ? 'Scanning ~/code, ~/projects, ~/src…'
                               : 'No repos matched — use Browse Folder above.'}
@@ -1211,7 +1205,7 @@ export function DeployModal({
                                   setDockerfilePath(r.has_dockerfile ? 'Dockerfile' : '')
                                 }}
                                 className={cn(
-                                  'flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13px] transition-colors',
+                                  'flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-body transition-colors',
                                   active ? 'bg-primary/12 text-foreground' : 'hover:bg-hover',
                                 )}
                               >
@@ -1229,7 +1223,7 @@ export function DeployModal({
                                       </Badge>
                                     )}
                                   </div>
-                                  <div className="truncate font-mono text-[11.5px] text-muted-foreground">
+                                  <div className="truncate font-mono text-caption text-muted-foreground">
                                     {r.path}
                                   </div>
                                 </div>
@@ -1324,7 +1318,7 @@ export function DeployModal({
                     {isLocalBinary ? 'Binary' : sourceMode === 'git-url' ? 'Git URL' : sourceMode}
                   </Badge>
                   <span
-                    className="min-w-0 truncate font-mono text-[12.5px] text-foreground"
+                    className="min-w-0 truncate font-mono text-caption text-foreground"
                     title={sourceSummaryLabel}
                   >
                     {sourceSummaryLabel}
@@ -1334,7 +1328,7 @@ export function DeployModal({
                       Detecting stack…
                     </Badge>
                   ) : detectReport && detectReport.framework_id !== 'unknown' ? (
-                    <Badge variant="solid" color="purple" size="compact" className="shrink-0">
+                    <Badge variant="solid" color="gray" size="compact" className="shrink-0">
                       {detectReport.framework_label}
                     </Badge>
                   ) : null}
@@ -1432,9 +1426,9 @@ export function DeployModal({
               {sourceMode !== 'image' && !isLocalBinary && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-medium text-foreground">Build Type</span>
+                    <span className="text-caption font-medium text-foreground">Build Type</span>
                     {detectReport?.recommended_build_type && (
-                      <span className="text-[11.5px] text-muted-foreground">
+                      <span className="text-caption text-muted-foreground">
                         Detected:{' '}
                         <span className="font-mono text-foreground">
                           {detectReport.recommended_build_type}
@@ -1467,7 +1461,7 @@ export function DeployModal({
                               : 'border-border/80 bg-card/70 text-foreground hover:border-foreground/20 hover:bg-card',
                           )}
                         >
-                          <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium leading-tight">
+                          <div className="flex items-center justify-between gap-2 text-caption font-medium leading-tight">
                             <span>{opt.label}</span>
                             {idx === 0 && (
                               <Badge variant="solid" color="gray" size="compact">
@@ -1475,7 +1469,7 @@ export function DeployModal({
                               </Badge>
                             )}
                           </div>
-                          <div className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
+                          <div className="mt-0.5 text-caption leading-snug text-muted-foreground">
                             {opt.hint}
                           </div>
                         </button>
@@ -1495,7 +1489,7 @@ export function DeployModal({
                           value={dockerfilePath}
                           onChange={(e) => setDockerfilePath(e.target.value)}
                           placeholder="Dockerfile or docker/api.Dockerfile"
-                          className="font-mono text-[12.5px]"
+                          className="font-mono text-caption"
                         />
                         <FieldDescription>
                           Path to the Dockerfile relative to the repository root.
@@ -1516,7 +1510,7 @@ export function DeployModal({
                           value={composePath}
                           onChange={(e) => setComposePath(e.target.value)}
                           placeholder="docker-compose.yml"
-                          className="font-mono text-[12.5px]"
+                          className="font-mono text-caption"
                         />
                         <FieldDescription>
                           E.g. <code className="font-mono">docker-compose.yml</code> or{' '}
@@ -1534,7 +1528,7 @@ export function DeployModal({
                           value={composeService}
                           onChange={(e) => setComposeService(e.target.value)}
                           placeholder="Auto-detect (e.g. web, api)"
-                          className="font-mono text-[12.5px]"
+                          className="font-mono text-caption"
                         />
                         <FieldDescription>
                           Service receiving HTTP/domain traffic on port {port}.
@@ -1555,7 +1549,7 @@ export function DeployModal({
                             value={buildCmd}
                             onChange={(e) => setBuildCmd(e.target.value)}
                             placeholder="npm run build"
-                            className="font-mono text-[12.5px]"
+                            className="font-mono text-caption"
                           />
                         </Field>
                         <Field>
@@ -1568,11 +1562,11 @@ export function DeployModal({
                             value={staticOutput}
                             onChange={(e) => setStaticOutput(e.target.value)}
                             placeholder="dist"
-                            className="font-mono text-[12.5px]"
+                            className="font-mono text-caption"
                           />
                         </Field>
                       </div>
-                      <label className="inline-flex cursor-pointer items-center gap-2.5 text-[12.5px] text-foreground select-none">
+                      <label className="inline-flex cursor-pointer items-center gap-2.5 text-caption text-foreground select-none">
                         <Checkbox
                           checked={spaFallback}
                           onCheckedChange={(v) => setSpaFallback(Boolean(v))}
@@ -1587,7 +1581,7 @@ export function DeployModal({
               {/* Build location picker (Local Folder, GitHub, and Git URL modes) */}
               {supportsLocalBuild && (
                 <div className="space-y-2">
-                  <div className="text-[12.5px] font-medium text-foreground">Where to build</div>
+                  <div className="text-caption font-medium text-foreground">Where to build</div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <button
                       type="button"
@@ -1615,7 +1609,7 @@ export function DeployModal({
                         <Hammer className="size-3.5" />
                       </div>
                       <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium">
+                        <div className="flex flex-wrap items-center gap-1.5 text-caption font-medium">
                           <span>Build Locally</span>
                           {localBuildEnv?.engine && (
                             <Badge variant="solid" color="blue" size="compact" className="shrink-0 font-mono">
@@ -1624,7 +1618,7 @@ export function DeployModal({
                             </Badge>
                           )}
                         </div>
-                        <div className="text-[11.5px] leading-snug text-muted-foreground">
+                        <div className="text-caption leading-snug text-muted-foreground">
                           {canBuildLocally
                             ? sourceMode === 'local'
                               ? 'Build on this machine and upload only changed layers.'
@@ -1658,8 +1652,8 @@ export function DeployModal({
                         <Cloud className="size-3.5" />
                       </div>
                       <div className="min-w-0 space-y-0.5">
-                        <div className="text-[12.5px] font-medium">Build on Server</div>
-                        <div className="text-[11.5px] leading-snug text-muted-foreground">
+                        <div className="text-caption font-medium">Build on Server</div>
+                        <div className="text-caption leading-snug text-muted-foreground">
                           {sourceMode === 'local'
                             ? 'Upload changed source files and build remotely on the server.'
                             : 'Clone and build directly on the Rig server.'}
@@ -1670,7 +1664,7 @@ export function DeployModal({
 
                   {/* For GitHub / Git URL local builds: let the user pick existing local clone (instant) vs fresh shallow clone */}
                   {effectiveBuildLocally && sourceMode !== 'local' && (
-                    <div className="rounded-xl border border-border/80 bg-surface/65 px-3.5 py-2.5 text-[12px]">
+                    <div className="rounded-xl border border-border/80 bg-surface/65 px-3.5 py-2.5 text-caption">
                       {matchedLocalClone ? (
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1688,7 +1682,7 @@ export function DeployModal({
                             />
                           </div>
                           {gitLocalSource === 'local-clone' ? (
-                            <div className="flex flex-wrap items-center gap-2 font-mono text-[11.5px] text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-2 font-mono text-caption text-muted-foreground">
                               <span className="truncate text-foreground/90">
                                 {matchedLocalClone.path}
                               </span>
@@ -1753,8 +1747,9 @@ export function DeployModal({
                 <div className="rounded-xl border border-border/80 bg-card/50">
                   <button
                     type="button"
+                    aria-expanded={showBuildOverrides}
                     onClick={() => setShowBuildOverrides((v) => !v)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-hover/60"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-body font-medium text-foreground transition-colors hover:bg-hover/60"
                   >
                     <span className="flex items-center gap-2">
                       <SlidersHorizontal className="size-3.5 text-muted-foreground" />
@@ -1784,7 +1779,7 @@ export function DeployModal({
                               value={dockerfilePath}
                               onChange={(e) => setDockerfilePath(e.target.value)}
                               placeholder="Dockerfile"
-                              className="font-mono text-[12px]"
+                              className="font-mono text-caption"
                             />
                           </Field>
                         )}
@@ -1797,7 +1792,7 @@ export function DeployModal({
                               value={buildCmd}
                               onChange={(e) => setBuildCmd(e.target.value)}
                               placeholder="(auto)"
-                              className="font-mono text-[12px]"
+                              className="font-mono text-caption"
                             />
                           </Field>
                         )}
@@ -1816,7 +1811,7 @@ export function DeployModal({
                                   : '(auto)'
                             }
                             disabled={!effectiveBuildLocally && detectReport?.kind === 'static'}
-                            className="font-mono text-[12px]"
+                            className="font-mono text-caption"
                           />
                         </Field>
                         <Field>
@@ -1827,7 +1822,7 @@ export function DeployModal({
                             value={releaseCmd}
                             onChange={(e) => setReleaseCmd(e.target.value)}
                             placeholder="(optional)"
-                            className="font-mono text-[12px]"
+                            className="font-mono text-caption"
                           />
                         </Field>
                       </div>
@@ -1841,8 +1836,9 @@ export function DeployModal({
               <div className="rounded-xl border border-border/80 bg-card/50">
                 <button
                   type="button"
+                  aria-expanded={showResources}
                   onClick={() => setShowResources((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-hover/60"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-4 py-3 text-left text-body font-medium text-foreground transition-colors hover:bg-hover/60"
                 >
                   <span className="flex flex-wrap items-center gap-2">
                     <HardDrive className="size-3.5 text-muted-foreground" />
@@ -1850,7 +1846,7 @@ export function DeployModal({
                       ? 'Health Check'
                       : 'Health, Resources & Storage'}
                     {!(sourceMode !== 'image' && buildType === 'compose') && (
-                      <span className="font-mono text-[11.5px] font-normal text-muted-foreground">
+                      <span className="font-mono text-caption font-normal text-muted-foreground">
                         {memoryMb >= 1024 ? `${memoryMb / 1024} GB` : `${memoryMb} MB`}
                         {cpuCores.trim() ? ` · ${cpuCores} CPU` : ''}
                       </span>
@@ -1908,7 +1904,7 @@ export function DeployModal({
                               type="button"
                               onClick={() => setMemoryMb(mb)}
                               className={cn(
-                                'rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors',
+                                'rounded-md border px-1.5 py-0.5 font-mono text-micro transition-colors',
                                 memoryMb === mb
                                   ? 'border-primary/70 bg-primary/15 text-primary'
                                   : 'border-border/80 bg-surface text-muted-foreground hover:text-foreground',
@@ -1980,7 +1976,7 @@ export function DeployModal({
                           {volumes.map((v) => (
                             <span
                               key={v}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[12px] text-foreground"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-caption text-foreground"
                             >
                               <HardDrive className="size-3 text-primary" />
                               {v}
@@ -2040,7 +2036,7 @@ export function DeployModal({
 
           <div className="flex flex-wrap items-center gap-3">
             {step === 1 && !effectiveBuildLocally && sourceMode !== 'local' && !createdApp && (
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground select-none">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-caption text-muted-foreground select-none">
                 <Checkbox
                   checked={deployNow}
                   onCheckedChange={(v) => setDeployNow(Boolean(v))}
@@ -2075,7 +2071,6 @@ export function DeployModal({
                 type="submit"
                 form="deploy-app-form"
                 variant="primary"
-                trailingIcon={ArrowRight}
                 disabled={!sourceValid}
               >
                 Continue

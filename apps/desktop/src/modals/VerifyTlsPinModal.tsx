@@ -30,6 +30,78 @@ function hostPortFromUrl(rawUrl: string): string {
   }
 }
 
+export function TlsFingerprintCard({
+  label,
+  fingerprint,
+  tone = 'ok',
+  actions,
+  verifyCommand,
+}: {
+  label: string
+  fingerprint: string | null | undefined
+  tone?: 'ok' | 'muted'
+  actions?: React.ReactNode
+  verifyCommand?: string
+}) {
+  return (
+    <div className="space-y-2.5">
+      <div className="rounded-lg border border-border bg-surface p-3.5">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-caption font-medium text-muted-foreground">{label}</span>
+          <div className="flex items-center gap-1">
+            {fingerprint && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="compact"
+                leadingIcon={Copy}
+                onClick={() => {
+                  void navigator.clipboard.writeText(fingerprint)
+                  toast.success('Copied SHA-256 fingerprint')
+                }}
+              >
+                Copy
+              </Button>
+            )}
+            {actions}
+          </div>
+        </div>
+        <div
+          className={
+            tone === 'muted'
+              ? 'font-mono text-caption leading-relaxed text-muted-foreground break-all'
+              : 'font-mono text-caption leading-relaxed text-ok-text break-all'
+          }
+        >
+          {formatFingerprintRows(fingerprint).map((row, index) => (
+            <div key={index}>{row}</div>
+          ))}
+        </div>
+      </div>
+
+      {verifyCommand && (
+        <div className="flex items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-caption text-muted-foreground">
+          <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-foreground">
+            {verifyCommand}
+          </code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-compact"
+            aria-label="Copy OpenSSL verification command"
+            onClick={() => {
+              void navigator.clipboard.writeText(verifyCommand)
+              toast.success('Copied verification command')
+            }}
+          >
+            <Copy />
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function VerifyTlsPinModal({ server, onClose, onUpdated }: VerifyTlsPinModalProps) {
   const [probing, setProbing] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -118,39 +190,29 @@ export function VerifyTlsPinModal({ server, onClose, onUpdated }: VerifyTlsPinMo
           </Banner>
 
           {server?.pinned_tls_sha256 && (
-            <div className="rounded-lg border border-border bg-surface p-3.5">
-              <div className="mb-1.5 text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
-                Previously Pinned SHA-256
-              </div>
-              <div className="font-mono text-[12px] leading-relaxed text-muted-foreground break-all">
-                {formatFingerprintRows(server.pinned_tls_sha256).map((row, index) => (
-                  <div key={index}>{row}</div>
-                ))}
-              </div>
-            </div>
+            <TlsFingerprintCard
+              label="Previously pinned SHA-256"
+              fingerprint={server.pinned_tls_sha256}
+              tone="muted"
+            />
           )}
 
-          <div className="rounded-lg border border-border bg-surface p-3.5">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
-                Presented Certificate SHA-256
-              </span>
-              <div className="flex items-center gap-1">
-                {newFp && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="compact"
-                    leadingIcon={Copy}
-                    onClick={() => {
-                      void navigator.clipboard.writeText(newFp)
-                      toast.success('Copied SHA-256 fingerprint')
-                    }}
-                  >
-                    Copy
-                  </Button>
-                )}
-                {server && (
+          {probing && !probe ? (
+            <div className="rounded-lg border border-border bg-surface p-3.5">
+              <div className="mb-1.5 text-caption font-medium text-muted-foreground">
+                Presented certificate SHA-256
+              </div>
+              <div className="font-mono text-caption text-muted-foreground">
+                Inspecting server certificate…
+              </div>
+            </div>
+          ) : (
+            <TlsFingerprintCard
+              label="Presented certificate SHA-256"
+              fingerprint={newFp}
+              verifyCommand={verifyCmd || undefined}
+              actions={
+                server ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -161,40 +223,9 @@ export function VerifyTlsPinModal({ server, onClose, onUpdated }: VerifyTlsPinMo
                   >
                     Re-probe
                   </Button>
-                )}
-              </div>
-            </div>
-            {probing && !probe ? (
-              <div className="font-mono text-[12px] text-muted-foreground">
-                Inspecting server certificate…
-              </div>
-            ) : (
-              <div className="font-mono text-[12.5px] leading-relaxed text-ok break-all">
-                {formatFingerprintRows(newFp).map((row, index) => (
-                  <div key={index}>{row}</div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {verifyCmd && (
-            <div className="flex items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
-              <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-foreground">
-                {verifyCmd}
-              </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-compact"
-                aria-label="Copy OpenSSL verification command"
-                onClick={() => {
-                  void navigator.clipboard.writeText(verifyCmd)
-                  toast.success('Copied verification command')
-                }}
-              >
-                <Copy />
-              </Button>
-            </div>
+                ) : undefined
+              }
+            />
           )}
 
           <DialogFooter className="justify-between">

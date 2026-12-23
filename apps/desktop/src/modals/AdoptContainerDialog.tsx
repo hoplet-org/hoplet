@@ -48,7 +48,7 @@ export function AdoptContainerDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
+      <DialogContent size="lg">
         {open ? (
           <AdoptContainerFlow
             serverId={serverId}
@@ -294,7 +294,7 @@ function AdoptContainerFlow({
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className="truncate text-[13.5px] font-medium text-foreground"
+                        className="truncate text-body font-medium text-foreground"
                         title={c.name}
                       >
                         {c.name}
@@ -310,7 +310,7 @@ function AdoptContainerFlow({
                         {c.stack ? `${c.origin}:${c.stack}` : c.origin}
                       </Badge>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                       <span className="max-w-xs truncate font-mono" title={c.image}>
                         {c.image}
                       </span>
@@ -353,7 +353,7 @@ function AdoptContainerFlow({
           >
             Refresh
           </Button>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Close
           </Button>
         </DialogFooter>
@@ -501,12 +501,12 @@ function AdoptContainerFlow({
         <div className="min-w-0 flex-1">
           <label
             htmlFor="desktop-adopt-keep-old"
-            className="text-[13px] font-medium text-foreground"
+            className="text-body font-medium text-foreground"
           >
             Keep old container running after cutover
           </label>
           {hasWritableMounts ? (
-            <p className="text-[12px] text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               Unavailable when writable mounts are attached — Rig pauses the old container to prevent concurrent writes and restarts it automatically if health checks fail.
             </p>
           ) : null}
@@ -514,7 +514,7 @@ function AdoptContainerFlow({
       </div>
 
       <div className="flex items-center justify-between">
-        <span className="text-[12px] font-medium text-muted-foreground">Dry-run preview</span>
+        <span className="text-caption font-medium text-muted-foreground">Dry-run preview</span>
         <Button
           type="button"
           variant="ghost"
@@ -534,7 +534,7 @@ function AdoptContainerFlow({
           <div className="h-3 w-2/3 animate-pulse rounded bg-muted/70" />
         </div>
       ) : preview ? (
-        <div className="space-y-3 rounded-lg border border-border/80 bg-surface/50 p-3.5 text-[12.5px]">
+        <div className="space-y-3 rounded-lg border border-border/80 bg-surface/50 p-3.5 text-caption">
           {preview.warnings.length > 0 ? (
             <Banner status="warning" size="compact">
               <BannerTitle className="flex items-center gap-1.5">
@@ -552,26 +552,26 @@ function AdoptContainerFlow({
           ) : null}
 
           <dl className="grid gap-2">
-            <div className="flex gap-2">
-              <dt className="w-24 shrink-0 text-muted-foreground">Strategy</dt>
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-3">
+              <dt className="text-muted-foreground">Strategy</dt>
               <dd className="font-mono text-foreground">{preview.cutover_strategy}</dd>
             </div>
-            <div className="flex gap-2">
-              <dt className="w-24 shrink-0 text-muted-foreground">Memory</dt>
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-3">
+              <dt className="text-muted-foreground">Memory</dt>
               <dd className="font-mono tabular-nums text-foreground">
                 {preview.memory_mb ?? 512} MB
               </dd>
             </div>
-            <div className="flex gap-2">
-              <dt className="w-24 shrink-0 text-muted-foreground">Mounts</dt>
-              <dd className="min-w-0 flex-1 space-y-1">
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-3">
+              <dt className="text-muted-foreground">Mounts</dt>
+              <dd className="min-w-0 space-y-1">
                 {preview.mounts.length === 0 ? (
                   <span className="text-muted-foreground">Stateless</span>
                 ) : (
                   preview.mounts.map((m) => (
                     <div
                       key={m.destination}
-                      className="truncate font-mono text-[11.5px]"
+                      className="truncate font-mono text-caption"
                       title={`${m.source} -> ${m.destination}`}
                     >
                       [{m.kind}] {m.source} → {m.destination} ({m.read_only ? 'ro' : 'rw'})
@@ -580,9 +580,9 @@ function AdoptContainerFlow({
                 )}
               </dd>
             </div>
-            <div className="flex gap-2">
-              <dt className="w-24 shrink-0 text-muted-foreground">Env vars</dt>
-              <dd className="min-w-0 flex-1 tabular-nums">
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-3">
+              <dt className="text-muted-foreground">Env vars</dt>
+              <dd className="min-w-0 tabular-nums">
                 {preview.env_keys.length} total (
                 {preview.env_keys.filter((e) => e.is_secret).length} encrypted in vault)
               </dd>
@@ -592,7 +592,7 @@ function AdoptContainerFlow({
           <div>
             <button
               type="button"
-              className="text-[12px] font-medium text-primary hover:underline"
+              className="text-caption font-medium text-primary hover:underline"
               onClick={() => setShowArtifacts((v) => !v)}
             >
               {showArtifacts
@@ -601,10 +601,10 @@ function AdoptContainerFlow({
             </button>
             {showArtifacts ? (
               <div className="mt-2 space-y-2">
-                <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                   {preview.rig_toml}
                 </pre>
-                <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                   {preview.quadlet_container}
                 </pre>
               </div>

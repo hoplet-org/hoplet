@@ -7,6 +7,7 @@ import { EmptyState } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
+import { Checkbox } from '@rig/ui/checkbox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { formatBytes, relativeTime } from '@/lib/format'
@@ -143,9 +144,9 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <ShieldAlert
-                  className={cn('size-4', pending ? 'text-warn' : 'text-muted-foreground')}
+                  className={cn('size-4', pending ? 'text-warn-text' : 'text-muted-foreground')}
                 />
-                <span className="text-[13.5px] font-medium text-foreground tabular-nums">
+                <span className="text-body font-medium text-foreground tabular-nums">
                   Plan {plan.id.slice(-8)} (rev {plan.base_revision} → {plan.target_revision})
                 </span>
                 <Badge
@@ -172,7 +173,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
                   </Badge>
                 )}
               </div>
-              <span className="text-[12px] text-muted-foreground tabular-nums">
+              <span className="text-caption text-muted-foreground tabular-nums">
                 {relativeTime(plan.created_at)}
                 {plan.expires_at ? ` · expires ${relativeTime(plan.expires_at)}` : ''}
               </span>
@@ -182,7 +183,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
               <Banner status="error" contrast="low" size="compact">
                 <BannerTitle>Destructive operations ({plan.destructive_ops.length})</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-caption">
                     {plan.destructive_ops.map((op, i) => (
                       <li key={i}>{op}</li>
                     ))}
@@ -195,7 +196,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
               <Banner role="alert" status="error" contrast="high" size="compact">
                 <BannerTitle>Blocking errors ({plan.errors.length})</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                     {plan.errors.map((err, i) => (
                       <li key={i}>{err}</li>
                     ))}
@@ -208,7 +209,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
               <Banner status="warning" contrast="low" size="compact">
                 <BannerTitle>Warnings ({plan.warnings.length})</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                     {plan.warnings.map((w, i) => (
                       <li key={i}>{w}</li>
                     ))}
@@ -217,7 +218,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
               </Banner>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-surface/40 px-3 py-2 text-[12px] text-muted-foreground tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-surface/40 px-3 py-2 text-caption text-muted-foreground tabular-nums">
               <span>
                 RAM guaranteed:{' '}
                 <strong className="font-mono font-medium text-foreground">
@@ -239,23 +240,32 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
               </span>
             </div>
 
-            <div className="rounded-lg border border-border/70 bg-surface/60 p-2.5 font-mono text-[12px] space-y-1">
+            <div className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/70 bg-surface/40 font-mono text-caption">
               {plan.changes.length === 0 ? (
-                <div className="text-muted-foreground">No changes.</div>
+                <div className="px-3 py-2 text-muted-foreground">No changes.</div>
               ) : (
                 plan.changes.map((c, idx) => (
                   <div
                     key={`${c.path}-${idx}`}
                     className={cn(
-                      'flex flex-wrap items-baseline gap-2',
+                      'flex flex-wrap items-baseline gap-2 border-l-2 px-3 py-1.5',
                       c.op === 'add'
-                        ? 'text-ok'
+                        ? 'border-l-ok bg-ok/[0.06] text-foreground'
                         : c.op === 'remove'
-                          ? 'text-fail'
-                          : 'text-foreground',
+                          ? 'border-l-fail bg-fail/[0.06] text-foreground'
+                          : 'border-l-busy bg-busy/[0.06] text-foreground',
                     )}
                   >
-                    <span className="w-3 shrink-0 font-bold">
+                    <span
+                      className={cn(
+                        'w-3 shrink-0 font-bold',
+                        c.op === 'add'
+                          ? 'text-ok-text'
+                          : c.op === 'remove'
+                            ? 'text-fail'
+                            : 'text-busy',
+                      )}
+                    >
                       {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'}
                     </span>
                     <span className="font-medium">{c.path}</span>
@@ -265,7 +275,7 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
                       </span>
                     )}
                     {c.new !== undefined && c.new !== null && (
-                      <span>→ {JSON.stringify(c.new)}</span>
+                      <span className="text-ok-text">→ {JSON.stringify(c.new)}</span>
                     )}
                   </div>
                 ))
@@ -275,22 +285,20 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
             {pending && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {canApprove && hasWarnings ? (
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      className="size-3.5 rounded border-border accent-primary"
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-caption text-muted-foreground select-none">
+                    <Checkbox
                       checked={Boolean(ackWarningsByPlan[plan.id])}
-                      onChange={(e) =>
+                      onCheckedChange={(checked) =>
                         setAckWarningsByPlan((prev) => ({
                           ...prev,
-                          [plan.id]: e.target.checked,
+                          [plan.id]: Boolean(checked),
                         }))
                       }
                     />
                     Acknowledge warnings
                   </label>
                 ) : (
-                  <span className="text-[12px] text-muted-foreground">
+                  <span className="text-caption text-muted-foreground">
                     {!canApprove ? 'Admin role required to approve or reject.' : ''}
                   </span>
                 )}

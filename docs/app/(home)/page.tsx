@@ -3,6 +3,7 @@ import { site } from '@/lib/site';
 import { Hero } from '@/components/site/home/hero';
 import { Servers } from '@/components/site/home/servers';
 import { Sources } from '@/components/site/home/sources';
+import { Agents } from '@/components/site/home/agents';
 import { Light } from '@/components/site/home/light';
 import { Handled } from '@/components/site/home/handled';
 import { WaysIn } from '@/components/site/home/ways-in';
@@ -38,6 +39,7 @@ export default function HomePage() {
       />
       <Hero />
       <Sources />
+      <Agents />
       <Handled />
       <Light />
       <WaysIn />

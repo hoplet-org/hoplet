@@ -1,128 +1,55 @@
 ---
-title: Architecture & Concepts
-description: Understand how Rig coordinates Caddy, SQLite, Vault encryption, and Podman or Docker in a single Rust process.
+title: How Rig works
+description: The five words Rig uses, what runs on your server, and what happens during a deploy.
 ---
 
-Rig is designed around a strict separation between the **control plane** (`rig-server` + SQLite), the **ingress data plane** (`Caddy`), and the **container runtime** (`Podman` or `Docker`). Rig is always the single source of truth: it stores every application, database, secret, and domain in SQLite and pushes declarative state to Caddy and the container engine.
+## The words
 
-## System overview
+| Word | What it means |
+| --- | --- |
+| **Organization** | Everything on your server. Members, alerts and the GitHub connection live here |
+| **Project** | A group of apps and databases that share a private network |
+| **App** | One thing you deploy: a web service, a static site or a Compose stack. It has to listen on a port |
+| **Database** | Postgres, MySQL, MariaDB, Redis or MongoDB, run by Rig inside a project |
+| **Deployment** | One attempt to put a version of an app live. Rig keeps the history so you can roll back |
+
+## What runs on your server
 
 ```text
-  Browser Dashboard (React) · Rig Desktop (Tauri 2) · CLI (rig) · AI Agent (rig mcp)
-                                  │
-                                  ▼  HTTPS (:443) / HTTP (:80) / Custom Ports
-  ┌──────────────────────────────────────────────────────────────────────┐
-  │ Caddy Reverse Proxy (rig-caddy)                                      │
-  │  • Automatic Let's Encrypt TLS, Private CA, or Tailscale (*.ts.net)  │
-  │  • Remote IP guards for Public, LAN, and Tailscale access scopes     │
-  │  • Pre-compressed Static/SPA file_server + /__rig/wake scale-to-zero │
-  └───────────────┬──────────────────────────────────────┬───────────────┘
-                  │ Dashboard & API                      │ App / Compose Routes
-                  ▼ 127.0.0.1:7460                       ▼ 127.0.0.1:<pinned_port>
-  ┌───────────────────────────────────────────┐  ┌───────────────────────┐
-  │ rig-server (Single Rust Binary)           │  │ Project Network       │
-  │  • Axum HTTP API + Embedded React UI      │  │ (rig-net-<project>)   │
-  │  • Auth, RBAC, TOTP, Devices, API Tokens  │  │  • App Containers     │
-  │  • SpecService (rig.toml v2) + RAM Budget │  │  • Compose Services   │
-  │  • Vault AEAD (XChaCha20-Poly1305)        │  │  • Managed Databases  │
-  │  • Deploy Worker, Activator, Snapshots    │  │    (reachable by      │
-  │  • Metrics, Crash Watcher, GitHub Poller  │  │     <db-slug>:<port>) │
-  │  • SQLite Database (WAL mode)             │  └───────────▲───────────┘
-  └───────────────┬───────────────────────────┘              │
-                  │ Runtime Trait (Bollard / Docker API)     │
-                  ▼                                          │
-  ┌──────────────────────────────────────────────────────────┴───────────┐
-  │ Container Engine: Rootless Podman (4.9+) or Docker Engine            │
-  │  • Dockerfile, Compose, Static/SPA export, Railpack v0.43.0/BuildKit │
-  │  • Named persistent volumes (rig-vol-*, rig-db-*)                    │
-  └──────────────────────────────────────────────────────────────────────┘
+ browser, rig CLI, Rig Desktop, coding agent
+                    │ HTTPS
+                    ▼
+            Caddy (rig-caddy)
+             │             │
+             ▼             ▼
+        rig-server     your apps ───▶ your databases
+             │             ▲
+             └── Podman or Docker
 ```
 
-## Core architectural decisions
+- **`rig-server`** is a single program. It holds the dashboard, the API and the deploy queue, and stores its data in a SQLite file.
+- **Caddy** receives all web traffic, handles HTTPS certificates, and passes requests to the right app.
+- **Podman or Docker** runs the containers.
 
-### 1. Single Rust binary + SQLite WAL
+Your apps don't depend on `rig-server` to stay up. If it stops or restarts, they keep serving. The exception is an app that's [asleep](/docs/platform/previews-and-sleep/), which needs Rig to wake it.
 
-Many self-hosted PaaS platforms run a Node.js or Go control plane alongside dedicated PostgreSQL and Redis containers just to store platform metadata and job queues, consuming 500–600 MB of RAM while idle.
+## What happens when you deploy
 
-Rig runs as one compiled Rust binary (`rig-server`, built with `opt-level = "z"`, thin LTO, and selective `opt-level = 3` for hot crypto, compression, JSON, and SQLite crates) using an embedded **SQLite database in WAL (Write-Ahead Logging) mode** with a 16 MiB page cache and 64 MiB memory-mapped I/O (`crates/rig-server/src/state.rs`). The React dashboard (`apps/web/dist`) is pre-compressed into Brotli and Gzip artifacts with precomputed ETags at compile time (`crates/rig-server/build.rs`) and served directly from memory with zero-copy `Bytes` slices and a strict `Content-Security-Policy`. Deployment queuing, metrics rollups, session tracking, login rate-limiting, and audit logging all live in SQLite tables.
+1. Rig builds your code or pulls your image.
+2. It starts the new version next to the old one.
+3. It checks the new version for up to 90 seconds.
+4. If the check passes, traffic moves over and the old version stops. If it fails, the old version keeps serving.
 
-### 2. Declarative proxy synchronization with Caddy
+**Apps with volumes work differently.** That includes images with a `VOLUME` line. Two copies writing to the same files could corrupt them, so Rig stops the old version first. Expect a short gap. If the new version fails, Rig starts the old one again.
 
-Rather than relying on container label watchers (like Traefik) that can silently drift or expose the container engine socket to the ingress proxy, Rig drives **Caddy** through its loopback Admin API (`http://127.0.0.1:2019`):
+## How apps reach each other
 
-- Whenever an app finishes deploying, stops, or changes domains, `proxy::sync` queries all running apps and domains from SQLite, constructs the complete Caddy JSON configuration (`proxy::caddy_config`), and atomically posts it to `POST /load`.
-- Caddy applies configuration updates in memory without dropping active connections.
-- A background **proxy supervisor** (`proxy::supervisor`) verifies and reconciles Caddy's configuration at startup and every 60 seconds (retrying every 5 seconds if Caddy was restarted externally).
+Rig binds apps and databases to the server's loopback address, so only Caddy is reachable from outside. If you deploy a Compose file, check its `ports` lines: ones that publish to every address may stay open.
 
-### 3. Unified `Runtime` trait for Podman and Docker
+Inside a project, an app reaches a database by name, for example `main-db:5432`. Apps in other projects can't.
 
-Rig communicates with both Podman and Docker through a single `Runtime` trait (`crates/rig-server/src/runtime/mod.rs`) implemented over the Docker-compatible Unix socket API via `bollard`:
+## Where your data lives
 
-- **Socket resolution:** If `--engine-socket` / `RIG_ENGINE_SOCKET` is not explicitly set, Rig checks `/var/run/docker.sock`, `$XDG_RUNTIME_DIR/podman/podman.sock`, `/run/user/<uid>/podman/podman.sock`, and `/run/podman/podman.sock`.
-- **Container labels for recovery:** Every resource created by Rig is tagged with `rig.managed=true`, plus `rig.app=<app_id>`, `rig.deployment=<deployment_id>`, or `rig.database=<database_id>`. Rig uses these labels to locate and clean up containers across restarts without trusting labels as configuration state.
-- **On-demand Railpack + BuildKit:** When building a Git repository without a `Dockerfile`, Rig generates a build plan with `railpack prepare` (`v0.43.0`, SHA-256 verified) and executes it via BuildKit (`ghcr.io/railwayapp/railpack-frontend:v0.43.0`, digest-pinned). On Docker, Rig uses the daemon's built-in BuildKit; on rootless Podman, Rig starts a temporary BuildKit container for the duration of the build and removes it immediately afterward so it consumes zero idle RAM. Rig verifies the engine is rootless before permitting `privileged` BuildKit containers.
+Everything is under `/var/lib/rig`: the database file, backups, static sites, and `master.key`. That key encrypts your environment variables, database passwords and backups. Rig refuses to start if other users on the server can read it.
 
-### 4. Loopback port binding and per-project network isolation
-
-App and database containers never bind ports on `0.0.0.0`. Every container binds an explicitly pinned host port on **`127.0.0.1`** in the dedicated range **`20000..=32000`** (below the Linux kernel's ephemeral outbound port range `32768..60999`):
-
-- **Persistent port bindings across restarts and uninstalls:** Because Rig allocates and pins the concrete `host_port` in `HostConfig.PortBindings` when creating the container, Docker and Podman preserve the exact same loopback port across container crashes, engine restarts, host reboots, and even if Rig is later uninstalled.
-- **External traffic** enters through Caddy on ports `80`, `443`, or a configured domain listener port (`1024–65535`), passes Caddy's host and `remote_ip` access checks (which automatically exclude local container bridge subnets such as `docker*`, `br-*`, `podman*`, and `cni*` from LAN/Tailscale access), and proxies to `127.0.0.1:<host_port>`.
-- **East-west traffic inside a project** travels over a dedicated bridge network named `rig-net-<project_id>`. Every managed database joins its project's network with a network alias equal to its slug (for example `main-db:5432`), so apps in the same project connect directly by hostname while containers in other projects cannot reach it.
-
-### 5. Stateless blue/green vs. stateful stop-then-start deploys
-
-Rig adapts its deployment strategy (`crates/rig-server/src/deploy.rs`) based on whether an app has persistent volumes attached:
-
-| App type | Strategy | Why |
-| --- | --- | --- |
-| **Stateless** (`volumes: []`) | **Zero-downtime swap:** Start new container → wait for HTTP/TCP health check (up to 90s) → atomically switch Caddy route to new loopback port → stop (`10s` grace) and remove old container. | If the build or health check fails, the existing container continues serving traffic uninterrupted. |
-| **Stateful** (`volumes: ["/data", ...]`) | **Stop-then-start with automatic rollback:** Build/pull image first → stop old container → start new container mounted to the persistent named volumes (`rig-vol-<app>-<name>`) → verify health check → update Caddy route. | Prevents two containers from writing to the same SQLite database or filesystem volume concurrently. If the new container fails health checks, is cancelled, or is interrupted by a `rig-server` restart/upgrade, Rig automatically removes the half-started container and restarts the previous container. |
-
-### 6. Shared crates (`rig-api`, `rig-config`, `rig-client`) and Rig Desktop
-
-All clients share three Rust crates so wire types, `rig.toml` semantics, and network security never drift:
-
-- **`crates/rig-api`:** Shared REST/SSE/spec wire types and `utoipa` OpenAPI schemas.
-- **`crates/rig-config`:** Pure-Rust `rig.toml` v2 format-preserving parser/patcher (`toml_edit`), manifest-only framework detector (`detect_dir`), canonical normalizer, 3-way merger/differ, secret classifier, and Podman Quadlet exporter.
-- **`crates/rig-client`:** Unified HTTP, resumable SSE, WebSocket, sealed-box secret transport, and TLS certificate-pinning client (explicitly surfacing `ClientError::TlsPinMismatch` on certificate rotation). Used by both `rig-cli` and Rig Desktop's native Rust core (`apps/desktop/src-tauri/`), keeping the Desktop webview strictly zero-HTTP (`img-src 'self' data: blob:` CSP) with device tokens stored in the OS keychain.
-
-## Background workers
-
-When `rig-server serve` boots, it recovers any interrupted deployments or database tasks (`deploy::recover`, `databases::recover`, `backups::recover`) and spawns its background tasks (deploy worker, system poller, metrics sampler, crash watcher, GitHub poller, idle scale-to-zero activator, and proxy supervisor). On `SIGTERM` / `SIGINT`, `rig-server` drains in-flight deployment swaps (`Deployer::shutdown`) and checkpoints the SQLite WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) before exiting:
-
-| Worker | Cadence | Responsibility |
-| --- | --- | --- |
-| `deploy::worker` | Event-driven (`Notify`) | On startup, removes any half-started containers from interrupted deployments and restarts any stateful app container that was paused during an interrupted volume swap. Processes up to **4 concurrent `queued` deployments** (image pulls, starts, restarts, rollbacks) while serializing Git/Dockerfile/Railpack builds (1 build at a time) to protect small-server RAM. Batches log writes to SQLite, fans out scoped per-deployment SSE wakeups, prunes old deployment logs (retaining the latest 30 finished deployments plus the active deployment per app), and enforces a 30-minute deployment timeout and `< 1024 MB` free-disk guard. |
-| `metrics::system_poller` | Every `10s` | Refreshes the in-memory host CPU/RAM/disk, container engine version, and Caddy proxy readiness snapshot served by `GET /api/v1/system` (with a 15-second single-flight refresh fallback) so status requests never block on live OS or engine probes. |
-| `metrics::sampler` | Every `30s` | Samples host CPU, RAM, disk, and physical network throughput alongside every running app and database container using bounded concurrency (`8` at a time) and one-shot container stats (`one_shot(true)` with 30-second integrated CPU deltas and `USAGE_TIMEOUT = 8s`). Stores 24 hours of samples in SQLite (pruned every 120 samples along with expired `sessions`, `pending_2fa`, and `login_attempts` rows) and triggers `disk.low` alerts when free disk drops below 5 GiB or 10%. |
-| `watch::watcher` | Every `15s` | Inspects every running app and database container in parallel (`8` at a time) for state, restart count, exit code, `oom_killed` flag, and live published loopback `host_port`. Reconciles `host_port` in SQLite (and syncs Caddy if an app port ever shifts), records crashes on the app (`last_crash`), and dispatches `app.crashed` or `app.down` alerts. |
-| `github::poller` | Every `RIG_POLL_INTERVAL` (default `120s`) | Runs `git ls-remote` concurrently (up to `4` repositories at a time) against auto-deploy Git apps so private or firewalled servers that GitHub webhooks cannot reach still deploy automatically on new commits. |
-| `proxy::supervisor` | Every `60s` (`5s` on error) | Reconciles Caddy's live configuration and `dashboard_access` mode against SQLite so a restarted Caddy container immediately regains all routes and TLS policies and server-console recovery commands hot-apply within 60 seconds. |
-| `activator::idle_reaper` | Periodic | Monitors apps with `sleep_after_secs` configured, puts idle containers to sleep, and routes incoming requests through `/__rig/wake/{app_id}` to wake them cleanly on demand. |
-
-## Encryption and data directory layout
-
-All persistent state lives under `RIG_DATA_DIR` (`/var/lib/rig` in production, mode `0700`):
-
-- **`rig.db` (`SQLite WAL`):** Stores organizations, users, memberships, sessions, `pending_2fa` challenges, API and paired device tokens, TOTP recovery hashes, projects, apps, `spec_revisions`, `spec_plans`, project `vault` secrets, deployments, deployment log lines, environment variables, domains, databases, backup metadata, 24-hour metrics, alert channels, media blobs, and the audit log.
-- **`master.key` (32 random bytes, mode `0600`):** Used by `crypto::Vault` to encrypt and decrypt environment variables, project `vault:` secrets, database passwords, GitHub App keys, app webhook secrets, alert webhook URLs and signing secrets, and database backups using **XChaCha20-Poly1305** with a fresh 24-byte random nonce per value (`v1:<base64(nonce || ciphertext || tag)>`), plus a derived HMAC-SHA256 subkey for TOTP recovery code verification and X25519 keypair for sealed-box secret transport. `rig-server` refuses to start if `master.key` is readable by group or others (`mode & 0o077 != 0`), and automatically encrypts any legacy plaintext webhook or alert signing secrets on startup.
-- **`backups/<database_id>/<backup_id>.<ext>` (mode `0600`):** Native database dumps encrypted at rest in 64 KiB XChaCha20-Poly1305 chunks (`RIGBK1\0\0` header) and decrypted transparently on download or restore.
-- **`static/<app_id>/<deployment_id>/`:** Pre-compressed (`.br`, `.zst`, `.gz`) Static/SPA release bundles served directly by Caddy via an atomic `current` symlink (retaining the last 5 releases for ~50 ms rollbacks).
-- **`uploads/`:** Content-addressed `zstd` blob cache (`blobs/`) and temporary staged build contexts (`contexts/`) for `rig up` local deploys.
-- **`bin/railpack`:** Pinned Railpack CLI binary (`v0.43.0`), downloaded on first Dockerfile-less Git build and verified against its compiled-in SHA-256 digest.
-
-## Next steps
-
-<Cards>
-  <Card
-    href="/docs/platform/"
-    title="Platform overview"
-    description="Learn how organizations, projects, apps, databases, and domains fit together."
-  />
-  <Card
-    href="/docs/operations/server-cli-and-config/"
-    title="rig-server configuration"
-    description="Review all server flags, environment variables, and systemd sandboxing rules."
-  />
-</Cards>
+To copy all of it to another machine, use a [server snapshot](/docs/operations/snapshots/).

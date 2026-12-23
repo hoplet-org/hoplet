@@ -168,6 +168,7 @@ fn sample_backup() -> Backup {
         size_bytes: Some(4096),
         error: None,
         restorable: true,
+        scheduled: false,
         created_at: "2026-11-22T10:00:00Z".into(),
         finished_at: Some("2026-11-22T10:00:05Z".into()),
     }
@@ -1183,6 +1184,9 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         detail: Some("v1".into()),
                         ip: Some("127.0.0.1".into()),
                         created_at: "2026-11-22T12:00:00Z".into(),
+                        token_id: None,
+                        token_name: None,
+                        token_kind: None,
                     },
                     AuditEntry {
                         id: "aud-2".into(),
@@ -1192,6 +1196,9 @@ async fn start_phase2_server() -> (String, Arc<StateData>) {
                         detail: Some("PORT".into()),
                         ip: None,
                         created_at: "2026-11-22T11:00:00Z".into(),
+                        token_id: None,
+                        token_name: None,
+                        token_kind: None,
                     },
                 ])
                 .into_response()

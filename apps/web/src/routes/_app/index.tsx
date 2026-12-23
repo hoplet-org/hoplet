@@ -7,14 +7,14 @@ import { appsQuery, budgetQuery, databasesQuery, metricsQuery, systemQuery } fro
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState, Status, type Tone } from '@/components/app/state'
 import { UsagePanel } from '@/components/app/usage'
-import { Banner, BannerDescription } from '@rig/ui/banner'
+import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { bytes, fullDate, percent, timeAgo } from '@/lib/format'
 import {
+  appSortRank,
   collectIncidents,
   formatAppsSummary,
-  formatDatabasesSummary,
   summarizeApps,
   summarizeDatabases,
 } from '@/lib/monitoring'
@@ -33,14 +33,6 @@ export const Route = createFileRoute('/_app/')({
   },
   component: Overview,
 })
-
-/** Attention first: failed and deploying apps above the quietly running ones. */
-const ORDER: Record<string, number> = { failed: 0, deploying: 1, running: 2, stopped: 3, idle: 4 }
-
-function appSortRank(app: { status: string; sleeping?: boolean; last_crash?: unknown }): number {
-  if (app.status === 'running' && !app.sleeping && app.last_crash) return 1.5
-  return ORDER[app.status] ?? 5
-}
 
 function Overview() {
   usePreferences()
@@ -72,54 +64,14 @@ function Overview() {
     .filter(Boolean)
     .join(' · ')
 
-  const appsSummary = apps.data
-    ? [formatAppsSummary(appCounts), dbList.length > 0 ? formatDatabasesSummary(dbCounts) : null]
-        .filter(Boolean)
-        .join(' · ')
-    : undefined
-
-  const memoryNotice = budgetAlert ? (
-    <div
-      role="alert"
-      className={cn(
-        'flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[12px] leading-snug',
-        budgetAlert.status === 'error'
-          ? 'border-fail/30 bg-fail/[0.06] text-foreground'
-          : 'border-warn/35 bg-warn/[0.07] text-foreground',
-      )}
-    >
-      <TriangleAlert
-        className={cn('mt-0.5 size-3.5 shrink-0', budgetAlert.status === 'error' ? 'text-fail' : 'text-warn')}
-        aria-hidden="true"
-      />
-      <div className="min-w-0">
-        <span className="font-medium">
-          {budgetAlert.status === 'error' ? 'Allocated limits exceed host budget' : 'High memory allocation'}
-        </span>{' '}
-        <span className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
-          ({budgetAlert.overcommit_ratio.toFixed(2)}x · {bytes(budgetAlert.guaranteed_high_bytes)} /{' '}
-          {bytes(budgetAlert.available_bytes)})
-        </span>
-        {budgetAlert.errors?.[0] ?? budgetAlert.warnings?.[0] ? (
-          <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-            {budgetAlert.errors?.[0] ?? budgetAlert.warnings?.[0]}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  ) : null
+  const appsSummary = apps.data ? formatAppsSummary(appCounts) : undefined
+  const dbSummaryLink =
+    dbList.length > 0
+      ? `${dbCounts.running}/${dbCounts.total} db${dbCounts.total === 1 ? '' : 's'}`
+      : null
 
   return (
-    <Page
-      title="Overview"
-      actions={
-        s ? (
-          <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-            Rig v{s.version}
-          </span>
-        ) : null
-      }
-    >
+    <Page title="Overview">
       {s && (!s.engine || !s.proxy_ready || s.proxy_sync_ok === false) ? (
         <Banner
           role="alert"
@@ -140,13 +92,13 @@ function Overview() {
         <Panel
           title={`Attention · ${incidentTitle}`}
           tone={failCount > 0 ? 'danger' : 'default'}
-          className={failCount === 0 ? 'border border-warn/35 bg-warn/[0.03]' : undefined}
+          className={failCount === 0 ? 'border border-warn/35 bg-warn/[0.04] shadow-none' : undefined}
           flush
         >
           <ul className="divide-y divide-border/70">
             {incidents.map((item) => (
-              <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-[13px]">
-                <Status tone={item.severity} className="shrink-0 sm:w-28">
+              <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-body">
+                <Status tone={item.severity} size="compact" className="shrink-0 justify-start sm:w-32">
                   {item.stateLabel}
                 </Status>
                 <div className="min-w-0 flex-1">
@@ -167,11 +119,11 @@ function Overview() {
                         {item.name}
                       </Link>
                     )}
-                    <span className="max-w-full truncate text-[12px] text-muted-foreground" title={item.projectName}>
+                    <span className="max-w-full truncate text-caption text-muted-foreground" title={item.projectName}>
                       {item.kind === 'app' ? 'App' : 'Database'} · {item.projectName}
                     </span>
                   </div>
-                  <p className="truncate text-[12px] text-muted-foreground" title={item.reason}>
+                  <p className="truncate text-caption text-muted-foreground" title={item.reason}>
                     {item.reason}
                   </p>
                 </div>
@@ -180,7 +132,7 @@ function Overview() {
                     <time
                       dateTime={item.at}
                       title={fullDate(item.at)}
-                      className="hidden text-[12px] text-muted-foreground tabular-nums sm:inline"
+                      className="hidden whitespace-nowrap text-caption text-muted-foreground tabular-nums sm:inline"
                     >
                       {timeAgo(item.at)}
                     </time>
@@ -206,80 +158,23 @@ function Overview() {
         </Panel>
       ) : null}
 
-      {system.isError ? (
-        <Panel>
-          <ErrorState error={system.error} onRetry={() => void system.refetch()} />
-        </Panel>
-      ) : (
-        <dl className="grid overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)] sm:grid-cols-2 lg:grid-cols-4 [&>div]:border-b [&>div]:border-border/80 [&>div:last-child]:border-b-0 sm:[&>div:nth-child(odd)]:border-r sm:[&>div:nth-child(n+3)]:border-b-0 lg:[&>div]:border-b-0 lg:[&>div]:border-r lg:[&>div:last-child]:border-r-0">
-          <Gauge label="CPU" ready={!!s} used={s ? Math.round(s.cpu_percent) : 0} detail="all cores" />
-          <Gauge
-            label="Memory in use"
-            ready={!!s}
-            used={s ? percent(s.memory_used, s.memory_total) : 0}
-            detail={s ? `${bytes(s.memory_used)} / ${bytes(s.memory_total)}` : ''}
-            note={
-              b ? (
-                <span
-                  className={cn(
-                    'flex items-center gap-1.5 truncate text-[11.5px] tabular-nums',
-                    b.status === 'error'
-                      ? 'font-medium text-fail'
-                      : b.status === 'warning'
-                        ? 'font-medium text-warn'
-                        : 'text-muted-foreground',
-                  )}
-                >
-                  {b.status !== 'ok' ? <TriangleAlert className="size-3 shrink-0" aria-hidden="true" /> : null}
-                  <span className="truncate">
-                    Allocated {bytes(b.guaranteed_high_bytes)} ({b.overcommit_ratio.toFixed(2)}x)
-                  </span>
-                </span>
-              ) : null
-            }
-          />
-          <Gauge
-            label="Disk"
-            ready={!!s}
-            used={s ? percent(s.disk_used, s.disk_total) : 0}
-            detail={s && s.disk_total > 0 ? `${bytes(s.disk_total - s.disk_used)} free` : 'not available'}
-          />
-          <div className="flex flex-col justify-center gap-2 px-4 py-3.5 text-[13px]">
-            {s ? (
-              <>
-                <Health tone={s.engine ? 'ok' : 'fail'} label="Engine">
-                  {s.engine ? `${s.engine} ${s.engine_version ?? ''}` : 'Unreachable'}
-                </Health>
-                <Health
-                  tone={!s.proxy_ready ? 'fail' : s.proxy_sync_ok === false ? 'warn' : 'ok'}
-                  label="Proxy"
-                >
-                  {!s.proxy_ready
-                    ? 'Caddy unreachable'
-                    : s.proxy_sync_ok === false
-                      ? 'Caddy sync error'
-                      : 'Caddy serving'}
-                </Health>
-              </>
-            ) : (
-              <>
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-4 w-36" />
-              </>
-            )}
-          </div>
-        </dl>
-      )}
-
-      <UsagePanel target={{ kind: 'host' }} memoryNotice={memoryNotice} />
-
       <Panel
         title="Apps"
         description={appsSummary}
         actions={
-          <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/projects" />}>
-            All projects
-          </Button>
+          <div className="flex items-center gap-2">
+            {dbSummaryLink ? (
+              <Link
+                to="/databases"
+                className="text-caption whitespace-nowrap text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                {dbSummaryLink}
+              </Link>
+            ) : null}
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/projects" />}>
+              All projects
+            </Button>
+          </div>
         }
         flush={apps.isPending || shown.length > 0}
       >
@@ -315,25 +210,26 @@ function Overview() {
                   <Link
                     to="/apps/$appId"
                     params={{ appId: app.id }}
-                    className="group flex items-center gap-4 px-4 py-2.5 text-[13px] transition-colors outline-none hover:bg-hover focus-visible:bg-hover"
+                    className="group grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 px-4 py-2.5 text-body transition-colors outline-none hover:bg-hover focus-visible:bg-hover sm:grid-cols-[minmax(0,1fr)_9.5rem_7.5rem_1rem] md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_9.5rem_8.5rem_1rem]"
                   >
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 truncate">
                       <span className="font-medium text-foreground">{app.name}</span>
                       <span className="text-muted-foreground"> · {app.project_name}</span>
                     </span>
-                    <span className="hidden max-w-60 truncate font-mono text-xs text-muted-foreground md:block">
+                    <span className="hidden truncate font-mono text-caption text-muted-foreground md:block">
                       {app.domains[0] ?? ''}
                     </span>
                     <Status
                       tone={restarted ? 'warn' : look.tone}
-                      className="shrink-0 justify-end md:w-36"
+                      size="compact"
+                      className="shrink-0 justify-start"
                     >
                       {restarted ? 'Running · restarted' : look.label}
                     </Status>
                     <time
                       dateTime={app.updated_at}
                       title={fullDate(app.updated_at)}
-                      className="hidden w-24 shrink-0 text-right text-[12.5px] text-muted-foreground tabular-nums sm:block"
+                      className="hidden shrink-0 text-right text-caption whitespace-nowrap text-muted-foreground tabular-nums sm:block"
                     >
                       {timeAgo(app.updated_at)}
                     </time>
@@ -346,7 +242,7 @@ function Overview() {
               )
             })}
             {sorted.length > shown.length ? (
-              <li className="px-4 py-2.5 text-[13px] text-muted-foreground">
+              <li className="px-4 py-2.5 text-body text-muted-foreground">
                 and {sorted.length - shown.length} more under{' '}
                 <Link to="/projects" className="font-medium text-foreground underline-offset-4 hover:underline">
                   Projects
@@ -356,6 +252,102 @@ function Overview() {
           </ul>
         )}
       </Panel>
+
+      {system.isError ? (
+        <Panel>
+          <ErrorState error={system.error} onRetry={() => void system.refetch()} />
+        </Panel>
+      ) : (
+        <section
+          aria-label="Host capacity and status"
+          className="grid overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)] sm:grid-cols-2 lg:grid-cols-4 [&>div]:border-b [&>div]:border-border/80 [&>div:last-child]:border-b-0 sm:[&>div:nth-child(odd)]:border-r sm:[&>div:nth-child(n+3)]:border-b-0 lg:[&>div]:border-b-0 lg:[&>div]:border-r lg:[&>div:last-child]:border-r-0"
+        >
+          <Gauge label="CPU" ready={!!s} used={s ? Math.round(s.cpu_percent) : 0} detail="all cores" />
+          <Gauge
+            label="Memory in use"
+            ready={!!s}
+            used={s ? percent(s.memory_used, s.memory_total) : 0}
+            detail={s ? `${bytes(s.memory_used)} / ${bytes(s.memory_total)}` : ''}
+            note={
+              b && b.status !== 'ok' ? (
+                <span
+                  className={cn(
+                    'flex items-center gap-1.5 truncate text-caption font-medium tabular-nums',
+                    b.status === 'error' ? 'text-fail-text' : 'text-warn-text',
+                  )}
+                >
+                  <TriangleAlert
+                    className={cn('size-3.5 shrink-0', b.status === 'error' ? 'text-fail-text' : 'text-warn-text')}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    Allocated {bytes(b.guaranteed_high_bytes)} ({b.overcommit_ratio.toFixed(2)}x)
+                  </span>
+                </span>
+              ) : null
+            }
+          />
+          <Gauge
+            label="Disk"
+            ready={!!s}
+            used={s ? percent(s.disk_used, s.disk_total) : 0}
+            detail={s && s.disk_total > 0 ? `${bytes(s.disk_total - s.disk_used)} free` : 'not available'}
+          />
+          <div className="flex flex-col justify-center gap-2 px-4 py-3.5 text-body">
+            {s ? (
+              <>
+                <Health tone={s.engine ? 'ok' : 'fail'} label="Engine">
+                  {s.engine ? `${s.engine} ${s.engine_version ?? ''}`.trim() : 'Unreachable'}
+                </Health>
+                <Health
+                  tone={!s.proxy_ready ? 'fail' : s.proxy_sync_ok === false ? 'warn' : 'ok'}
+                  label="Proxy"
+                >
+                  {!s.proxy_ready
+                    ? 'Caddy unreachable'
+                    : s.proxy_sync_ok === false
+                      ? 'Caddy sync error'
+                      : 'Caddy serving'}
+                </Health>
+                <div className="flex items-center justify-between gap-3 pt-0.5 text-caption text-muted-foreground">
+                  <span>Rig</span>
+                  <span className="font-mono tabular-nums">v{s.version}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3.5 w-24" />
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
+      {budgetAlert ? (
+        <Banner
+          role="alert"
+          status={budgetAlert.status === 'error' ? 'error' : 'warning'}
+          contrast="low"
+          size="compact"
+        >
+          <BannerTitle>
+            {budgetAlert.status === 'error' ? 'Allocated limits exceed host budget' : 'High memory allocation'}
+          </BannerTitle>
+          <BannerDescription>
+            <span className="tabular-nums">
+              {budgetAlert.overcommit_ratio.toFixed(2)}x · {bytes(budgetAlert.guaranteed_high_bytes)} /{' '}
+              {bytes(budgetAlert.available_bytes)}
+            </span>
+            {budgetAlert.errors?.[0] ?? budgetAlert.warnings?.[0] ? (
+              <span className="block">{budgetAlert.errors?.[0] ?? budgetAlert.warnings?.[0]}</span>
+            ) : null}
+          </BannerDescription>
+        </Banner>
+      ) : null}
+
+      <UsagePanel target={{ kind: 'host' }} />
     </Page>
   )
 }
@@ -373,16 +365,16 @@ function Gauge({
   ready: boolean
   note?: ReactNode
 }) {
-  const tone = used >= 90 ? 'bg-fail' : used >= 75 ? 'bg-warn' : 'bg-primary'
+  const tone = used >= 95 ? 'bg-fail' : used >= 85 ? 'bg-warn' : 'bg-foreground'
   return (
     <div className="flex min-w-0 flex-col gap-2 px-4 py-3.5">
-      <dt className="text-[12.5px] font-medium text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 flex-col gap-2">
+      <div className="text-caption font-medium text-muted-foreground">{label}</div>
+      <div className="flex min-w-0 flex-col gap-2">
         {ready ? (
           <>
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="shrink-0 text-2xl font-semibold tracking-tight tabular-nums">{used}%</span>
-              <span className="min-w-0 truncate text-[12px] text-muted-foreground tabular-nums">{detail}</span>
+              <span className="shrink-0 text-title font-semibold tracking-tight tabular-nums">{used}%</span>
+              <span className="min-w-0 truncate text-caption text-muted-foreground tabular-nums">{detail}</span>
             </span>
             <span
               role="meter"
@@ -401,11 +393,11 @@ function Gauge({
           </>
         ) : (
           <>
-            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-7 w-24" />
             <Skeleton className="h-1.5 w-full" />
           </>
         )}
-      </dd>
+      </div>
     </div>
   )
 }
@@ -413,10 +405,10 @@ function Gauge({
 function Health({ tone, label, children }: { tone: Tone; label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <Status tone={tone} className="text-muted-foreground">
+      <Status tone={tone} size="compact" className="text-muted-foreground">
         {label}
       </Status>
-      <span className="min-w-0 truncate text-[12.5px] font-medium text-foreground">{children}</span>
+      <span className="min-w-0 truncate text-caption font-medium text-foreground">{children}</span>
     </div>
   )
 }

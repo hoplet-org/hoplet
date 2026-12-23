@@ -15,7 +15,6 @@ import {
 } from "react";
 import { FluidLink as Link } from "../lib/link-context";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { SizeProvider, useSize, typeClass, type SizeVariant } from "../lib/size-context";
 import { useIcons, type IconComponent } from "../lib/icon-context";
@@ -361,7 +360,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
           target={external ? "_blank" : undefined}
           rel={external ? "noopener noreferrer" : undefined}
           aria-label={label}
-          className="absolute inset-0 z-20 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring,#6B97FF)] rounded-[inherit]"
+          className="absolute inset-0 z-20 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)] rounded-[inherit]"
         />
       ) : (
         <button
@@ -369,7 +368,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
           onClick={onClick}
           aria-label={label}
           aria-pressed={selected || undefined}
-          className="absolute inset-0 z-20 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring,#6B97FF)] rounded-[inherit]"
+          className="absolute inset-0 z-20 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)] rounded-[inherit]"
         />
       )
     ) : null;
@@ -490,13 +489,13 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
               onClick={onDismiss}
               aria-label="Dismiss"
               className={cn(
-                "absolute right-2 top-2 z-30 flex h-7 w-7 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer outline-none transition-colors duration-80 focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+                "absolute right-2 top-2 z-30 flex h-7 w-7 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer outline-none transition-colors duration-80 focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
                 // Over media the control needs its own ground, or the icon
                 // reads against whatever the image happens to be. Elsewhere
                 // the usual hover fill is enough. The chip takes the button
                 // radius either way.
                 hasImage
-                  ? "bg-card/70 backdrop-blur-sm hover:bg-card"
+                  ? "bg-card/95 hover:bg-card"
                   : "hover:bg-hover",
                 // Revealed on hover / focus. focus-visible covers the keyboard
                 // path, since the control is the only way to dismiss.
@@ -509,7 +508,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
                 shape.button
               )}
             >
-              <XIcon size={compact ? 13 : 15} strokeWidth={1.5} />
+              <XIcon size={compact ? 13 : 15} strokeWidth={1.75} />
             </button>
           )}
         </div>
@@ -565,10 +564,9 @@ const CardTitle = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement>>(
     const { emphasized, orientation } = useContext(CardContext);
     const sizeClasses = useSize();
     const compact = sizeClasses.variant === "compact";
-    // Inline rows trim the title to cap height so it centres tightly against
-    // the media/actions; stacked cards keep the natural line box.
-    const trim =
-      orientation === "inline" ? "[text-box:trim-both_cap_alphabetic]" : "";
+    // Inline cards keep the natural line box for cross-engine alignment.
+    const trim = orientation === "inline" ? "" : "";
+    void trim;
     // Ghost-span pattern: an invisible semibold copy reserves the width so the
     // resting→active weight animation never reflows the row.
     //
@@ -591,24 +589,16 @@ const CardTitle = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement>>(
         {...props}
       >
         <span
-          className={cn("col-start-1 row-start-1 invisible min-w-0 overflow-x-clip text-ellipsis", trim)}
-          style={{ fontVariationSettings: fontWeights.semibold }}
+          className="col-start-1 row-start-1 invisible min-w-0 overflow-x-clip text-ellipsis font-semibold"
           aria-hidden="true"
         >
           {children}
         </span>
         <span
           className={cn(
-            "col-start-1 row-start-1 min-w-0 overflow-x-clip text-ellipsis text-foreground transition-[font-variation-settings] duration-80",
-            trim
+            "col-start-1 row-start-1 min-w-0 overflow-x-clip text-ellipsis text-foreground",
+            emphasized ? "font-semibold" : "font-normal"
           )}
-          style={{
-            // normal → semibold on emphasis, matching nav-item / menu-item /
-            // table (the opsz-paired tokens keep the advance width ~constant).
-            fontVariationSettings: emphasized
-              ? fontWeights.semibold
-              : fontWeights.normal,
-          }}
         >
           {children}
         </span>
@@ -846,10 +836,9 @@ const CardEyebrow = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement>>
         data-slot="card-eyebrow"
         className={cn(
           typeClass("caption", compact ? "compact" : "default"),
-          "text-muted-foreground",
+          "font-medium text-muted-foreground",
           className
         )}
-        style={{ fontVariationSettings: fontWeights.semibold }}
         {...props}
       />
     );
@@ -879,17 +868,16 @@ function CardFeature({ icon: Icon, title, description }: CardFeatureProps) {
       {Icon && (
         <Icon
           size={sizeClasses.icon}
-          strokeWidth={1.5}
+          strokeWidth={1.75}
           className="mt-0.5 shrink-0 text-muted-foreground"
         />
       )}
       <div className="flex flex-col gap-0.5 min-w-0">
         <span
           className={cn(
-            "text-foreground [text-box:trim-both_cap_alphabetic]",
+            "font-medium text-foreground",
             sizeClasses.text
           )}
-          style={{ fontVariationSettings: fontWeights.semibold }}
         >
           {title}
         </span>
@@ -953,22 +941,22 @@ function CardButton({
   const glyph = Icon ? (
     <Icon
       size={compact ? 12 : 14}
-      strokeWidth={1.5}
-      className="shrink-0 transition-[stroke-width] duration-80 group-hover/action:stroke-[2]"
+      strokeWidth={1.75}
+      className="shrink-0"
     />
   ) : null;
   const externalGlyph = external ? (
     <ArrowRight
       size={13}
-      strokeWidth={1.5}
-      className="shrink-0 -rotate-45 transition-[stroke-width] duration-80 group-hover/action:stroke-[2]"
+      strokeWidth={1.75}
+      className="shrink-0 -rotate-45"
     />
   ) : null;
 
   const inner = (
     <>
       {position === "start" && glyph}
-      <span className="[text-box:trim-both_cap_alphabetic]">{children}</span>
+      <span>{children}</span>
       {position === "end" && glyph}
       {externalGlyph}
     </>
@@ -978,7 +966,7 @@ function CardButton({
     "group/action relative z-30 inline-flex items-center justify-center gap-1.5 h-7 px-2.5 cursor-pointer outline-none",
     typeClass("caption", compact ? "compact" : "default"),
     "transition-colors duration-80",
-    "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+    "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
     "disabled:opacity-50 disabled:pointer-events-none",
     shape.button,
     CARD_BUTTON_VARIANTS[variant]
@@ -992,7 +980,6 @@ function CardButton({
         target={external ? "_blank" : undefined}
         rel={external ? "noopener noreferrer" : undefined}
         className={classes}
-        style={{ fontVariationSettings: fontWeights.normal }}
       >
         {inner}
       </Link>
@@ -1005,7 +992,6 @@ function CardButton({
       onClick={onClick}
       disabled={disabled}
       className={classes}
-      style={{ fontVariationSettings: fontWeights.normal }}
     >
       {inner}
     </button>

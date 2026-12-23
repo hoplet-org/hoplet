@@ -7,6 +7,8 @@ mod backups;
 mod budget;
 mod compose;
 mod crypto;
+#[cfg(test)]
+mod data_safety_tests;
 mod dashboard;
 mod databases;
 mod deploy;
@@ -419,6 +421,7 @@ async fn main() -> Result<()> {
     }
     tokio::spawn(activator::idle_sweeper(state.clone()));
     tokio::spawn(previews::ttl_sweeper(state.clone()));
+    tokio::spawn(backups::scheduler(state.clone()));
 
     let listener = tokio::net::TcpListener::bind(cli.listen)
         .await

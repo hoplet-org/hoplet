@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { KeyRound, Plus, Trash2 } from 'lucide-react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { ArrowLeft, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, tokensQuery } from '@/api/queries'
+import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -17,9 +18,9 @@ import {
 } from '@rig/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
+import { Tooltip } from '@rig/ui/tooltip'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -69,6 +70,16 @@ function TokensPage() {
   return (
     <Page
       title="Access tokens"
+      className="max-w-5xl"
+      description={
+        <Link
+          to="/settings/account"
+          className="inline-flex items-center gap-1 rounded-sm text-caption text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden />
+          Account
+        </Link>
+      }
       actions={tokens.data?.length ? newButton : undefined}
     >
       {tokens.isPending ? (
@@ -108,8 +119,8 @@ function TokensPage() {
                           </Badge>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground tabular-nums">
-                        <code className="font-mono text-[12px] text-muted-foreground">{t.prefix}…</code>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground tabular-nums">
+                        <code className="font-mono text-caption text-muted-foreground">{t.prefix}…</code>
                         <span>·</span>
                         <span className="capitalize">{t.role}</span>
                       </div>
@@ -117,13 +128,14 @@ function TokensPage() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
+                      className="text-muted-foreground hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
                       aria-label={revokeLabel}
                       onClick={() => setRevoking(t)}
                     >
                       <Trash2 />
                     </Button>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-muted-foreground tabular-nums">
                     <span>Last used: {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}</span>
                     <span>
                       {expired
@@ -146,9 +158,11 @@ function TokensPage() {
                   <TableHead className="pl-4">Name</TableHead>
                   <TableHead>Token</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead className="hidden sm:table-cell">Last used</TableHead>
-                  <TableHead className="hidden md:table-cell">Expires</TableHead>
-                  <TableHead className="w-10 pr-4" />
+                  <TableHead className="hidden text-right sm:table-cell">Last used</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">Expires</TableHead>
+                  <TableHead className="w-12 pr-4">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -159,30 +173,42 @@ function TokensPage() {
                     <TableRow key={t.id} index={index}>
                       <TableCell className="max-w-56 pl-4">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate font-medium text-foreground">{t.name}</span>
+                          <Tooltip content={t.name}>
+                            <span className="truncate font-medium text-foreground">{t.name}</span>
+                          </Tooltip>
                           {expired ? (
                             <Badge variant="solid" color="amber" size="compact" className="shrink-0">
                               Expired
                             </Badge>
-                          ) : null}
+                          ) : (
+                            <Badge variant="solid" color="emerald" size="compact" className="shrink-0">
+                              Active
+                            </Badge>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell>
-                        <code className="text-[12.5px] text-muted-foreground">{t.prefix}…</code>
+                        <code className="font-mono text-caption text-muted-foreground">{t.prefix}…</code>
                       </TableCell>
                       <TableCell>
                         <Badge variant="solid" color="gray" size="compact" className="capitalize">
                           {t.role}
                         </Badge>
                       </TableCell>
-                      <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+                      <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
                         {t.last_used_at ? timeAgo(t.last_used_at) : 'Never'}
                       </TableCell>
-                      <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
+                      <TableCell className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
                         {t.expires_at ? timeAgo(t.expires_at) : 'Never'}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
-                        <Button variant="ghost" size="icon-sm" aria-label={revokeLabel} onClick={() => setRevoking(t)}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
+                          aria-label={revokeLabel}
+                          onClick={() => setRevoking(t)}
+                        >
                           <Trash2 />
                         </Button>
                       </TableCell>
@@ -296,27 +322,19 @@ function SecretDialog({ created, onClose }: { created: Schemas['CreatedApiToken'
   const cliCmd = `rig login ${window.location.origin}`
   const envCmd = `export RIG_URL=${window.location.origin} RIG_TOKEN=${secret || '<token>'}`
   return (
-    <Dialog open={created !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent size="lg">
-        <DialogHeader>
-          <DialogTitle>Copy your token now</DialogTitle>
-          <DialogDescription>
-            Shown once for “{created?.token.name}”. Rig stores only its hash.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="min-w-0 space-y-4">
-          <InputCopy label="Token secret" value={secret} variant="button" />
-          <InputCopy label="CLI sign-in (prompts without echoing secret)" value={cliCmd} variant="button" />
-          <InputCopy label="Environment variables (CI / scripts)" value={envCmd} variant="button" />
-          <p className="text-[12px] text-muted-foreground">
-            Avoid passing <code className="font-mono">--token</code> on the command line so the secret stays out of shell history.
-          </p>
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose}>I have copied it</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <SecretRevealDialog
+      open={created !== null}
+      title="Copy your token now"
+      description={`Shown once for “${created?.token.name}”. Rig stores only its hash.`}
+      onDone={onClose}
+    >
+      <SecretValue label="Token secret" value={secret} />
+      <SecretValue label="CLI sign-in (prompts without echoing secret)" value={cliCmd} />
+      <SecretValue label="Environment variables (CI / scripts)" value={envCmd} />
+      <p className="text-caption text-muted-foreground">
+        Avoid passing <code className="font-mono">--token</code> on the command line so the secret stays out of shell history.
+      </p>
+    </SecretRevealDialog>
   )
 }
 
@@ -340,8 +358,13 @@ function RevokeDialog({ token, onClose }: { token: Token | null; onClose: () => 
             Anything using this token stops authenticating immediately. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {token ? (
+          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
+            {token.name} ({token.prefix}…)
+          </div>
+        ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep token</AlertDialogCancel>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={revoke.isPending}

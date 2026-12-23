@@ -2,7 +2,6 @@
 
 import { forwardRef, useRef, useState, type InputHTMLAttributes } from "react";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useIcons } from "../lib/icon-context";
 import { nestedRadius, useShape } from "../lib/shape-context";
 import { useSize, type SizeVariant } from "../lib/size-context";
@@ -17,13 +16,11 @@ import { useSize, type SizeVariant } from "../lib/size-context";
 
 const inputClasses = [
   "w-full min-w-0 border border-input bg-card/70 text-foreground outline-none dark:bg-surface/70",
-  "transition-[background-color,border-color] duration-80",
-  "placeholder:text-muted-foreground/80",
-  "hover:bg-hover hover:border-foreground/25",
-  "aria-invalid:border-destructive/60",
-  // Focus wins over the error tint while the value is fixed. Tailwind sorts
-  // aria-* after focus, so the invalid case needs its own stacked variant.
-  "focus:border-foreground/45 aria-invalid:focus:border-foreground/45 focus:bg-card focus:hover:bg-card dark:focus:bg-surface dark:focus:hover:bg-surface",
+  "transition-[background-color,border-color,box-shadow] duration-80",
+  "placeholder:text-muted-foreground",
+  "hover:bg-hover hover:border-foreground/30",
+  "aria-invalid:border-destructive/70",
+  "focus-visible:border-[color:var(--focus-ring)] focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] aria-invalid:focus-visible:border-[color:var(--focus-ring)] focus:bg-card focus:hover:bg-card dark:focus:bg-surface dark:focus:hover:bg-surface",
   "disabled:opacity-50 disabled:pointer-events-none",
   "file:mr-2 file:cursor-pointer file:border-0 file:bg-transparent file:p-0 file:font-[inherit] file:text-[length:inherit] file:text-foreground",
 ];
@@ -107,7 +104,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           ],
           className
         )}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        style={style}
         onChange={(e) => {
           if (isFile) setHasFile(!!e.currentTarget.files?.length);
           onChange?.(e);
@@ -123,7 +120,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         <span data-slot="input-file" className="relative block w-full min-w-0">
           <FileIcon
             size={sizeClasses.icon}
-            strokeWidth={1.5}
+            strokeWidth={1.75}
             aria-hidden
             className={cn(
               "pointer-events-none absolute top-1/2 -translate-y-1/2 transition-colors duration-80",
@@ -157,7 +154,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             )}
             style={{ borderRadius: stepRadius }}
           >
-            <Icon size={sizeClasses.icon} strokeWidth={1.5} aria-hidden />
+            <Icon size={sizeClasses.icon} strokeWidth={1.75} aria-hidden />
           </button>
         );
       };

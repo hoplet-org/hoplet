@@ -1,232 +1,106 @@
 ---
-title: Deployments, Logs & Terminal
-description: Reference for rig deploy, rig up, rig adopt, rig start, rig restart, rig rollback, rig stop, rig deployments, rig logs, and rig exec.
+title: Deploys, logs and shell
+description: Commands for deploying, rolling back, reading logs and opening a shell.
 ---
 
-Use these commands to build, deploy (from Git, a local folder, or a pre-compiled binary), adopt existing containers, roll back, inspect logs, and open interactive shells inside your running application containers.
-
-## Deploy an application (`rig deploy`)
-
-Queue a deployment for an app and stream its live build and deploy logs over resumable Server-Sent Events (SSE):
+## Deploy
 
 ```sh
-rig deploy [app] [--no-follow] [--attach] [--wait-healthy] [--timeout <duration>]
+rig deploy production/web     # from Git or an image
+rig up                        # from this folder
 ```
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `[app]` | Linked `rig.toml` app | App name, `project/app`, or UUID. |
-| `--no-follow` | `false` | Return immediately as soon as the deployment is queued without streaming logs. |
-| `--attach` | `false` | If a deployment is already in progress (`409 Conflict`), automatically attach to its live log stream instead of prompting or failing. |
-| `--wait-healthy` | `false` | After the deploy stream finishes, poll the app status until it confirms `running` (`current_deployment_id` live). Useful for strict CI gates. |
-| `--timeout <dur>` | `30m` (server) | Abort waiting if the deployment takes longer than `<dur>` (for example `10m`, `300s`, `1h`), exiting with code `5`. |
+Both follow the log until the deploy ends. Press `Ctrl-C` to stop watching. The deploy carries on, and `rig` prints the command to pick it up again.
 
-### Resumable SSE streaming and `Ctrl-C` detach
+These work with `deploy`, `up`, `start`, `restart` and `rollback`:
 
-- **Automatic stream recovery:** If your laptop's Wi-Fi or VPN drops mid-build, `rig` tracks the last received log sequence number (`seq`) and automatically reconnects up to 5 times (`200ms`, `500ms`, `1s`, `2s`, `4s` backoff) passing `?after=<seq>` and `Last-Event-ID: <seq>` so no log lines are missed or duplicated.
-- **Safe `Ctrl-C` detach:** Pressing `Ctrl-C` while following a deployment never cancels the server build. Instead, `rig` detaches cleanly with exit code `130` and prints:
-  ```text
-  Detached. Deployment 91caec40 continues on the server. Follow it with: rig deployments logs 019a1e2d-...
-  ```
-  To actually cancel a running build on the server, run `rig deployments cancel <id>`.
+| Option | What it does |
+| --- | --- |
+| `--no-follow` | Return as soon as it's queued |
+| `--wait-healthy` | Also confirm that the app is running afterwards |
+| `--timeout 10m` | Stop waiting after this long |
 
-## Local folder and binary deploys (`rig up`)
+`rig deploy --attach` joins a deploy that's already running.
 
-Deploy a local project directory or a pre-compiled Linux ELF binary straight from your workstation to a Rig server without committing or pushing to Git:
+### Options for rig up
+
+| Option | What it does |
+| --- | --- |
+| `--node <server>` | Deploy to another saved server |
+| `--app <app>`, `--project <project>` | Which app, and where to create it the first time |
+| `--port <port>`, `--health-path <path>` | Port and health check |
+| `--dockerfile <path>` | Use another Dockerfile |
+| `--remote-build`, `--local-build` | Force where the build happens |
+| `--preview [name]` | Deploy a temporary copy. Defaults to your branch name |
+| `--force` | Deploy even if nothing changed |
+| `--binary <path>`, `--arg <arg>`, `--base-image <image>` | Deploy a compiled binary, with arguments or a different base image |
+
+See [Deploy from your laptop](/docs/platform/local-deploys/).
+
+## Start, stop, restart
 
 ```sh
-rig up [path] \
-  [--node <vm>] \
-  [--app <app>] \
-  [--project <project>] \
-  [--binary <path>] \
-  [--remote-build] \
-  [--port <port>] \
-  [--dockerfile <path>] \
-  [--health-path <path>] \
-  [--base-image <image>] \
-  [--arg <arg>...] \
-  [--no-follow] [--wait-healthy] [--timeout <duration>]
+rig restart production/web
+rig stop production/web       # keeps volumes, variables and domains
+rig start production/web
+rig wake production/web       # start a sleeping app now
 ```
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `[path]` | `.` (current directory) | Project directory or pre-compiled Linux ELF binary path. Passing a regular file automatically enters Direct Binary Mode. |
-| `--node <vm>` | Active context / `rig.toml` | Target Rig server (saved context name or server URL). |
-| `--app <app>` | Linked `rig.toml` or folder/binary name | Target app name, `project/app`, or UUID. Auto-creates a `local` app on first run when unambiguous. |
-| `--project <project>` | Sole project or `rig.toml` | Project name, slug, or ID used when creating a new local app. |
-| `--binary <path>` | Auto-detected when `[path]` is a file | Force Direct Binary Mode for a pre-compiled Linux ELF executable (no Dockerfile required). |
-| `--remote-build` | `false` | Stream a minimal `zstd`-compressed delta tarball and build on the Rig server instead of building the OCI image locally. |
-| `--port <port>` | `rig.toml` or `8080` | Container port the app listens on. |
-| `--dockerfile <path>` | `Dockerfile` or `Containerfile` | Relative Dockerfile/Containerfile path inside the directory. |
-| `--health-path <path>` | `rig.toml` or TCP check | HTTP health check path (for example `/health`). |
-| `--base-image <image>` | `scratch` (static) / `distroless` (dynamic) | Base image override for Direct Binary Mode. |
-| `--arg <arg>` | None | Default command-line arguments passed to the binary (repeatable). |
-
-### Deploy modes and deduplication
-
-- **Source Mode (local build — default):** When a `Dockerfile` or `Containerfile` exists (or Railpack local build is used) and local `docker` (preferred when Buildx is available) or `podman` is installed, `rig up` builds the OCI image locally to keep server RAM free, checks the server's SHA-256 blob cache (`POST /api/v1/uploads/blobs/check`), streams only changed `zstd`-compressed layers, resolves normalized `localhost/`/`docker.io/` tags when loading on the server, and runs a health-checked zero-downtime swap.
-- **Source Mode (remote delta build — `--remote-build` or fallback):** Walks the directory respecting `.gitignore` and `.dockerignore`, computes SHA-256 file hashes (scoped per `(server, app_id)` in `.rig/cache.json`), uploads only changed files in one `zstd` delta tarball, and builds remotely via `Dockerfile`, `Containerfile`, Static/SPA, or Railpack.
-- **Direct Binary Mode:** Validates Linux ELF magic, host OCI architecture compatibility (rejecting `arm64`-on-`amd64` mismatches before upload), and `PT_INTERP` headers. Statically linked binaries (e.g. Rust `musl` or Go `CGO_ENABLED=0`) are wrapped directly in a pure-Rust `FROM scratch` OCI image with zero network pull; dynamically linked Linux ELF binaries are wrapped onto `gcr.io/distroless/cc-debian12:nonroot`.
+## Roll back
 
 ```sh
-# Build locally and push only changed zstd layers to your prod context
-rig up --node prod
-
-# Force a remote delta build on the server (respecting .gitignore and .dockerignore)
-rig up --node prod --remote-build
-
-# Deploy a statically linked Rust binary directly with zero Dockerfile
-cargo build --release --target x86_64-unknown-linux-musl
-rig up ./target/x86_64-unknown-linux-musl/release/api --node prod --port 8080 --health-path /health
+rig rollback production/web              # previous version
+rig rollback production/web 91caec40     # a specific one
 ```
 
-## Adopt existing containers (`rig adopt`)
-
-Discover running Docker/Podman containers, Docker Compose stacks, or Coolify/Dokploy workloads on a Rig server and migrate them into Rig with zero downtime and automatic rollback (<RoleBadge role="Admin" /> required):
+## Look at deployments
 
 ```sh
-rig adopt [containers...] \
-  [--node <vm>] \
-  [--project <project>] \
-  [--app <name>] \
-  [--port <port>] \
-  [--health-path <path>] \
-  [--domain <host>...] \
-  [--secret <key>...] \
-  [--plain <key>...] \
-  [--dry-run] \
-  [--export-quadlets <dir>] \
-  [--write-rig-toml <dir>] \
-  [--keep-old | --remove-old]
+rig deployments production/web --limit 20
+rig deployments show 91caec40
+rig deployments logs 91caec40
+rig deployments cancel 91caec40
 ```
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `[containers...]` | Interactive multi-select | Container names, IDs, or Compose stack names to adopt. |
-| `--node <vm>` | Active context | Target Rig server (saved context name or server URL). |
-| `--project <project>` | Interactive select / sole project | Target Rig project to register adopted apps under. |
-| `--app <name>` | Service/container name | Override the created Rig app name (single container only). |
-| `--port <port>` | Auto-detected | Override detected container HTTP port (single container only). |
-| `--health-path <path>` | Auto-detected or TCP check | Override HTTP health check path. |
-| `--domain <host>` | Auto-extracted from Traefik/Caddy/`VIRTUAL_HOST` | Explicit domain hostname(s) to register (repeatable). |
-| `--secret <key>` / `--plain <key>` | Auto-classified | Override which environment variable keys are stored as vault secrets vs. plain text (repeatable). |
-| `--dry-run` | `false` | Print the full preview (`rig.toml`, Quadlet `.container` / `.network` files, mounts, domains, secrets, and warnings) without modifying anything. |
-| `--export-quadlets <dir>` | None | Write generated Podman Quadlet `.container` and `.network` unit files to `<dir>`. |
-| `--write-rig-toml <dir>` | None | Write generated `rig.toml` file(s) to `<dir>`. |
-| `--keep-old` | `false` | Leave the old container running alongside the adopted one after cutover. |
-| `--remove-old` | `false` | Permanently remove the old container after stopping it (by default Rig stops it cleanly and keeps it as a backup). |
+You can use the short ID from the list, or any 4 or more characters from the start or end.
+
+## Read logs
 
 ```sh
-# Inspect unmanaged containers interactively and preview before touching anything
-rig adopt --node prod --dry-run --export-quadlets ./quadlets
-
-# Adopt a Compose stack or single Coolify container with confirmed cutover
-rig adopt billing-api --node prod --project production
+rig logs production/web --since 15m --grep error
 ```
 
-- **Zero data movement:** Host bind mounts and existing named volumes keep their exact paths/names (`owned = 0`), so deleting an adopted app in Rig never deletes user host data.
-- **Automatic rollback:** If the newly adopted container fails health checks, Rig deletes the failed container, automatically restarts the original container (if it was paused for writable mounts), and cleans up any database rows.
+| Option | What it does |
+| --- | --- |
+| `-n`, `--tail <lines>` | How many past lines to show. Defaults to 200, up to 10,000 |
+| `--since <time>` | `30s`, `10m`, `2h`, `1d`, or an exact time such as `2026-11-22T15:00:00Z` |
+| `--grep <text>` | Only lines with this text. Ignores upper and lower case |
+| `-t`, `--timestamps` | Add the time to each line |
+| `--no-follow` | Print and exit |
+| `--service <name>` | One service in a Compose app, or `all` |
 
-## Start, restart, and stop
+## Open a shell
 
 ```sh
-# Start a stopped or failed app (reuses its most recent image when available)
-rig start [app] [--no-follow] [--wait-healthy] [--timeout <duration>]
-
-# Restart a running app with a zero-downtime container swap
-rig restart [app] [--no-follow] [--wait-healthy] [--timeout <duration>]
-
-# Stop a running app and remove its container (keeps volumes, env vars, and domains)
-rig stop [app] [--yes]
+rig exec production/web
 ```
 
-## Roll back a deployment (`rig rollback`)
+You need the Developer role. It opens `bash` if the container has it, or `sh`.
 
-Redeploy an earlier container image without rebuilding from Git:
+## Adopt containers
 
 ```sh
-rig rollback [app] [deployment-id] [--no-follow] [--wait-healthy] [--timeout <duration>]
+rig adopt --dry-run
+rig adopt billing-api --project production
 ```
 
-- **Default target:** When `[deployment-id]` is omitted, `rig` automatically selects the most recent `superseded` deployment that has a built/pulled image.
-- **Short ID matching:** You can pass the full deployment UUID or **at least 4 characters** of its prefix or suffix (case-insensitive). If the short ID matches more than one deployment, `rig` refuses to guess and lists the ambiguous IDs.
+| Option | What it does |
+| --- | --- |
+| `--node <server>` | Look on another saved server |
+| `--app`, `--port`, `--memory`, `--health-path` | Correct what Rig detected. One container at a time |
+| `--domain <host>` | Set the domain. Repeat for more |
+| `--secret <key>`, `--plain <key>` | Choose how a variable is stored |
+| `--keep-old`, `--remove-old` | Leave the original running (not if it writes to storage), or delete it. By default it's stopped and kept |
+| `--write-rig-toml <dir>`, `--export-quadlets <dir>` | Save the generated files |
 
-```sh
-# Roll back to the previous live deployment
-rig rollback production/web
-
-# Roll back to a specific deployment by 8-char suffix
-rig rollback production/web 91caec40
-```
-
-## Inspect and cancel deployments (`rig deployments`)
-
-All single-deployment subcommands (`show`, `logs`, `cancel`) accept either a full deployment UUID or the 4+ character short prefix/suffix printed by `rig deployments ls`:
-
-```sh
-# List deployments for an app (newest first)
-rig deployments [app] [--limit <1-200>] [--before <deployment-id>]
-rig deployments ls [app] [--limit <1-200>] [--before <deployment-id>]
-
-# Show full metadata, commit SHA/message, image, timestamps, and error for a deployment
-rig deployments show <deployment-id>
-
-# Stream or print build/deploy logs for a specific deployment
-rig deployments logs <deployment-id> [--no-follow] [--json]
-
-# Cancel a queued, building, or deploying deployment
-rig deployments cancel <deployment-id>
-```
-
-Example `rig deployments production/web` output:
-
-```text
-ID         STATUS       TRIGGER    VERSION    CREATED
-91caec40   running      manual     a4f8d2c1   5m ago
-7b03e112   superseded   webhook    8c19e04a   2h ago
-3d91a004   failed       manual     5e01b92f   1d ago
-```
-
-## Stream runtime container logs (`rig logs`)
-
-Stream or query live `stdout`/`stderr` output from an application's running container:
-
-```sh
-rig logs [app] \
-  [-n / --tail <lines>] \
-  [--no-follow] \
-  [--since <duration-or-rfc3339>] \
-  [-t / --timestamps] \
-  [--grep <pattern>] \
-  [--json]
-```
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `-n`, `--tail <N>` | `200` | Number of trailing log lines to fetch (`1–5000`). |
-| `--no-follow` | `false` | Print existing log lines and exit immediately instead of streaming live output. |
-| `--since <val>` | All retained | Show only logs since a relative duration (`30s`, `10m`, `2h`, `1d`) or an RFC 3339 timestamp (`2026-11-22T15:00:00Z`). |
-| `-t`, `--timestamps` | `false` | Prefix each log line with its timestamp. |
-| `--grep <pattern>` | None | Filter log lines by case-insensitive substring (evaluated server-side and verified client-side). |
-| `--json` | `false` | Emit one JSON `LogLine` (`{"seq":1,"ts":"...","stream":"stdout","line":"..."}`) per line (**NDJSON**). |
-
-```sh
-# Tail the last 100 lines from the past 15 minutes matching "error"
-rig logs production/api --tail 100 --since 15m --grep error --timestamps --no-follow
-
-# Pipe live NDJSON logs into jq
-rig logs production/api --json | jq -r 'select(.stream == "stderr") | .line'
-```
-
-## Interactive container shell (`rig exec`)
-
-Open an interactive raw-TTY WebSocket shell (`/bin/bash` or `/bin/sh`) inside a running app container (<RoleBadge role="Developer" /> required):
-
-```sh
-rig exec [app] [--cols <columns>] [--rows <rows>]
-```
-
-- Automatically detects your local terminal dimensions (`console::Term::stdout().size_checked()`, defaulting to `80x24`).
-- Enters local raw termios mode (`cfmakeraw`) with an RAII `Drop` guard that guarantees your local terminal state is restored when the session closes.
-- Listens for Unix `SIGWINCH` signals and dynamically resizes the remote container PTY as you resize your terminal window.
+See [Adopt running containers](/docs/platform/adopt-containers/).

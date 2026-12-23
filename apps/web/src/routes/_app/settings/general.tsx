@@ -4,7 +4,7 @@ import { Check, Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
-import { CopyButton } from '@/components/app/copy-button'
+import { CommandPill } from '@/components/app/command-pill'
 import { ImagePicker } from '@/components/app/image-picker'
 import { OrgMark } from '@rig/ui/app/logo'
 import { Page, Panel } from '@rig/ui/app/page'
@@ -130,7 +130,7 @@ function GeneralSettingsPage() {
   const orgEnvColor: EnvBadgeColor = isEnvBadgeColor(org?.env_color) ? org.env_color : 'emerald'
 
   return (
-    <Page title="General">
+    <Page title="General" className="max-w-3xl">
       <Panel title="Organization identity">
         <div
           className={cn(
@@ -142,7 +142,7 @@ function GeneralSettingsPage() {
             <OrgMark logoUrl={org?.logo_url} name={org?.name} className="size-10 rounded-xl" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-[15px] font-semibold text-foreground">
+                <span className="truncate text-subtitle font-semibold text-foreground">
                   {(isAdmin ? name.trim() : org?.name) || org?.name || 'Organization'}
                 </span>
                 {(isAdmin ? envLabel.trim() : org?.env_label) ? (
@@ -151,12 +151,14 @@ function GeneralSettingsPage() {
                   </Badge>
                 ) : null}
               </div>
-              <p className="text-[12px] text-muted-foreground">
-                {isAdmin ? 'Sidebar & sign-in preview' : 'Admin role required to edit organization settings.'}
-              </p>
+              {!isAdmin ? (
+                <p className="text-caption text-muted-foreground">
+                  Admin role required to edit organization settings.
+                </p>
+              ) : null}
             </div>
           </div>
-          <span className="font-mono text-[11.5px] text-muted-foreground">/{org?.slug}</span>
+          <span className="font-mono text-caption text-muted-foreground">/{org?.slug}</span>
         </div>
 
         {isAdmin ? (
@@ -208,7 +210,7 @@ function GeneralSettingsPage() {
                             title={c.label}
                             onClick={() => setEnvColor(c.value)}
                             className={cn(
-                              'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               active
                                 ? 'border-foreground/40 bg-accent font-medium text-foreground'
                                 : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
@@ -236,12 +238,7 @@ function GeneralSettingsPage() {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => {
-                    setEnvLabel('')
-                    if (org?.env_label) {
-                      updateOrg.mutate({ env_label: '', env_color: '' })
-                    }
-                  }}
+                  onClick={() => setEnvLabel('')}
                 >
                   Clear badge
                 </Button>
@@ -249,7 +246,7 @@ function GeneralSettingsPage() {
             </div>
           </form>
         ) : (
-          <dl className="mt-4 grid gap-x-6 gap-y-2.5 text-[13px] sm:grid-cols-[11rem_1fr]">
+          <dl className="mt-4 grid gap-x-6 gap-y-2.5 text-body sm:grid-cols-[11rem_1fr]">
             <dt className="text-muted-foreground">Brand accent</dt>
             <dd className="inline-flex flex-wrap items-center gap-2 text-foreground">
               <span
@@ -258,7 +255,7 @@ function GeneralSettingsPage() {
                 aria-hidden
               />
               <span>{currentAccent.label}</span>
-              <span className="text-[12px] text-muted-foreground">· override in Account settings</span>
+              <span className="text-caption text-muted-foreground">· override in Account settings</span>
             </dd>
           </dl>
         )}
@@ -279,7 +276,7 @@ function GeneralSettingsPage() {
 
           <Panel
             title="Brand accent color"
-            description="Org default. Members can override in Account settings."
+            description="Org default; applies immediately. Members can override in Account settings."
           >
             <div className="flex flex-wrap gap-2" role="group" aria-label="Brand accent color">
               {ACCENT_PRESETS.map((preset) => {
@@ -306,7 +303,7 @@ function GeneralSettingsPage() {
                     >
                       {active ? <Check className="size-2.5 text-white mix-blend-difference" /> : null}
                     </span>
-                    <span className="text-[13px] font-medium">{preset.label}</span>
+                    <span className="text-body font-medium">{preset.label}</span>
                   </button>
                 )
               })}
@@ -315,9 +312,12 @@ function GeneralSettingsPage() {
         </>
       ) : null}
 
-      <Panel title="MCP agent config policy">
+      <Panel
+        title="MCP agent config policy"
+        description={isAdmin ? 'Applies immediately.' : undefined}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             {currentPolicy === 'deny'
               ? 'All MCP and non-interactive config changes are blocked.'
               : 'Destructive operations always require human approval.'}
@@ -352,7 +352,7 @@ function GeneralSettingsPage() {
 
       {isAdmin ? (
         <Panel title="Server snapshots" flush>
-          <div className="divide-y divide-border/80 text-[13px]">
+          <div className="divide-y divide-border/80 text-body">
             <div className="px-4 py-3 text-muted-foreground">
               Portable archives stream directly to local disk via Rig Desktop or the CLI.
               {!isOwner ? ' Owner role is required to export or restore; Admins can inspect.' : ''}
@@ -360,31 +360,25 @@ function GeneralSettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0">
                 <div className="font-medium text-foreground">Rig Desktop</div>
-                <div className="text-[12px] text-muted-foreground">
+                <div className="text-caption text-muted-foreground">
                   Encrypted exports, dry-run inspection, cross-server restore, and local reminders.
                 </div>
               </div>
-              <span className="shrink-0 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1 font-mono text-[12px] text-foreground">
-                Settings &rarr; Backup
+              <span className="shrink-0 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1 text-caption font-medium text-foreground">
+                Settings / Backup
               </span>
             </div>
             <div className="space-y-2 px-4 py-3">
               <div className="font-medium text-foreground">Rig CLI</div>
-              <p className="text-xs text-muted-foreground">
-                Set <code>RIG_SNAPSHOT_PASSPHRASE</code> in your shell to encrypt the archive.
+              <p className="text-caption text-muted-foreground">
+                Set <code className="font-mono">RIG_SNAPSHOT_PASSPHRASE</code> in your shell to encrypt the archive.
               </p>
-              <div className="flex min-w-0 items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-1.5 sm:items-center">
-                <code className="min-w-0 flex-1 break-words font-mono text-[12px] leading-snug text-foreground [overflow-wrap:anywhere]">
-                  {snapshotCommand}
-                </code>
-                <span className="shrink-0">
-                  <CopyButton
-                    value={snapshotCommand}
-                    label="Copy snapshot download command"
-                  />
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+              <CommandPill
+                command={snapshotCommand}
+                label="Copy snapshot download command"
+                className="w-full sm:w-full"
+              />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
                 <span>
                   Inspect: <code className="font-mono text-foreground">rig snapshot inspect &lt;file&gt;</code>
                 </span>

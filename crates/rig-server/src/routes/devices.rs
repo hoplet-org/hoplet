@@ -1095,6 +1095,33 @@ mod tests {
             "expected auth.login_failed in audit log, got: {audit:?}"
         );
 
+        // The audit log names the credential, not only its owner.
+        let created = http
+            .post(format!("{base}/api/v1/projects"))
+            .bearer_auth(&api_tok.secret)
+            .json(&serde_json::json!({ "name": "From CI", "description": "" }))
+            .send()
+            .await
+            .unwrap();
+        assert!(created.status().is_success(), "{}", created.status());
+        let by_token: Vec<rig_api::AuditEntry> = http
+            .get(format!("{base}/api/v1/audit?actor=ci-runner"))
+            .bearer_auth(&logged.secret)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let entry = by_token
+            .iter()
+            .find(|e| e.action == "project.create")
+            .expect("filtering by token name finds what the token did");
+        assert_eq!(entry.token_id.as_deref(), Some(api_tok.token.id.as_str()));
+        assert_eq!(entry.token_name.as_deref(), Some("ci-runner"));
+        assert_eq!(entry.token_kind, Some(TokenKind::Api));
+        assert_eq!(entry.actor, "owner@acme.test");
+
         // 15. P1-10: 25 paired device tokens do NOT count against the 25 API token cap.
         for i in 0..25 {
             sqlx::query(

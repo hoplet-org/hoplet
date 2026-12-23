@@ -123,19 +123,36 @@ export function initials(name: string): string {
 export const ACCENT_COLORS: Record<string, string> = {
   emerald: '#10b981',
   sky: '#0ea5e9',
-  violet: '#8b5cf6',
   amber: '#f59e0b',
   rose: '#f43f5e',
   cyan: '#06b6d4',
-  indigo: '#6366f1',
+  indigo: '#2563eb',
   teal: '#14b8a6',
-  graphite: '#71717a',
+  slate: '#475569',
+  graphite: '#52525b',
 }
 
 export function accentHex(name?: string | null): string {
   if (!name) return '#10b981'
   if (name.startsWith('#')) return name
+  if (name === 'violet') return ACCENT_COLORS.slate
   return ACCENT_COLORS[name] ?? '#10b981'
+}
+
+/** Returns high-contrast foreground ink (`#111113` or `#ffffff`) for any server accent hex. */
+export function accentForeground(nameOrHex?: string | null): string {
+  const hex = accentHex(nameOrHex).replace('#', '')
+  const normalized =
+    hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex
+  if (!/^[a-f0-9]{6}$/i.test(normalized)) return '#111113'
+  const toLinear = (offset: number) => {
+    const c = parseInt(normalized.slice(offset, offset + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  const lum = 0.2126 * toLinear(0) + 0.7152 * toLinear(2) + 0.0722 * toLinear(4)
+  const contrastWhite = (1.0 + 0.05) / (lum + 0.05)
+  const contrastDark = (lum + 0.05) / (0.005 + 0.05)
+  return contrastDark >= contrastWhite ? '#111113' : '#ffffff'
 }
 
 /** Suggests a valid Rig app name (lowercase, dash-separated) from a repo, path, or image string. */
@@ -204,7 +221,7 @@ export function healthDotClass(health: ServerHealth): string {
     case 'ok':
       return 'bg-ok'
     case 'busy':
-      return 'bg-busy animate-pulse'
+      return 'bg-busy'
     case 'warn':
       return 'bg-warn'
     case 'fail':

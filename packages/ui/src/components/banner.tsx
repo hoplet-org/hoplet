@@ -25,7 +25,6 @@ import {
   type ValueAnimationTransition,
 } from "motion/react";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { SizeProvider, typeClass, useSize, type SizeVariant } from "../lib/size-context";
 import { useIcons, type IconComponent } from "../lib/icon-context";
@@ -178,21 +177,13 @@ interface BannerMotionConfig {
  *  these to change one value and keep the rest. */
 const bannerMotion: BannerMotionConfig = {
   appear: {
-    // Twice the moderate tier, no bounce.
-    row: { type: "spring", duration: spring.moderate.duration * 2, bounce: 0 },
-    // The slow tier, bounce included, starting a fast tier after the row.
-    banner: {
-      type: "spring",
-      duration: spring.slow.duration,
-      bounce: spring.slow.bounce,
-      delay: spring.fast.duration,
-    },
-    fromScale: 0.4,
+    row: { duration: 0.16, ease: "easeOut" },
+    banner: { duration: 0.16, ease: "easeOut" },
+    fromScale: 0.98,
   },
   dismiss: {
-    // easeInOut, twice the moderate exit.
-    row: { duration: spring.moderate.exit.duration * 2, ease: "easeInOut" },
-    shrinkTo: 0.6,
+    row: { duration: 0.16, ease: "easeInOut" },
+    shrinkTo: 0.98,
   },
 };
 
@@ -491,18 +482,25 @@ const Banner = forwardRef<HTMLDivElement, BannerProps>(
           aria-hidden="true"
           data-slot="banner-icon"
           className={cn(
-            "col-start-1 row-start-1 flex items-center justify-center text-[color:var(--banner-tone)]",
+            "col-start-1 row-start-1 flex items-center justify-center",
+            status === "warning"
+              ? "text-warn-text"
+              : status === "success"
+                ? "text-ok-text"
+                : status === "error"
+                  ? "text-fail-text"
+                  : "text-[color:var(--banner-tone)]",
             compact
               ? titled
-                ? "mr-2.5 h-[var(--lh-subtitle-compact,19px)]"
-                : "mr-2.5 h-[var(--lh-body-compact,18px)]"
+                ? "mr-2.5 h-[var(--lh-subtitle-compact,1.25rem)]"
+                : "mr-2.5 h-[var(--lh-body-compact,1.125rem)]"
               : titled
-                ? "mr-3 h-[var(--lh-subtitle,22px)]"
-                : "mr-3 h-[var(--lh-body,20px)]"
+                ? "mr-3 h-[var(--lh-subtitle,1.375rem)]"
+                : "mr-3 h-[var(--lh-body,1.25rem)]"
           )}
         >
           {OutlineIcon ? (
-            <OutlineIcon size={iconSize} strokeWidth={1.5} />
+            <OutlineIcon size={iconSize} strokeWidth={1.75} />
           ) : (
             status !== "default" && <StatusGlyph status={status} size={iconSize} />
           )}
@@ -517,14 +515,14 @@ const Banner = forwardRef<HTMLDivElement, BannerProps>(
             onClick={handleDismiss}
             aria-label={dismissLabel}
             className={cn(
-              "col-start-4 row-start-1 flex size-7 cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors duration-80 hover:bg-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+              "col-start-4 row-start-1 flex size-7 cursor-pointer items-center justify-center text-muted-foreground outline-none transition-colors duration-80 hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               // Pulled into the padding so the glyph, not the 28px box, sits
               // on the title line and the inset edge.
               compact ? "-my-[5px] -mr-1.5 ml-1.5" : "-my-1 -mr-1.5 ml-2",
               shape.button
             )}
           >
-            <XIcon size={compact ? 13 : 15} strokeWidth={1.5} />
+            <XIcon size={compact ? 13 : 15} strokeWidth={1.75} />
           </button>
         )}
       </div>
@@ -565,7 +563,7 @@ const BannerTitle = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLParagrap
           typeClass("subtitle", compact ? "compact" : "default"),
           className
         )}
-        style={{ fontVariationSettings: fontWeights.semibold, ...style }}
+        style={style}
         {...props}
       />
     );

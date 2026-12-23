@@ -2,7 +2,6 @@
 
 import { forwardRef, type TextareaHTMLAttributes } from "react";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { useSize, type SizeVariant } from "../lib/size-context";
 
@@ -32,13 +31,11 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         className={cn(
           "w-full min-w-0 border border-input bg-card/70 text-foreground outline-none dark:bg-surface/70",
           "field-sizing-content resize-none",
-          "transition-[background-color,border-color] duration-80",
-          "placeholder:text-muted-foreground/80",
-          "hover:bg-hover hover:border-foreground/25",
-          "aria-invalid:border-destructive/60",
-          // Focus wins over the error tint while the value is fixed; the
-          // stacked variant outranks aria-invalid, which Tailwind sorts last.
-          "focus:border-foreground/45 aria-invalid:focus:border-foreground/45 focus:bg-card focus:hover:bg-card dark:focus:bg-surface dark:focus:hover:bg-surface",
+          "transition-[background-color,border-color,box-shadow] duration-80",
+          "placeholder:text-muted-foreground",
+          "hover:bg-hover hover:border-foreground/30",
+          "aria-invalid:border-destructive/70",
+          "focus-visible:border-[color:var(--focus-ring)] focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] aria-invalid:focus-visible:border-[color:var(--focus-ring)] focus:bg-card focus:hover:bg-card dark:focus:bg-surface dark:focus:hover:bg-surface",
           "disabled:opacity-50 disabled:pointer-events-none",
           // The first line sits where an Input's text does: (36 - 2 - 20) / 2
           // = 7px of padding, (28 - 2 - 18) / 2 = 4px compact. The minimum is
@@ -54,7 +51,7 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           sizeClasses.field,
           className
         )}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        style={style}
         {...props}
       />
     );

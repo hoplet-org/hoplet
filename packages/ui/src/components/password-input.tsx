@@ -38,15 +38,15 @@ const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           className={cn(
             "absolute top-1/2 flex -translate-y-1/2 cursor-pointer items-center justify-center text-muted-foreground outline-none",
             "transition-colors duration-80 hover:bg-hover hover:text-foreground",
-            "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]",
+            "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
             "disabled:pointer-events-none disabled:opacity-50",
             compact ? "size-6" : "size-7"
           )}
         >
           {visible ? (
-            <EyeOff size={sizeClasses.icon} strokeWidth={1.65} aria-hidden />
+            <EyeOff size={sizeClasses.icon} strokeWidth={1.75} aria-hidden />
           ) : (
-            <Eye size={sizeClasses.icon} strokeWidth={1.65} aria-hidden />
+            <Eye size={sizeClasses.icon} strokeWidth={1.75} aria-hidden />
           )}
         </button>
       </span>

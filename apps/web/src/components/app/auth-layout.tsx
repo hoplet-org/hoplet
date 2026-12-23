@@ -38,25 +38,12 @@ export function AuthLayout({
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]">
       {/* Left context panel */}
       <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border/80 bg-surface p-10 xl:p-14 lg:flex">
-        {/* Subtle hairline grid */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.32] dark:opacity-[0.2]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
-            backgroundSize: '48px 48px',
-            maskImage: 'radial-gradient(ellipse 80% 70% at 30% 35%, #000 20%, transparent 100%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 80% 70% at 30% 35%, #000 20%, transparent 100%)',
-          }}
-        />
-
         {/* Top brand bar */}
         <div className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <OrgMark logoUrl={logoUrl} name={brandName} className="size-8 rounded-lg shadow-xs" />
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+              <span className="truncate text-subtitle font-semibold tracking-tight text-foreground">
                 {brandName}
               </span>
               {envLabel ? (
@@ -75,15 +62,15 @@ export function AuthLayout({
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="relative z-10 mx-auto my-auto w-full max-w-md py-8"
         >
-          <h2 className="text-[28px] leading-[1.16] font-semibold tracking-[-0.025em] text-foreground xl:text-[30px] text-balance">
+          <h2 className="text-display font-semibold tracking-[-0.025em] text-foreground text-balance">
             {mode === 'setup'
-              ? 'Claim this server and initialize your workspace.'
+              ? 'Claim this server and initialize your workspace'
               : branding?.org_name
-                ? `${branding.org_name} control plane.`
-                : 'Rig control plane.'}
+                ? `${branding.org_name} control plane`
+                : 'Rig control plane'}
           </h2>
 
-          <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground text-pretty">
+          <p className="mt-3 text-body leading-relaxed text-muted-foreground text-pretty">
             {mode === 'setup'
               ? 'All application state, databases, and encryption keys remain on this host.'
               : 'Self-hosted on this server. Sign in with your workspace credentials or connect via Rig Desktop and the CLI.'}
@@ -93,17 +80,17 @@ export function AuthLayout({
         </motion.div>
 
         {/* Bottom capability strip */}
-        <div className="relative z-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/70 pt-5 text-[12px] text-muted-foreground">
+        <div className="relative z-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/70 pt-5 text-caption text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="size-3.5 text-primary" />
+            <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden />
             2FA &amp; audit logging
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="size-3.5 text-primary" />
+            <Lock className="size-3.5 text-muted-foreground" aria-hidden />
             Automatic HTTPS
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Terminal className="size-3.5 text-primary" />
+            <Terminal className="size-3.5 text-muted-foreground" aria-hidden />
             CLI &amp; MCP ready
           </span>
         </div>
@@ -114,7 +101,7 @@ export function AuthLayout({
         <header className="flex h-14 shrink-0 items-center justify-between px-5 sm:px-8">
           <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
             <OrgMark logoUrl={logoUrl} name={brandName} className="size-7 rounded-lg" />
-            <span className="truncate text-[14.5px] font-semibold tracking-tight text-foreground">
+            <span className="truncate text-subtitle font-semibold tracking-tight text-foreground">
               {brandName}
             </span>
             {envLabel ? (
@@ -135,9 +122,9 @@ export function AuthLayout({
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-[400px]"
           >
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
+            <h1 className="text-title font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
             {description ? (
-              <p className="mt-1.5 mb-6 text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>
+              <p className="mt-1.5 mb-6 text-body leading-relaxed text-muted-foreground">{description}</p>
             ) : (
               <div className="mb-6" />
             )}
@@ -145,9 +132,9 @@ export function AuthLayout({
           </motion.div>
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-between px-5 text-[11.5px] text-muted-foreground sm:px-8">
+        <footer className="flex h-12 shrink-0 items-center justify-between px-5 text-caption text-muted-foreground sm:px-8">
           <span>{brandName}</span>
-          <span className="font-mono">Self-hosted</span>
+          <span>Self-hosted</span>
         </footer>
       </div>
     </div>
@@ -157,19 +144,16 @@ export function AuthLayout({
 function SetupChecklist() {
   const steps = [
     {
-      num: '01',
       title: 'Create owner account',
       body: 'Initialize your organization and first owner credentials.',
       active: true,
     },
     {
-      num: '02',
       title: 'Deploy apps & databases',
       body: 'Connect GitHub, pull container images, or launch managed databases.',
       active: false,
     },
     {
-      num: '03',
       title: 'Configure domains & access',
       body: 'Caddy manages HTTPS certificates automatically with scoped access modes.',
       active: false,
@@ -177,41 +161,22 @@ function SetupChecklist() {
   ]
 
   return (
-    <div className="mt-7 space-y-2.5">
+    <ul className="mt-7 divide-y divide-border/70 border-y border-border/70">
       {steps.map((step) => (
-        <div
-          key={step.num}
-          className={cn(
-            'flex items-start gap-3.5 rounded-xl border px-4 py-3',
-            step.active
-              ? 'border-primary/40 bg-card shadow-[var(--shadow-2)]'
-              : 'border-border/75 bg-card/60',
-          )}
-        >
-          <span
-            className={cn(
-              'mt-0.5 grid size-6 shrink-0 place-items-center rounded-md font-mono text-[11px] font-semibold',
-              step.active
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-surface text-muted-foreground ring-1 ring-border',
-            )}
-          >
-            {step.num}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-foreground">
-              <span>{step.title}</span>
-              {step.active ? (
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium text-primary">
-                  <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-                  Current
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{step.body}</p>
+        <li key={step.title} className="py-3">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={cn(
+                'text-body font-medium',
+                step.active ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {step.title}
+            </span>
           </div>
-        </div>
+          <p className="mt-0.5 text-caption leading-relaxed text-muted-foreground">{step.body}</p>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }

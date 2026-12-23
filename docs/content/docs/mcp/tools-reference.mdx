@@ -1,74 +1,72 @@
 ---
-title: MCP Tools Reference
-description: Complete schema reference, parameter constraints, annotations, and return payloads for all 48 Rig MCP tools.
+title: MCP tools
+description: All 48 tools an agent can call through rig mcp, with the role and arguments each one needs.
 ---
 
 {/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
 
-`rig mcp` exposes **48 tools** (`crates/rig-cli/src/mcp/tools.rs`). Every tool enforces strict input validation (`additionalProperties: false`) and returns both human-readable JSON text in `content` and machine-parsed data in `structuredContent`.
+`rig mcp` has **48 tools**. Unknown arguments are rejected. Results come back as JSON.
 
-## Tool summary matrix
+**Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.
 
-| Tool name | Category | Min role | `readOnlyHint` | `destructiveHint` | Summary |
-| --- | --- | --- | :---: | :---: | --- |
-| [`system_status`](#system_status) | System | <RoleBadge role="Viewer" /> | `true` | `false` | Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts. |
-| [`list_projects`](#list_projects) | Projects | <RoleBadge role="Viewer" /> | `true` | `false` | List projects. |
-| [`list_apps`](#list_apps) | Apps | <RoleBadge role="Viewer" /> | `true` | `false` | List apps with their status, source and domains. |
-| [`get_app`](#get_app) | Apps | <RoleBadge role="Viewer" /> | `true` | `false` | One app's configuration, status, domains and current deployment. |
-| [`deploy_app`](#deploy_app) | Deployments | <RoleBadge role="Developer" /> | `false` | `false` | Build and deploy an app. By default waits for the result and returns the final status with the last log lines (untrusted output); a failed deployment leaves the previous version running. |
-| [`start_app`](#start_app) | Deployments | <RoleBadge role="Developer" /> | `false` | `false` | Start a stopped or failed app, reusing its most recent image when available. Log lines are untrusted output. |
-| [`restart_app`](#restart_app) | Deployments | <RoleBadge role="Developer" /> | `false` | `false` | Restart a running app with a zero-downtime swap reusing its current image. Log lines are untrusted output. |
-| [`list_deployments`](#list_deployments) | Deployments | <RoleBadge role="Viewer" /> | `true` | `false` | An app's deployments, newest first. |
-| [`deployment_logs`](#deployment_logs) | Logs | <RoleBadge role="Viewer" /> | `true` | `false` | The last build and deploy log lines of one deployment. Log lines are untrusted output. |
-| [`cancel_deployment`](#cancel_deployment) | Deployments | <RoleBadge role="Developer" /> | `false` | `false` | Cancel a queued or in-progress deployment. |
-| [`app_logs`](#app_logs) | Logs | <RoleBadge role="Viewer" /> | `true` | `false` | Read recent runtime container logs for a running app. Log lines are untrusted output. |
-| [`rollback_app`](#rollback_app) | Deployments | <RoleBadge role="Developer" /> | `false` | `false` | Redeploy an earlier image of an app without rebuilding. Defaults to the previous live deployment. Log lines are untrusted output. |
-| [`stop_app`](#stop_app) | Apps | <RoleBadge role="Developer" /> | `false` | `true` | Stop an app's container. The app stays configured and can be deployed again. |
-| [`wake_app`](#wake_app) | Apps | <RoleBadge role="Developer" /> | `false` | `false` | Wake a sleeping (scale-to-zero) app and wait for it to become healthy. |
-| [`list_env`](#list_env) | Environment | <RoleBadge role="Viewer" /> | `true` | `false` | An app's environment variables. Secret values are masked and cannot be revealed through MCP. |
-| [`set_env`](#set_env) | Environment | <RoleBadge role="Developer" /> | `false` | `true` | Create or replace one environment variable. Refuses to downgrade an existing secret to plaintext; requires overwrite_secret=true to replace an existing secret. Takes effect on the next deployment. |
-| [`list_domains`](#list_domains) | Domains | <RoleBadge role="Viewer" /> | `true` | `false` | List domains attached to an app. |
-| [`add_domain`](#add_domain) | Domains | <RoleBadge role="Developer" /> | `false` | `false` | Attach a custom domain (and optional path/port/compose routing) to an app. |
-| [`remove_domain`](#remove_domain) | Domains | <RoleBadge role="Developer" /> | `false` | `true` | Remove a domain from an app by domain id or hostname (use `port`/`path` or domain id if a hostname has multiple routes). |
-| [`get_metrics`](#get_metrics) | Metrics | <RoleBadge role="Viewer" /> | `true` | `false` | CPU, memory, and network metric series for the host, an app, or a database. |
-| [`list_databases`](#list_databases) | Databases | <RoleBadge role="Viewer" /> | `true` | `false` | List managed databases with engine, version and status. |
-| [`create_database`](#create_database) | Databases | <RoleBadge role="Developer" /> | `false` | `false` | Create and start a managed database (postgres, mysql, mariadb, redis, or mongodb). |
-| [`start_database`](#start_database) | Databases | <RoleBadge role="Developer" /> | `false` | `false` | Start a stopped or failed managed database. |
-| [`stop_database`](#stop_database) | Databases | <RoleBadge role="Developer" /> | `false` | `true` | Stop a running managed database (its data volume is kept). |
-| [`delete_database`](#delete_database) | Databases | <RoleBadge role="Admin" /> | `false` | `true` | Permanently delete a managed database and all of its data and backups. |
-| [`list_backups`](#list_backups) | Backups | <RoleBadge role="Viewer" /> | `true` | `false` | List backups for a managed database, newest first. |
-| [`create_backup`](#create_backup) | Backups | <RoleBadge role="Admin" /> | `false` | `false` | Start a backup dump of a running managed database. |
-| [`restore_backup`](#restore_backup) | Backups | <RoleBadge role="Admin" /> | `false` | `true` | Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. |
-| [`delete_backup`](#delete_backup) | Backups | <RoleBadge role="Admin" /> | `false` | `true` | Delete a backup and its dump file. |
-| [`deploy_local`](#deploy_local) | Local Deploys | <RoleBadge role="Developer" /> | `false` | `false` | Deploy a local project directory or pre-compiled Linux ELF binary without Git (`rig up`). Respects .gitignore/.dockerignore, deduplicates unchanged blobs, streams zstd-compressed layers/deltas, and runs a zero-downtime swap. Log lines are untrusted output. |
-| [`list_catalog`](#list_catalog) | Catalog | <RoleBadge role="Viewer" /> | `true` | `false` | List curated one-click app templates from the Rig catalog with pinned images, ports, health paths, volumes, and variables. |
-| [`discover_containers`](#discover_containers) | Adoption | <RoleBadge role="Admin" /> | `true` | `false` | Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`rig adopt`). Suspected secret env values are masked. |
-| [`preview_adopt`](#preview_adopt) | Adoption | <RoleBadge role="Admin" /> | `true` | `false` | Dry-run preview of adopting an unmanaged container into Rig, returning generated `rig.toml`, Podman Quadlet `.container`/`.network` units, preserved mounts, detected domains, vault secret flags, and cutover warnings without modifying anything. |
-| [`adopt_container`](#adopt_container) | Adoption | <RoleBadge role="Admin" /> | `false` | `true` | Execute safe adoption of an external container into Rig with preserved bind/volume mounts, vault-encrypted secrets, health-checked proxy cutover, and automatic rollback to the old container if health checks fail. |
-| [`export_server_snapshot`](#export_server_snapshot) | Snapshots | <RoleBadge role="Owner" /> | `false` | `false` | Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. Supports optional passphrase encryption (Argon2id + XChaCha20-Poly1305). |
-| [`inspect_server_snapshot`](#inspect_server_snapshot) | Snapshots | <RoleBadge role="Admin" /> | `true` | `false` | Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes. |
-| [`get_snapshot_restore_status`](#get_snapshot_restore_status) | Snapshots | <RoleBadge role="Admin" /> | `true` | `false` | Check database imports and deployment outcomes using the restore_id returned by restore_server_snapshot. The server keeps the 32 most recent reports in memory until restart. |
-| [`restore_server_snapshot`](#restore_server_snapshot) | Snapshots | <RoleBadge role="Owner" /> | `false` | `true` | Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Rig tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved. |
-| [`rig_read_config`](#rig_read_config) | Declarative Spec | <RoleBadge role="Viewer" /> | `true` | `false` | Read the local `rig.toml` file text, canonical ProjectSpec, server head revision, and drift summary. |
-| [`rig_plan_config`](#rig_plan_config) | Declarative Spec | <RoleBadge role="Developer" /> | `false` | `false` | Create a server-side topology plan (TTL 15m) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, RAM budget check, validation errors, and any three-way merge conflicts. |
-| [`rig_check_drift`](#rig_check_drift) | Declarative Spec | <RoleBadge role="Viewer" /> | `true` | `false` | Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts. |
-| [`rig_apply_config`](#rig_apply_config) | Declarative Spec | <RoleBadge role="Developer" /> | `false` | `true` | Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `rig.toml`. |
-| [`list_previews`](#list_previews) | Previews | <RoleBadge role="Viewer" /> | `true` | `false` | List active ephemeral preview environments for an app. |
-| [`create_preview`](#create_preview) | Previews | <RoleBadge role="Developer" /> | `false` | `false` | Create or update an ephemeral preview environment for an app. |
-| [`delete_preview`](#delete_preview) | Previews | <RoleBadge role="Developer" /> | `false` | `true` | Delete an ephemeral preview environment and its container and domain. |
-| [`github_status`](#github_status) | GitHub | <RoleBadge role="Viewer" /> | `true` | `false` | Show the organization's connected GitHub App status (read-only). |
-| [`list_github_repos`](#list_github_repos) | GitHub | <RoleBadge role="Developer" /> | `true` | `false` | List GitHub repositories accessible to the connected GitHub App. |
-| [`list_github_branches`](#list_github_branches) | GitHub | <RoleBadge role="Developer" /> | `true` | `false` | List branches of a GitHub repository accessible to the connected GitHub App. |
+## All tools
 
----
+| Tool | Role | Effect |
+| --- | --- | --- |
+| [`system_status`](#system_status) | Viewer | Reads |
+| [`list_projects`](#list_projects) | Viewer | Reads |
+| [`list_apps`](#list_apps) | Viewer | Reads |
+| [`get_app`](#get_app) | Viewer | Reads |
+| [`deploy_app`](#deploy_app) | Developer | Changes |
+| [`start_app`](#start_app) | Developer | Changes |
+| [`restart_app`](#restart_app) | Developer | Changes |
+| [`list_deployments`](#list_deployments) | Viewer | Reads |
+| [`deployment_logs`](#deployment_logs) | Viewer | Reads |
+| [`cancel_deployment`](#cancel_deployment) | Developer | Changes |
+| [`app_logs`](#app_logs) | Viewer | Reads |
+| [`rollback_app`](#rollback_app) | Developer | Changes |
+| [`stop_app`](#stop_app) | Developer | Destructive |
+| [`wake_app`](#wake_app) | Developer | Changes |
+| [`list_env`](#list_env) | Viewer | Reads |
+| [`set_env`](#set_env) | Developer | Destructive |
+| [`list_domains`](#list_domains) | Viewer | Reads |
+| [`add_domain`](#add_domain) | Developer | Changes |
+| [`remove_domain`](#remove_domain) | Developer | Destructive |
+| [`get_metrics`](#get_metrics) | Viewer | Reads |
+| [`list_databases`](#list_databases) | Viewer | Reads |
+| [`create_database`](#create_database) | Developer | Changes |
+| [`start_database`](#start_database) | Developer | Changes |
+| [`stop_database`](#stop_database) | Developer | Destructive |
+| [`delete_database`](#delete_database) | Admin | Destructive |
+| [`list_backups`](#list_backups) | Viewer | Reads |
+| [`create_backup`](#create_backup) | Developer | Changes |
+| [`restore_backup`](#restore_backup) | Admin | Destructive |
+| [`delete_backup`](#delete_backup) | Admin | Destructive |
+| [`deploy_local`](#deploy_local) | Developer | Changes |
+| [`list_catalog`](#list_catalog) | Viewer | Reads |
+| [`discover_containers`](#discover_containers) | Admin | Reads |
+| [`preview_adopt`](#preview_adopt) | Admin | Reads |
+| [`adopt_container`](#adopt_container) | Admin | Destructive |
+| [`export_server_snapshot`](#export_server_snapshot) | Owner | Changes |
+| [`inspect_server_snapshot`](#inspect_server_snapshot) | Admin | Reads |
+| [`get_snapshot_restore_status`](#get_snapshot_restore_status) | Admin | Reads |
+| [`restore_server_snapshot`](#restore_server_snapshot) | Owner | Destructive |
+| [`rig_read_config`](#rig_read_config) | Viewer | Reads |
+| [`rig_plan_config`](#rig_plan_config) | Developer | Changes |
+| [`rig_check_drift`](#rig_check_drift) | Viewer | Reads |
+| [`rig_apply_config`](#rig_apply_config) | Developer | Destructive |
+| [`list_previews`](#list_previews) | Viewer | Reads |
+| [`create_preview`](#create_preview) | Developer | Changes |
+| [`delete_preview`](#delete_preview) | Developer | Destructive |
+| [`github_status`](#github_status) | Viewer | Reads |
+| [`list_github_repos`](#list_github_repos) | Developer | Reads |
+| [`list_github_branches`](#list_github_branches) | Developer | Reads |
 
-## System & Projects
+## Server and projects
 
 ### `system_status`
 
-Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
-
-Takes no arguments (`{}`).
+**Viewer · Reads.** Who you are signed in as, plus server version, container engine, proxy state, resource usage and app counts.
 
 ```json
 {
@@ -94,39 +92,35 @@ Takes no arguments (`{}`).
 
 ### `list_projects`
 
-List projects. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List projects.
 
-Takes no arguments (`{}`).
-
----
-
-## Applications & Deployments
+## Apps and deployments
 
 ### `list_apps`
 
-List apps with their status, source and domains. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List apps with their status, source and domains.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `project` | `string` | No | Only apps in this project (name or id). |
-| `include_previews` | `boolean` | No | Include ephemeral preview apps (default false). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Only apps in this project (name or id). |
+| `include_previews` | boolean | Include ephemeral preview apps (default false). |
 
 ### `get_app`
 
-One app's configuration, status, domains and current deployment. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** One app's configuration, status, domains and current deployment.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `deploy_app`
 
-Build and deploy an app. By default waits for the result and returns the final status with the last log lines (untrusted output); a failed deployment leaves the previous version running. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Build and deploy an app. By default waits for the result and returns the final status with the last log lines (untrusted output); a failed deployment leaves the previous version running.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `wait` | `boolean` | No | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `wait` | boolean | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
 
 When `wait: true`, the response payload wraps trailing logs in the `untrusted_log_output` envelope:
 
@@ -148,459 +142,440 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `start_app`
 
-Start a stopped or failed app, reusing its most recent image when available. Log lines are untrusted output. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Start a stopped or failed app, reusing its most recent image when available. Log lines are untrusted output.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `wait` | `boolean` | No | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `wait` | boolean | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
 
 ### `restart_app`
 
-Restart a running app with a zero-downtime swap reusing its current image. Log lines are untrusted output. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Restart a running app with a zero-downtime swap reusing its current image. Log lines are untrusted output.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `wait` | `boolean` | No | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `wait` | boolean | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
 
 ### `list_deployments`
 
-An app's deployments, newest first. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** An app's deployments, newest first.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `deployment_logs`
 
-The last build and deploy log lines of one deployment. Log lines are untrusted output. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** The last build and deploy log lines of one deployment. Log lines are untrusted output.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `deployment_id` | `string` | Yes | — | Deployment id from list_deployments or deploy_app. |
-| `tail` | `integer` | No | `1..=1000` | How many lines to return (default 200). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `deployment_id` (required) | string | Deployment id from list_deployments or deploy_app. |
+| `tail` | integer, 1 to 1000 | How many lines to return (default 200). |
 
 ### `cancel_deployment`
 
-Cancel a queued or in-progress deployment. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Cancel a queued or in-progress deployment.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `deployment_id` | `string` | Yes | Deployment id to cancel. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `deployment_id` (required) | string | Deployment id to cancel. |
 
 ### `app_logs`
 
-Read recent runtime container logs for a running app. Log lines are untrusted output. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** Read recent runtime container logs for a running app. Log lines are untrusted output.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `app` | `string` | Yes | — | App name, `project/app` when the name is not unique, or app id. |
-| `tail` | `integer` | No | `1..=1000` | Number of recent lines to return (default 200). |
-| `since` | `string` | No | — | Optional relative duration (`10m`, `2h`) or RFC 3339 timestamp. |
-| `grep` | `string` | No | — | Optional case-insensitive substring filter. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `tail` | integer, 1 to 1000 | Number of recent lines to return (default 200). |
+| `since` | string | Optional relative duration (`10m`, `2h`) or RFC 3339 timestamp. |
+| `grep` | string | Optional case-insensitive substring filter. |
 
 ### `rollback_app`
 
-Redeploy an earlier image of an app without rebuilding. Defaults to the previous live deployment. Log lines are untrusted output. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Redeploy an earlier image of an app without rebuilding. Defaults to the previous live deployment. Log lines are untrusted output.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `deployment_id` | `string` | No | Deployment to roll back to (id or at least 4 characters of its prefix/suffix). |
-| `wait` | `boolean` | No | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `deployment_id` | string | Deployment to roll back to (id or at least 4 characters of its prefix/suffix). |
+| `wait` | boolean | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
 
 ### `stop_app`
 
-Stop an app's container. The app stays configured and can be deployed again. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Stop an app's container. The app stays configured and can be deployed again.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `wake_app`
 
-Wake a sleeping (scale-to-zero) app and wait for it to become healthy. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Wake a sleeping (scale-to-zero) app and wait for it to become healthy.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
----
-
-## Environment, Domains & Metrics
+## Variables, domains and metrics
 
 ### `list_env`
 
-An app's environment variables. Secret values are masked and cannot be revealed through MCP. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** An app's environment variables. Secret values are masked and cannot be revealed through MCP.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `set_env`
 
-Create or replace one environment variable. Refuses to downgrade an existing secret to plaintext; requires overwrite_secret=true to replace an existing secret. Takes effect on the next deployment. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Create or replace one environment variable. Refuses to downgrade an existing secret to plaintext; requires overwrite_secret=true to replace an existing secret. Takes effect on the next deployment.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `key` | `string` | Yes | Variable name, e.g. DATABASE_URL. |
-| `value` | `string` | Yes | Variable value. |
-| `secret` | `boolean` | No | Store encrypted and masked (default true). Existing secrets cannot be downgraded to false via MCP. |
-| `overwrite_secret` | `boolean` | No | Set true to explicitly confirm overwriting an existing secret variable (default false). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `key` (required) | string | Variable name, e.g. DATABASE_URL. |
+| `value` (required) | string | Variable value. |
+| `secret` | boolean | Store encrypted and masked (default true). Existing secrets cannot be downgraded to false via MCP. |
+| `overwrite_secret` | boolean | Set true to explicitly confirm overwriting an existing secret variable (default false). |
 
 ### `list_domains`
 
-List domains attached to an app. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List domains attached to an app.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `add_domain`
 
-Attach a custom domain (and optional path/port/compose routing) to an app. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Attach a custom domain (and optional path/port/compose routing) to an app.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `app` | `string` | Yes | — | App name, `project/app` when the name is not unique, or app id. |
-| `host` | `string` | Yes | — | Hostname, e.g. app.example.com. |
-| `tls_mode` | `string` | No | — | TLS mode: `auto` (default), `internal`, `off`, or `tailscale`. |
-| `access` | `string` | No | — | Access mode: `public` (default), `lan`, `tailscale`, or `local`. |
-| `port` | `integer` | No | `1024..=65535` | Optional custom external listener port. |
-| `path` | `string` | No | — | Optional URL path prefix (default `/`, e.g. `/api`). |
-| `strip_path` | `boolean` | No | — | Strip the matched `path` prefix before forwarding upstream (default false). |
-| `internal_path` | `string` | No | — | Optional internal path prefix prepended when forwarding upstream. |
-| `container_port` | `integer` | No | `1..=65535` | Target port inside the container or Compose service. |
-| `service_name` | `string` | No | — | Target Compose service name (Docker Compose apps only). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `host` (required) | string | Hostname, e.g. app.example.com. |
+| `tls_mode` | string | TLS mode: `auto` (default), `internal`, `off`, or `tailscale`. |
+| `access` | string | Access mode: `public` (default), `lan`, `tailscale`, or `local`. |
+| `port` | integer, 1024 to 65535 | Optional custom external listener port. |
+| `path` | string | Optional URL path prefix (default `/`, e.g. `/api`). |
+| `strip_path` | boolean | Strip the matched `path` prefix before forwarding upstream (default false). |
+| `internal_path` | string | Optional internal path prefix prepended when forwarding upstream. |
+| `container_port` | integer, 1 to 65535 | Target port inside the container or Compose service. |
+| `service_name` | string | Target Compose service name (Docker Compose apps only). |
 
 ### `remove_domain`
 
-Remove a domain from an app by domain id or hostname (use `port`/`path` or domain id if a hostname has multiple routes). (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Remove a domain from an app by domain id or hostname (use `port`/`path` or domain id if a hostname has multiple routes).
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `app` | `string` | Yes | — | App name, `project/app` when the name is not unique, or app id. |
-| `domain` | `string` | Yes | — | Domain hostname or id. |
-| `port` | `integer` | No | `1024..=65535` | Optional listener port to disambiguate shared hostnames. |
-| `path` | `string` | No | — | Optional URL path prefix to disambiguate shared hostnames. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `domain` (required) | string | Domain hostname or id. |
+| `port` | integer, 1024 to 65535 | Optional listener port to disambiguate shared hostnames. |
+| `path` | string | Optional URL path prefix to disambiguate shared hostnames. |
 
 ### `get_metrics`
 
-CPU, memory, and network metric series for the host, an app, or a database. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** CPU, memory, and network metric series for the host, an app, or a database.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `target` | `string` | No | App or database name/id. Omit for host metrics. |
-| `kind` | `string` | No | Target kind: `host`, `app`, or `database`. |
-| `range` | `string` | No | Time window: `1h` (default), `6h`, or `24h`. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `target` | string | App or database name/id. Omit for host metrics. |
+| `kind` | string | Target kind: `host`, `app`, or `database`. |
+| `range` | string | Time window: `1h` (default), `6h`, or `24h`. |
 
----
-
-## Managed Databases & Backups
+## Databases and backups
 
 ### `list_databases`
 
-List managed databases with engine, version and status. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
-
-Takes no arguments (`{}`).
+**Viewer · Reads.** List managed databases with engine, version and status.
 
 ### `create_database`
 
-Create and start a managed database (postgres, mysql, mariadb, redis, or mongodb). (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Create and start a managed database (postgres, mysql, mariadb, redis, or mongodb).
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `project` | `string` | Yes | Project name, slug, or id. |
-| `name` | `string` | Yes | Database name. |
-| `engine` | `string` | Yes | Engine: `postgres`, `mysql`, `mariadb`, `redis`, or `mongodb`. |
-| `version` | `string` | No | Optional version string (defaults to newest). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` (required) | string | Project name, slug, or id. |
+| `name` (required) | string | Database name. |
+| `engine` (required) | string | Engine: `postgres`, `mysql`, `mariadb`, `redis`, or `mongodb`. |
+| `version` | string | Optional version string (defaults to newest). |
 
 ### `start_database`
 
-Start a stopped or failed managed database. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Start a stopped or failed managed database.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `database` | `string` | Yes | Database name, `project/db` when not unique, or database id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
 
 ### `stop_database`
 
-Stop a running managed database (its data volume is kept). (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Stop a running managed database (its data volume is kept).
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `database` | `string` | Yes | Database name, `project/db` when not unique, or database id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
 
 ### `delete_database`
 
-Permanently delete a managed database and all of its data and backups. (<RoleBadge role="Admin" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Admin · Destructive.** Permanently delete a managed database and all of its data and backups.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `database` | `string` | Yes | Database name, `project/db` when not unique, or database id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
 
 ### `list_backups`
 
-List backups for a managed database, newest first. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List backups for a managed database, newest first.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `database` | `string` | Yes | Database name, `project/db` when not unique, or database id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
 
 ### `create_backup`
 
-Start a backup dump of a running managed database. (<RoleBadge role="Admin" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Start a backup dump of a running managed database.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `database` | `string` | Yes | Database name, `project/db` when not unique, or database id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
 
 ### `restore_backup`
 
-Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. (<RoleBadge role="Admin" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Admin · Destructive.** Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `backup_id` | `string` | Yes | Backup id from list_backups or create_backup. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `backup_id` (required) | string | Backup id from list_backups or create_backup. |
 
 ### `delete_backup`
 
-Delete a backup and its dump file. (<RoleBadge role="Admin" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Admin · Destructive.** Delete a backup and its dump file.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `backup_id` | `string` | Yes | Backup id from list_backups. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `backup_id` (required) | string | Backup id from list_backups. |
 
----
-
-## Local Deploys, Catalog & Container Adoption
+## Local deploys, catalog and adoption
 
 ### `deploy_local`
 
-Deploy a local project directory or pre-compiled Linux ELF binary without Git (`rig up`). Respects .gitignore/.dockerignore, deduplicates unchanged blobs, streams zstd-compressed layers/deltas, and runs a zero-downtime swap. Log lines are untrusted output. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Deploy a local project directory or pre-compiled Linux ELF binary without Git (`rig up`). Respects .gitignore/.dockerignore, deduplicates unchanged blobs, streams zstd-compressed layers/deltas, and runs a zero-downtime swap. Log lines are untrusted output.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `path` | `string` | No | — | Local project directory or Linux ELF binary path (defaults to current working directory). |
-| `binary` | `string` | No | — | Explicit path to a pre-compiled Linux ELF binary (zero-Dockerfile scratch/distroless wrap). |
-| `app` | `string` | No | — | Target app name, `project/app`, or id (defaults to `rig.toml` or folder/binary name). |
-| `project` | `string` | No | — | Target project name or id when creating a new local app. |
-| `node` | `string` | No | — | Optional Rig server context name or URL (`--node`). |
-| `remote_build` | `boolean` | No | — | Stream a minimal zstd delta tarball and build remotely on the server instead of building locally (default false). |
-| `local_build` | `boolean` | No | — | Force building the container image locally (supports Dockerfile & local Railpack builds). |
-| `force` | `boolean` | No | — | Skip `.rig/cache.json` no-op detection and force a new deployment. |
-| `preview` | `string` | No | — | Deploy as an ephemeral preview with this name (pass empty string to use the current git branch). |
-| `port` | `integer` | No | `1..=65535` | Optional container port override. |
-| `dockerfile` | `string` | No | — | Optional Dockerfile or Containerfile path relative to context root. |
-| `health_path` | `string` | No | — | Optional HTTP health check path (e.g. `/health`). |
-| `base_image` | `string` | No | — | Optional base image override for direct binary deploys. |
-| `binary_args` | `string[]` | No | — | Optional command-line arguments passed to the binary in direct binary mode. |
-| `wait` | `boolean` | No | — | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Local project directory or Linux ELF binary path (defaults to current working directory). |
+| `binary` | string | Explicit path to a pre-compiled Linux ELF binary (zero-Dockerfile scratch/distroless wrap). |
+| `app` | string | Target app name, `project/app`, or id (defaults to `rig.toml` or folder/binary name). |
+| `project` | string | Target project name or id when creating a new local app. |
+| `node` | string | Optional Rig server context name or URL (`--node`). |
+| `remote_build` | boolean | Stream a minimal zstd delta tarball and build remotely on the server instead of building locally (default false). |
+| `local_build` | boolean | Force building the container image locally (supports Dockerfile & local Railpack builds). |
+| `force` | boolean | Skip `.rig/cache.json` no-op detection and force a new deployment. |
+| `preview` | string | Deploy as an ephemeral preview with this name (pass empty string to use the current git branch). |
+| `port` | integer, 1 to 65535 | Optional container port override. |
+| `dockerfile` | string | Optional Dockerfile or Containerfile path relative to context root. |
+| `health_path` | string | Optional HTTP health check path (e.g. `/health`). |
+| `base_image` | string | Optional base image override for direct binary deploys. |
+| `binary_args` | string[] | Optional command-line arguments passed to the binary in direct binary mode. |
+| `wait` | boolean | Wait for the deployment to finish (default true). False returns as soon as it is queued. |
 
 ### `list_catalog`
 
-List curated one-click app templates from the Rig catalog with pinned images, ports, health paths, volumes, and variables. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List curated one-click app templates from the Rig catalog with pinned images, ports, health paths, volumes, and variables.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `category` | `string` | No | Optional category filter (e.g. Productivity, Developer tools, Monitoring, Media). |
-| `search` | `string` | No | Optional search term across id, name, description, category, or image. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `category` | string | Optional category filter (e.g. Productivity, Developer tools, Monitoring, Media). |
+| `search` | string | Optional search term across id, name, description, category, or image. |
 
 ### `discover_containers`
 
-Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`rig adopt`). Suspected secret env values are masked. (<RoleBadge role="Admin" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Admin · Reads.** Inspect unmanaged Docker/Podman containers, Compose stacks, Coolify, and Dokploy workloads eligible for adoption (`rig adopt`). Suspected secret env values are masked.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `node` | `string` | No | Optional Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `node` | string | Optional Rig server context name or URL (`--node`). |
 
 ### `preview_adopt`
 
-Dry-run preview of adopting an unmanaged container into Rig, returning generated `rig.toml`, Podman Quadlet `.container`/`.network` units, preserved mounts, detected domains, vault secret flags, and cutover warnings without modifying anything. (<RoleBadge role="Admin" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Admin · Reads.** Dry-run preview of adopting an unmanaged container into Rig, returning generated `rig.toml`, Podman Quadlet `.container`/`.network` units, preserved mounts, detected domains, vault secret flags, and cutover warnings without modifying anything.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `container_id` | `string` | Yes | — | Container id or name from `discover_containers`. |
-| `project` | `string` | No | — | Optional target Rig project name, slug, or id. |
-| `app_name` | `string` | No | — | Optional override for the adopted Rig app name. |
-| `port` | `integer` | No | `1..=65535` | Optional container port override. |
-| `memory_mb` | `integer` | No | `64..=65536` | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
-| `health_path` | `string` | No | — | Optional HTTP health check path. |
-| `domains` | `string[]` | No | — | Optional explicit domain hostnames to attach instead of auto-detected ones. |
-| `secret_keys` | `string[]` | No | — | Optional env var keys to force into Rig's encrypted secret vault. |
-| `plain_keys` | `string[]` | No | — | Optional env var keys to store unmasked. |
-| `stop_old` | `boolean` | No | — | Whether the caller intends to stop the old container (default true; false checks writable-mount compatibility). |
-| `node` | `string` | No | — | Optional Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `container_id` (required) | string | Container id or name from `discover_containers`. |
+| `project` | string | Optional target Rig project name, slug, or id. |
+| `app_name` | string | Optional override for the adopted Rig app name. |
+| `port` | integer, 1 to 65535 | Optional container port override. |
+| `memory_mb` | integer, 64 to 65536 | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
+| `health_path` | string | Optional HTTP health check path. |
+| `domains` | string[] | Optional explicit domain hostnames to attach instead of auto-detected ones. |
+| `secret_keys` | string[] | Optional env var keys to force into Rig's encrypted secret vault. |
+| `plain_keys` | string[] | Optional env var keys to store unmasked. |
+| `stop_old` | boolean | Whether the caller intends to stop the old container (default true; false checks writable-mount compatibility). |
+| `node` | string | Optional Rig server context name or URL (`--node`). |
 
 ### `adopt_container`
 
-Execute safe adoption of an external container into Rig with preserved bind/volume mounts, vault-encrypted secrets, health-checked proxy cutover, and automatic rollback to the old container if health checks fail. (<RoleBadge role="Admin" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Admin · Destructive.** Execute safe adoption of an external container into Rig with preserved bind/volume mounts, vault-encrypted secrets, health-checked proxy cutover, and automatic rollback to the old container if health checks fail.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `container_id` | `string` | Yes | — | Container id or name from `discover_containers`. |
-| `project` | `string` | Yes | — | Target Rig project name, slug, or id. |
-| `app_name` | `string` | No | — | Optional override for the adopted Rig app name. |
-| `port` | `integer` | No | `1..=65535` | Optional container port override. |
-| `memory_mb` | `integer` | No | `64..=65536` | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
-| `health_path` | `string` | No | — | Optional HTTP health check path. |
-| `domains` | `string[]` | No | — | Optional explicit domain hostnames to attach instead of auto-detected ones. |
-| `secret_keys` | `string[]` | No | — | Optional env var keys to force into Rig's encrypted secret vault. |
-| `plain_keys` | `string[]` | No | — | Optional env var keys to store unmasked. |
-| `stop_old` | `boolean` | No | — | Gracefully stop the old container after healthy cutover (default true). |
-| `remove_old` | `boolean` | No | — | Remove the old container after stopping it (default false). |
-| `node` | `string` | No | — | Optional Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `container_id` (required) | string | Container id or name from `discover_containers`. |
+| `project` (required) | string | Target Rig project name, slug, or id. |
+| `app_name` | string | Optional override for the adopted Rig app name. |
+| `port` | integer, 1 to 65535 | Optional container port override. |
+| `memory_mb` | integer, 64 to 65536 | Optional memory limit override in MB (defaults to container limit or 512 MB if uncapped). |
+| `health_path` | string | Optional HTTP health check path. |
+| `domains` | string[] | Optional explicit domain hostnames to attach instead of auto-detected ones. |
+| `secret_keys` | string[] | Optional env var keys to force into Rig's encrypted secret vault. |
+| `plain_keys` | string[] | Optional env var keys to store unmasked. |
+| `stop_old` | boolean | Gracefully stop the old container after healthy cutover (default true). |
+| `remove_old` | boolean | Remove the old container after stopping it (default false). |
+| `node` | string | Optional Rig server context name or URL (`--node`). |
 
----
-
-## Portable Server Snapshots
+## Server snapshots
 
 ### `export_server_snapshot`
 
-Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. Supports optional passphrase encryption (Argon2id + XChaCha20-Poly1305). (<RoleBadge role="Owner" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Owner · Changes.** Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the RIG_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `out_file` | `string` | No | Optional destination file path on disk. Defaults to the server-suggested filename in the current working directory. |
-| `include_databases` | `boolean` | No | Include live dumps of managed databases (default true). |
-| `include_alerts` | `boolean` | No | Include alert channels and webhook configs (default true). |
-| `include_github` | `boolean` | No | Include the organization's GitHub App private key and installation (default false). |
-| `passphrase` | `string` | No | Optional passphrase to encrypt the snapshot archive. |
-| `node` | `string` | No | Optional Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `out_file` | string | Optional destination file path on disk. Defaults to the server-suggested filename in the current working directory. |
+| `include_databases` | boolean | Include live dumps of managed databases (default true). |
+| `include_alerts` | boolean | Include alert channels and webhook configs (default true). |
+| `include_github` | boolean | Include the organization's GitHub App private key and installation (default false). |
+| `passphrase` | string | Passphrase to encrypt the archive. Prefer setting RIG_SNAPSHOT_PASSPHRASE for `rig mcp`, which keeps it out of the conversation. |
+| `allow_unencrypted` | boolean | Save without encryption when no passphrase is set (default false). Ask the person first. |
+| `node` | string | Optional Rig server context name or URL (`--node`). |
 
 ### `inspect_server_snapshot`
 
-Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes. (<RoleBadge role="Admin" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Admin · Reads.** Dry-run inspect a local server snapshot archive against a target Rig server to preview projects, apps, databases, named conflicts, target-only resources removed by replace mode, branding/alert/GitHub side effects, and warnings without making changes.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `file` | `string` | Yes | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
-| `passphrase` | `string` | No | Passphrase if the snapshot archive is encrypted. |
-| `node` | `string` | No | Optional target Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `file` (required) | string | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `passphrase` | string | Passphrase if the snapshot archive is encrypted. |
+| `node` | string | Optional target Rig server context name or URL (`--node`). |
 
 ### `get_snapshot_restore_status`
 
-Check database imports and deployment outcomes using the restore_id returned by restore_server_snapshot. The server keeps the 32 most recent reports in memory until restart. (<RoleBadge role="Admin" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Admin · Reads.** Check database imports and deployment outcomes using the restore_id returned by restore_server_snapshot. The server keeps the 32 most recent reports in memory until restart.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `restore_id` | `string` | Yes | Restore ID from restore_server_snapshot. |
-| `node` | `string` | No | Target Rig server context name or URL. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `restore_id` (required) | string | Restore ID from restore_server_snapshot. |
+| `node` | string | Target Rig server context name or URL. |
 
 ### `restore_server_snapshot`
 
-Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Rig tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved. (<RoleBadge role="Owner" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Owner · Destructive.** Restore a portable server snapshot archive onto any target Rig server, re-encrypting all secrets under the target server's vault key. Always inspect first with `inspect_server_snapshot`. In `replace` mode, ALL existing target projects, apps, and databases (including target-only resources not in the archive) are deleted. After the import transaction commits, Rig tears down their containers and owned volumes. Target users, sessions, and paired devices are preserved.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `file` | `string` | Yes | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
-| `mode` | `string` | No | Restore strategy: `merge` (default; adds missing projects/apps/databases/vault secrets inside matching projects and skips conflicts, while `restore_org`, `restore_alerts`, and `restore_github` apply independently) or `replace` (deletes ALL existing target projects, apps, and databases — including target-only resources — and clears alert channels when `restore_alerts` is true before importing). |
-| `passphrase` | `string` | No | Passphrase if the snapshot archive is encrypted. |
-| `restore_org` | `boolean` | No | Restore organization name, branding, and logo (default true; applies independently in both merge and replace modes). |
-| `restore_databases` | `boolean` | No | Provision previously running databases and auto-import their included dumps (default true; stopped databases or disabled startup still stage included dumps as ready backups). |
-| `restore_alerts` | `boolean` | No | Restore alert channels (default true; in merge mode adds missing channels and skips existing names; in replace mode clears target alert channels first). |
-| `restore_github` | `boolean` | No | Opt in to restore GitHub App credentials if present in snapshot (default false). Replaces any existing target GitHub App even in merge mode. |
-| `deploy_apps` | `boolean` | No | Queue deployments for previously running image/git apps (default true). |
-| `node` | `string` | No | Optional target Rig server context name or URL (`--node`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `file` (required) | string | Local path to the `.rig-snapshot.tar.zst` or `.enc` archive. |
+| `mode` | string | Restore strategy: `merge` (default; adds missing projects/apps/databases/vault secrets inside matching projects and skips conflicts, while `restore_org`, `restore_alerts`, and `restore_github` apply independently) or `replace` (deletes ALL existing target projects, apps, and databases — including target-only resources — and clears alert channels when `restore_alerts` is true before importing). |
+| `passphrase` | string | Passphrase if the snapshot archive is encrypted. |
+| `restore_org` | boolean | Restore organization name, branding, and logo (default true; applies independently in both merge and replace modes). |
+| `restore_databases` | boolean | Provision previously running databases and auto-import their included dumps (default true; stopped databases or disabled startup still stage included dumps as ready backups). |
+| `restore_alerts` | boolean | Restore alert channels (default true; in merge mode adds missing channels and skips existing names; in replace mode clears target alert channels first). |
+| `restore_github` | boolean | Opt in to restore GitHub App credentials if present in snapshot (default false). Replaces any existing target GitHub App even in merge mode. |
+| `deploy_apps` | boolean | Queue deployments for previously running image/git apps (default true). |
+| `node` | string | Optional target Rig server context name or URL (`--node`). |
 
----
-
-## Declarative Topology (`rig.toml` v2)
+## Project files
 
 ### `rig_read_config`
 
-Read the local `rig.toml` file text, canonical ProjectSpec, server head revision, and drift summary. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** Read the local `rig.toml` file text, canonical ProjectSpec, server head revision, and drift summary.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `project` | `string` | No | Optional project name or id (defaults to cwd `rig.toml`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Optional project name or id (defaults to cwd `rig.toml`). |
 
 ### `rig_plan_config`
 
-Create a server-side topology plan (TTL 15m) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, RAM budget check, validation errors, and any three-way merge conflicts. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Create a server-side topology plan (TTL 15m) from a full proposed `toml` file or JSON `patch` array against `base_revision`. Returns `plan_id`, rendered diff, structured ops, RAM budget check, validation errors, and any three-way merge conflicts.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `project` | `string` | No | — | Project name or id (defaults to cwd `rig.toml`). |
-| `toml` | `string` | No | — | Full proposed `rig.toml` v2 document. |
-| `patch` | `string` | No | — | JSON array of `{"path": "...", "value": ...}` field patches. |
-| `base_revision` | `integer` | No | `0..=1000000` | Base spec revision number for three-way merge. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
+| `toml` | string | Full proposed `rig.toml` v2 document. |
+| `patch` | string | JSON array of `{"path": "...", "value": ...}` field patches. |
+| `base_revision` | integer, 0 to 1000000 | Base spec revision number for three-way merge. |
 
 ### `rig_check_drift`
 
-Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** Inspect local (`rig.toml`), remote (server head), and live runtime drift plus any merge conflicts.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `project` | `string` | No | Project name or id (defaults to cwd `rig.toml`). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
 
 ### `rig_apply_config`
 
-Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `rig.toml`. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Apply a previously planned `plan_id` created by this principal against `expected_head`. Respects RAM budget gates, destructive-op approval policy (`pending_approval`), and optionally patches local `rig.toml`.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `project` | `string` | No | — | Project name or id (defaults to cwd `rig.toml`). |
-| `plan_id` | `string` | Yes | — | Plan id returned by `rig_plan_config`. |
-| `expected_head` | `integer` | Yes | `1..=1000000` | Expected server head revision from `rig_plan_config`. |
-| `acknowledge_warnings` | `boolean` | No | — | Acknowledge RAM overcommit warnings (default false). |
-| `write_file` | `boolean` | No | — | Patch local `rig.toml` on disk after apply succeeds (default true). |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `project` | string | Project name or id (defaults to cwd `rig.toml`). |
+| `plan_id` (required) | string | Plan id returned by `rig_plan_config`. |
+| `expected_head` (required) | integer, 1 to 1000000 | Expected server head revision from `rig_plan_config`. |
+| `acknowledge_warnings` | boolean | Acknowledge RAM overcommit warnings (default false). |
+| `write_file` | boolean | Patch local `rig.toml` on disk after apply succeeds (default true). |
 
----
-
-## Ephemeral Previews
+## Previews
 
 ### `list_previews`
 
-List active ephemeral preview environments for an app. (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Viewer · Reads.** List active ephemeral preview environments for an app.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
 
 ### `create_preview`
 
-Create or update an ephemeral preview environment for an app. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: false`)
+**Developer · Changes.** Create or update an ephemeral preview environment for an app.
 
-| Parameter | Type | Required | Constraints | Description |
-| --- | --- | :---: | --- | --- |
-| `app` | `string` | Yes | — | App name, `project/app` when the name is not unique, or app id. |
-| `name` | `string` | Yes | — | Preview name (e.g. `pr-42` or branch name). |
-| `branch` | `string` | No | — | Optional Git branch to build and deploy for this preview. |
-| `pr_number` | `integer` | No | `1..=1000000000` | Optional GitHub pull request number associated with this preview. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `name` (required) | string | Preview name (e.g. `pr-42` or branch name). |
+| `branch` | string | Optional Git branch to build and deploy for this preview. |
+| `pr_number` | integer, 1 to 1000000000 | Optional GitHub pull request number associated with this preview. |
 
 ### `delete_preview`
 
-Delete an ephemeral preview environment and its container and domain. (<RoleBadge role="Developer" />, `readOnlyHint: false`, `destructiveHint: true`)
+**Developer · Destructive.** Delete an ephemeral preview environment and its container and domain.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `app` | `string` | Yes | App name, `project/app` when the name is not unique, or app id. |
-| `name` | `string` | Yes | Preview name to delete. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `name` (required) | string | Preview name to delete. |
 
----
-
-## GitHub Integration (Read-Only)
+## GitHub
 
 ### `github_status`
 
-Show the organization's connected GitHub App status (read-only). (<RoleBadge role="Viewer" />, `readOnlyHint: true`, `destructiveHint: false`)
-
-Takes no arguments (`{}`).
+**Viewer · Reads.** Show the organization's connected GitHub App status (read-only).
 
 ### `list_github_repos`
 
-List GitHub repositories accessible to the connected GitHub App. (<RoleBadge role="Developer" />, `readOnlyHint: true`, `destructiveHint: false`)
-
-Takes no arguments (`{}`).
+**Developer · Reads.** List GitHub repositories accessible to the connected GitHub App.
 
 ### `list_github_branches`
 
-List branches of a GitHub repository accessible to the connected GitHub App. (<RoleBadge role="Developer" />, `readOnlyHint: true`, `destructiveHint: false`)
+**Developer · Reads.** List branches of a GitHub repository accessible to the connected GitHub App.
 
-| Parameter | Type | Required | Description |
-| --- | --- | :---: | --- |
-| `owner` | `string` | Yes | Repository owner (user or organization). |
-| `repo` | `string` | Yes | Repository name. |
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `owner` (required) | string | Repository owner (user or organization). |
+| `repo` (required) | string | Repository name. |

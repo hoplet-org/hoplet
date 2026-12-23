@@ -15,7 +15,6 @@ import type { IconComponent } from "../lib/icon-context";
 import { motion, AnimatePresence } from "motion/react";
 import { KeyCaps } from "../lib/key-cap";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { usePopupShape } from "../lib/shape-context";
 import { useSize } from "../lib/size-context";
 import {
@@ -219,14 +218,11 @@ const MenuItem = forwardRef<HTMLDivElement, MenuItemProps>(
         )}
         {Icon && (
           <span className="inline-grid shrink-0">
-            <span className="col-start-1 row-start-1 invisible">
-              <Icon size={sizeClasses.icon} strokeWidth={2} />
-            </span>
             <Icon
               size={sizeClasses.icon}
-              strokeWidth={isActive || checked ? 2 : 1.5}
+              strokeWidth={1.75}
               className={cn(
-                "col-start-1 row-start-1 transition-[color,stroke-width] duration-80",
+                "transition-colors duration-80",
                 destructive
                   ? isActive
                     ? "text-destructive"
@@ -246,15 +242,15 @@ const MenuItem = forwardRef<HTMLDivElement, MenuItemProps>(
             ascenders and descenders aren't shaved. */}
         <span className={cn("inline-grid min-w-0 flex-1", sizeClasses.text)}>
           <span
-            className="col-start-1 row-start-1 invisible truncate pt-[0.25em] -mt-[0.25em] pb-[0.25em] -mb-[0.25em] [text-box:trim-both_cap_alphabetic]"
-            style={{ fontVariationSettings: fontWeights.semibold }}
+            className="col-start-1 row-start-1 invisible truncate font-medium"
             aria-hidden="true"
           >
             {label}
           </span>
           <span
             className={cn(
-              "col-start-1 row-start-1 truncate pt-[0.25em] -mt-[0.25em] pb-[0.25em] -mb-[0.25em] transition-[color,font-variation-settings] duration-80 [text-box:trim-both_cap_alphabetic]",
+              "col-start-1 row-start-1 truncate transition-colors duration-80",
+              checked ? "font-medium" : "font-normal",
               destructive
                 ? isActive
                   ? "text-destructive"
@@ -263,11 +259,6 @@ const MenuItem = forwardRef<HTMLDivElement, MenuItemProps>(
                   ? "text-foreground"
                   : "text-muted-foreground"
             )}
-            style={{
-              fontVariationSettings: checked
-                ? fontWeights.semibold
-                : fontWeights.normal,
-            }}
           >
             {label}
           </span>

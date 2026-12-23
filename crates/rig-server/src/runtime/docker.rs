@@ -387,6 +387,20 @@ fn is_not_modified(e: &EngineError) -> bool {
     )
 }
 
+impl DockerRuntime {
+    async fn remove_container(&self, id: &str, unnamed_volumes: bool) -> Result<()> {
+        let opts = RemoveContainerOptionsBuilder::default()
+            .force(true)
+            .v(unnamed_volumes)
+            .build();
+        match self.api.remove_container(id, Some(opts)).await {
+            Ok(()) => Ok(()),
+            Err(e) if is_not_found(&e) => Ok(()),
+            Err(e) => Err(anyhow!(e).context("removing container")),
+        }
+    }
+}
+
 #[async_trait]
 impl Runtime for DockerRuntime {
     fn socket_path(&self) -> Option<&str> {
@@ -1023,15 +1037,20 @@ impl Runtime for DockerRuntime {
     }
 
     async fn remove(&self, id: &str) -> Result<()> {
-        let opts = RemoveContainerOptionsBuilder::default()
-            .force(true)
-            .v(true)
-            .build();
-        match self.api.remove_container(id, Some(opts)).await {
-            Ok(()) => Ok(()),
-            Err(e) if is_not_found(&e) => Ok(()),
-            Err(e) => Err(anyhow!(e).context("removing container")),
-        }
+        self.remove_container(id, false).await
+    }
+
+    async fn remove_with_unnamed_volumes(&self, id: &str) -> Result<()> {
+        self.remove_container(id, true).await
+    }
+
+    async fn image_volumes(&self, image: &str) -> Result<Vec<String>> {
+        let info = self
+            .api
+            .inspect_image(image)
+            .await
+            .context("inspecting the image")?;
+        Ok(info.config.and_then(|c| c.volumes).unwrap_or_default())
     }
 
     fn logs_with(&self, id: &str, req: super::LogOptions) -> LogStream {

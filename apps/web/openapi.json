@@ -2467,7 +2467,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Case-insensitive substring match across action, actor, target, detail, and IP.",
+            "description": "Case-insensitive substring match across action, actor, token name, target, detail, and IP.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2485,7 +2485,7 @@
           {
             "name": "actor",
             "in": "query",
-            "description": "Case-insensitive substring match on actor.",
+            "description": "Case-insensitive substring match on actor or token name.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7121,6 +7121,30 @@
               "string",
               "null"
             ]
+          },
+          "token_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The API token or paired device that acted. Absent for browser sessions."
+          },
+          "token_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name at the time."
           }
         }
       },
@@ -7180,6 +7204,10 @@
           "restorable": {
             "type": "boolean",
             "description": "Whether this backup can be restored in place. Redis dumps cannot yet."
+          },
+          "scheduled": {
+            "type": "boolean",
+            "description": "Taken by the schedule in `rig.toml`. `keep` only removes these."
           },
           "size_bytes": {
             "type": [
@@ -12278,7 +12306,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "0 removes the limit.",
+            "description": "0 goes back to the 512 MB default.",
             "minimum": 0
           },
           "name": {

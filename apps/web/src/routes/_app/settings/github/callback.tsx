@@ -59,7 +59,7 @@ function Callback() {
         : null
 
   return (
-    <Page title="Connecting GitHub">
+    <Page title="Connecting GitHub" className="max-w-3xl">
       {errorMessage ? (
         <Banner status="error" contrast="high">
           <BannerTitle>Could not connect GitHub App</BannerTitle>
@@ -72,7 +72,7 @@ function Callback() {
         </Banner>
       ) : (
         <Panel>
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <div className="flex items-center gap-3 text-body text-muted-foreground">
             <Spinner />
             Saving the App&apos;s keys…
           </div>

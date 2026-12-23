@@ -22,12 +22,12 @@
 | Add/change REST API types or OpenAPI | `crates/rig-api/src/`, `crates/rig-server/src/routes/`, then `pnpm gen:api` → `apps/web/src/api/schema.d.ts` |
 | Change `rig.toml` schema, diff, merge, or detection | `crates/rig-config/src/`, `crates/rig-api/src/spec.rs`, `crates/rig-server/src/spec_service.rs` |
 | Add/change HTTP/SSE/WS client transport or TLS pinning | `crates/rig-client/src/` (shared by `rig-cli` and `apps/desktop/src-tauri/`) |
-| Add/change CLI subcommands or MCP tools | `crates/rig-cli/src/commands/`, `crates/rig-cli/src/ops/`, `crates/rig-cli/src/mcp/tools.rs`, then sync `docs/scripts/sync-mcp-reference.mjs` |
+| Add/change CLI subcommands or MCP tools | `crates/rig-cli/src/commands/`, `crates/rig-cli/src/ops/`, `crates/rig-cli/src/mcp/tools.rs`, then run `node docs/scripts/sync-mcp-reference.mjs` |
 | Edit embedded web dashboard screens/routes | `apps/web/src/routes/`, `apps/web/src/components/app/`, `apps/web/src/api/` |
 | Edit Rig Desktop UI or native Rust IPC | `apps/desktop/src/{views,panels,modals,components,lib}/`, `apps/desktop/src-tauri/src/` |
 | Edit shared UI primitives or App Catalog templates | `packages/ui/src/components/`, `packages/ui/src/app/`, `packages/ui/src/lib/catalog.json` |
 | Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/rig.service`, `scripts/package.sh` |
-| Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` |
+| Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` (sidebar order in `meta.json`). `api/endpoints.mdx` and `mcp/tools-reference.mdx` are generated: run `node docs/scripts/sync-api-reference.mjs` or `sync-mcp-reference.mjs` after changing routes or tools. `docs/scripts/agent-docs.mjs` writes `llms.txt` and the Markdown copy of each page at build time |
 
 ## Key Invariants
 

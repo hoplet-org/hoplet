@@ -5,28 +5,27 @@ import { Lede, Section, SectionTitle } from './section';
 
 const exitPaths = [
   {
-    title: 'Export to systemd (Podman Quadlets)',
-    body: 'Generate standard .container, .network, and .volume unit files from rig.toml so systemd can run your services directly without Rig.',
+    title: 'Run your apps without Rig',
+    body: 'Turn rig.toml into standard systemd files that Podman runs on its own.',
     code: 'rig export quadlet --out ./quadlets',
-    href: '/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2',
-    linkLabel: 'Quadlet export instructions',
+    href: '/docs/platform/rig-toml/#more-commands',
+    linkLabel: 'Export command',
   },
   {
     title: 'Move to another Linux server',
     body: (
       <>
-        Download a passphrase-encrypted snapshot of your projects, databases, and secrets, then restore it on a new host. Secrets are{' '}
-        <span className="whitespace-nowrap">re-encrypted</span> under the target server’s key.
+        Download your projects, databases and secrets as one file and restore it on another server. Rig encrypts it with a passphrase you choose.
       </>
     ),
     code: 'rig snapshot download',
-    href: '/docs/cli/env-and-databases/#portable-server-snapshots-rig-snapshot',
-    linkLabel: 'Snapshot migration docs',
+    href: '/docs/operations/snapshots/',
+    linkLabel: 'Move a server',
   },
 ];
 
 const linkCls =
-  'group inline-flex min-h-[36px] items-center gap-1.5 font-mono text-[12.5px] text-porcelain transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft';
+  'group inline-flex min-h-11 items-center gap-1.5 text-[14.5px] font-medium text-porcelain transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft';
 
 export function Yours() {
   const repoDisplay = site.repository.replace('https://', '');
@@ -38,10 +37,10 @@ export function Yours() {
           <div className="flex flex-col gap-5 lg:sticky lg:top-28 lg:self-start">
             <SectionTitle id="yours-title">Keep your workloads if you uninstall</SectionTitle>
             <Lede>
-              Uninstalling removes <code>rig-server</code> and detaches the dashboard route. It leaves your apps, databases and Caddy running and keeps your data on disk.
+              Uninstalling removes <code>rig-server</code> and detaches the dashboard route. Your running apps and databases stay online, and your data stays on disk.
             </Lede>
             <div>
-              <Link href="/docs/installation/#uninstall-zero-workload-downtime" className={linkCls}>
+              <Link href="/docs/operations/upgrade-and-uninstall/#uninstall" className={linkCls}>
                 Uninstall instructions
                 <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
               </Link>
@@ -58,7 +57,7 @@ export function Yours() {
                   {item.body}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-                  <code className="min-w-0 font-mono text-[12.5px] text-mist-400 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  <code className="min-w-0 font-mono text-[13.5px] text-mist-300 whitespace-pre-wrap [overflow-wrap:anywhere]">
                     {item.code}
                   </code>
                   <Link href={item.href} className={linkCls}>
@@ -74,7 +73,7 @@ export function Yours() {
                 Read the source
               </h3>
               <p className="max-w-[54ch] text-[15px] leading-relaxed text-mist-300">
-                Rig’s source is public under {site.license}. Each release converts to Apache 2.0 two years after it ships.
+                Rig’s source is public under {site.license}. You can use it for anything except a competing product. Each release becomes Apache 2.0 after two years.
               </p>
               <div className="mt-1">
                 <a

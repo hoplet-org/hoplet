@@ -604,3 +604,31 @@ fn detect_node_backend_beats_vite_dev_dep_and_python_checks_gunicorn() {
     assert!(flask_report.hints.iter().any(|h| h.code == "missing_gunicorn"));
     assert!(!flask_report.start_cmd.as_deref().unwrap().contains("gunicorn"));
 }
+
+#[test]
+fn backup_schedules_are_checked_before_they_are_accepted() {
+    use rig_config::parse_backup_schedule;
+    assert_eq!(parse_backup_schedule("daily").unwrap(), 86_400);
+    assert_eq!(parse_backup_schedule("Weekly").unwrap(), 604_800);
+    assert_eq!(parse_backup_schedule("6h").unwrap(), 21_600);
+    for bad in ["", "off", "10m", "0 3 * * *", "sometimes"] {
+        assert!(parse_backup_schedule(bad).is_err(), "{bad}");
+    }
+
+    let toml = |backups: &str| {
+        format!(
+            "version = 2\n[project]\nname = \"acme\"\n[databases.db]\nengine = \"postgres\"\nbackups = {backups}\n"
+        )
+    };
+    let issues = |backups: &str| {
+        let parsed = rig_config::parse_toml(&toml(backups)).unwrap();
+        rig_config::validate(&parsed.spec)
+            .into_iter()
+            .map(|i| i.path)
+            .filter(|p| p.contains("backups"))
+            .collect::<Vec<_>>()
+    };
+    assert!(issues("{ schedule = \"daily\", keep = 7 }").is_empty());
+    assert_eq!(issues("{ schedule = \"0 3 * * *\", keep = 7 }"), ["databases.db.backups.schedule"]);
+    assert_eq!(issues("{ schedule = \"daily\", keep = 0 }"), ["databases.db.backups.keep"]);
+}

@@ -11,8 +11,8 @@ export function Hero() {
         <div>
           <h1 id="hero-title" className="font-display">Deploy apps on your own Linux server.</h1>
           <p>
-            Push to Git or run <code className="whitespace-nowrap">rig up</code> from your laptop.
-            Rig handles HTTPS and gives you a browser dashboard for your apps and databases.
+            Push to Git, run <code className="whitespace-nowrap">rig up</code> in a folder, or ask your coding agent.
+            Rig builds your app, checks that it works and serves it over HTTPS.
           </p>
           <div className="launch-actions">
             <Link href="/download/">Get Rig <ArrowRight size={17} /></Link>

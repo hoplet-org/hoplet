@@ -1,0 +1,47 @@
+---
+title: Adopt running containers
+description: Move Docker, Podman, Compose, Coolify or Dokploy containers into Rig without moving their data.
+---
+
+If your server already runs containers, Rig can take them over. Your volumes and folders stay where they are.
+
+You need the Admin role.
+
+<Steps>
+  <Step>
+    ### See what Rig would do
+
+    ```sh
+    rig adopt --dry-run
+    ```
+
+    Pick the containers from the list. Rig shows the settings, storage, domains and secrets it found. Nothing changes.
+  </Step>
+
+  <Step>
+    ### Adopt one
+
+    ```sh
+    rig adopt billing-api --project production
+    ```
+
+    Rig starts its own copy with the same image and settings. If the container writes to storage, Rig stops the original first, so expect a short gap. If that copy fails its health check, Rig removes it and brings the original back.
+  </Step>
+
+  <Step>
+    ### Check it, then clean up
+
+    Rig stops the original but doesn't delete it, so you have a way back. Remove it when you're happy, or pass `--remove-old` to have Rig do it.
+  </Step>
+</Steps>
+
+## Correct what Rig guessed
+
+| Option | Use it when |
+| --- | --- |
+| `--port 8080` | Rig picked the wrong port |
+| `--domain app.example.com` | It missed a domain. Rig reads Traefik, Caddy and `VIRTUAL_HOST` labels |
+| `--secret KEY`, `--plain KEY` | A variable should, or shouldn't, be treated as secret |
+| `--keep-old` | You want the original to keep running. Not possible if it writes to storage |
+
+If you later delete an adopted app, its volumes and server folders stay.

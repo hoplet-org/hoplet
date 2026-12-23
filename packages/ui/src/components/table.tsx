@@ -19,7 +19,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { SizeProvider, useSize, type SizeVariant } from "../lib/size-context";
 import {
   useFluidHover,
@@ -499,18 +498,12 @@ const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
           "group-data-snap-rules/table:*:duration-0",
           hideBorder
             ? "*:border-transparent"
-            : "*:border-accent/40 data-[under-highlight]:*:border-transparent data-[under-highlight]:*:duration-0",
+            : "*:border-border/70 data-[under-highlight]:*:border-transparent data-[under-highlight]:*:duration-0",
+          isBodyRow ? "font-normal" : "font-semibold",
           lit && "is-active",
           className
         )}
-        // Weight goes through the variable font's axis with the same values
-        // every component uses: semibold header, normal body.
-        style={{
-          ...style,
-          fontVariationSettings: isBodyRow
-            ? fontWeights.normal
-            : fontWeights.semibold,
-        }}
+        style={style}
         {...props}
       />
     );
@@ -525,9 +518,11 @@ interface TableHeadProps extends ThHTMLAttributes<HTMLTableCellElement> {
   /** Joins the header row's fluid hover: give each header cell that acts
    *  (sorts, moves) its position. */
   hoverIndex?: number;
+  /** Right-aligns column headers for numeric/metric columns. */
+  numeric?: boolean;
 }
 
-const TableHead = forwardRef<HTMLTableCellElement, TableHeadProps>(({ hoverIndex, className, ...props }, ref) => {
+const TableHead = forwardRef<HTMLTableCellElement, TableHeadProps>(({ hoverIndex, numeric, className, ...props }, ref) => {
   const sizeClasses = useSize();
   const ctx = useContext(TableContext);
   const internalRef = useRef<HTMLTableCellElement>(null);
@@ -541,7 +536,8 @@ const TableHead = forwardRef<HTMLTableCellElement, TableHeadProps>(({ hoverIndex
       }}
       data-head-hover={hoverIndex !== undefined || undefined}
       className={cn(
-        "text-left text-foreground",
+        numeric ? "text-right tabular-nums" : "text-left",
+        "text-foreground",
         // py + line box lands the row on the ladder (36px / 28px).
         "py-(--table-cell-py)",
         sizeClasses.variant === "compact" ? "px-2.5" : "px-3",
@@ -556,26 +552,29 @@ TableHead.displayName = "TableHead";
 
 // ── TableCell ────────────────────────────────────────────
 
-const TableCell = forwardRef<
-  HTMLTableCellElement,
-  TdHTMLAttributes<HTMLTableCellElement>
->(({ className, ...props }, ref) => {
-  const sizeClasses = useSize();
-  return (
-    <td
-      ref={ref}
-      // Muted at rest, foreground on the lit row, on the same 80ms as the
-      // border fade. Same padding as TableHead so every row shares a height.
-      className={cn(
-        "text-muted-foreground transition-colors duration-80 group-[.is-active]/row:text-foreground",
-        "py-(--table-cell-py)",
-        sizeClasses.variant === "compact" ? "px-2.5" : "px-3",
-        className
-      )}
-      {...props}
-    />
-  );
-});
+interface TableCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
+  /** Right-aligns numeric/metric cells with tabular figures. */
+  numeric?: boolean;
+}
+
+const TableCell = forwardRef<HTMLTableCellElement, TableCellProps>(
+  ({ numeric, className, ...props }, ref) => {
+    const sizeClasses = useSize();
+    return (
+      <td
+        ref={ref}
+        className={cn(
+          "text-foreground transition-colors duration-80",
+          numeric && "text-right tabular-nums",
+          "py-(--table-cell-py)",
+          sizeClasses.variant === "compact" ? "px-2.5" : "px-3",
+          className
+        )}
+        {...props}
+      />
+    );
+  }
+);
 
 TableCell.displayName = "TableCell";
 
@@ -613,10 +612,7 @@ const TableEmpty = forwardRef<HTMLTableRowElement, TableEmptyProps>(
             style={{ "--table-empty-rows": rows } as CSSProperties}
           >
             {title && (
-              <span
-                className="text-foreground"
-                style={{ fontVariationSettings: fontWeights.semibold }}
-              >
+              <span className="font-semibold text-foreground">
                 {title}
               </span>
             )}

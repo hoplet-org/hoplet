@@ -60,7 +60,7 @@ function suggestName(source: string) {
 export function NewAppDialog({ project, onClose }: { project: Schemas['Project'] | null; onClose: () => void }) {
   return (
     <Dialog open={project !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent size="lg" className="gap-5">
+      <DialogContent size="lg" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[620px]">
         {project ? <NewAppForm key={project.id} project={project} onClose={onClose} /> : null}
       </DialogContent>
     </Dialog>
@@ -165,31 +165,33 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
   if (!provider) {
     return (
       <>
-        <DialogHeader>
+        <DialogHeader className="mb-0 shrink-0 px-6 pt-6 pr-12 pb-4">
           <DialogTitle>New app</DialogTitle>
           <DialogDescription>In {project.name}. Choose a source.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          {PROVIDERS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setProvider(p.id)}
-              className={cn(
-                'group flex flex-col items-start gap-3 rounded-lg bg-card p-4 text-left outline-none',
-                'shadow-[0_0_0_1px_var(--border)] transition-[box-shadow,background-color] duration-150',
-                'hover:bg-hover hover:shadow-[0_0_0_1px_var(--ring)] focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
-              )}
-            >
-              <BrandMark name={p.mark} className="size-5" />
-              <span>
-                <span className="block font-medium text-foreground">{p.title}</span>
-                <span className="mt-0.5 block text-[12.5px] leading-snug text-muted-foreground">{p.hint}</span>
-              </span>
-            </button>
-          ))}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-1">
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setProvider(p.id)}
+                className={cn(
+                  'group flex flex-col items-start gap-3 rounded-lg bg-card p-4 text-left outline-none',
+                  'shadow-[0_0_0_1px_var(--border)] transition-[box-shadow,background-color] duration-150',
+                  'hover:bg-hover hover:shadow-[0_0_0_1px_var(--ring)] focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
+                )}
+              >
+                <BrandMark name={p.mark} className="size-5" />
+                <span>
+                  <span className="block font-medium text-foreground">{p.title}</span>
+                  <span className="mt-0.5 block text-caption leading-snug text-muted-foreground">{p.hint}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="mt-0 shrink-0 border-t border-border/70 px-6 py-4">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
@@ -222,8 +224,8 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
             : null
 
   return (
-    <form onSubmit={submit} onKeyDown={keepComboboxEnter} className="contents">
-      <DialogHeader>
+    <form onSubmit={submit} onKeyDown={keepComboboxEnter} className="flex min-h-0 flex-1 flex-col">
+      <DialogHeader className="mb-0 shrink-0 border-b border-border/70 px-6 pt-6 pr-12 pb-4">
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -246,7 +248,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
         <DialogDescription>In {project.name}.</DialogDescription>
       </DialogHeader>
 
-      <FieldGroup className="max-h-[min(62vh,560px)] overflow-y-auto px-px pb-px">
+      <FieldGroup className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <Section title="Source">
           {provider === 'github' ? (
             <GithubSource
@@ -269,7 +271,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 placeholder="https://github.com/myorg/api.git"
                 autoComplete="off"
                 spellCheck={false}
-                className="font-mono text-[13px]"
+                className="font-mono text-body"
                 value={gitUrl}
                 onChange={(e) => {
                   setGitUrl(e.target.value)
@@ -290,7 +292,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 placeholder="ghcr.io/myorg/api:latest"
                 autoComplete="off"
                 spellCheck={false}
-                className="font-mono text-[13px]"
+                className="font-mono text-body"
                 value={image}
                 onChange={(e) => {
                   setImage(e.target.value)
@@ -303,7 +305,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
             <BranchField id="app-git-branch" repo={provider === 'github' ? repo : null} github={provider === 'github'} value={branch} onChange={setBranch} />
           ) : null}
           {provider === 'github' && !githubMissing && !waitingForGithubRepo ? (
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-body select-none">
               <Checkbox
                 className="mt-0.5"
                 checked={autoDeploy}
@@ -312,7 +314,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
               />
               <span className="min-w-0">
                 <span className="block font-medium">Deploy on push</span>
-                <span className="block text-[12px] text-muted-foreground">
+                <span className="block text-caption text-muted-foreground">
                   Redeploy automatically when {branch.trim() ? <code className="font-mono">{branch.trim()}</code> : 'the branch'} updates.
                 </span>
               </span>
@@ -350,7 +352,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                       placeholder="Dockerfile or docker/api.Dockerfile"
                       autoComplete="off"
                       spellCheck={false}
-                      className="font-mono text-[13px]"
+                      className="font-mono text-body"
                     />
                     <FieldDescription>Relative path inside the repository.</FieldDescription>
                   </Field>
@@ -369,7 +371,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                         placeholder="docker-compose.yml"
                         autoComplete="off"
                         spellCheck={false}
-                        className="font-mono text-[13px]"
+                        className="font-mono text-body"
                       />
                       <FieldDescription>
                         E.g. <code className="font-mono">docker-compose.yml</code> or{' '}
@@ -386,7 +388,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                         placeholder="Auto-detect (e.g. web, api)"
                         autoComplete="off"
                         spellCheck={false}
-                        className="font-mono text-[13px]"
+                        className="font-mono text-body"
                       />
                       <FieldDescription>Service in the compose file that receives HTTP traffic.</FieldDescription>
                     </Field>
@@ -405,7 +407,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                           placeholder="npm run build"
                           autoComplete="off"
                           spellCheck={false}
-                          className="font-mono text-[12.5px]"
+                          className="font-mono text-caption"
                         />
                       </Field>
                       <Field>
@@ -418,11 +420,11 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                           placeholder="dist"
                           autoComplete="off"
                           spellCheck={false}
-                          className="font-mono text-[12.5px]"
+                          className="font-mono text-caption"
                         />
                       </Field>
                     </div>
-                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-body select-none">
                       <Checkbox
                         className="mt-0.5"
                         checked={spaFallback}
@@ -431,7 +433,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                       />
                       <span className="min-w-0">
                         <span className="block font-medium">SPA fallback routing</span>
-                        <span className="block text-[12px] text-muted-foreground">
+                        <span className="block text-caption text-muted-foreground">
                           Rewrite unknown paths to <code className="font-mono">/index.html</code> for client-side routers (React, Vue, Vite).
                         </span>
                       </span>
@@ -442,7 +444,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                 {buildType === 'auto' || buildType === 'railpack' || buildType === 'dockerfile' ? (
                   <Accordion type="single" collapsible size="compact" className="rounded-lg border border-border/80">
                     <AccordionItem value="commands">
-                      <AccordionTrigger className="px-3 text-[13px] font-medium">
+                      <AccordionTrigger className="px-3 text-body font-medium">
                         {buildType === 'dockerfile'
                           ? 'Start & release command overrides (optional)'
                           : 'Build & start command overrides (optional)'}
@@ -459,7 +461,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                                 placeholder="Auto-detected from repository"
                                 autoComplete="off"
                                 spellCheck={false}
-                                className="font-mono text-[12.5px]"
+                                className="font-mono text-caption"
                               />
                             </Field>
                           ) : null}
@@ -473,7 +475,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                                 placeholder={buildType === 'dockerfile' ? 'Dockerfile CMD' : 'Auto-detected'}
                                 autoComplete="off"
                                 spellCheck={false}
-                                className="font-mono text-[12.5px]"
+                                className="font-mono text-caption"
                               />
                             </Field>
                             <Field>
@@ -485,7 +487,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                                 placeholder="Optional pre-start step"
                                 autoComplete="off"
                                 spellCheck={false}
-                                className="font-mono text-[12.5px]"
+                                className="font-mono text-caption"
                               />
                             </Field>
                           </div>
@@ -549,7 +551,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
               {!(isGit && buildType === 'spa') ? (
                 <Accordion type="single" collapsible size="compact" className="rounded-lg border border-border/80">
                   <AccordionItem value="advanced">
-                    <AccordionTrigger className="px-3 text-[13px] font-medium">
+                    <AccordionTrigger className="px-3 text-body font-medium">
                       {isGit && buildType === 'compose'
                         ? 'Advanced — health check'
                         : 'Advanced — health check & persistent paths'}
@@ -558,13 +560,13 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                       <div className="grid gap-4 pt-1">
                         <Field>
                           <FieldLabel htmlFor="app-health">Health check path</FieldLabel>
-                          <Input id="app-health" name="health_path" placeholder="/healthz" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
+                          <Input id="app-health" name="health_path" placeholder="/healthz" autoComplete="off" spellCheck={false} className="font-mono text-body" />
                           <FieldDescription>Optional. Waits for 2xx before routing traffic.</FieldDescription>
                         </Field>
                         {!(isGit && buildType === 'compose') ? (
                           <Field>
                             <FieldLabel htmlFor="app-volumes">Persistent paths</FieldLabel>
-                            <Input id="app-volumes" name="volumes" placeholder="/data" autoComplete="off" spellCheck={false} className="font-mono text-[13px]" />
+                            <Input id="app-volumes" name="volumes" placeholder="/data" autoComplete="off" spellCheck={false} className="font-mono text-body" />
                             <FieldDescription>Comma-separated mount paths kept across deploys.</FieldDescription>
                           </Field>
                         ) : null}
@@ -579,7 +581,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                                 placeholder="Image default"
                                 autoComplete="off"
                                 spellCheck={false}
-                                className="font-mono text-[12.5px]"
+                                className="font-mono text-caption"
                               />
                             </Field>
                             <Field>
@@ -591,7 +593,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
                                 placeholder="Optional pre-start step"
                                 autoComplete="off"
                                 spellCheck={false}
-                                className="font-mono text-[12.5px]"
+                                className="font-mono text-caption"
                               />
                             </Field>
                           </div>
@@ -606,15 +608,15 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
         )}
       </FieldGroup>
 
-      <DialogFooter className="flex-wrap items-center gap-y-2 sm:justify-between">
+      <DialogFooter className="mt-0 shrink-0 flex-wrap items-center gap-y-2 border-t border-border/70 px-6 py-4 sm:justify-between">
         {githubMissing ? (
           <span />
         ) : disabledReason ? (
-          <p className="text-[12.5px] text-muted-foreground" role="status">
+          <p className="text-caption text-muted-foreground" role="status">
             {disabledReason}
           </p>
         ) : (
-          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground select-none">
+          <label className="flex cursor-pointer items-center gap-2 text-body text-muted-foreground select-none">
             <Checkbox checked={deployNow} onCheckedChange={(v) => setDeployNow(v === true)} />
             Deploy right after creating
           </label>
@@ -637,7 +639,7 @@ function NewAppForm({ project, onClose }: { project: Schemas['Project']; onClose
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="grid gap-3.5">
-      <legend className="mb-2 text-[12px] font-medium text-muted-foreground">{title}</legend>
+      <legend className="mb-2 text-caption font-medium text-muted-foreground">{title}</legend>
       {children}
     </fieldset>
   )
@@ -679,8 +681,8 @@ function Choice({
         {selected ? <span className="size-1.5 rounded-full bg-foreground" /> : null}
       </span>
       <span>
-        <span className="block text-[13px] font-medium">{title}</span>
-        <span className="mt-0.5 block text-[12px] leading-snug text-muted-foreground">{children}</span>
+        <span className="block text-body font-medium">{title}</span>
+        <span className="mt-0.5 block text-caption leading-snug text-muted-foreground">{children}</span>
       </span>
     </button>
   )
@@ -737,14 +739,14 @@ export function GithubSource({
     <div className="flex items-center gap-2.5 rounded-lg border border-border/80 bg-surface/40 px-3 py-2">
       <BrandMark name="github" className="size-4 shrink-0" />
       <div className="min-w-0 flex-1 leading-tight">
-        <div className="truncate text-[13px] font-medium">{app.owner}</div>
-        <div className="truncate text-[12px] text-muted-foreground">via {app.name}</div>
+        <div className="truncate text-body font-medium">{app.owner}</div>
+        <div className="truncate text-caption text-muted-foreground">via {app.name}</div>
       </div>
       <a
         href={app.install_url}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex shrink-0 items-center gap-1 text-[12.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        className="inline-flex shrink-0 items-center gap-1 text-caption text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
       >
         Configure access
         <ExternalLink className="size-3" aria-hidden="true" />
@@ -820,7 +822,7 @@ export function GithubSource({
             <button
               type="button"
               onClick={() => repos.refetch()}
-              className="inline-flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-1 text-caption text-muted-foreground hover:text-foreground"
             >
               <RefreshCw className={cn('size-3', repos.isFetching && 'animate-spin')} aria-hidden="true" />
               Refresh
@@ -859,7 +861,7 @@ export function BranchField({
     return (
       <Field>
         <FieldLabel htmlFor={id}>Branch</FieldLabel>
-        <Input id={id} disabled placeholder="Pick a repository first" className="font-mono text-[13px]" />
+        <Input id={id} disabled placeholder="Pick a repository first" className="font-mono text-body" />
       </Field>
     )
   }
@@ -890,8 +892,8 @@ export function BranchField({
                   <ComboboxItem key={b.name} value={b.name}>
                     <span className="flex w-full min-w-0 items-center gap-2">
                       <GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{b.name}</span>
-                      {b.default ? <span className="shrink-0 text-[11.5px] text-muted-foreground">default</span> : null}
+                      <span className="min-w-0 flex-1 truncate font-mono text-body">{b.name}</span>
+                      {b.default ? <span className="shrink-0 text-micro text-muted-foreground">default</span> : null}
                       {b.protected ? (
                         <ShieldCheck className="size-3.5 shrink-0 text-muted-foreground" aria-label="Protected" />
                       ) : null}
@@ -923,7 +925,7 @@ export function BranchField({
         placeholder="Default branch"
         autoComplete="off"
         spellCheck={false}
-        className="font-mono text-[13px]"
+        className="font-mono text-body"
       />
       {repo && branches.isError ? (
         <FieldDescription>

@@ -22,7 +22,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
-import { Switch } from '@rig/ui/switch'
+import { Checkbox } from '@rig/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import { Tooltip } from '@rig/ui/tooltip'
 import {
@@ -190,7 +190,7 @@ function AppDomainsBody({
                   <span className="min-w-0 flex-1">
                     {warningList.length > 1 ? <strong className="font-mono text-xs">{w.host}:</strong> : null}{' '}
                     {w.warning}{' '}
-                    <span className="text-[12px] text-muted-foreground">({timeAgo(w.recordedAt)})</span>
+                    <span className="text-caption text-muted-foreground">({timeAgo(w.recordedAt)})</span>
                   </span>
                   <Button
                     type="button"
@@ -205,7 +205,7 @@ function AppDomainsBody({
                   </Button>
                 </div>
               ))}
-              <p className="text-[12px] text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 {DOMAIN_RECHECK_NOTE}
                 {lastRecheckedAt ? (
                   <>
@@ -226,7 +226,7 @@ function AppDomainsBody({
           </BannerActions>
         </Banner>
       ) : lastRecheckedAt ? (
-        <p role="status" className="text-[12px] text-muted-foreground">
+        <p role="status" className="text-caption text-muted-foreground">
           Proxy rechecked {timeAgo(lastRecheckedAt)}:{' '}
           {sys?.proxy_ready && sys?.proxy_sync_ok !== false
             ? 'Caddy is serving.'
@@ -237,7 +237,7 @@ function AppDomainsBody({
 
       {domains.data?.length ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[13px] text-muted-foreground tabular-nums">
+          <span className="text-body text-muted-foreground tabular-nums">
             {domains.data.length} {domains.data.length === 1 ? 'route' : 'routes'}
           </span>
           <div className="flex items-center gap-2">
@@ -258,22 +258,24 @@ function AppDomainsBody({
       ) : domains.isError ? (
         <ErrorState error={domains.error} onRetry={() => void domains.refetch()} />
       ) : domains.data.length === 0 ? (
-        <EmptyState icon={Globe} title="No domains yet" action={addButton}>
-          {isCompose
-            ? 'Add a domain and pick which compose service and container port should serve it.'
-            : 'Add a domain to route HTTPS traffic to this app with automatic certificates.'}
-        </EmptyState>
+        <Panel>
+          <EmptyState icon={Globe} title="No domains yet" action={addButton}>
+            {isCompose
+              ? 'Add a domain and pick which compose service and container port should serve it.'
+              : 'Add a domain to route HTTPS traffic to this app with automatic certificates.'}
+          </EmptyState>
+        </Panel>
       ) : (
         <Panel flush>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-4">Domain & Path</TableHead>
+                  <TableHead className="pl-4">Domain &amp; Path</TableHead>
                   <TableHead>Target</TableHead>
                   <TableHead>TLS</TableHead>
                   <TableHead className="hidden md:table-cell">Reachable by</TableHead>
-                  <TableHead className="hidden sm:table-cell">Added</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Added</TableHead>
                   <TableHead className="w-10 pr-4" />
                 </TableRow>
               </TableHeader>
@@ -283,17 +285,19 @@ function AppDomainsBody({
                   const targetPort = d.container_port ?? app?.port
                   const targetSvc = d.service_name || (isCompose ? app?.compose_service : null)
                   const rowWarning = visibleWarnings[d.id]
+                  const href = domainUrl(d)
                   return (
                     <TableRow key={d.id} index={index}>
-                      <TableCell className="pl-4">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <TableCell className="min-w-0 pl-4">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <a
-                            href={domainUrl(d)}
+                            href={href}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex max-w-80 items-center gap-1.5 font-mono text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
+                            title={href}
+                            className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono text-body font-medium text-foreground underline-offset-4 hover:underline"
                           >
-                            <span className="truncate">
+                            <span className="min-w-0 truncate">
                               {d.host}
                               {d.port ? <span className="text-muted-foreground">:{d.port}</span> : null}
                               {pathSuffix ? <span className="text-primary">{pathSuffix}</span> : null}
@@ -308,7 +312,7 @@ function AppDomainsBody({
                             </Tooltip>
                           ) : null}
                           {d.strip_path ? (
-                            <Badge variant="solid" color="purple" size="compact">
+                            <Badge variant="solid" color="gray" size="compact">
                               Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
                             </Badge>
                           ) : d.internal_path ? (
@@ -324,7 +328,7 @@ function AppDomainsBody({
                             Static (Caddy)
                           </Badge>
                         ) : (
-                          <Badge variant="solid" color="blue" size="compact" className="tabular-nums">
+                          <Badge variant="solid" color="gray" size="compact" className="font-mono tabular-nums">
                             {targetSvc ? `${targetSvc}:${targetPort ?? ''}` : `:${targetPort ?? ''}`}
                           </Badge>
                         )}
@@ -337,7 +341,7 @@ function AppDomainsBody({
                       <TableCell className="hidden text-muted-foreground md:table-cell">
                         {ACCESS_LABEL[d.access]}
                       </TableCell>
-                      <TableCell className="hidden text-muted-foreground sm:table-cell">
+                      <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
                         {timeAgo(d.created_at)}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
@@ -346,6 +350,7 @@ function AppDomainsBody({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Remove ${d.host}${pathSuffix}`}
+                            className="hover:text-fail"
                             onClick={() => setRemoving(d)}
                           >
                             <Trash2 />
@@ -563,9 +568,6 @@ function AddDomainForm({
                 spellCheck={false}
               />
             )}
-            <FieldDescription>
-              The service name defined in <code className="font-mono">{app?.compose_path || 'docker-compose.yml'}</code>.
-            </FieldDescription>
           </Field>
         ) : null}
 
@@ -636,7 +638,7 @@ function AddDomainForm({
                 type="button"
                 onClick={() => setContainerPort(String(p))}
                 className={cn(
-                  'rounded border px-2 py-0.5 font-mono text-[11.5px] transition-colors',
+                  'rounded border px-2 py-0.5 font-mono text-micro transition-colors',
                   containerPort === String(p)
                     ? 'border-primary/70 bg-primary/12 text-foreground'
                     : 'border-border/80 bg-surface text-muted-foreground hover:text-foreground',
@@ -666,22 +668,26 @@ function AddDomainForm({
           </Field>
 
           <div className="flex flex-col justify-center">
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5">
-              <div>
-                <div className="text-[13px] font-medium">Strip path</div>
-                <div className="text-[12px] text-muted-foreground">
+            <label
+              htmlFor="domain-strip-path"
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 select-none"
+            >
+              <Checkbox
+                id="domain-strip-path"
+                className="mt-0.5"
+                checked={stripPath}
+                onCheckedChange={(v) => setStripPath(v === true)}
+                aria-label="Strip path"
+              />
+              <span className="min-w-0">
+                <span className="block text-body font-medium">Strip path</span>
+                <span className="block text-caption text-muted-foreground">
                   {stripPath && cleanPreviewPath !== '/'
                     ? `${cleanPreviewPath}/users → ${internalPath.trim() ? `${internalPath.trim()}/users` : '/users'}`
                     : 'Remove matched prefix before forwarding'}
-                </div>
-              </div>
-              <Switch
-                id="domain-strip-path"
-                aria-label="Strip path"
-                checked={stripPath}
-                onToggle={() => setStripPath((v) => !v)}
-              />
-            </div>
+                </span>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -792,8 +798,7 @@ function AddDomainForm({
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={add.isPending}>
-          {add.isPending ? <Spinner data-icon="inline-start" /> : null}
+        <Button type="submit" loading={add.isPending} disabled={add.isPending}>
           Add domain
         </Button>
       </DialogFooter>

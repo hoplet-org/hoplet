@@ -1,73 +1,70 @@
 ---
-title: Domains, TLS & Access Modes
-description: Route traffic through Caddy with automatic Let's Encrypt HTTPS, Private CA, or Tailscale certificates, and restrict access by network scope.
+title: Domains and HTTPS
+description: Put an app on a public domain, your LAN or your tailnet, and choose who can reach it.
 ---
 
-Every application domain — and the Rig dashboard itself — is served through **Caddy** (`rig-caddy`). You can configure each domain's **TLS mode**, **network access scope**, and optional **custom listener port** independently.
-
-## TLS certificate modes (`TlsMode`)
-
-Rig supports four TLS modes (`crates/rig-server/src/proxy.rs`):
-
-| Mode | API / CLI value | How certificates work | When to use |
-| --- | --- | --- | --- |
-| **Automatic HTTPS** | `auto` | Caddy provisions and renews public certificates automatically via Let's Encrypt (HTTP-01 / TLS-ALPN-01 challenge) and redirects port `80` to `443`. | Public domain names (such as `app.example.com`) whose DNS **A** / **AAAA** record points to your server. Bare IP addresses are rejected for `auto`. |
-| **Private CA** | `internal` | Caddy issues a certificate signed by Rig's local Caddy internal certificate authority (`"issuers": [{ "module": "internal" }]`). | Homelab `.lan` / `.internal` hostnames or bare IPv4/IPv6 addresses where you want encrypted HTTPS without a public domain. |
-| **Tailscale HTTPS** | `tailscale` | Caddy requests a publicly trusted Let's Encrypt certificate for your machine's `*.ts.net` MagicDNS name from the local `tailscaled` daemon (`"get_certificate": [{ "via": "tailscale" }]`). | Accessing apps or the dashboard over your Tailscale tailnet using `<machine>.<tailnet>.ts.net`. |
-| **Plain HTTP** | `off` | Serves plain HTTP on port `80` (or on a custom listener port with `automatic_https.disable: true`). | Apps behind an external reverse proxy, Cloudflare Tunnel, or local port-forwarded testing. |
-
-## Network access scopes (`Access`)
-
-Each app domain can be restricted to `public`, `lan`, or `tailscale`, and the Rig dashboard/API additionally supports `local` (`crates/rig-server/src/access.rs`). Rig uses the exact same CIDR definitions in Caddy's `remote_ip` matcher (for app domains) and in `access::guard` middleware (for the dashboard and API):
-
-| Access mode | Allowed CIDR ranges | Unmatched client behavior |
-| --- | --- | --- |
-| **`public`** | Any IPv4 or IPv6 address (`0.0.0.0/0`, `::/0`). | Allowed through to the app or dashboard. |
-| **`lan`** | Private networks and loopback: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `127.0.0.0/8`, `::1/128`, `fc00::/7`, `fe80::/10`, **excluding** local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`). | Caddy returns `403 Forbidden` (`"This address is not allowed to reach this app."`); the dashboard returns `403` (`"This Rig dashboard only answers on the local network."`). |
-| **`tailscale`** | Tailscale CGNAT and ULA ranges plus loopback: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, `127.0.0.0/8`, `::1/128`, **excluding** local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`). | Caddy returns `403 Forbidden`; the dashboard returns `403` (`"This Rig dashboard only answers on its tailnet."`). |
-| **`local`** *(dashboard/API)* | Direct loopback peer only (`127.0.0.1` / `::1`, ignoring forwarded headers). Omits the Rig dashboard route from Caddy while keeping app routes active. | Non-loopback requests receive `403`. Reach Rig via SSH port forwarding (`ssh -L 7460:127.0.0.1:7460 user@server`). |
-
-<Callout type="info" title="Deploy webhooks remain reachable">
-  When `dashboard_access` is set to `lan` or `tailscale`, push-to-deploy webhook endpoints (`/api/v1/hooks/apps/{id}` and `/api/v1/hooks/github/{org_id}`) stay reachable from public Git hosts because they authenticate each request using HMAC-SHA256 webhook signatures.
-</Callout>
-
-## Custom listener ports (sharing one hostname across apps)
-
-A server on Tailscale has a single MagicDNS hostname (such as `box.tail1234.ts.net`), and a server without a domain has a single IP address. To serve multiple applications on the same hostname:
-
-1. Attach the hostname to the first app on the standard ports (`port: null`, served on `443` or `80`).
-2. Attach the same hostname to additional apps with a **custom listener port** between `1024` and `65535` (excluding port `7460`, which belongs to `rig-server`, and ports `80`/`443`).
+Open the app's **Domains** tab, or use the terminal:
 
 ```sh
-# Primary app on https://box.tail1234.ts.net (port 443)
+rig domains add production/web app.example.com
+```
+
+That's all a public domain needs. Point its DNS record at your server first, and Rig gets and renews the certificate.
+
+## Pick a certificate
+
+| Mode | Use it for |
+| --- | --- |
+| `auto` (default) | A public domain. Uses Let's Encrypt, so it needs ports 80 and 443 open |
+| `tailscale` | Your machine's `*.ts.net` name |
+| `internal` | An IP address or a LAN name such as `nas.lan`. Browsers show a warning until you trust the certificate |
+| `off` | Plain HTTP, for example behind another proxy or a tunnel |
+
+## Choose who can reach it
+
+| Access | Who gets in |
+| --- | --- |
+| `public` (default) | Everyone |
+| `lan` | Devices on private networks |
+| `tailscale` | Devices on your tailnet |
+| `local` | Only the server itself |
+
+Everyone else gets a "403 Forbidden" page. This checks where the request comes from. It isn't a login.
+
+```sh
+rig domains add production/admin nas.lan --tls internal --access lan
+```
+
+## Share one name between apps
+
+A server on Tailscale has only one hostname. Give each extra app its own port, from 1024 to 65535:
+
+```sh
 rig domains add web box.tail1234.ts.net --tls tailscale --access tailscale
-
-# Second app on https://box.tail1234.ts.net:8443
 rig domains add api box.tail1234.ts.net --tls tailscale --access tailscale --port 8443
-
-# Third app on http://192.168.1.50:9000 (LAN only, plain HTTP)
-rig domains add metrics 192.168.1.50 --tls off --access lan --port 9000
 ```
 
-Rig creates a dedicated Caddy server block (`rig_port_<port>`) for each custom listener port and applies the domain's TLS policy and `remote_ip` access rules to that port.
+The second app is at `https://box.tail1234.ts.net:8443`. Extra ports don't work with `--tls auto`, so use `tailscale`, `internal` or `off`.
 
-## Dashboard domain and lockout prevention
+## Change the dashboard's address
 
-You can configure the Rig dashboard's own hostname and access scope during `install.sh`, under **Settings → Network** in Web or Rig Desktop, or via `rig network` (`PUT /api/v1/system/dashboard-domain` and `PUT /api/v1/system/dashboard-access`, interactive <RoleBadge role="Owner" /> browser session or paired device required):
-
-- **Lockout check on access changes:** When you switch `dashboard_access` to `lan`, `tailscale`, or `local`, Rig checks your current connecting IP address (using the same container-bridge exclusion list as `access::guard`) first. If your current connection would be blocked, Rig rejects the change with `422 Unprocessable Entity` so you cannot accidentally lock out your active session.
-- **Compose service-targeted routing & scale-to-zero:** For multi-service Docker Compose apps, domains can target a specific Compose service and port (`compose_service` / `compose_port`). For apps with `sleep_after_secs` configured, Caddy routes sleeping domains to Rig's `/__rig/wake/{app_id}` activator, which starts the container on demand and proxies the held request cleanly once healthy.
-- **HSTS over HTTPS:** Whenever the dashboard is served over HTTPS, `rig-server` emits `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
-- **Fallback behavior without a dashboard domain:** When no dashboard domain is set (and access is not `local`), Caddy serves the dashboard on port `80` for any hostname not claimed by an app, while preserving HTTP-to-HTTPS redirects for all HTTPS app domains.
-
-### Emergency console recovery
-
-If you change DNS or network interfaces and lock yourself out of the dashboard, run these commands on the server via SSH (both hot-apply within 60 seconds, or immediately after `sudo systemctl restart rig`):
+You need the Owner role. Use **Settings → Network**, or:
 
 ```sh
-# Clear the dashboard domain and serve the dashboard over plain HTTP on the server's IP again
-sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain --clear
-
-# Reset dashboard network access back to public
-sudo -u rig rig-server --data-dir /var/lib/rig dashboard-access public
+rig network domain rig.example.com --tls auto
+rig network access tailscale
 ```
+
+The access options are the same as for apps. With `local`, open the dashboard through an SSH tunnel:
+
+```sh
+ssh -L 7460:127.0.0.1:7460 you@your-server
+```
+
+Then go to `http://localhost:7460`.
+
+Rig refuses an access change that would lock out the connection you're using. If you do get locked out, [reset it from the server](/docs/operations/troubleshooting/#i-cant-open-the-dashboard).
+
+<Callout type="info" title="Webhooks still work">
+  Limiting the dashboard to your LAN or tailnet doesn't block deploy webhooks. They're checked by signature instead.
+</Callout>

@@ -24,12 +24,8 @@
   --terminal-bg: oklch(0.155 0.004 70);
   --terminal-fg: oklch(0.92 0.004 75);
   --terminal-muted: oklch(0.62 0.006 70);
-  --fs-display: 28px; --lh-display: 34px; --fs-display-compact: 24px; --lh-display-compact: 30px;
-  --fs-title: 17px; --lh-title: 24px; --fs-title-compact: 15px; --lh-title-compact: 20px;
-  --fs-subtitle: 15px; --lh-subtitle: 22px; --fs-subtitle-compact: 13.5px; --lh-subtitle-compact: 19px;
-  --fs-body: 14px; --lh-body: 20px; --fs-body-compact: 12.5px; --lh-body-compact: 18px;
-  --fs-caption: 12.5px; --lh-caption: 17px; --fs-caption-compact: 11.5px; --lh-caption-compact: 15px;
-  --fs-micro: 11.5px; --lh-micro: 15px; --fs-micro-compact: 10.5px; --lh-micro-compact: 13px;
+  --density-pad-y: 0.75rem;
+  --density-pad-x: 1rem;
 }
 
 .dark {
@@ -44,17 +40,17 @@
   --surface: oklch(0.105 0.005 260);
   --rail: oklch(0.09 0.005 260);
   --terminal-bg: oklch(0.088 0.005 260);
-  --card: oklch(0.165 0.006 260);
-  --popover: oklch(0.195 0.007 260);
+  --card: oklch(0.19 0.006 260);
+  --popover: oklch(0.23 0.007 260);
   --sidebar: oklch(0.105 0.005 260);
   --surface-1: oklch(0.13 0.005 260);
-  --surface-2: oklch(0.155 0.006 260);
-  --surface-3: oklch(0.18 0.006 260);
-  --surface-4: oklch(0.205 0.007 260);
-  --surface-5: oklch(0.23 0.007 260);
-  --surface-6: oklch(0.255 0.008 260);
-  --surface-7: oklch(0.28 0.008 260);
-  --surface-8: oklch(0.305 0.008 260);
+  --surface-2: oklch(0.165 0.006 260);
+  --surface-3: oklch(0.19 0.006 260);
+  --surface-4: oklch(0.22 0.007 260);
+  --surface-5: oklch(0.245 0.007 260);
+  --surface-6: oklch(0.27 0.008 260);
+  --surface-7: oklch(0.295 0.008 260);
+  --surface-8: oklch(0.32 0.008 260);
 }
 
 .dark[data-surface="oled"] {
@@ -62,18 +58,18 @@
   --surface: oklch(0.02 0 0);
   --rail: oklch(0.01 0 0);
   --terminal-bg: oklch(0.015 0 0);
-  --card: oklch(0.11 0.002 70);
-  --popover: oklch(0.145 0.003 70);
+  --card: oklch(0.14 0.002 70);
+  --popover: oklch(0.18 0.003 70);
   --sidebar: oklch(0.03 0 0);
-  --border: oklch(0.24 0.003 70);
+  --border: oklch(0.25 0.003 70);
   --surface-1: oklch(0.04 0 0);
-  --surface-2: oklch(0.09 0.002 70);
-  --surface-3: oklch(0.13 0.003 70);
-  --surface-4: oklch(0.165 0.003 70);
-  --surface-5: oklch(0.195 0.004 70);
-  --surface-6: oklch(0.225 0.004 70);
-  --surface-7: oklch(0.255 0.004 70);
-  --surface-8: oklch(0.285 0.004 70);
+  --surface-2: oklch(0.11 0.002 70);
+  --surface-3: oklch(0.14 0.003 70);
+  --surface-4: oklch(0.175 0.003 70);
+  --surface-5: oklch(0.205 0.004 70);
+  --surface-6: oklch(0.235 0.004 70);
+  --surface-7: oklch(0.265 0.004 70);
+  --surface-8: oklch(0.295 0.004 70);
 }
 
 .dark[data-surface="slate"] {
@@ -81,28 +77,37 @@
   --surface: oklch(0.13 0.022 258);
   --rail: oklch(0.112 0.02 258);
   --terminal-bg: oklch(0.108 0.02 258);
-  --card: oklch(0.19 0.026 258);
-  --popover: oklch(0.22 0.028 258);
+  --card: oklch(0.21 0.026 258);
+  --popover: oklch(0.245 0.028 258);
   --sidebar: oklch(0.13 0.022 258);
-  --border: oklch(0.31 0.025 258);
-  --input: oklch(0.36 0.028 258);
+  --border: oklch(0.32 0.025 258);
+  --input: oklch(0.37 0.028 258);
   --surface-1: oklch(0.155 0.024 258);
-  --surface-2: oklch(0.18 0.025 258);
-  --surface-3: oklch(0.205 0.027 258);
-  --surface-4: oklch(0.23 0.028 258);
-  --surface-5: oklch(0.255 0.028 258);
-  --surface-6: oklch(0.28 0.028 258);
-  --surface-7: oklch(0.305 0.028 258);
-  --surface-8: oklch(0.33 0.028 258);
+  --surface-2: oklch(0.185 0.025 258);
+  --surface-3: oklch(0.215 0.027 258);
+  --surface-4: oklch(0.24 0.028 258);
+  --surface-5: oklch(0.265 0.028 258);
+  --surface-6: oklch(0.29 0.028 258);
+  --surface-7: oklch(0.315 0.028 258);
+  --surface-8: oklch(0.34 0.028 258);
 }
 
+/* Scale type and spacing tokens without mutating html root font-size, so rem
+   geometry stays intact and prefs.zoom owns proportional UI scaling. */
 :root[data-density="comfortable"] {
-  font-size: 17.5px;
-  --fs-display: 30px; --lh-display: 36px;
-  --fs-title: 18px; --lh-title: 25px;
-  --fs-subtitle: 15.5px; --lh-subtitle: 23px;
-  --fs-body: 14.5px; --lh-body: 21px;
-  --fs-caption: 13px; --lh-caption: 18px;
+  --fs-display: 1.875rem; --lh-display: 2.25rem;
+  --fs-title: 1.3125rem; --lh-title: 1.875rem;
+  --fs-subtitle: 1rem; --lh-subtitle: 1.5rem;
+  --fs-body: 0.875rem; --lh-body: 1.375rem;
+  --fs-caption: 0.8125rem; --lh-caption: 1.125rem;
+  --fs-micro: 0.75rem; --lh-micro: 1rem;
+  --density-pad-y: 0.9375rem;
+  --density-pad-x: 1.25rem;
+}
+
+:root[data-density="compact"] {
+  --density-pad-y: 0.5625rem;
+  --density-pad-x: 0.875rem;
 }
 
 @layer base {
@@ -119,6 +124,7 @@
     }
   }
   body {
-    font-size: 0.9375rem;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
   }
 }

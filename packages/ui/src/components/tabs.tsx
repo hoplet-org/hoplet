@@ -17,7 +17,6 @@ import { motion, AnimatePresence } from "motion/react";
 import type { IconComponent } from "../lib/icon-context";
 import { cn } from "../lib/utils";
 import { spring } from "../lib/springs";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { SizeProvider, useSize, type SizeVariant } from "../lib/size-context";
 import { useFluidHover } from "../hooks/use-fluid-hover";
@@ -45,6 +44,7 @@ interface TabsProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSelect"> {
   idPrefix?: string;
   /** When true, only the selected tab shows its text label. Requires icons on tabs. */
   activeLabel?: boolean;
+  variant?: "pill" | "underline";
   /** Pins the tabs to one step of the size ladder (default 36px, compact
    *  28px — see /docs/sizes). Omitted, they follow the surrounding
    *  SizeProvider. */
@@ -52,7 +52,7 @@ interface TabsProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSelect"> {
 }
 
 const Tabs = forwardRef<HTMLDivElement, TabsProps>(
-  ({ children, selectedIndex, onSelect, idPrefix, activeLabel = false, size, className, ...props }, ref) => {
+  ({ children, selectedIndex, onSelect, idPrefix, activeLabel = false, variant = "pill", size, className, ...props }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     // Whether the pointer is over the list, for blur, which reads it at
     // the moment it runs.
@@ -190,13 +190,15 @@ const Tabs = forwardRef<HTMLDivElement, TabsProps>(
                 // Reserve space inside the scrollport for the outset focus ring.
                 // Negative margins here cause vertical scrolling in nested scrollers.
                 "relative flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto p-1 select-none scrollbar-hide",
-                shape.container,
+                variant === "underline"
+                  ? "rounded-none border-b border-border/80 bg-transparent pb-0 [&_[role=tab]]:rounded-none [&_[role=tab][aria-selected=true]]:shadow-[inset_0_-2px_currentColor]"
+                  : shape.container,
                 className
               )}
               {...props}
             >
               {/* Selected pill */}
-              {selectedRect && (
+              {variant === "pill" && selectedRect && (
                 <motion.div
                   className={cn("absolute bg-active pointer-events-none", shape.bg)}
                   initial={false}
@@ -216,7 +218,7 @@ const Tabs = forwardRef<HTMLDivElement, TabsProps>(
 
               {/* Hover pill */}
               <AnimatePresence>
-                {hoverRect && !isHoveringSelected && (
+                {variant === "pill" && hoverRect && !isHoveringSelected && (
                   <motion.div
                     key={hoverRun}
                     className={cn("absolute bg-active pointer-events-none", shape.bg)}
@@ -247,7 +249,7 @@ const Tabs = forwardRef<HTMLDivElement, TabsProps>(
               <AnimatePresence>
                 {focusRect && (
                   <motion.div
-                    className={cn("absolute pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]", shape.focusRing)}
+                    className={cn("absolute pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]", shape.focusRing)}
                     initial={false}
                     animate={{
                       left: focusRect.left - 2,
@@ -327,22 +329,17 @@ const TabsItem = forwardRef<HTMLButtonElement, TabsItemProps>(
         className={cn("inline-grid whitespace-nowrap", sizeClasses.text)}
       >
         <span
-          className="col-start-1 row-start-1 invisible [text-box:trim-both_cap_alphabetic]"
-          style={{ fontVariationSettings: fontWeights.semibold }}
+          className="col-start-1 row-start-1 invisible font-medium"
           aria-hidden="true"
         >
           {label}
         </span>
         <span
           className={cn(
-            "col-start-1 row-start-1 transition-[color,font-variation-settings] duration-80 [text-box:trim-both_cap_alphabetic]",
+            "col-start-1 row-start-1 transition-colors duration-80",
+            isSelected ? "font-medium" : "font-normal",
             isActive ? "text-foreground" : "text-muted-foreground"
           )}
-          style={{
-            fontVariationSettings: isSelected
-              ? fontWeights.semibold
-              : fontWeights.normal,
-          }}
         >
           {label}
         </span>
@@ -382,9 +379,9 @@ const TabsItem = forwardRef<HTMLButtonElement, TabsItemProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={isActive ? 2 : 1.5}
+            strokeWidth={1.75}
             className={cn(
-              "shrink-0 transition-[color,stroke-width] duration-80",
+              "shrink-0 transition-colors duration-80",
               isActive ? "text-foreground" : "text-muted-foreground"
             )}
           />

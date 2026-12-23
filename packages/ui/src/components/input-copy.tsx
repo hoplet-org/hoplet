@@ -4,7 +4,6 @@ import { forwardRef, useState, useCallback, useRef, useEffect, useId, type HTMLA
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "../lib/utils";
 import { useIcons } from "../lib/icon-context";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { useSize, type SizeVariant } from "../lib/size-context";
 import { spring } from "../lib/springs";
@@ -156,7 +155,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
             transition={spring.fast}
-            className="flex items-center justify-center text-destructive [&_svg]:stroke-[1.5] [&_svg]:transition-[stroke-width] [&_svg]:duration-80 group-hover:[&_svg]:stroke-[2]"
+            className="flex items-center justify-center text-destructive"
           >
             <svg
               width={14}
@@ -164,6 +163,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
               viewBox="2 4 20 16"
               fill="none"
               stroke="currentColor"
+              strokeWidth={1.75}
               strokeLinecap="round"
               strokeLinejoin="round"
             >
@@ -184,7 +184,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
             transition={spring.fast}
-            className="flex items-center justify-center [&_svg]:stroke-[1.5] [&_svg]:transition-[stroke-width] [&_svg]:duration-80 group-hover:[&_svg]:stroke-[2]"
+            className="flex items-center justify-center text-ok-text"
           >
             <svg
               width={14}
@@ -192,6 +192,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
               viewBox="2 4 20 16"
               fill="none"
               stroke="currentColor"
+              strokeWidth={1.75}
               strokeLinecap="round"
               strokeLinejoin="round"
             >
@@ -214,7 +215,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
             transition={spring.fast}
             className="flex items-center justify-center"
           >
-            <CopyIcon size={14} strokeWidth={1.5} className="transition-[stroke-width] duration-80 group-hover:stroke-[2]" />
+            <CopyIcon size={14} strokeWidth={1.75} />
           </motion.span>
         )}
       </AnimatePresence>
@@ -223,11 +224,10 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
     const actionElement = variant === "button" ? (
       <span
         className={cn(
-          "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1 transition-colors duration-80",
+          "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 py-1 font-medium transition-colors duration-80",
           sizeClasses.text,
-          "text-muted-foreground group-hover:border-foreground/20 group-hover:text-foreground",
+          "text-muted-foreground group-hover/copy:border-foreground/20 group-hover/copy:text-foreground",
         )}
-        style={{ fontVariationSettings: fontWeights.semibold }}
       >
         <AnimatePresence mode="wait" initial={false}>
           {status === "error" ? (
@@ -246,7 +246,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
                   viewBox="2 4 20 16"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth={2}
+                  strokeWidth={1.75}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
@@ -260,9 +260,6 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
                   />
                 </svg>
               </span>
-              {/* The invisible "Copied" shares the grid cell with every label
-                  (Copy, Copied, Failed), so the swap never changes the row's
-                  width. */}
               <span className="select-none inline-grid text-left">
                 <span className="col-start-1 row-start-1 invisible" aria-hidden="true">Copied</span>
                 <span className="col-start-1 row-start-1">Failed</span>
@@ -271,7 +268,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
           ) : status === "copied" ? (
             <motion.span
               key={`check-label-${copyCount}`}
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-1.5 text-ok-text"
               initial={{ opacity: 0, scale: 0.6 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
@@ -284,7 +281,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
                   viewBox="2 4 20 16"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth={2}
+                  strokeWidth={1.75}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
@@ -313,7 +310,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
               transition={spring.fast}
             >
               <span className="flex items-center justify-center">
-                <CopyIcon size={14} strokeWidth={1.5} className="transition-[stroke-width] duration-80 group-hover:stroke-[2]" />
+                <CopyIcon size={14} strokeWidth={1.75} />
               </span>
               <span className="select-none inline-grid text-left">
                 <span className="col-start-1 row-start-1 invisible" aria-hidden="true">Copied</span>
@@ -327,44 +324,34 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
       <span
         className={cn(
           "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors duration-80",
-          "text-muted-foreground group-hover:border-border/80 group-hover:bg-card group-hover:text-foreground",
+          "text-muted-foreground group-hover/copy:border-border group-hover/copy:bg-card group-hover/copy:text-foreground",
         )}
       >
         {iconSwitch}
       </span>
     );
 
-    // select-none: a press copies instead of starting a text selection. On
-    // hover a <mark> tints the whole value, so it reads as what gets copied.
+    // Keep the value selectable and horizontally scrollable so secrets, tokens,
+    // and CLI commands are never clipped or unselectable if clipboard fails.
     const valueElement = (
-      <span
+      <code
         className={cn(
-          "flex-1 min-w-0 text-left text-foreground font-mono select-none truncate",
+          "flex-1 min-w-0 text-left text-foreground font-mono select-text overflow-x-auto whitespace-nowrap scrollbar-hide",
           sizeClasses.text,
           rowPy,
         )}
-        style={{ fontVariationSettings: fontWeights.normal }}
       >
-        <mark className="bg-transparent text-foreground transition-colors duration-80 group-hover:bg-[color-mix(in_oklab,var(--fluid-accent,#6B97FF)_20%,transparent)] group-hover:text-foreground">
-          {value}
-        </mark>
-      </span>
+        {value}
+      </code>
     );
 
-    const buttonContent = align === "left" ? (
-      <>{actionElement}{valueElement}</>
-    ) : (
-      <>{valueElement}{actionElement}</>
-    );
-
-    const button = (
+    const copyButton = (
       <button
         id={buttonId}
         type="button"
         onPointerDown={handlePointerDown}
         onClick={handleCopy}
         disabled={disabled}
-        // The name follows the state, so a screen reader hears the result.
         aria-label={
           status === "copied"
             ? "Copied"
@@ -376,14 +363,46 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
         }
         aria-labelledby={label ? `${buttonId} ${labelId}` : undefined}
         className={cn(
-          "group flex w-full min-w-0 items-center gap-2.5 border border-border/90 bg-surface px-3 py-1 cursor-pointer outline-none transition-[color,background-color,border-color,border-radius,box-shadow] duration-80",
-          "hover:border-foreground/25 hover:bg-card/80 dark:border-white/10 dark:bg-surface/90 dark:hover:border-white/20 dark:hover:bg-card",
-          "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+          "group/copy shrink-0 cursor-pointer outline-none rounded-md",
+          "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+        )}
+      >
+        {actionElement}
+      </button>
+    );
+
+    const row = (
+      <div
+        className={cn(
+          "flex w-full min-w-0 items-center gap-2.5 border border-input bg-surface px-3 py-1 transition-[color,background-color,border-color,box-shadow] duration-80",
+          "hover:border-foreground/25 hover:bg-card/80 dark:bg-surface/90 dark:hover:bg-card",
           shape.input
         )}
       >
-        {buttonContent}
-      </button>
+        {align === "left" ? (
+          <>
+            {variant === "icon" ? (
+              <Tooltip content={tooltipState === "idle" ? "Copy to clipboard" : status === "error" ? "Copy failed" : "Copied"} delayDuration={500} sideOffset={2} forceOpen={tooltipState === "copied" ? true : tooltipState === "suppressed" ? false : undefined} onOpenChange={handleTooltipOpenChange}>
+                {copyButton}
+              </Tooltip>
+            ) : (
+              copyButton
+            )}
+            {valueElement}
+          </>
+        ) : (
+          <>
+            {valueElement}
+            {variant === "icon" ? (
+              <Tooltip content={tooltipState === "idle" ? "Copy to clipboard" : status === "error" ? "Copy failed" : "Copied"} delayDuration={500} sideOffset={2} forceOpen={tooltipState === "copied" ? true : tooltipState === "suppressed" ? false : undefined} onOpenChange={handleTooltipOpenChange}>
+                {copyButton}
+              </Tooltip>
+            ) : (
+              copyButton
+            )}
+          </>
+        )}
+      </div>
     );
 
     return (
@@ -402,22 +421,15 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
           <span
             id={labelId}
             className={cn(
-              "text-muted-foreground",
-              sizeClasses.text,
+              "font-medium text-foreground",
+              sizeClasses.type.caption,
               align === "left" ? "pl-1" : "pl-0"
             )}
-            style={{ fontVariationSettings: fontWeights.normal }}
           >
             {label}
           </span>
         )}
-        {variant === "icon" ? (
-          <Tooltip content={tooltipState === "idle" ? "Copy to clipboard" : status === "error" ? "Copy failed" : "Copied"} delayDuration={500} sideOffset={2} forceOpen={tooltipState === "copied" ? true : tooltipState === "suppressed" ? false : undefined} onOpenChange={handleTooltipOpenChange}>
-            {button}
-          </Tooltip>
-        ) : (
-          button
-        )}
+        {row}
       </div>
     );
   }

@@ -1998,8 +1998,14 @@ pub async fn restore_snapshot(
                 "SELECT av.name
                    FROM app_volumes av
                    JOIN apps a ON a.id = av.app_id
-                  WHERE a.org_id = ? AND av.kind = 'volume' AND av.owned = 1",
+                  WHERE a.org_id = ? AND av.kind = 'volume' AND av.owned = 1
+                 UNION
+                 SELECT iv.name
+                   FROM app_image_volumes iv
+                   JOIN apps a ON a.id = iv.app_id
+                  WHERE a.org_id = ?",
             )
+            .bind(org_id)
             .bind(org_id)
             .fetch_all(&mut *tx)
             .await?;

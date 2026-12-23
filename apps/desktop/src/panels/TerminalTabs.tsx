@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { EmptyState } from '@rig/ui/app/state'
 import { Button } from '@rig/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { terminalTheme } from '@rig/ui/terminal-theme'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
 import type { ComposeServiceStatus } from '@/lib/types'
@@ -35,8 +36,9 @@ function SingleTerminalPane({
   service,
   active,
   fontSize,
+  isDark,
   onStateChange,
-}: SingleTerminalPaneProps & { fontSize: number }) {
+}: SingleTerminalPaneProps & { fontSize: number; isDark: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -51,12 +53,7 @@ function SingleTerminalPane({
       fontSize,
       lineHeight: 1.35,
       scrollback: 5000,
-      theme: {
-        background: '#121110',
-        foreground: '#e8e6e3',
-        cursor: '#34d399',
-        selectionBackground: 'rgba(16, 185, 129, 0.28)',
-      },
+      theme: terminalTheme(isDark),
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -120,6 +117,12 @@ function SingleTerminalPane({
 
   useEffect(() => {
     if (termRef.current) {
+      termRef.current.options.theme = terminalTheme(isDark)
+    }
+  }, [isDark])
+
+  useEffect(() => {
+    if (termRef.current) {
       termRef.current.options.fontSize = fontSize
       fitRef.current?.fit()
     }
@@ -135,7 +138,8 @@ function SingleTerminalPane({
   return (
     <div
       ref={hostRef}
-      className={cn('h-full w-full bg-terminal p-2.5', active ? 'block' : 'hidden')}
+      style={{ backgroundColor: terminalTheme(isDark).background }}
+      className={cn('h-full w-full p-2.5', active ? 'block' : 'hidden')}
     />
   )
 }
@@ -159,7 +163,8 @@ export function TerminalTabs({
   composeServices,
   initialService,
 }: TerminalTabsProps) {
-  const { prefs } = usePreferences()
+  const { prefs, resolvedTheme } = usePreferences()
+  const isDark = resolvedTheme === 'dark'
   const runningServices = composeServices?.filter((s) => s.status === 'running') ?? []
   const selectableServices = composeServices ?? []
   const defaultService =
@@ -258,7 +263,7 @@ export function TerminalTabs({
               role="tab"
               aria-selected={tab.id === activeId}
               onClick={() => setActiveId(tab.id)}
-              className="flex items-center gap-2 rounded-l-lg py-1.5 pl-3 pr-1.5 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="flex items-center gap-2 rounded-l-lg py-1.5 pl-3 pr-1.5 text-body outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               <span
                 aria-hidden="true"
@@ -267,7 +272,7 @@ export function TerminalTabs({
                   tab.state === 'connected'
                     ? 'bg-ok'
                     : tab.state === 'connecting'
-                      ? 'bg-warn animate-pulse'
+                      ? 'bg-warn'
                       : tab.state === 'error'
                         ? 'bg-fail'
                         : 'bg-idle',
@@ -328,10 +333,10 @@ export function TerminalTabs({
             <div className="mb-3.5 flex size-11 items-center justify-center rounded-xl bg-white/5 text-primary">
               <TerminalIcon className="size-5" strokeWidth={1.6} />
             </div>
-            <div className="text-[15px] font-medium text-terminal-foreground">
+            <div className="text-subtitle font-medium text-terminal-foreground">
               {selectableServices.length > 0 ? 'Compose Service Shell' : 'Container Shell'}
             </div>
-            <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-terminal-muted">
+            <p className="mt-1.5 max-w-sm text-body leading-relaxed text-terminal-muted">
               {selectableServices.length > 0
                 ? 'Select a running service above to open an interactive shell.'
                 : `Open an interactive shell inside ${appName}.`}
@@ -356,6 +361,7 @@ export function TerminalTabs({
               service={tab.service}
               active={tab.id === activeId}
               fontSize={prefs.logFontSize}
+              isDark={isDark}
               onStateChange={(st) =>
                 setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, state: st } : t)))
               }

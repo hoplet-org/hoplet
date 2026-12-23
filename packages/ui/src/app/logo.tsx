@@ -4,10 +4,10 @@ import { cn } from '../lib/utils'
 /** The Rig corner mark on its app tile (32-unit grid: arm 16, stroke 2, square 4). */
 export function Logo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges" className={cn('size-6', className)}>
-      <rect width="32" height="32" rx="7" fill="#12151C" />
-      <path d="M8 8H24V10H10V24H8Z" fill="#EDF1F6" />
-      <rect x="12" y="12" width="4" height="4" fill="#C45D86" />
+    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('size-6', className)}>
+      <rect width="32" height="32" rx="7" fill="oklch(0.18 0.008 70)" />
+      <path d="M8 8H24V10H10V24H8Z" fill="oklch(0.955 0.004 75)" />
+      <rect x="12" y="12" width="4" height="4" fill="oklch(0.74 0.135 164)" />
     </svg>
   )
 }
@@ -42,7 +42,7 @@ export function OrgMark({
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={cn(
-        'size-6 shrink-0 rounded-[7px] bg-surface object-cover ring-1 ring-border/70',
+        'size-6 shrink-0 rounded-lg bg-surface object-cover ring-1 ring-border/70',
         className,
       )}
     />

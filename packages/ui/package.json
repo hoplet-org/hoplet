@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     "./styles.css": "./src/styles.css",
+    "./marks": "./src/app/marks.tsx",
+    "./catalog-card": "./src/app/catalog-card.tsx",
+    "./terminal-theme": "./src/lib/terminal-theme.ts",
     "./accordion": "./src/components/accordion.tsx",
     "./badge": "./src/components/badge.tsx",
     "./banner": "./src/components/banner.tsx",

@@ -1,6 +1,7 @@
+import { CatalogCard } from '@rig/ui/catalog-card'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ArrowUpRight, Box, HardDrive, KeyRound, Search, X } from 'lucide-react'
+import { Box, KeyRound, Search, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
@@ -23,16 +24,13 @@ import {
   CATALOG,
   CATALOG_CATEGORIES,
   catalogGridColsClass,
-  catalogMonogram,
   generateSecret,
   type CatalogCategory,
   type CatalogTemplate,
 } from '@/lib/catalog'
 import { hasRole } from '@/lib/nav'
 import { Page } from '@rig/ui/app/page'
-import { Badge } from '@rig/ui/badge'
 import { Banner, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
-import { Card, CardGroup } from '@rig/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -47,7 +45,6 @@ import { InputCopy } from '@rig/ui/input-copy'
 import { PasswordInput } from '@rig/ui/password-input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
-import { Tooltip } from '@rig/ui/tooltip'
 
 const CATEGORIES = ['all', ...CATALOG_CATEGORIES] as const
 const RECENT_CATALOG_APP_KEY = 'rig-catalog-recent-app'
@@ -204,14 +201,14 @@ function CatalogPage() {
         </Banner>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <Tabs
             size="compact"
             selectedIndex={catIndex}
             onSelect={(i) => setCategory(CATEGORIES[i] ?? 'all')}
             aria-label="Category"
-            className="w-fit border border-border/80 bg-card/70"
+            className="w-fit"
           >
             {categoryCounts.map((c, i) => (
               <TabsItem key={c.id} index={i} label={c.label} />
@@ -258,22 +255,28 @@ function CatalogPage() {
           Try another search term, or deploy any image directly from a project.
         </EmptyState>
       ) : (
-        <CardGroup
-          columns={3}
-          border="outlined"
-          separated
-          className={catalogGridColsClass(shown.length)}
-        >
-          {shown.map((t, index) => (
-            <TemplateCard
+        <div className={`grid gap-4 ${catalogGridColsClass(shown.length)}`}>
+          {shown.map((t) => (
+            <CatalogCard
               key={t.id}
-              index={index}
               template={t}
-              canDeploy={canDeploy}
-              onDeploy={() => setPicked(t)}
+              website={
+                <a href={t.website} target="_blank" rel="noopener noreferrer"
+                  className="cursor-pointer rounded-sm text-left underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Open ${t.name} website`}
+                  title={t.website}
+                >
+                  {t.name}
+                </a>
+              }
+              action={canDeploy && (
+                <Button size="sm" variant="outline" onClick={() => setPicked(t)} aria-label={`Deploy ${t.name}`}>
+                  Deploy
+                </Button>
+              )}
             />
           ))}
-        </CardGroup>
+        </div>
       )}
 
       <DeployDialog
@@ -289,120 +292,6 @@ function CatalogPage() {
         />
       ) : null}
     </Page>
-  )
-}
-
-function Monogram({ name }: { name: string }) {
-  return (
-    <span
-      aria-hidden
-      className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/80 bg-surface font-mono text-xs font-semibold tracking-wider text-foreground uppercase"
-    >
-      {catalogMonogram(name)}
-    </span>
-  )
-}
-
-function TemplateCard({
-  index,
-  template: t,
-  canDeploy,
-  onDeploy,
-}: {
-  index: number
-  template: CatalogTemplate
-  canDeploy: boolean
-  onDeploy: () => void
-}) {
-  const secrets = t.variables.filter((v) => v.generate).length
-  return (
-    <Card index={index} className="flex h-full flex-col justify-between gap-3 bg-card p-4">
-      <div className="flex flex-col gap-3">
-        <header className="flex items-start gap-3">
-          <Monogram name={t.name} />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[14px] font-medium text-foreground">{t.name}</h2>
-            <p className="text-[12px] text-muted-foreground">{t.category}</p>
-          </div>
-          <Tooltip content={`Open ${t.name} website`}>
-            <a
-              href={t.website}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="relative z-10 rounded-md p-1 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] focus-visible:outline-none"
-              aria-label={`${t.name} website`}
-            >
-              <ArrowUpRight className="size-4" />
-            </a>
-          </Tooltip>
-        </header>
-        <p className="text-[13px] leading-relaxed text-muted-foreground">{t.description}</p>
-      </div>
-
-      <footer className="flex flex-col gap-2.5 border-t border-border/60 pt-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground" title={t.image}>
-            {t.image}
-          </span>
-          {canDeploy ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onDeploy}
-              aria-label={`Deploy ${t.name}`}
-              className="relative z-10 shrink-0"
-            >
-              Deploy
-            </Button>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge
-            variant="solid"
-            color="gray"
-            size="compact"
-            className="relative z-10 font-mono font-normal tabular-nums text-muted-foreground"
-          >
-            {t.memoryMb} MB
-          </Badge>
-          {t.volumes.length > 0 ? (
-            <Tooltip content={`Persistent storage: ${t.volumes.join(', ')}`}>
-              <Badge
-                variant="solid"
-                color="gray"
-                size="compact"
-                icon={HardDrive}
-                className="relative z-10 font-normal text-muted-foreground"
-              >
-                {t.volumes.length === 1 ? '1 volume' : `${t.volumes.length} volumes`}
-              </Badge>
-            </Tooltip>
-          ) : (
-            <Badge
-              variant="solid"
-              color="gray"
-              size="compact"
-              className="relative z-10 font-normal text-muted-foreground"
-            >
-              Stateless
-            </Badge>
-          )}
-          {secrets > 0 ? (
-            <Tooltip content="Secrets generated automatically on deploy">
-              <Badge
-                variant="solid"
-                color="gray"
-                size="compact"
-                icon={KeyRound}
-                className="relative z-10 font-normal text-muted-foreground"
-              >
-                Auto-secrets
-              </Badge>
-            </Tooltip>
-          ) : null}
-        </div>
-      </footer>
-    </Card>
   )
 }
 
@@ -431,7 +320,6 @@ function DeployDialog({
       <DialogContent
         size="lg"
         showCloseButton={!holdingSecrets}
-        className="max-h-[85vh] overflow-y-auto"
       >
         {template ? (
           <DeployForm
@@ -663,7 +551,7 @@ function DeployForm({
             <div key={s.key} className="space-y-1">
               <InputCopy label={s.key} value={s.value} variant="button" />
               {s.description ? (
-                <p className="text-[12px] text-muted-foreground">{s.description}</p>
+                <p className="text-caption text-muted-foreground">{s.description}</p>
               ) : null}
             </div>
           ))}
@@ -696,7 +584,7 @@ function DeployForm({
               <Button type="button" variant="outline" onClick={() => void openCreatedApp('default')}>
                 Open {createdResult.app.name}
               </Button>
-              <AlertDialogAction variant="destructive" onClick={confirmLeaveOnCatalog}>
+              <AlertDialogAction onClick={confirmLeaveOnCatalog}>
                 Close summary
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -801,7 +689,7 @@ function DeployForm({
 
         {t.variables.length > 0 ? (
           <div className="space-y-3 rounded-lg border border-border/80 bg-surface/60 p-3.5">
-            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+            <div className="flex items-center gap-1.5 text-caption font-medium text-foreground">
               <KeyRound className="size-3.5 text-primary" />
               Environment &amp; Secrets
             </div>
@@ -810,10 +698,10 @@ function DeployForm({
               const val = varValues[v.key] ?? ''
               return (
                 <Field key={v.key}>
-                  <FieldLabel htmlFor={`var-${v.key}`} className="font-mono text-[12px]">
+                  <FieldLabel htmlFor={`var-${v.key}`} className="font-mono text-caption">
                     {v.key}
                     {v.generate === 'password' ? (
-                      <span className="ml-2 font-sans text-[11px] font-normal text-muted-foreground">
+                      <span className="ml-2 font-sans text-caption font-normal text-muted-foreground">
                         (leave blank to auto-generate)
                       </span>
                     ) : null}
@@ -854,7 +742,7 @@ function DeployForm({
           </div>
         ) : null}
 
-        <dl className="grid gap-2 rounded-lg border border-border/80 bg-surface/60 p-3 text-[12.5px]">
+        <dl className="grid gap-2 rounded-lg border border-border/80 bg-surface/60 p-3 text-caption">
           <div className="flex gap-2">
             <dt className="w-24 shrink-0 text-muted-foreground">Storage</dt>
             <dd className="min-w-0 font-mono text-xs leading-5 break-all">

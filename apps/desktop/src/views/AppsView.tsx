@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Ellipsis,
   ExternalLink,
   FileCode2,
   FolderGit2,
@@ -43,6 +44,7 @@ import { LogStreamView } from '../panels/LogStreamView'
 import { PreviewsPanel } from '../panels/PreviewsPanel'
 import { DeleteProjectDialog, EditProjectDialog } from '../modals/ProjectDialogs'
 import { SearchInput } from '../components/SearchInput'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { UsagePanel } from '../panels/UsagePanel'
 import {
@@ -70,6 +72,13 @@ import {
   ComboboxList,
 } from '@rig/ui/combobox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import {
+  DropdownContent,
+  DropdownMenu,
+  DropdownSeparator,
+  DropdownTrigger,
+  MenuItem,
+} from '@rig/ui/dropdown'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
@@ -903,8 +912,8 @@ export function AppsView({
     )
 
     return (
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
@@ -928,11 +937,11 @@ export function AppsView({
             </Button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="truncate text-[20px] font-semibold tracking-tight text-foreground">
+                <h1 className="truncate text-title font-semibold tracking-tight text-foreground">
                   {app?.name ?? 'Loading…'}
                 </h1>
                 {app && (
-                  <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} variant="dot">
+                  <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} variant="dot" size="compact">
                     {app.sleeping ? 'sleeping' : app.status}
                   </Status>
                 )}
@@ -943,7 +952,7 @@ export function AppsView({
                 )}
               </div>
               {app && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] text-muted-foreground">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-caption text-muted-foreground">
                   <span className="truncate">
                     {app.project_name ? `${app.project_name} · ` : ''}
                     {app.framework ? `${app.framework} · ` : ''}
@@ -1097,7 +1106,7 @@ export function AppsView({
             )}
           </div>
           )}
-        </div>
+        </header>
 
         {/* High-signal app alerts (crash reason or pending secret restart) */}
         {app?.last_crash?.reason && (
@@ -1107,7 +1116,7 @@ export function AppsView({
               {app.last_crash.restarts === 1 ? 'restart' : 'restarts'} ·{' '}
               {relativeTime(app.last_crash.at)})
             </BannerTitle>
-            <BannerDescription className="font-mono text-[12px]">
+            <BannerDescription className="font-mono text-caption">
               {app.last_crash.reason}
             </BannerDescription>
             <BannerActions>
@@ -1154,6 +1163,7 @@ export function AppsView({
         {/* Fluid App Sub-Navigation Tabs */}
         <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
           <Tabs
+            variant="underline"
             size="compact"
             aria-label="Application sections"
             selectedIndex={activeTabIndex}
@@ -1163,7 +1173,7 @@ export function AppsView({
             }}
           >
             {tabs.map((t, idx) => (
-              <TabsItem key={t.id} index={idx} label={t.label} icon={t.icon} />
+              <TabsItem key={t.id} index={idx} label={t.label} />
             ))}
           </Tabs>
         </div>
@@ -1173,84 +1183,38 @@ export function AppsView({
             activeTab === 'local-git' ||
             activeTab === 'previews') &&
             supportsLocalAndPreviews && (
-              <div className="mb-4 flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 text-[12.5px]">
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('deployments')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
-                    activeTab === 'deployments'
-                      ? 'bg-active text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <Box className="size-3.5" />
-                  History
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('local-git')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
-                    activeTab === 'local-git'
-                      ? 'bg-active text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <FolderGit2 className="size-3.5" />
-                  Local
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('previews')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
-                    activeTab === 'previews'
-                      ? 'bg-active text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <GitBranch className="size-3.5" />
-                  Previews
-                </button>
+              <div className="mb-4">
+                <SegmentedControl<'deployments' | 'local-git' | 'previews'>
+                  aria-label="Deployment views"
+                  value={activeTab}
+                  onChange={(next) => onSelectTab(next)}
+                  options={[
+                    { value: 'deployments', label: 'History', icon: Box },
+                    { value: 'local-git', label: 'Local', icon: FolderGit2 },
+                    { value: 'previews', label: 'Previews', icon: GitBranch },
+                  ]}
+                />
               </div>
             )}
 
           {(activeTab === 'logs' || activeTab === 'metrics') && !isSpaApp && (
-            <div className="mb-4 flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 text-[12.5px]">
-              <button
-                type="button"
-                onClick={() => onSelectTab('logs')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
-                  activeTab === 'logs'
-                    ? 'bg-active text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <ScrollText className="size-3.5" />
-                Live Logs
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab('metrics')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors',
-                  activeTab === 'metrics'
-                    ? 'bg-active text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Activity className="size-3.5" />
-                Metrics
-              </button>
+            <div className="mb-4">
+              <SegmentedControl<'logs' | 'metrics'>
+                aria-label="Observability views"
+                value={activeTab}
+                onChange={(next) => onSelectTab(next)}
+                options={[
+                  { value: 'logs', label: 'Live Logs', icon: ScrollText },
+                  { value: 'metrics', label: 'Metrics', icon: Activity },
+                ]}
+              />
             </div>
           )}
 
           {activeTab === 'services' && isComposeApp && app && (
             <div className="flex min-h-0 flex-1 flex-col gap-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2.5 text-body text-muted-foreground">
                   <span className="font-mono text-foreground">
                     {app.compose_path || 'docker-compose.yml'}
                   </span>
@@ -1287,7 +1251,7 @@ export function AppsView({
               {showComposeFile && (
                 <Panel
                   title={
-                    <span className="flex items-center gap-2 font-mono text-[13px]">
+                    <span className="flex items-center gap-2 font-mono text-body">
                       <FileCode2 className="size-4 text-primary" />
                       {composeFileQuery.data?.path ?? (app.compose_path || 'docker-compose.yml')}
                     </span>
@@ -1310,15 +1274,15 @@ export function AppsView({
                   }
                 >
                   {composeFileQuery.isPending ? (
-                    <div className="py-4 text-[13px] text-muted-foreground">
+                    <div className="py-4 text-body text-muted-foreground">
                       Loading compose file…
                     </div>
                   ) : composeFileQuery.isError ? (
-                    <div className="py-2 text-[13px] text-muted-foreground">
+                    <div className="py-2 text-body text-muted-foreground">
                       Compose file is available after the first deployment.
                     </div>
                   ) : (
-                    <pre className="max-h-80 overflow-auto rounded-lg border border-border/80 bg-terminal p-3.5 font-mono text-[12px] leading-relaxed text-terminal-foreground">
+                    <pre className="max-h-80 overflow-auto rounded-lg border border-border/80 bg-terminal p-3.5 font-mono text-caption leading-relaxed text-terminal-foreground">
                       {composeFileQuery.data?.content}
                     </pre>
                   )}
@@ -1350,7 +1314,7 @@ export function AppsView({
                         >
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-[14.5px] font-semibold text-foreground">
+                              <span className="font-mono text-subtitle font-medium text-foreground">
                                 {svc.name}
                               </span>
                               {svc.is_primary && (
@@ -1380,39 +1344,32 @@ export function AppsView({
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-caption text-muted-foreground tabular-nums">
                               {svc.image && <span className="truncate">{svc.image}</span>}
+                              {svcPorts.length > 0 && (
+                                <span>{svcPorts.map((p) => `:${p}`).join(', ')}</span>
+                              )}
                               {isSvcRunning && svc.cpu_percent != null && (
-                                <span className="tabular-nums">
-                                  CPU {svc.cpu_percent.toFixed(1)}%
-                                </span>
+                                <span>CPU {svc.cpu_percent.toFixed(1)}%</span>
                               )}
                               {isSvcRunning && svc.memory_bytes != null && (
-                                <span className="tabular-nums">
+                                <span>
                                   RAM {formatBytes(svc.memory_bytes)}
                                   {svc.memory_limit ? ` / ${formatBytes(svc.memory_limit)}` : ''}
                                 </span>
                               )}
                             </div>
 
-                            {(svcPorts.length > 0 || svcDomains.length > 0) && (
+                            {svcDomains.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                {svcPorts.map((p) => (
-                                  <span
-                                    key={p}
-                                    className="rounded border border-border/80 bg-surface/70 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
-                                  >
-                                    :{p}
-                                  </span>
-                                ))}
                                 {svcDomains.map((d) => {
                                   const pfx = d.path && d.path !== '/' ? d.path : ''
                                   return (
                                     <span
                                       key={d.id}
-                                      className="inline-flex items-center gap-1 rounded bg-ok/15 px-1.5 py-0.5 font-mono text-[11px] text-ok"
+                                      className="inline-flex items-center gap-1 font-mono text-caption text-primary"
                                     >
-                                      <Globe className="size-2.5" />
+                                      <Globe className="size-3" strokeWidth={1.75} />
                                       {d.host}
                                       {pfx}
                                     </span>
@@ -1523,7 +1480,7 @@ export function AppsView({
               )}
               {inspectDeployId && (
                 <div className="flex h-80 flex-col gap-2">
-                  <div className="flex items-center justify-between text-[13px]">
+                  <div className="flex items-center justify-between text-body">
                     <span className="font-mono text-muted-foreground">
                       Build & Deploy Logs · {inspectDeployId.slice(-8)}
                     </span>
@@ -1568,7 +1525,7 @@ export function AppsView({
                       return (
                         <div
                           key={dep.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[13.5px]"
+                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-body"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -1582,22 +1539,22 @@ export function AppsView({
                                 {triggerLabel}
                               </Badge>
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-micro text-muted-foreground tabular-nums">
                               <span>{dep.id.slice(-8)}</span>
                               {dep.commit_sha && <span>{dep.commit_sha.slice(0, 8)}</span>}
                               {duration && (
-                                <span className="inline-flex items-center gap-1">
+                                <span className="inline-flex items-center gap-1 font-sans">
                                   <Clock className="size-3" />
                                   {duration}
                                 </span>
                               )}
                             </div>
                             {dep.error && (
-                              <div className="mt-1.5 text-[12.5px] text-fail">{dep.error}</div>
+                              <div className="mt-1.5 text-caption text-fail">{dep.error}</div>
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+                            <span className="text-caption text-muted-foreground tabular-nums">
                               {relativeTime(dep.created_at)}
                             </span>
                             <Button
@@ -1685,29 +1642,29 @@ export function AppsView({
           {activeTab === 'metrics' && (
             <div className="space-y-5">
               {app && (
-                <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border/80 bg-card p-4 text-[13px] shadow-[var(--shadow-2)] sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-3 rounded-xl bg-card p-4 text-body shadow-[var(--shadow-2)] sm:grid-cols-4">
                   <div>
-                    <dt className="text-[12px] text-muted-foreground">Memory Limit</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
+                    <dt className="text-caption text-muted-foreground">Memory Limit</dt>
+                    <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                       {app.memory_mb ? `${app.memory_mb} MB` : '512 MB (default)'}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[12px] text-muted-foreground">CPU Limit</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
+                    <dt className="text-caption text-muted-foreground">CPU Limit</dt>
+                    <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                       {app.cpu_millis ? `${(app.cpu_millis / 1000).toFixed(2).replace(/\.00$/, '')} cores` : 'Unlimited'}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[12px] text-muted-foreground">Container Port</dt>
+                    <dt className="text-caption text-muted-foreground">Container Port</dt>
                     <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                       :{app.port}
                       {app.host_port ? ` → :${app.host_port}` : ''}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[12px] text-muted-foreground">Volumes</dt>
-                    <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
+                    <dt className="text-caption text-muted-foreground">Volumes</dt>
+                    <dd className="mt-0.5 font-semibold text-foreground tabular-nums">
                       {app.volumes.length > 0 ? `${app.volumes.length} mounted` : 'Stateless'}
                     </dd>
                   </div>
@@ -1763,40 +1720,19 @@ export function AppsView({
                 )
               })()}
               {isComposeApp && composeServices.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setComposeLogService('all')}
-                    className={cn(
-                      'rounded-lg border px-2.5 py-1 text-[12.5px] font-medium transition-colors',
-                      composeLogService === 'all'
-                        ? 'border-primary/70 bg-primary/12 text-foreground'
-                        : 'border-border/80 bg-surface/60 text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    All services ({composeServices.length})
-                  </button>
-                  {composeServices.map((svc) => (
-                    <button
-                      key={svc.name}
-                      type="button"
-                      onClick={() => setComposeLogService(svc.name)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[12px] transition-colors',
-                        composeLogService === svc.name
-                          ? 'border-primary/70 bg-primary/12 font-medium text-foreground'
-                          : 'border-border/80 bg-surface/60 text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'size-1.5 rounded-full',
-                          svc.status === 'running' ? 'bg-ok' : 'bg-idle',
-                        )}
-                      />
-                      {svc.name}
-                    </button>
-                  ))}
+                <div className="scroll-fade-x overflow-x-auto scrollbar-hide">
+                  <SegmentedControl<string>
+                    aria-label="Filter compose service logs"
+                    value={composeLogService}
+                    onChange={setComposeLogService}
+                    options={[
+                      { value: 'all', label: `All (${composeServices.length})` },
+                      ...composeServices.map((svc) => ({
+                        value: svc.name,
+                        label: svc.name,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
               <LogStreamView
@@ -2019,7 +1955,7 @@ export function AppsView({
                     const selPorts = selSvc?.ports ?? []
                     if (!selSvc || selPorts.length <= 1) return null
                     return (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
                         <span>Detected ports on {selSvc.name}:</span>
                         {selPorts.map((p) => (
                           <button
@@ -2027,7 +1963,7 @@ export function AppsView({
                             type="button"
                             onClick={() => setNewDomainContainerPort(String(p))}
                             className={cn(
-                              'rounded border px-2 py-0.5 font-mono text-[11.5px] transition-colors',
+                              'rounded border px-2 py-0.5 font-mono text-micro transition-colors',
                               newDomainContainerPort === String(p)
                                 ? 'border-primary/70 bg-primary/12 text-foreground'
                                 : 'border-border/80 bg-surface text-muted-foreground hover:text-foreground',
@@ -2083,7 +2019,7 @@ export function AppsView({
                       </SelectContent>
                     </Select>
 
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-1.5 text-[13px] text-foreground select-none">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-1.5 text-body text-foreground select-none">
                       <Checkbox
                         checked={newDomainStripPath}
                         onCheckedChange={(v) => setNewDomainStripPath(Boolean(v))}
@@ -2094,7 +2030,7 @@ export function AppsView({
                     <button
                       type="button"
                       onClick={() => setShowAdvancedDomain((v) => !v)}
-                      className="text-[12.5px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      className="text-caption text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                     >
                       {showAdvancedDomain ? 'Hide advanced' : 'Advanced'}
                     </button>
@@ -2105,7 +2041,7 @@ export function AppsView({
                   </div>
 
                   {newDomainStripPath && newDomainPath.trim() && newDomainPath.trim() !== '/' && (
-                    <div className="font-mono text-[12px] text-muted-foreground">
+                    <div className="font-mono text-caption text-muted-foreground">
                       Rewrite preview: <span className="text-foreground">{newDomainPath.trim()}/…</span>{' '}
                       →{' '}
                       <span className="text-foreground">
@@ -2181,7 +2117,7 @@ export function AppsView({
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="truncate font-mono text-[14px] font-medium text-foreground">
+                              <span className="truncate font-mono text-body font-medium text-foreground">
                                 {dom.host}
                                 {dom.port ? `:${dom.port}` : ''}
                                 {pathSuffix ? (
@@ -2200,13 +2136,13 @@ export function AppsView({
                                 )
                               )}
                               {dom.strip_path && (
-                                <Badge variant="solid" color="purple" size="compact">
+                                <Badge variant="solid" color="gray" size="compact">
                                   Strip path
                                   {dom.internal_path ? ` → ${dom.internal_path}` : ''}
                                 </Badge>
                               )}
                             </div>
-                            <div className="mt-0.5 text-[12.5px] text-muted-foreground">
+                            <div className="mt-0.5 text-caption text-muted-foreground">
                               {TLS_LABEL[dom.tls_mode as DomainTlsMode] ?? dom.tls_mode} ·{' '}
                               {ACCESS_LABEL[dom.access as DomainAccessMode] ?? dom.access}
                               {dom.port ? ` · Listener :${dom.port}` : ''}
@@ -2302,7 +2238,7 @@ export function AppsView({
           {activeTab === 'terminal' && (
             <Suspense
               fallback={
-                <Panel className="flex flex-1 items-center justify-center py-12 text-[14px] text-muted-foreground">
+                <Panel className="flex flex-1 items-center justify-center py-12 text-body text-muted-foreground">
                   Loading container terminal…
                 </Panel>
               }
@@ -2417,12 +2353,12 @@ export function AppsView({
 
                   {/* Persistent Volumes */}
                   {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (
-                  <div className="space-y-2.5 rounded-xl border border-border/80 bg-surface/60 p-3.5">
-                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                  <div className="space-y-2.5 border-t border-border/80 pt-4">
+                    <div className="flex items-center gap-1.5 text-body font-medium text-foreground">
                       <HardDrive className="size-3.5 text-primary" />
                       Persistent Volumes
                     </div>
-                    <p className="text-[12px] text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       Mount paths inside the container backed by named engine volumes. Retained
                       paths keep their existing volume data across redeploys.
                     </p>
@@ -2468,7 +2404,7 @@ export function AppsView({
                         {editVolumes.map((vol) => (
                           <span
                             key={vol}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-[12px] text-foreground"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-caption text-foreground"
                           >
                             {vol}
                             <button
@@ -2549,7 +2485,7 @@ export function AppsView({
                               type="button"
                               variant="ghost"
                               size="compact"
-                              className="h-auto px-1.5 py-0.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+                              className="h-auto px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground"
                               onClick={() =>
                                 setGitUrlInputMode(showGithubRepoPicker ? 'custom' : 'picker')
                               }
@@ -2654,7 +2590,7 @@ export function AppsView({
                                     <ComboboxItem key={b.name} value={b.name}>
                                       <span className="flex w-full min-w-0 items-center gap-2">
                                         <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
-                                        <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                                        <span className="min-w-0 flex-1 truncate font-mono text-body">
                                           {b.name}
                                         </span>
                                         {b.default && (
@@ -2691,12 +2627,12 @@ export function AppsView({
 
                   {app.source_kind !== 'image' && (
                     <div className="space-y-4">
-                      <div className="space-y-2">
-                        <div className="text-[13px] font-medium text-foreground">Build Type</div>
+                      <div className="space-y-2 border-t border-border/80 pt-4">
+                        <div className="text-body font-medium text-foreground">Build Type</div>
                         <div
                           role="radiogroup"
                           aria-label="Build type"
-                          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                          className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border/80"
                         >
                           {BUILD_TYPE_OPTIONS.map((opt, idx) => {
                             const selected = editBuildType === opt.id
@@ -2711,23 +2647,33 @@ export function AppsView({
                                   setSettingsDirty(true)
                                 }}
                                 className={cn(
-                                  'rounded-xl border px-3.5 py-2.5 text-left transition-colors',
-                                  idx === 0 && 'sm:col-span-2',
+                                  'flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors',
                                   selected
-                                    ? 'border-primary/70 bg-primary/8 text-foreground'
-                                    : 'border-border/80 bg-surface/60 text-foreground hover:border-foreground/20 hover:bg-card',
+                                    ? 'bg-primary/8 text-foreground'
+                                    : 'text-foreground hover:bg-hover',
                                 )}
                               >
-                                <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium leading-tight">
-                                  <span>{opt.label}</span>
-                                  {idx === 0 && (
-                                    <Badge variant="solid" color="gray" size="compact">
-                                      Recommended
-                                    </Badge>
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    'mt-1 flex size-3.5 shrink-0 items-center justify-center rounded-full border',
+                                    selected ? 'border-primary' : 'border-input',
                                   )}
-                                </div>
-                                <div className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
-                                  {opt.hint}
+                                >
+                                  {selected && <span className="size-1.5 rounded-full bg-primary" />}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2 text-caption font-medium leading-tight">
+                                    <span>{opt.label}</span>
+                                    {idx === 0 && (
+                                      <Badge variant="solid" color="gray" size="compact">
+                                        Recommended
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 text-micro leading-snug text-muted-foreground">
+                                    {opt.hint}
+                                  </div>
                                 </div>
                               </button>
                             )
@@ -2812,7 +2758,7 @@ export function AppsView({
                               />
                             </Field>
                           </div>
-                          <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-foreground select-none">
+                          <label className="inline-flex cursor-pointer items-center gap-2.5 text-body text-foreground select-none">
                             <Checkbox
                               checked={editSpaFallback}
                               onCheckedChange={(v) => {
@@ -2895,12 +2841,12 @@ export function AppsView({
                   {!(app.source_kind !== 'image' && (editBuildType === 'spa' || editBuildType === 'compose')) && (() => {
                     const sleepChoices = sleepOptionsFor(editSleepSecs)
                     return (
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-surface/60 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/80 pt-4">
                     <div>
-                      <div className="text-[13px] font-medium text-foreground">
+                      <div className="text-body font-medium text-foreground">
                         Scale-to-zero Idle Sleep
                       </div>
-                      <div className="text-[12px] text-muted-foreground">
+                      <div className="text-caption text-muted-foreground">
                         Stops container after inactivity; wakes on the next HTTP request.
                       </div>
                     </div>
@@ -2947,7 +2893,7 @@ export function AppsView({
                       </Button>
                     </div>
                   ) : (
-                    <p className="border-t border-border/80 pt-4 text-[12.5px] text-muted-foreground">
+                    <p className="border-t border-border/80 pt-4 text-caption text-muted-foreground">
                       Developer role or higher required to edit settings.
                     </p>
                   )}
@@ -2959,13 +2905,13 @@ export function AppsView({
                 <Panel title="Deploy on push">
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0 space-y-0.5">
-                      <div className="text-[13.5px] font-medium text-foreground">
+                      <div className="text-body font-medium text-foreground">
                         Auto-deploy commits on{' '}
-                        <code className="font-mono text-[12.5px]">
+                        <code className="font-mono text-caption">
                           {app.git_branch || 'default branch'}
                         </code>
                       </div>
-                      <div className="text-[12.5px] text-muted-foreground">
+                      <div className="text-caption text-muted-foreground">
                         {githubStatusQuery.data && githubStatusQuery.data.poll_interval === 0
                           ? 'Triggers via GitHub App webhook (branch polling disabled).'
                           : 'Triggers via GitHub App webhook, with branch polling fallback.'}
@@ -3007,7 +2953,7 @@ export function AppsView({
               >
                 {webhook ? (
                   <div className="space-y-3">
-                    <div className="space-y-2 rounded-lg border border-border/80 bg-surface p-3 font-mono text-[12px]">
+                    <div className="space-y-2 rounded-lg border border-border/80 bg-surface p-3 font-mono text-caption">
                       <div className="flex items-center gap-2">
                         <span className="w-12 shrink-0 text-muted-foreground">URL</span>
                         <span className="min-w-0 flex-1 truncate text-foreground">
@@ -3029,7 +2975,7 @@ export function AppsView({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-12 shrink-0 text-muted-foreground">Secret</span>
-                        <span className="min-w-0 flex-1 truncate text-ok">{webhook.secret}</span>
+                        <span className="min-w-0 flex-1 select-all truncate text-foreground">{webhook.secret}</span>
                         <Button
                           type="button"
                           variant="ghost"
@@ -3067,7 +3013,7 @@ export function AppsView({
                     </Button>
                   </div>
                 ) : (
-                  <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                  <p className="text-caption leading-relaxed text-muted-foreground">
                     HMAC-SHA256 signed POST trigger for CI pipelines and Git webhooks. Secret is
                     hidden until revealed.
                   </p>
@@ -3079,8 +3025,8 @@ export function AppsView({
               <Panel tone="danger" flush>
                 <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                   <div className="min-w-0">
-                    <div className="text-[13.5px] font-medium text-fail">Delete Application</div>
-                    <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+                    <div className="text-body font-medium text-fail">Delete Application</div>
+                    <p className="mt-0.5 text-caption leading-relaxed text-muted-foreground">
                       {isSpaApp
                         ? `Permanently deletes ${app.name}, its static releases, deployments, domains, and environment variables.`
                         : `Permanently stops containers and deletes ${app.name}, its volumes, deployments, domains, and environment variables.`}
@@ -3234,7 +3180,7 @@ export function AppsView({
                 </Tabs>
               </div>
             ) : (
-              <span className="text-[13px] text-muted-foreground tabular-nums">
+              <span className="text-body text-muted-foreground tabular-nums">
                 {primaryApps.length} {primaryApps.length === 1 ? 'app' : 'apps'}
               </span>
             )}
@@ -3321,7 +3267,7 @@ export function AppsView({
               return (
                 <li
                   key={app.id}
-                  className="group flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-80 hover:bg-hover"
+                  className="group flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-80 hover:bg-hover"
                 >
                   <button
                     type="button"
@@ -3329,10 +3275,10 @@ export function AppsView({
                       onSelectApp(app.id)
                       onSelectTab(app.build_type === 'compose' ? 'services' : 'deployments')
                     }}
-                    className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left outline-none focus-visible:underline"
+                    className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left outline-none focus-visible:underline"
                   >
-                    <div className="flex max-w-full flex-wrap items-center gap-2">
-                      <span className="truncate text-[14.5px] font-semibold text-foreground group-hover:text-primary transition-colors">
+                    <div className="flex max-w-full items-center gap-2">
+                      <span className="truncate text-subtitle font-medium text-foreground group-hover:text-primary transition-colors">
                         {app.name}
                       </span>
                       <Status
@@ -3342,61 +3288,35 @@ export function AppsView({
                       >
                         {app.sleeping ? 'sleeping' : app.status}
                       </Status>
-                      {app.framework && (
-                        <Badge variant="solid" color="purple" size="compact">
-                          {app.framework}
-                        </Badge>
-                      )}
-                      {app.source_kind !== 'image' && buildTypeLabel(app.build_type) && (
-                        <Badge variant="solid" color="blue" size="compact">
-                          {buildTypeLabel(app.build_type)}
-                        </Badge>
-                      )}
                     </div>
 
-                    <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[12px] text-muted-foreground tabular-nums">
+                    <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground tabular-nums">
                       <span>{app.project_name}</span>
                       <span>·</span>
                       <span>{app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}</span>
                       {!isSpa && (
                         <>
                           <span>·</span>
-                          <span>:{app.port}</span>
+                          <span className="font-mono">:{app.port}</span>
                         </>
                       )}
                       {app.git_branch && (
                         <>
                           <span>·</span>
-                          <span className="truncate">{app.git_branch}</span>
+                          <span className="truncate font-mono">{app.git_branch}</span>
                         </>
                       )}
                     </div>
 
                     {app.last_crash?.reason && (
-                      <div className="mt-0.5 flex max-w-full items-center gap-1.5 text-[12px] text-fail">
+                      <div className="mt-0.5 flex max-w-full items-center gap-1.5 text-caption text-fail">
                         <AlertTriangle className="size-3.5 shrink-0" />
                         <span className="truncate font-mono">{app.last_crash.reason}</span>
                       </div>
                     )}
                   </button>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                    {primaryDomain && (() => {
-                      const openUrl = app.primary_url ?? domainToUrl(primaryDomain)
-                      return (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="compact"
-                          trailingIcon={ExternalLink}
-                          title={`Open ${openUrl}`}
-                          onClick={() => void desktopApi.openExternalUrl(openUrl)}
-                          className="max-w-[200px] font-mono text-[12px] text-ok hover:text-ok"
-                        >
-                          <span className="truncate">{primaryDomain}</span>
-                        </Button>
-                      )
-                    })()}
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {canDeploy && (
                       app.source_kind === 'local' ? (
                         <Button
@@ -3437,21 +3357,57 @@ export function AppsView({
                     >
                       Logs
                     </Button>
-                    {canDeploy && !isSpa && app.status === 'running' && !app.sleeping && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="compact"
-                        leadingIcon={Terminal}
-                        onClick={() => {
-                          setAutoOpenTermSession(true)
-                          onSelectApp(app.id)
-                          onSelectTab('terminal')
-                        }}
+                    <DropdownMenu>
+                      <DropdownTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-compact"
+                            aria-label={`More actions for ${app.name}`}
+                          />
+                        }
                       >
-                        Shell
-                      </Button>
-                    )}
+                        <Ellipsis className="size-4" strokeWidth={1.75} />
+                      </DropdownTrigger>
+                      <DropdownContent align="end" className="w-48">
+                        <MenuItem
+                          index={0}
+                          icon={ChevronRight}
+                          label="Open details"
+                          onSelect={() => {
+                            onSelectApp(app.id)
+                            onSelectTab(app.build_type === 'compose' ? 'services' : 'deployments')
+                          }}
+                        />
+                        {primaryDomain && (() => {
+                          const openUrl = app.primary_url ?? domainToUrl(primaryDomain)
+                          return (
+                            <MenuItem
+                              index={1}
+                              icon={ExternalLink}
+                              label={`Open ${primaryDomain}`}
+                              onSelect={() => void desktopApi.openExternalUrl(openUrl)}
+                            />
+                          )
+                        })()}
+                        {canDeploy && !isSpa && app.status === 'running' && !app.sleeping && (
+                          <>
+                            <DropdownSeparator />
+                            <MenuItem
+                              index={primaryDomain ? 2 : 1}
+                              icon={Terminal}
+                              label="Open shell"
+                              onSelect={() => {
+                                setAutoOpenTermSession(true)
+                                onSelectApp(app.id)
+                                onSelectTab('terminal')
+                              }}
+                            />
+                          </>
+                        )}
+                      </DropdownContent>
+                    </DropdownMenu>
                     <Button
                       type="button"
                       variant="ghost"

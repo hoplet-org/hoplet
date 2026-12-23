@@ -91,7 +91,7 @@ function ProjectsPage() {
       ) : error ? (
         <ErrorState error={error} onRetry={() => void projects.refetch()} />
       ) : projects.data!.length === 0 ? (
-        <EmptyState icon={Boxes} title="No projects yet" action={newProject}>
+        <EmptyState bordered icon={Boxes} title="No projects yet" action={newProject}>
           {canEdit
             ? 'Create a project to group the apps and databases of a service on a shared private network.'
             : 'Ask an admin or developer to create a project.'}
@@ -136,52 +136,63 @@ function ProjectRow({
   ].filter(Boolean)
   const showSlug = !project.description && project.slug !== normalizedSlug(project.name)
   const chips = loading ? [] : summarizeProjectHealth(empty ? undefined : summary)
+  const primaryChip = chips[0]
+  const extraChips = chips.slice(1)
+  const extraChipSummary = extraChips.map((c) => c.label).join(', ')
 
   return (
     <li className="group/project flex items-center gap-2 pr-3 transition-colors hover:bg-hover">
       <Link
         to="/projects/$projectId"
         params={{ projectId: project.id }}
-        className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pr-1 pl-4 outline-none focus-visible:bg-hover"
+        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 py-3.5 pr-1 pl-4 outline-none focus-visible:bg-hover sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem] md:grid-cols-[minmax(0,1fr)_8rem_9.5rem_8.5rem]"
       >
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[14.5px] font-medium text-foreground">{project.name}</span>
+            <span className="truncate text-subtitle font-medium text-foreground">{project.name}</span>
             {showSlug ? (
-              <span className="truncate font-mono text-[12px] text-muted-foreground">{project.slug}</span>
+              <span className="truncate font-mono text-caption text-muted-foreground">{project.slug}</span>
             ) : null}
           </div>
           {project.description ? (
-            <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">{project.description}</div>
+            <div className="mt-0.5 truncate text-caption text-muted-foreground">{project.description}</div>
           ) : null}
-          {chips.length > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:hidden">
-              {chips.map((chip) => (
-                <Status key={chip.label} tone={chip.tone} variant="ghost" className="text-[12px] text-muted-foreground tabular-nums">
-                  {chip.label}
-                </Status>
-              ))}
+          {primaryChip ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:hidden">
+              <Status tone={primaryChip.tone} size="compact" variant="ghost" className="text-caption text-muted-foreground tabular-nums">
+                {primaryChip.label}
+              </Status>
+              {extraChips.length > 0 ? (
+                <span className="text-caption text-muted-foreground tabular-nums" title={extraChipSummary}>
+                  +{extraChips.length}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>
 
-        <span className="hidden shrink-0 text-[12.5px] text-muted-foreground tabular-nums sm:inline">
+        <span className="hidden shrink-0 text-right text-caption whitespace-nowrap text-muted-foreground tabular-nums sm:inline">
           {empty ? 'No services' : counts.join(' · ')}
         </span>
 
-        {chips.length > 0 ? (
-          <span className="hidden shrink-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-1 sm:flex">
-            {chips.map((chip) => (
-              <Status key={chip.label} tone={chip.tone} variant="ghost" className="text-[12.5px] text-muted-foreground tabular-nums">
-                {chip.label}
+        <span className="hidden shrink-0 items-center justify-start gap-2 sm:flex">
+          {primaryChip ? (
+            <>
+              <Status tone={primaryChip.tone} size="compact" variant="ghost" className="justify-start text-caption text-muted-foreground tabular-nums">
+                {primaryChip.label}
               </Status>
-            ))}
-          </span>
-        ) : null}
+              {extraChips.length > 0 ? (
+                <Tooltip content={extraChipSummary}>
+                  <span className="text-caption text-muted-foreground tabular-nums">+{extraChips.length}</span>
+                </Tooltip>
+              ) : null}
+            </>
+          ) : null}
+        </span>
 
         <time
           dateTime={summary?.lastChange ?? project.created_at}
-          className="hidden w-24 shrink-0 text-right text-[12px] text-muted-foreground tabular-nums md:block"
+          className="hidden shrink-0 text-right text-caption whitespace-nowrap text-muted-foreground tabular-nums md:block"
         >
           {timeAgo(summary?.lastChange ?? project.created_at)}
         </time>
@@ -194,11 +205,11 @@ function ProjectRow({
           aria-pressed={pinned}
           onClick={() => togglePinnedProject(project.id)}
           className={cn(
-            'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-surface hover:text-foreground',
-            pinned ? 'text-primary opacity-100' : 'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
+            'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity hover:bg-surface hover:text-foreground pointer-coarse:opacity-100',
+            pinned ? 'text-primary opacity-100' : 'opacity-35 hover:opacity-100 group-hover/project:opacity-100 focus-visible:opacity-100',
           )}
         >
-          {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+          {pinned ? <PinOff className="size-3.5" strokeWidth={1.75} /> : <Pin className="size-3.5" strokeWidth={1.75} />}
         </button>
       </Tooltip>
 

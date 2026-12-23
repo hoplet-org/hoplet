@@ -4,6 +4,7 @@ import { Ellipsis, KeyRound, ShieldAlert, Trash2, UserPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { membersQuery, meQuery } from '@/api/queries'
+import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { UserAvatar } from '@/components/app/user-avatar'
@@ -25,7 +26,6 @@ import {
 } from '@rig/ui/dropdown'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import { Tooltip } from '@rig/ui/tooltip'
@@ -92,6 +92,7 @@ function TeamPage() {
   return (
     <Page
       title="Team"
+      className="max-w-5xl"
       actions={
         <Button onClick={() => setAdding(true)}>
           <UserPlus data-icon="inline-start" />
@@ -131,7 +132,7 @@ function TeamPage() {
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="truncate text-[12.5px] text-muted-foreground">{m.email}</div>
+                      <div className="truncate text-caption text-muted-foreground">{m.email}</div>
                     </div>
                   </div>
                   {canManage(m) ? (
@@ -177,7 +178,7 @@ function TeamPage() {
                       {m.role}
                     </Badge>
                   )}
-                  <span className="text-[12px] text-muted-foreground tabular-nums">
+                  <span className="text-caption text-muted-foreground tabular-nums">
                     Last sign-in: {m.last_login_at ? timeAgo(m.last_login_at) : 'Never'}
                   </span>
                 </div>
@@ -192,8 +193,10 @@ function TeamPage() {
                 <TableRow>
                   <TableHead className="pl-4">Member</TableHead>
                   <TableHead className="w-40">Role</TableHead>
-                  <TableHead className="hidden md:table-cell">Last sign-in</TableHead>
-                  <TableHead className="w-20 pr-4" />
+                  <TableHead className="hidden text-right md:table-cell">Last sign-in</TableHead>
+                  <TableHead className="w-24 pr-4">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -208,14 +211,18 @@ function TeamPage() {
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="truncate font-medium text-foreground">{m.name}</span>
+                            <Tooltip content={m.name}>
+                              <span className="truncate font-medium text-foreground">{m.name}</span>
+                            </Tooltip>
                             {m.user_id === me?.user.id ? (
                               <Badge variant="solid" color="emerald" size="compact">
                                 You
                               </Badge>
                             ) : null}
                           </div>
-                          <div className="truncate text-[12.5px] text-muted-foreground">{m.email}</div>
+                          <Tooltip content={m.email}>
+                            <div className="truncate text-caption text-muted-foreground">{m.email}</div>
+                          </Tooltip>
                         </div>
                       </div>
                     </TableCell>
@@ -228,12 +235,12 @@ function TeamPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
+                    <TableCell className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
                       {m.last_login_at ? timeAgo(m.last_login_at) : 'Never'}
                     </TableCell>
                     <TableCell className="pr-4 text-right whitespace-nowrap">
                       {canManage(m) ? (
-                        <div className="inline-flex items-center gap-0.5">
+                        <div className="inline-flex items-center gap-2">
                           <Tooltip content="Reset password">
                             <Button
                               variant="ghost"
@@ -244,16 +251,19 @@ function TeamPage() {
                               <KeyRound />
                             </Button>
                           </Tooltip>
-                          <Tooltip content="Remove member">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Remove ${m.name}`}
-                              onClick={() => setConfirm({ kind: 'remove', member: m })}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </Tooltip>
+                          <span className="border-l border-border/80 pl-2">
+                            <Tooltip content="Remove member">
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-muted-foreground hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
+                                aria-label={`Remove ${m.name}`}
+                                onClick={() => setConfirm({ kind: 'remove', member: m })}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </Tooltip>
+                          </span>
                         </div>
                       ) : null}
                     </TableCell>
@@ -266,7 +276,7 @@ function TeamPage() {
       )}
 
       <AddMemberDialog open={adding} onOpenChange={setAdding} onAdded={setHandover} myRole={me?.role ?? 'viewer'} />
-      <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} onReset={setHandover} />
+      <MemberConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} onReset={setHandover} />
       <HandoverDialog handover={handover} onClose={() => setHandover(null)} />
     </Page>
   )
@@ -382,24 +392,24 @@ function AddMemberDialog({
 
 function HandoverDialog({ handover, onClose }: { handover: Handover | null; onClose: () => void }) {
   return (
-    <Dialog open={handover !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent size="sm">
-        <DialogHeader>
-          <DialogTitle>Share temporary password</DialogTitle>
-          <DialogDescription>
-            Shown once. {handover?.member.name} signs in at {window.location.origin} with {handover?.member.email}.
-          </DialogDescription>
-        </DialogHeader>
-        <InputCopy value={handover?.temporary_password ?? ''} />
-        <DialogFooter>
-          <Button onClick={onClose}>I have copied it</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <SecretRevealDialog
+      open={handover !== null}
+      size="sm"
+      title="Share temporary password"
+      description={
+        <>
+          Shown once. {handover?.member.name} signs in at {window.location.origin} with{' '}
+          {handover?.member.email}.
+        </>
+      }
+      onDone={onClose}
+    >
+      <SecretValue label="Temporary password" value={handover?.temporary_password ?? ''} />
+    </SecretRevealDialog>
   )
 }
 
-function ConfirmDialog({
+function MemberConfirmDialog({
   confirm,
   onClose,
   onReset,
@@ -440,6 +450,11 @@ function ConfirmDialog({
               : 'Invalidates their current password and active sessions, generating a new temporary password.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {confirm ? (
+          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
+            {confirm.member.email}
+          </div>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction

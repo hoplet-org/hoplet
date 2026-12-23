@@ -24,7 +24,6 @@ import {
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { cn } from "../lib/utils";
 import { spring, exitFallbackMs } from "../lib/springs";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { useSize, useSizeVariant, typeClass } from "../lib/size-context";
 import { useIcons } from "../lib/icon-context";
@@ -1119,8 +1118,6 @@ const SidebarRail = forwardRef<HTMLButtonElement, SidebarRailProps>(
       setIsResizing(false);
     };
 
-    const semibold = { fontVariationSettings: fontWeights.semibold };
-
     return (
       <Tooltip
         side={side === "left" ? "right" : "left"}
@@ -1128,17 +1125,13 @@ const SidebarRail = forwardRef<HTMLButtonElement, SidebarRailProps>(
         followCursor="y"
         forceOpen={dragging ? false : tooltipOpen}
         content={
-          // The flex column escapes the tooltip surface's text-box trim, so
-          // BOTH lines re-apply it and the gap alone carries the line rhythm
-          // — an untrimmed line would smuggle its half-leading back in as
-          // lopsided padding.
           <span className="flex flex-col items-start gap-2">
-            <span className="[text-box:trim-both_cap_alphabetic]">
-              <span style={semibold}>Drag</span> to resize
+            <span>
+              <span className="font-semibold">Drag</span> to resize
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="[text-box:trim-both_cap_alphabetic]">
-                <span style={semibold}>Click</span> to collapse
+              <span>
+                <span className="font-semibold">Click</span> to collapse
               </span>
               <TooltipShortcut>{shortcutKey}</TooltipShortcut>
             </span>
@@ -1236,7 +1229,7 @@ const SidebarInput = forwardRef<HTMLInputElement, SidebarInputProps>(
           "ring-1 ring-transparent transition-[background-color,box-shadow] duration-80",
           "hover:bg-muted/50 hover:ring-border",
           "focus:bg-card focus:ring-border",
-          "focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+          "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
           size.variant === "compact" ? "h-7" : "h-8",
           size.field,
           shape.input,
@@ -1545,7 +1538,7 @@ const SidebarGroupLabel = forwardRef<HTMLDivElement, SidebarGroupLabelProps>(
               "flex h-8 w-full shrink-0 cursor-pointer select-none items-center gap-2 px-2 text-left text-muted-foreground outline-none",
               "transition-colors duration-80 hover:text-muted-foreground",
               group.actionsCount > 0 && "pr-[var(--group-actions-pad)]",
-              "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+              "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
               shape.item,
               typeClass("caption", sizeVariant),
               className
@@ -1653,11 +1646,9 @@ const SidebarGroupAction = forwardRef<HTMLButtonElement, SidebarGroupActionProps
               // the rows' badges and actions already sit on.
               : "absolute right-3.5 top-3 flex size-6 items-center justify-center text-muted-foreground outline-none",
             "hover:bg-hover hover:text-foreground transition-colors duration-80",
-            "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
-            // Normalize bare icons to the site's 1.5 stroke (library defaults
-            // vary), thickening to 2 on hover — the same treatment Button's
-            // icon-only span applies.
-            "[&_svg]:size-[var(--icon-size)] [&_svg]:shrink-0 [&_svg]:stroke-[1.5] [&_svg]:transition-[stroke-width] [&_svg]:duration-80 hover:[&_svg]:stroke-[2]",
+            "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
+            // Normalize bare icons to Rig's uniform 1.75 stroke.
+            "[&_svg]:size-[var(--icon-size)] [&_svg]:shrink-0 [&_svg]:stroke-[1.75]",
             shape.item,
             className
           ),

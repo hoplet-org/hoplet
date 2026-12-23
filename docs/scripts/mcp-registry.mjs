@@ -2,28 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Curated section, category, and minimum RBAC role metadata for every MCP tool
+ * Section and minimum RBAC role metadata for every MCP tool
  * registered in `crates/rig-cli/src/mcp/tools.rs`.
  *
  * Adding or removing a tool in Rust without updating this map (or regenerating
  * `tools-reference.mdx`) fails the drift check in `validate-docs.mjs`.
  */
 export const SECTION_ORDER = [
-  'System & Projects',
-  'Applications & Deployments',
-  'Environment, Domains & Metrics',
-  'Managed Databases & Backups',
-  'Local Deploys, Catalog & Container Adoption',
-  'Portable Server Snapshots',
-  'Declarative Topology (`rig.toml` v2)',
-  'Ephemeral Previews',
-  'GitHub Integration (Read-Only)',
+  'Server and projects',
+  'Apps and deployments',
+  'Variables, domains and metrics',
+  'Databases and backups',
+  'Local deploys, catalog and adoption',
+  'Server snapshots',
+  'Project files',
+  'Previews',
+  'GitHub',
 ];
 
 export const TOOL_METADATA = {
   system_status: {
-    section: 'System & Projects',
-    category: 'System',
+    section: 'Server and projects',
     role: 'Viewer',
     extraMarkdown: [
       '```json',
@@ -49,12 +48,11 @@ export const TOOL_METADATA = {
       '```',
     ].join('\n'),
   },
-  list_projects: { section: 'System & Projects', category: 'Projects', role: 'Viewer' },
-  list_apps: { section: 'Applications & Deployments', category: 'Apps', role: 'Viewer' },
-  get_app: { section: 'Applications & Deployments', category: 'Apps', role: 'Viewer' },
+  list_projects: { section: 'Server and projects', role: 'Viewer' },
+  list_apps: { section: 'Apps and deployments', role: 'Viewer' },
+  get_app: { section: 'Apps and deployments', role: 'Viewer' },
   deploy_app: {
-    section: 'Applications & Deployments',
-    category: 'Deployments',
+    section: 'Apps and deployments',
     role: 'Developer',
     extraMarkdown: [
       'When `wait: true`, the response payload wraps trailing logs in the `untrusted_log_output` envelope:',
@@ -76,107 +74,92 @@ export const TOOL_METADATA = {
       'If the deployment finishes with a status other than `"running"` (such as `"failed"` or `"cancelled"`), `rig mcp` sets `"isError": true` on the MCP tool response while still returning the full structured log payload.',
     ].join('\n'),
   },
-  start_app: { section: 'Applications & Deployments', category: 'Deployments', role: 'Developer' },
-  restart_app: { section: 'Applications & Deployments', category: 'Deployments', role: 'Developer' },
-  list_deployments: { section: 'Applications & Deployments', category: 'Deployments', role: 'Viewer' },
-  deployment_logs: { section: 'Applications & Deployments', category: 'Logs', role: 'Viewer' },
-  cancel_deployment: { section: 'Applications & Deployments', category: 'Deployments', role: 'Developer' },
-  app_logs: { section: 'Applications & Deployments', category: 'Logs', role: 'Viewer' },
-  rollback_app: { section: 'Applications & Deployments', category: 'Deployments', role: 'Developer' },
-  stop_app: { section: 'Applications & Deployments', category: 'Apps', role: 'Developer' },
-  wake_app: { section: 'Applications & Deployments', category: 'Apps', role: 'Developer' },
-  list_env: { section: 'Environment, Domains & Metrics', category: 'Environment', role: 'Viewer' },
-  set_env: { section: 'Environment, Domains & Metrics', category: 'Environment', role: 'Developer' },
-  list_domains: { section: 'Environment, Domains & Metrics', category: 'Domains', role: 'Viewer' },
-  add_domain: { section: 'Environment, Domains & Metrics', category: 'Domains', role: 'Developer' },
-  remove_domain: { section: 'Environment, Domains & Metrics', category: 'Domains', role: 'Developer' },
-  get_metrics: { section: 'Environment, Domains & Metrics', category: 'Metrics', role: 'Viewer' },
-  list_databases: { section: 'Managed Databases & Backups', category: 'Databases', role: 'Viewer' },
-  create_database: { section: 'Managed Databases & Backups', category: 'Databases', role: 'Developer' },
-  start_database: { section: 'Managed Databases & Backups', category: 'Databases', role: 'Developer' },
-  stop_database: { section: 'Managed Databases & Backups', category: 'Databases', role: 'Developer' },
-  delete_database: { section: 'Managed Databases & Backups', category: 'Databases', role: 'Admin' },
-  list_backups: { section: 'Managed Databases & Backups', category: 'Backups', role: 'Viewer' },
-  create_backup: { section: 'Managed Databases & Backups', category: 'Backups', role: 'Admin' },
-  restore_backup: { section: 'Managed Databases & Backups', category: 'Backups', role: 'Admin' },
-  delete_backup: { section: 'Managed Databases & Backups', category: 'Backups', role: 'Admin' },
+  start_app: { section: 'Apps and deployments', role: 'Developer' },
+  restart_app: { section: 'Apps and deployments', role: 'Developer' },
+  list_deployments: { section: 'Apps and deployments', role: 'Viewer' },
+  deployment_logs: { section: 'Apps and deployments', role: 'Viewer' },
+  cancel_deployment: { section: 'Apps and deployments', role: 'Developer' },
+  app_logs: { section: 'Apps and deployments', role: 'Viewer' },
+  rollback_app: { section: 'Apps and deployments', role: 'Developer' },
+  stop_app: { section: 'Apps and deployments', role: 'Developer' },
+  wake_app: { section: 'Apps and deployments', role: 'Developer' },
+  list_env: { section: 'Variables, domains and metrics', role: 'Viewer' },
+  set_env: { section: 'Variables, domains and metrics', role: 'Developer' },
+  list_domains: { section: 'Variables, domains and metrics', role: 'Viewer' },
+  add_domain: { section: 'Variables, domains and metrics', role: 'Developer' },
+  remove_domain: { section: 'Variables, domains and metrics', role: 'Developer' },
+  get_metrics: { section: 'Variables, domains and metrics', role: 'Viewer' },
+  list_databases: { section: 'Databases and backups', role: 'Viewer' },
+  create_database: { section: 'Databases and backups', role: 'Developer' },
+  start_database: { section: 'Databases and backups', role: 'Developer' },
+  stop_database: { section: 'Databases and backups', role: 'Developer' },
+  delete_database: { section: 'Databases and backups', role: 'Admin' },
+  list_backups: { section: 'Databases and backups', role: 'Viewer' },
+  create_backup: { section: 'Databases and backups', role: 'Developer' },
+  restore_backup: { section: 'Databases and backups', role: 'Admin' },
+  delete_backup: { section: 'Databases and backups', role: 'Admin' },
   deploy_local: {
-    section: 'Local Deploys, Catalog & Container Adoption',
-    category: 'Local Deploys',
+    section: 'Local deploys, catalog and adoption',
     role: 'Developer',
   },
   list_catalog: {
-    section: 'Local Deploys, Catalog & Container Adoption',
-    category: 'Catalog',
+    section: 'Local deploys, catalog and adoption',
     role: 'Viewer',
   },
   discover_containers: {
-    section: 'Local Deploys, Catalog & Container Adoption',
-    category: 'Adoption',
+    section: 'Local deploys, catalog and adoption',
     role: 'Admin',
   },
   preview_adopt: {
-    section: 'Local Deploys, Catalog & Container Adoption',
-    category: 'Adoption',
+    section: 'Local deploys, catalog and adoption',
     role: 'Admin',
   },
   adopt_container: {
-    section: 'Local Deploys, Catalog & Container Adoption',
-    category: 'Adoption',
+    section: 'Local deploys, catalog and adoption',
     role: 'Admin',
   },
   export_server_snapshot: {
-    section: 'Portable Server Snapshots',
-    category: 'Snapshots',
+    section: 'Server snapshots',
     role: 'Owner',
   },
   inspect_server_snapshot: {
-    section: 'Portable Server Snapshots',
-    category: 'Snapshots',
+    section: 'Server snapshots',
     role: 'Admin',
   },
   get_snapshot_restore_status: {
-    section: 'Portable Server Snapshots',
-    category: 'Snapshots',
+    section: 'Server snapshots',
     role: 'Admin',
   },
   restore_server_snapshot: {
-    section: 'Portable Server Snapshots',
-    category: 'Snapshots',
+    section: 'Server snapshots',
     role: 'Owner',
   },
   rig_read_config: {
-    section: 'Declarative Topology (`rig.toml` v2)',
-    category: 'Declarative Spec',
+    section: 'Project files',
     role: 'Viewer',
   },
   rig_plan_config: {
-    section: 'Declarative Topology (`rig.toml` v2)',
-    category: 'Declarative Spec',
+    section: 'Project files',
     role: 'Developer',
   },
   rig_check_drift: {
-    section: 'Declarative Topology (`rig.toml` v2)',
-    category: 'Declarative Spec',
+    section: 'Project files',
     role: 'Viewer',
   },
   rig_apply_config: {
-    section: 'Declarative Topology (`rig.toml` v2)',
-    category: 'Declarative Spec',
+    section: 'Project files',
     role: 'Developer',
   },
-  list_previews: { section: 'Ephemeral Previews', category: 'Previews', role: 'Viewer' },
-  create_preview: { section: 'Ephemeral Previews', category: 'Previews', role: 'Developer' },
-  delete_preview: { section: 'Ephemeral Previews', category: 'Previews', role: 'Developer' },
-  github_status: { section: 'GitHub Integration (Read-Only)', category: 'GitHub', role: 'Viewer' },
+  list_previews: { section: 'Previews', role: 'Viewer' },
+  create_preview: { section: 'Previews', role: 'Developer' },
+  delete_preview: { section: 'Previews', role: 'Developer' },
+  github_status: { section: 'GitHub', role: 'Viewer' },
   list_github_repos: {
-    section: 'GitHub Integration (Read-Only)',
-    category: 'GitHub',
+    section: 'GitHub',
     role: 'Developer',
   },
   list_github_branches: {
-    section: 'GitHub Integration (Read-Only)',
-    category: 'GitHub',
+    section: 'GitHub',
     role: 'Developer',
   },
 };
@@ -428,13 +411,6 @@ function escapeTableCell(value) {
   return String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
-function formatConstraint(param) {
-  if (param.type === 'integer' && param.min !== undefined && param.max !== undefined) {
-    return `\`${param.min}..=${param.max}\``;
-  }
-  return '—';
-}
-
 function validateMetadataCoverage(tools) {
   const registeredNames = new Set(tools.map((t) => t.name));
   const missingMeta = tools.filter((t) => !TOOL_METADATA[t.name]).map((t) => t.name);
@@ -459,83 +435,45 @@ function validateMetadataCoverage(tools) {
 export function renderMcpToolsReference(tools) {
   validateMetadataCoverage(tools);
 
-  const lines = [];
-  lines.push('---');
-  lines.push('title: MCP Tools Reference');
-  lines.push(
-    `description: Complete schema reference, parameter constraints, annotations, and return payloads for all ${tools.length} Rig MCP tools.`,
-  );
-  lines.push('---');
-  lines.push('');
-  lines.push(
+  const effect = (tool) => (tool.readOnly ? 'Reads' : tool.destructive ? 'Destructive' : 'Changes');
+  const lines = [
+    '---',
+    'title: MCP tools',
+    `description: All ${tools.length} tools an agent can call through rig mcp, with the role and arguments each one needs.`,
+    '---',
+    '',
     '{/* Generated from crates/rig-cli/src/mcp/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}',
-  );
-  lines.push('');
-  lines.push(
-    `\`rig mcp\` exposes **${tools.length} tools** (\`crates/rig-cli/src/mcp/tools.rs\`). Every tool enforces strict input validation (\`additionalProperties: false\`) and returns both human-readable JSON text in \`content\` and machine-parsed data in \`structuredContent\`.`,
-  );
-  lines.push('');
-  lines.push('## Tool summary matrix');
-  lines.push('');
-  lines.push('| Tool name | Category | Min role | `readOnlyHint` | `destructiveHint` | Summary |');
-  lines.push('| --- | --- | --- | :---: | :---: | --- |');
+    '',
+    `\`rig mcp\` has **${tools.length} tools**. Unknown arguments are rejected. Results come back as JSON.`,
+    '',
+    '**Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.',
+  ];
 
-  for (const tool of tools) {
-    const meta = TOOL_METADATA[tool.name];
-    lines.push(
-      `| [\`${tool.name}\`](#${tool.name}) | ${meta.category} | <RoleBadge role="${meta.role}" /> | \`${tool.readOnly}\` | \`${tool.destructive}\` | ${escapeTableCell(tool.about)} |`,
-    );
+  const sections = SECTION_ORDER.map((title) => ({
+    title,
+    tools: tools.filter((t) => TOOL_METADATA[t.name].section === title),
+  })).filter((section) => section.tools.length > 0);
+
+  lines.push('', '## All tools', '', '| Tool | Role | Effect |', '| --- | --- | --- |');
+  for (const tool of sections.flatMap((section) => section.tools)) {
+    lines.push(`| [\`${tool.name}\`](#${tool.name}) | ${TOOL_METADATA[tool.name].role} | ${effect(tool)} |`);
   }
 
-  for (const section of SECTION_ORDER) {
-    const sectionTools = tools.filter((t) => TOOL_METADATA[t.name].section === section);
-    if (sectionTools.length === 0) continue;
-
-    lines.push('');
-    lines.push('---');
-    lines.push('');
-    lines.push(`## ${section}`);
-
-    for (const tool of sectionTools) {
+  for (const section of sections) {
+    lines.push('', `## ${section.title}`);
+    for (const tool of section.tools) {
       const meta = TOOL_METADATA[tool.name];
-      lines.push('');
-      lines.push(`### \`${tool.name}\``);
-      lines.push('');
-      lines.push(
-        `${tool.about} (<RoleBadge role="${meta.role}" />, \`readOnlyHint: ${tool.readOnly}\`, \`destructiveHint: ${tool.destructive}\`)`,
-      );
-
-      if (tool.params.length === 0) {
-        lines.push('');
-        lines.push('Takes no arguments (`{}`).');
-      } else {
-        const hasConstraints = tool.params.some(
-          (p) => p.type === 'integer' && p.min !== undefined && p.max !== undefined,
-        );
-        lines.push('');
-        if (hasConstraints) {
-          lines.push('| Parameter | Type | Required | Constraints | Description |');
-          lines.push('| --- | --- | :---: | --- | --- |');
-          for (const param of tool.params) {
-            lines.push(
-              `| \`${param.name}\` | \`${param.type}\` | ${param.required ? 'Yes' : 'No'} | ${formatConstraint(param)} | ${escapeTableCell(param.about)} |`,
-            );
-          }
-        } else {
-          lines.push('| Parameter | Type | Required | Description |');
-          lines.push('| --- | --- | :---: | --- |');
-          for (const param of tool.params) {
-            lines.push(
-              `| \`${param.name}\` | \`${param.type}\` | ${param.required ? 'Yes' : 'No'} | ${escapeTableCell(param.about)} |`,
-            );
-          }
+      lines.push('', `### \`${tool.name}\``, '', `**${meta.role} · ${effect(tool)}.** ${tool.about}`);
+      if (tool.params.length > 0) {
+        lines.push('', '| Argument | Type | What it is |', '| --- | --- | --- |');
+        for (const param of tool.params) {
+          const range = param.min !== undefined && param.max !== undefined ? `, ${param.min} to ${param.max}` : '';
+          lines.push(
+            `| \`${param.name}\`${param.required ? ' (required)' : ''} | ${param.type}${range} | ${escapeTableCell(param.about)} |`,
+          );
         }
       }
-
-      if (meta.extraMarkdown) {
-        lines.push('');
-        lines.push(meta.extraMarkdown);
-      }
+      if (meta.extraMarkdown) lines.push('', meta.extraMarkdown);
     }
   }
 

@@ -14,9 +14,9 @@ export const metadata: Metadata = {
 
 const requirements = [
   ['System', 'x86_64 Linux with systemd'],
-  ['Tested on', 'Debian 12+, Ubuntu 24.04+, Fedora 40+, RHEL 9+'],
-  ['Containers', 'Podman 4.9+ (rootless works) or Docker'],
-  ['Memory', '1 GB host RAM recommended (16.9 MiB measured for rig-server at idle; excludes Caddy, container runtime, and apps)'],
+  ['Supported', 'Debian 12+, Ubuntu 24.04+, Fedora 40+, RHEL 9+'],
+  ['Containers', 'Podman 4.9+ or Docker'],
+  ['Memory', '1 GB recommended, plus room for your apps'],
   ['Disk', '10 GB free'],
 ] as const;
 

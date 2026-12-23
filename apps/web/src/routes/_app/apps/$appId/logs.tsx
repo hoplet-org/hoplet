@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { RefreshCw, ScrollText, TriangleAlert } from 'lucide-react'
 
 import { appQuery, composeServicesQuery, deploymentsQuery } from '@/api/queries'
+import { ComposeServiceFilter } from '@/components/app/compose-service-filter'
 import { LogViewer } from '@/components/app/log-viewer'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, Status } from '@/components/app/state'
@@ -168,7 +169,14 @@ function AppLogs() {
             : null}
         </span>
       </BannerTitle>
-      <BannerDescription>It {app.last_crash.reason}.</BannerDescription>
+      <BannerDescription>
+        {(() => {
+          const trimmed = app.last_crash.reason.trim()
+          if (!trimmed) return ''
+          const capped = trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+          return capped.endsWith('.') ? capped : `${capped}.`
+        })()}
+      </BannerDescription>
       <BannerActions>
         <BannerAction
           onClick={() =>
@@ -187,43 +195,14 @@ function AppLogs() {
 
   const serviceSelector =
     isCompose && serviceList.length > 0 ? (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => void navigate({ to: '/apps/$appId/logs', params: { appId }, search: {} })}
-          className={cn(
-            'rounded-lg border px-2.5 py-1 text-[12.5px] font-medium transition-colors',
-            activeService === 'all'
-              ? 'border-primary/70 bg-primary/10 text-foreground'
-              : 'border-border/80 bg-card/70 text-muted-foreground hover:text-foreground',
-          )}
-        >
-          All services ({serviceList.length})
-        </button>
-        {serviceList.map((svc) => (
-          <button
-            key={svc.name}
-            type="button"
-            onClick={() =>
-              void navigate({ to: '/apps/$appId/logs', params: { appId }, search: { service: svc.name } })
-            }
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs transition-colors',
-              activeService === svc.name
-                ? 'border-primary/70 bg-primary/10 font-medium text-foreground'
-                : 'border-border/80 bg-card/70 text-muted-foreground hover:text-foreground',
-            )}
-          >
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                svc.status === 'running' ? 'bg-emerald-500' : 'bg-muted-foreground/50',
-              )}
-            />
-            {svc.name}
-          </button>
-        ))}
-      </div>
+      <ComposeServiceFilter
+        services={serviceList}
+        activeService={activeService}
+        includeAll
+        onSelect={(svc) =>
+          void navigate({ to: '/apps/$appId/logs', params: { appId }, search: svc ? { service: svc } : {} })
+        }
+      />
     ) : null
 
   const handleRetry = () => {
@@ -310,7 +289,7 @@ function AppLogs() {
                 'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs',
                 state === 'error'
                   ? 'border-fail/30 bg-fail/[0.06] text-fail'
-                  : 'border-amber-500/30 bg-amber-500/[0.07] text-foreground',
+                  : 'border-warn/30 bg-warn/[0.07] text-foreground',
               )}
             >
               <span className="min-w-0 flex-1">

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, Outlet, createFileRoute, redirect, useLocation, useMatches, useNavigate } from '@tanstack/react-router'
+import { ChevronLeft } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, unwrap, type Schemas } from '@/api/client'
 import { meQuery, setupStatusQuery } from '@/api/queries'
@@ -174,16 +175,16 @@ function AppLayout() {
       <RouteFocusManager mobileNavigation={mobileNavigation} />
       <AppSidebar me={me} onMobileNavigate={() => setMobileNavigation((n) => n + 1)} />
       <SidebarInset className="min-w-0 bg-background">
-        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border/75 bg-background/85 px-3 backdrop-blur-md">
-          <SidebarTrigger />
+        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border/75 bg-background px-3">
+          <SidebarTrigger className="pointer-coarse:size-11" />
           <Crumbs />
           <div className="ml-auto flex items-center gap-1.5">
             <CommandMenu me={me} />
             <ThemeToggle />
           </div>
         </header>
-        <DiskBanner />
         <div id="main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
+          <DiskBanner />
           <Outlet />
         </div>
       </SidebarInset>
@@ -277,7 +278,7 @@ function ForcePasswordChange({ me }: { me: Schemas['Me'] }) {
             {mismatch ? <FieldError>The two new passwords do not match.</FieldError> : null}
           </Field>
           {error ? (
-            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[13px] text-fail">
+            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail-text">
               {error}
             </div>
           ) : null}
@@ -316,24 +317,35 @@ function Crumbs() {
   // Avoid repeating top-level page headings directly above their own <h1>.
   if (crumbs.length <= 1) return null
 
+  const parent = crumbs[crumbs.length - 2]!
+
   return (
-    <Breadcrumb size="compact" className="min-w-0">
-      <BreadcrumbList className="flex-nowrap">
-        {crumbs.map((c, i) => {
-          const last = i === crumbs.length - 1
-          return (
-            <Fragment key={c.to}>
-              <BreadcrumbItem className={last ? 'min-w-0' : 'hidden md:inline-flex'}>
-                {last ? (
-                  <BreadcrumbPage className="truncate">{c.label}</BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink render={<Link to={c.to} />}>{c.label}</BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
-            </Fragment>
-          )
-        })}
-      </BreadcrumbList>
-    </Breadcrumb>
+    <>
+      <Link
+        to={parent.to}
+        className="inline-flex min-w-0 items-center gap-1 rounded-md py-1 pr-2 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:outline-none md:hidden"
+      >
+        <ChevronLeft className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <span className="truncate">{parent.label}</span>
+      </Link>
+      <Breadcrumb size="compact" className="hidden min-w-0 md:flex">
+        <BreadcrumbList className="flex-nowrap">
+          {crumbs.map((c, i) => {
+            const last = i === crumbs.length - 1
+            return (
+              <Fragment key={c.to}>
+                <BreadcrumbItem className={last ? 'min-w-0' : undefined}>
+                  {last ? (
+                    <BreadcrumbPage className="truncate">{c.label}</BreadcrumbPage>
+                  ) : (
+                    <BreadcrumbLink render={<Link to={c.to} />}>{c.label}</BreadcrumbLink>
+                  )}
+                </BreadcrumbItem>
+              </Fragment>
+            )
+          })}
+        </BreadcrumbList>
+      </Breadcrumb>
+    </>
   )
 }

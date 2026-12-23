@@ -52,9 +52,9 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { PasswordInput } from '@rig/ui/password-input'
-import { Switch } from '@rig/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rig/ui/table'
 import { Textarea } from '@rig/ui/textarea'
+import { Tooltip } from '@rig/ui/tooltip'
 
 type EnvVar = Schemas['EnvVar']
 type DialogTarget = EnvVar | 'new' | null
@@ -169,7 +169,7 @@ function AppEnvironment() {
 
       {vars.data?.length ? (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <p className="text-[13px] text-muted-foreground tabular-nums">
+          <p className="text-body text-muted-foreground tabular-nums">
             {vars.data.length} variable{vars.data.length === 1 ? '' : 's'} · Applied on next deploy or restart.
           </p>
           {actionsBar}
@@ -187,9 +187,11 @@ function AppEnvironment() {
       ) : vars.isError ? (
         <ErrorState error={vars.error} onRetry={() => void vars.refetch()} />
       ) : vars.data.length === 0 ? (
-        <EmptyState icon={KeyRound} title="No variables yet" action={canEdit ? actionsBar : undefined}>
-          Add variables or import a <code className="font-mono">.env</code> file.
-        </EmptyState>
+        <Panel>
+          <EmptyState icon={KeyRound} title="No variables yet" action={canEdit ? actionsBar : undefined}>
+            Add variables or import a <code className="font-mono">.env</code> file.
+          </EmptyState>
+        </Panel>
       ) : (
         <Panel flush>
           {/* Mobile stacked layout (< sm) so row actions stay visible without horizontal scroll */}
@@ -201,7 +203,7 @@ function AppEnvironment() {
                 <li key={v.key} className="flex flex-col gap-1.5 px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <code className="truncate text-[13px] font-medium text-foreground" title={v.key}>
+                      <code className="truncate text-body font-medium text-foreground" title={v.key}>
                         {v.key}
                       </code>
                       {v.is_secret ? (
@@ -253,7 +255,7 @@ function AppEnvironment() {
                       ) : null}
                     </div>
                   </div>
-                  <code className="block truncate text-[12.5px] text-muted-foreground" title={shown}>
+                  <code className="block truncate text-caption text-muted-foreground" title={shown}>
                     {shown ?? MASK}
                   </code>
                 </li>
@@ -267,6 +269,7 @@ function AppEnvironment() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="pl-4">Key</TableHead>
+                  <TableHead className="w-20">Visibility</TableHead>
                   <TableHead>Value</TableHead>
                   <TableHead className="w-36 pr-4" />
                 </TableRow>
@@ -277,30 +280,32 @@ function AppEnvironment() {
                   const isRevealed = v.is_secret && revealed[v.key] !== undefined
                   return (
                     <TableRow key={v.key} index={index}>
-                      <TableCell className="pl-4">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <code
-                            className="block max-w-60 truncate text-[13px] font-medium text-foreground"
-                            title={v.key}
-                          >
-                            {v.key}
-                          </code>
-                          {v.is_secret ? (
-                            <Badge
-                              variant="solid"
-                              color="gray"
-                              size="compact"
-                              icon={Lock}
-                              className="shrink-0 text-muted-foreground"
-                            >
-                              Secret
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-0 pl-4">
                         <code
-                          className="block max-w-xs truncate text-[13px] text-muted-foreground md:max-w-md"
+                          className="block truncate text-body font-medium text-foreground"
+                          title={v.key}
+                        >
+                          {v.key}
+                        </code>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {v.is_secret ? (
+                          <Badge
+                            variant="solid"
+                            color="gray"
+                            size="compact"
+                            icon={Lock}
+                            className="text-muted-foreground"
+                          >
+                            Secret
+                          </Badge>
+                        ) : (
+                          <span className="text-caption text-muted-foreground">Plain</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="min-w-0">
+                        <code
+                          className="block truncate text-body text-muted-foreground"
                           title={shown}
                         >
                           {shown ?? MASK}
@@ -309,37 +314,44 @@ function AppEnvironment() {
                       <TableCell className="pr-4">
                         <div className="flex items-center justify-end gap-0.5">
                           {v.is_secret && canEdit ? (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
-                              disabled={revealing === v.key}
-                              onClick={() =>
-                                isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
-                              }
-                            >
-                              {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
-                            </Button>
+                            <Tooltip content={isRevealed ? 'Hide value' : 'Reveal value'}>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={isRevealed ? `Hide value of ${v.key}` : `Show value of ${v.key}`}
+                                disabled={revealing === v.key}
+                                onClick={() =>
+                                  isRevealed ? forget(v.key) : reveal.mutate({ reqAppId: appId, key: v.key })
+                                }
+                              >
+                                {revealing === v.key ? <Spinner /> : isRevealed ? <EyeOff /> : <Eye />}
+                              </Button>
+                            </Tooltip>
                           ) : null}
                           {shown !== undefined ? <CopyButton value={shown} label={`Copy value of ${v.key}`} /> : null}
                           {canEdit ? (
                             <>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Edit ${v.key}`}
-                                onClick={() => setTarget(v)}
-                              >
-                                <Pencil />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Delete ${v.key}`}
-                                onClick={() => setDeleting(v)}
-                              >
-                                <Trash2 />
-                              </Button>
+                              <Tooltip content="Edit">
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Edit ${v.key}`}
+                                  onClick={() => setTarget(v)}
+                                >
+                                  <Pencil />
+                                </Button>
+                              </Tooltip>
+                              <Tooltip content="Delete">
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Delete ${v.key}`}
+                                  className="hover:text-fail"
+                                  onClick={() => setDeleting(v)}
+                                >
+                                  <Trash2 />
+                                </Button>
+                              </Tooltip>
                             </>
                           ) : null}
                         </div>
@@ -454,7 +466,6 @@ function VariableForm({
             required
             maxLength={128}
             pattern="[A-Za-z_][A-Za-z0-9_]*"
-            title="Letters, digits and underscores, not starting with a digit"
             placeholder="DATABASE_URL"
             defaultValue={existing?.key}
             readOnly={editing}
@@ -522,27 +533,30 @@ function VariableForm({
             />
           )}
         </Field>
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5">
-          <div>
-            <div className="text-[13px] font-medium">Secret</div>
-            <div className="text-[12px] text-muted-foreground">
-              Hidden in UI; all variables are encrypted at rest
-            </div>
-          </div>
-          <Switch
+        <label
+          htmlFor="env-secret"
+          className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 select-none"
+        >
+          <Checkbox
             id="env-secret"
-            aria-label="Secret"
+            className="mt-0.5"
             checked={secret}
-            onToggle={() => setSecret((v) => !v)}
+            onCheckedChange={(v) => setSecret(v === true)}
+            aria-label="Secret"
           />
-        </div>
+          <span className="min-w-0">
+            <span className="block text-body font-medium">Secret</span>
+            <span className="block text-caption text-muted-foreground">
+              Hidden in UI; all variables are encrypted at rest
+            </span>
+          </span>
+        </label>
       </FieldGroup>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+        <Button type="submit" loading={save.isPending} disabled={save.isPending}>
           {editing ? 'Save variable' : 'Add variable'}
         </Button>
       </DialogFooter>
@@ -642,8 +656,8 @@ function BulkImportDialog({
         {!preview ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] text-muted-foreground">
-                Paste `.env` content or upload a file.
+              <span className="text-caption text-muted-foreground">
+                Paste <code className="font-mono">.env</code> content or upload a file.
               </span>
               <input
                 ref={fileRef}
@@ -676,7 +690,7 @@ function BulkImportDialog({
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               placeholder={'DATABASE_URL=postgres://...\nNODE_ENV=production'}
-              className="font-mono text-[12.5px]"
+              className="font-mono text-caption"
               autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
@@ -684,7 +698,7 @@ function BulkImportDialog({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-[12px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-caption tabular-nums">
               <Badge variant="solid" color="emerald" size="compact" className="font-mono">
                 +{preview.added} added
               </Badge>
@@ -709,7 +723,7 @@ function BulkImportDialog({
               <span className="font-mono text-muted-foreground">{preview.unchanged} unchanged</span>
             </div>
 
-            <div className="max-h-72 divide-y divide-border/80 overflow-y-auto rounded-lg border border-border/80 font-mono text-[12.5px]">
+            <div className="max-h-72 divide-y divide-border/80 overflow-y-auto rounded-lg border border-border/80 font-mono text-caption">
               {preview.items.map((item) => {
                 const selectable = item.kind !== 'unchanged' && item.kind !== 'server_only'
                 const checked = selectedKeys.has(item.key)
@@ -718,74 +732,79 @@ function BulkImportDialog({
                 return (
                   <div
                     key={item.key}
-                    className={`flex items-center gap-2.5 px-3 py-2 ${selectable ? '' : 'opacity-60'}`}
+                    className={`flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:py-2 ${selectable ? '' : 'opacity-60'}`}
                   >
-                    <Checkbox
-                      disabled={!selectable}
-                      checked={checked}
-                      aria-label={`Select ${item.key}`}
-                      onCheckedChange={(v) => {
-                        const next = new Set(selectedKeys)
-                        if (v) next.add(item.key)
-                        else next.delete(item.key)
-                        setSelectedKeys(next)
-                      }}
-                    />
-                    <Badge
-                      variant="solid"
-                      size="compact"
-                      color={
-                        item.kind === 'added'
-                          ? 'emerald'
-                          : item.kind === 'changed'
-                            ? 'blue'
-                            : item.kind === 'secret_overwrite'
-                              ? 'amber'
-                              : 'gray'
-                      }
-                      className="w-24 shrink-0 justify-center uppercase"
-                    >
-                      {item.kind === 'secret_overwrite'
-                        ? 'secret'
-                        : item.kind === 'server_only'
-                          ? 'remote'
-                          : item.kind}
-                    </Badge>
-                    <span className="w-40 shrink-0 truncate font-medium text-foreground" title={item.key}>
-                      {item.key}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      {item.kind === 'changed' && item.currentValue !== null && item.currentValue !== undefined ? (
-                        <>
-                          <span className="text-fail line-through">{item.currentValue}</span>
-                          <span className="mx-1.5">→</span>
-                        </>
-                      ) : null}
-                      <span>
-                        {item.kind === 'server_only'
-                          ? item.incomingPreview
-                          : effectiveSecret
-                            ? maskEnvPreview(item.incomingValue)
-                            : item.incomingValue}
-                      </span>
-                    </span>
-                    {selectable && !item.currentIsSecret ? (
-                      <Button
-                        type="button"
-                        variant={effectiveSecret ? 'secondary' : 'ghost'}
-                        size="xs"
-                        aria-label={`Toggle secret for ${item.key}`}
-                        onClick={() =>
-                          setSecretOverrides((prev) => ({
-                            ...prev,
-                            [item.key]: !effectiveSecret,
-                          }))
+                    <div className="flex min-w-0 items-center gap-2.5 sm:shrink-0">
+                      <Checkbox
+                        disabled={!selectable}
+                        checked={checked}
+                        aria-label={`Select ${item.key}`}
+                        onCheckedChange={(v) => {
+                          const next = new Set(selectedKeys)
+                          if (v) next.add(item.key)
+                          else next.delete(item.key)
+                          setSelectedKeys(next)
+                        }}
+                      />
+                      <Badge
+                        variant="solid"
+                        size="compact"
+                        color={
+                          item.kind === 'added'
+                            ? 'emerald'
+                            : item.kind === 'changed'
+                              ? 'blue'
+                              : item.kind === 'secret_overwrite'
+                                ? 'amber'
+                                : 'gray'
                         }
+                        className="w-20 shrink-0 justify-center"
                       >
-                        <Lock className="size-3" />
-                        {effectiveSecret ? 'Secret' : 'Plain'}
-                      </Button>
-                    ) : null}
+                        {item.kind === 'secret_overwrite'
+                          ? 'Secret'
+                          : item.kind === 'server_only'
+                            ? 'Remote'
+                            : item.kind.charAt(0).toUpperCase() + item.kind.slice(1)}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate font-medium text-foreground sm:w-36 sm:flex-none" title={item.key}>
+                        {item.key}
+                      </span>
+                    </div>
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 pl-6 sm:pl-0">
+                      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                        {item.kind === 'changed' && item.currentValue !== null && item.currentValue !== undefined ? (
+                          <>
+                            <span className="text-fail line-through">{item.currentValue}</span>
+                            <span className="mx-1.5">→</span>
+                          </>
+                        ) : null}
+                        <span>
+                          {item.kind === 'server_only'
+                            ? item.incomingPreview
+                            : effectiveSecret
+                              ? maskEnvPreview(item.incomingValue)
+                              : item.incomingValue}
+                        </span>
+                      </span>
+                      {selectable && !item.currentIsSecret ? (
+                        <Button
+                          type="button"
+                          variant={effectiveSecret ? 'secondary' : 'ghost'}
+                          size="xs"
+                          className="shrink-0"
+                          aria-label={`Toggle secret for ${item.key}`}
+                          onClick={() =>
+                            setSecretOverrides((prev) => ({
+                              ...prev,
+                              [item.key]: !effectiveSecret,
+                            }))
+                          }
+                        >
+                          <Lock className="size-3" />
+                          {effectiveSecret ? 'Secret' : 'Plain'}
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 )
               })}
@@ -801,10 +820,10 @@ function BulkImportDialog({
               </Button>
               <Button
                 type="button"
+                loading={bulkSave.isPending}
                 disabled={selectedKeys.size === 0 || bulkSave.isPending}
                 onClick={handleApply}
               >
-                {bulkSave.isPending ? <Spinner data-icon="inline-start" /> : null}
                 Apply {selectedKeys.size} change{selectedKeys.size === 1 ? '' : 's'}
               </Button>
             </>

@@ -160,7 +160,7 @@ pub fn json_schema_v2() -> Value {
                         "backups": {
                             "type": "object",
                             "properties": {
-                                "schedule": { "type": "string" },
+                                "schedule": { "type": "string", "description": "hourly, daily, weekly, or a gap like 6h or 2d (minimum 1h)" },
                                 "keep": { "type": "integer", "minimum": 1 }
                             }
                         }

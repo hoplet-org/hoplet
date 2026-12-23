@@ -1,111 +1,84 @@
 ---
-title: Apps & Deployments
-description: Build and deploy applications from container images or Git repositories with zero-downtime swaps, persistent volumes, and one-click rollbacks.
+title: Deploy an app
+description: Choose a source, let Rig build it, and roll back when something goes wrong.
 ---
 
-An **App** in Rig represents a containerized service running inside a project. You can create and manage apps from the web dashboard, the [`rig apps`](/docs/cli/projects-and-apps/) CLI commands, or the [MCP server](/docs/mcp/tools-reference/).
+## Choose where the app comes from
 
-## Application sources
-
-Every application uses one of three `source_kind` values:
-
-| Source kind | Required field | How Rig builds and runs it |
+| You have | Use | How |
 | --- | --- | --- |
-| **`image`** | `image` (for example `nginx:alpine` or `ghcr.io/org/app:v1.2.0`) | Rig pulls the image from the registry (`runtime.pull`), records the resolved image digest (`image_id`), and starts the container. Also used for containers adopted via `rig adopt` (pinned to the running container's digest/`image_id`). |
-| **`git`** | `git_url` (`https://` or `ssh://` URL) | Rig validates the URL and resolved remote IP (blocking loopback/private hosts unless `--allow-private-git` is enabled), clones the target branch with redirects and symlinks disabled, rejects symlinks in the checkout, records the commit SHA and message, and builds an image tagged `rig/<slug>:<deployment_short_id>`. |
-| **`local`** | None (pushed via `rig up`) | Deployed directly from a developer's local folder or pre-compiled Linux ELF binary without Git. Uses Rig's content-addressed `zstd` blob cache so unchanged files, OCI layers, and binaries are never re-uploaded. |
+| A Git repository | **Git** | Paste an `https://` or `ssh://` URL, or [connect GitHub](/docs/platform/git-and-webhooks/) |
+| A folder or binary on your laptop | **Local** | Run [`rig up`](/docs/platform/local-deploys/) |
+| An image in a registry | **Image** | Enter a name such as `ghcr.io/acme/api:1.4` |
+| Containers already running | **Adopt** | Run [`rig adopt`](/docs/platform/adopt-containers/) |
 
-### Build strategies (`auto`, `dockerfile`, `railpack`, `spa`, `compose`)
+In a project, choose **Create service → App**, or use the terminal:
 
-For `git` and `local` apps, Rig supports five explicit build strategies (`build_type`):
-
-1. **`auto` (default):** Resolves deterministically: Docker Compose (`compose_file`) → `Dockerfile` / `Containerfile` → Static/SPA (when framework detection identifies a static build) → Railpack.
-2. **`dockerfile`:** Packages the build context (respecting `.dockerignore`, skipping `.git`, always preserving the target Dockerfile, and with symlink following disabled) and builds the image through Docker/Podman.
-3. **`railpack`:** Runs **[Railpack](https://railpack.com) (`v0.43.0`)** with a stripped environment (`PATH`, `HOME`, `NO_COLOR=1`) and digest-pinned BuildKit frontend (`ghcr.io/railwayapp/railpack-frontend:v0.43.0@sha256:355ef61...`). Supports custom `build_cmd`, `start_cmd`, `release_cmd`, and `build_env`.
-4. **`spa` (Static / SPA served by Caddy — 0 MB idle RAM):** Builds the frontend in BuildKit (`docker buildx` or `podman build --output type=local`), exports the static output directory (`dist`, `build`, `out`) to `<data_dir>/static/<app_id>/<deployment_id>/`, pre-compresses assets in parallel into `.br`, `.zst`, and `.gz`, and serves them directly from Caddy with `file_server`, optional SPA fallback routing (`try_files {path} /index.html`), and ~50 ms atomic symlink rollbacks across the last 5 releases.
-5. **`compose` (Multi-service Docker Compose stacks):** Stages the repository and `.rig.env` into a live stack directory, runs `docker compose` (pointed at Docker or Podman), tracks per-service container health, retains the previous staged directory until health checks succeed (automatically restoring on failure), and supports service-targeted domain routing (`compose_service`).
-
-### Declarative topology (`rig.toml` v2) & previews
-
-Projects can be managed declaratively with a `rig.toml` v2 file (`crates/rig-config`), reconciling between local files and numbered server `spec_revisions` via `rig init`, `rig plan`, `rig apply`, `rig pull`, and `rig drift` (as well as Rig Desktop's **Topology** view and MCP `rig_*_config` tools):
-
-- **Three-way merge & conflict resolution:** Changes are merged against the shared `base_revision` on canonical field paths so concurrent dashboard/CLI/Desktop edits auto-merge cleanly, surfacing structured conflicts only on true field collisions.
-- **Host RAM budgets & scale-to-zero:** `rig plan` evaluates memory allocations against host capacity before applying. Services can also configure `sleep_after` idle timeouts so unused containers stop automatically and wake cleanly on incoming HTTP requests via `/__rig/wake/{app_id}`.
-- **Ephemeral previews (`rig previews`):** Spin up branch or local preview deployments (`rig deploy --preview <name>` or `rig up --preview <name>`) with automatic TTL expiry and optional wildcard `[previews].domain` routing.
-
-### Local folder & binary deploys (`rig up`)
-
-You can deploy directly from your workstation without committing or pushing to Git using [`rig up`](/docs/cli/deployments-and-logs/#local-folder-and-binary-deploys-rig-up) (or the `deploy_local` MCP tool):
-
-1. **Source Mode (local OCI build, default):** When a `Dockerfile` or `Containerfile` is present and local `podman` or `docker` is available, `rig up` builds the OCI image locally to save server RAM, checks the server's SHA-256 blob cache, streams only changed `zstd`-compressed layers, reassembles and loads the image into the server engine, and runs a zero-downtime swap.
-2. **Source Mode (remote delta build, `--remote-build` or fallback):** Walks the project directory respecting `.gitignore` and `.dockerignore`, streams only changed files in a single `zstd`-compressed delta tarball, materializes a symlink-checked build context on the server, and builds via `Dockerfile`, `Containerfile`, or Railpack.
-3. **Direct Binary Mode (`rig up ./path/to/binary` or `--binary`):** Validates Linux ELF headers, deduplicates and streams the binary `zstd`-compressed, and wraps it with zero Dockerfile required — using a pure-Rust `FROM scratch` OCI image for statically linked binaries (e.g. musl/Go) or `gcr.io/distroless/cc-debian12:nonroot` (configurable via `--base-image`) for dynamically linked binaries.
-
-### Adopting existing containers (`rig adopt`)
-
-To migrate unmanaged Docker/Podman containers, Docker Compose stacks, or Coolify/Dokploy workloads into Rig without downtime or manual rewriting, use [`rig adopt`](/docs/cli/deployments-and-logs/#adopt-existing-containers-rig-adopt):
-
-- **Inspection & secret protection:** Extracts exact image digests, environment variables (automatically flagging suspected secrets for XChaCha20-Poly1305 vault encryption while masking them in discovery responses), host bind mounts and named volumes, ports, networks, restart policies, resource limits, and Traefik/Caddy/`VIRTUAL_HOST` domain rules.
-- **In-place volume safety:** Preserved host bind mounts and pre-existing named volumes are recorded with `owned = 0`, so Rig mounts them at their exact paths without moving data and will never delete them if the adopted app is later removed.
-- **Dry-run previews & rollback:** Generates `rig.toml` and Podman Quadlet (`.container` / `.network`) unit previews before making any changes. During cutover, if the new container fails health checks, Rig automatically cleans it up and restores the original container.
-
-## Resource limits and runtime defaults
-
-Small servers can easily lock up if a single build or runaway process consumes all available RAM. Rig enforces safe defaults on every app container (alongside `no-new-privileges`, `NET_RAW` capability dropped, and a 512 PID ceiling):
-
-| Setting | API / CLI field | Default | Behavior |
-| --- | --- | --- | --- |
-| **Container port** | `port` / `--port` | `80` (CLI) | Internal TCP port the process listens on inside the container (`PORT=<port>` is also injected into the container environment if not explicitly set). |
-| **Memory limit** | `memory_mb` / `--memory` | `512` MB (`DEFAULT_APP_MEMORY_MB`) | Enforced via cgroup memory limit. Pass `0` in `rig apps set --memory 0` to remove the limit. |
-| **CPU limit** | `cpu_millis` / `--cpu` | Unlimited | Measured in millicores (`1000` = 1 CPU core, `500` = 0.5 core). Pass `0` to clear. |
-| **Health check path** | `health_path` / `--health` | `None` (TCP check) | When set (for example `/healthz`), Rig polls `http://127.0.0.1:<host_port><health_path>` expecting HTTP `200–399`. When unset, Rig verifies TCP connectivity to `<host_port>`. |
-| **Persistent volumes** | `volumes` / `--volume` | `[]` (stateless) | List of absolute mount paths inside the container (such as `/data` or `/app/storage`). Backed by named engine volumes. |
-| **Auto-deploy** | `auto_deploy` / `--auto-deploy` | `true` on Git apps | Automatically queue a deployment when a push webhook arrives or when the branch poller detects a new commit. |
-
-<Callout type="warn" title="Disk space safety threshold">
-  Before starting any deployment or build, Rig checks free space on the filesystem holding `RIG_DATA_DIR`. If free disk space is **below 1024 MB (1 GiB)**, Rig refuses to start the build so the server's SQLite database and running workloads cannot be corrupted by a full disk.
-</Callout>
-
-## Deployment lifecycle
-
-Every deployment moves through a deterministic state machine (`DeploymentStatus`):
-
-```text
-  queued ──► building (Git apps) ──► deploying ──► running
-    │                │                   │            │
-    ├─► cancelled ◄──┴───────────────────┤            ▼
-    └───────────────► failed ◄───────────┘       superseded (when replaced)
+```sh
+rig apps create api --project production \
+  --git https://github.com/acme/api.git --port 8080 --health /healthz
+rig deploy production/api
 ```
 
-1. **Queued (`queued`):** Only one active deployment (`queued`, `building`, or `deploying`) is allowed per app at a time (enforced atomically by a partial unique index in SQLite, returning `409 Conflict` on concurrent requests). The background worker runs up to **4 deployments concurrently** (image pulls, starts, restarts, rollbacks) while serializing Git/Dockerfile/Railpack builds (1 at a time) so concurrent builds never exhaust server memory.
-2. **Building (`building`):** Clones the Git repository (10-minute timeout) or pulls the registry image, and builds the container image. Build output streams live over Server-Sent Events (SSE) and persists in `deployment_logs` in batched writes (automatically pruned to retain logs for the latest 30 finished deployments plus the active deployment per app).
-3. **Deploying (`deploying`):**
-   - **Stateless apps (`volumes` is empty):** Starts the new container alongside the running container, waits up to **90 seconds** (`HEALTH_TIMEOUT`, using adaptive polling starting at 100 ms) for two consecutive health checks to pass, updates Caddy's upstream port atomically, marks the previous deployment `superseded`, and stops the old container with a 10-second drain grace period.
-   - **Stateful apps (`volumes` is non-empty):** Stops the old container after the new image is built/pulled, mounts the named volumes onto the new container, verifies health checks, and updates Caddy. If the new container fails health checks, is cancelled, times out, or is interrupted by a `rig-server` restart/upgrade, Rig automatically removes the half-started container and restarts the previous container so the app does not remain down.
-4. **Running (`running`):** The container is live and serving traffic. If the deployment fails at any step for a stateless app, the previous deployment remains `running` and continues serving traffic without interruption.
+## Choose how it's built
 
-## Rollbacks, restarts, and lifecycle actions
+With `auto`, Rig uses your Dockerfile if there is one. If not, it uses [Railpack](https://railpack.com), which builds most projects without one. Pick another type yourself for static sites and Compose stacks.
 
-- **Rollback (`POST /api/v1/deployments/{id}/rollback` or `rig rollback`):** Queues a rollback deployment that reuses a prior `superseded` deployment's `image_ref` and `image_id` without rebuilding from Git — or, for `spa` static apps, performs an instant ~50 ms atomic symlink swap back to the previous release directory. By default, `rig rollback <app>` selects the most recent `superseded` deployment.
-- **Start (`POST /api/v1/apps/{id}/start` or `rig start`):** Starts a `stopped` or `failed` app, reusing its most recent built image when available so it comes back up in seconds.
-- **Restart (`POST /api/v1/apps/{id}/restart` or `rig restart`):** Performs a zero-downtime container swap reusing the currently running image (and applying any newly updated environment variables or resource limits).
-- **Stop (`POST /api/v1/apps/{id}/stop` or `rig stop`):** Stops and removes the running container and removes its active route from Caddy. Persistent volumes, environment variables, and domains remain intact.
-- **Cancel (`POST /api/v1/deployments/{id}/cancel` or `rig deployments cancel <id>`):** Aborts a `queued`, `building`, or `deploying` deployment and restores the app's status (`running` if a previous deployment is still live, else `idle`).
+| Build type | Use it for |
+| --- | --- |
+| `auto` (default) | A Dockerfile, or no Dockerfile |
+| `dockerfile` | Failing the build if the Dockerfile is missing |
+| `railpack` | Ignoring the Dockerfile |
+| `spa` | Static sites. Caddy serves the files, so no container stays running |
+| `compose` | Several services from one Compose file |
 
-## Live logs and interactive container terminal
+## Set the port and health check
 
-### Build and runtime logs
+Your app must listen on the port you enter, on `0.0.0.0` rather than `127.0.0.1`. Rig also passes the port in as `PORT`.
 
-Rig separates **deployment logs** (captured during `building` and `deploying` and stored in SQLite) from **runtime container logs** (streamed directly from the running container):
+Add a health check path such as `/healthz` if you have one. Rig waits for a `2xx` or `3xx` answer before it sends traffic. Without a path, it only checks that the port accepts connections.
 
-- **Deployment logs (`/api/v1/deployments/{id}/logs`):** Supports tailing the latest lines via `?tail=<1-5000>` and resumable SSE via `?after=<seq>` or the `Last-Event-ID` header. Emits `log` events containing `{ seq, ts, stream, line }` and a terminal `end` event containing `{ status, domains }`.
-- **Runtime logs (`/api/v1/apps/{id}/logs`):** Streams live container `stdout` and `stderr` over SSE with query parameters for `tail` (1–5000, default 200), `follow` (`true`/`false`), `since` (relative duration like `10m`, `2h`, or RFC 3339 timestamp), `timestamps` (`true`/`false`), and `grep` (case-insensitive substring filter).
-- **Live authorization re-check:** Long-lived SSE log streams re-verify the caller's session or API token and role every 30 seconds, automatically terminating the stream if the user is removed or their credentials are revoked.
+## Set limits and storage
 
-### Container terminal (`xterm.js` and `rig exec`)
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Memory | 512 MB | The app is killed and restarted if it goes over |
+| CPU | No limit | `1000` is one core |
+| Volumes | None | Paths to keep between deploys, such as `/data` |
 
-Users with the <RoleBadge role="Developer" /> role or higher can open an interactive shell inside any running app container:
+```sh
+rig apps set production/api --memory 1024 --cpu 500
+rig restart production/api
+```
 
-- **In the browser:** Open the app's **Terminal** tab. An `xterm.js` terminal connects over WebSocket to `GET /api/v1/apps/{id}/terminal?cols=<cols>&rows=<rows>`.
-- **From your laptop:** Run [`rig exec <app>`](/docs/cli/deployments-and-logs/#interactive-container-shell-rig-exec). The CLI places your local terminal into raw TTY mode, forwards keystrokes and binary output over the WebSocket, and automatically sends `{ "type": "resize", "cols": ..., "rows": ... }` control frames whenever your terminal window resizes (`SIGWINCH`).
-- Rig automatically selects `/bin/bash` if available inside the container, falling back to `/bin/sh`, enforces a 30-minute idle timeout (`IDLE_TIMEOUT`), caps concurrent sessions at **5 per app and 5 per user**, and re-verifies the caller's session/token and `Developer` role every 30 seconds. Every terminal session is recorded in the organization audit log (`app.terminal`).
+Anything written outside these paths is lost on the next deploy. If the image has a `VOLUME` line, Rig keeps that path for you too. Adding a volume also means a [short gap during deploys](/docs/architecture/#what-happens-when-you-deploy).
+
+## Roll back
+
+A rollback reuses the image that was already built. If that image has been cleaned up, Rig pulls or builds it again.
+
+```sh
+rig rollback production/api              # the previous version
+rig deployments production/api           # list versions
+rig rollback production/api 91caec40     # a specific one
+```
+
+Rolling back doesn't undo database migrations or environment variable changes.
+
+## Stop, start and restart
+
+| Action | What it does |
+| --- | --- |
+| **Restart** | Replaces the container and picks up new settings and variables |
+| **Stop** | Removes the container. Volumes, variables and domains stay |
+| **Start** | Brings a stopped app back using its last image |
+| **Delete** | Removes the app and its volumes for good. Storage from an [adopted container](/docs/platform/adopt-containers/) is kept. Needs the Admin role |
+
+## Good to know
+
+- One deployment runs per app at a time. A second request gets a "conflict" answer until the first ends.
+- Several apps can deploy at once, up to four. On a server with little free memory, builds wait their turn.
+- Rig won't start a deploy with less than 1 GB of free disk.
+- A deployment that takes longer than 30 minutes is stopped.
+
+Deploy failing? See [Troubleshooting](/docs/operations/troubleshooting/).

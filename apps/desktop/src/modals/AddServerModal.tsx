@@ -1,6 +1,4 @@
 import {
-  ArrowRight,
-  Copy,
   KeyRound,
   Lock,
   Server,
@@ -24,7 +22,8 @@ import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { PasswordInput } from '@rig/ui/password-input'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { formatFingerprintRows, sentenceCaseError } from '@/lib/format'
+import { TlsFingerprintCard } from './VerifyTlsPinModal'
+import { sentenceCaseError } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { ProbeServerResult, ServerView } from '@/lib/types'
 
@@ -307,7 +306,7 @@ export function AddServerModal({
               {isReauth ? `Re-authenticate ${reauthServer?.name}` : 'Add Rig Server'}
             </DialogTitle>
             {!isReauth && (
-              <span className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
+              <span className="font-mono text-caption text-muted-foreground tabular-nums">
                 {step === 'url'
                   ? 'Step 1 of 2 · Connect'
                   : step === 'tls'
@@ -345,7 +344,7 @@ export function AddServerModal({
                   placeholder="https://rig.example.com or http://127.0.0.1:7460"
                   className="font-mono"
                 />
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption">
                   <span className="text-muted-foreground">Quick fill:</span>
                   <button
                     type="button"
@@ -372,7 +371,7 @@ export function AddServerModal({
                 <Button type="button" variant="ghost" onClick={handleClose}>
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" trailingIcon={ArrowRight} loading={busy}>
+                <Button type="submit" variant="primary" loading={busy}>
                   Continue
                 </Button>
               </DialogFooter>
@@ -389,52 +388,11 @@ export function AddServerModal({
                 </BannerDescription>
               </Banner>
 
-              <div className="rounded-lg border border-border bg-surface p-3.5">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-medium tracking-wider text-muted-foreground uppercase">
-                    Leaf Certificate SHA-256
-                  </span>
-                  {probe.tls.fingerprint_sha256 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="compact"
-                      leadingIcon={Copy}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(probe.tls.fingerprint_sha256 ?? '')
-                        toast.success('Copied SHA-256 fingerprint')
-                      }}
-                    >
-                      Copy
-                    </Button>
-                  )}
-                </div>
-                <div className="font-mono text-[12.5px] leading-relaxed text-ok break-all">
-                  {formatFingerprintRows(probe.tls.fingerprint_sha256).map((row, index) => (
-                    <div key={index}>{row}</div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-start justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[11.5px] text-muted-foreground">
-                <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-foreground">
-                  {`openssl s_client -connect ${hostPortFromUrl(url)} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`}
-                </code>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-compact"
-                  aria-label="Copy OpenSSL verification command"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(
-                      `openssl s_client -connect ${hostPortFromUrl(url)} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`,
-                    )
-                    toast.success('Copied verification command')
-                  }}
-                >
-                  <Copy />
-                </Button>
-              </div>
+              <TlsFingerprintCard
+                label="Leaf certificate SHA-256"
+                fingerprint={probe.tls.fingerprint_sha256}
+                verifyCommand={`openssl s_client -connect ${hostPortFromUrl(url)} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`}
+              />
 
               <DialogFooter className="justify-between">
                 <Button type="button" variant="ghost" onClick={goBackToUrl}>
@@ -455,7 +413,7 @@ export function AddServerModal({
 
           {step === 'auth' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-[13px]">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-body">
                 <div className="min-w-0 truncate font-mono text-foreground">{url}</div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {pinnedFp && (
@@ -478,7 +436,7 @@ export function AddServerModal({
               )}
 
               {probe?.setup && !probe.setup.setup_complete ? (
-                <div className="rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-2 text-[12.5px] text-foreground">
+                <div className="rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-2 text-caption text-foreground">
                   This server has not been initialized yet. Create the initial owner account below.
                 </div>
               ) : (
@@ -733,7 +691,7 @@ export function AddServerModal({
                   </div>
                   <FieldDescription>
                     Need a fresh token? Run{' '}
-                    <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11.5px] text-foreground">
+                    <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-caption text-foreground">
                       sudo -u rig rig-server --data-dir /var/lib/rig setup-token
                     </code>{' '}
                     on the host.
@@ -744,8 +702,8 @@ export function AddServerModal({
                       <span
                         className={
                           password.length >= 10
-                            ? 'font-mono text-[11px] text-ok tabular-nums'
-                            : 'font-mono text-[11px] text-muted-foreground tabular-nums'
+                            ? 'font-mono text-micro text-ok-text tabular-nums'
+                            : 'font-mono text-micro text-muted-foreground tabular-nums'
                         }
                       >
                         {password.length}/10+ chars

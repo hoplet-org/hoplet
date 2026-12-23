@@ -1,3 +1,4 @@
+import { referencedDatabases } from '@/lib/topology'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import {
@@ -5,11 +6,12 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
+  ChevronRight,
   Copy,
-  Database,
   FileCode2,
   FolderOpen,
   GitBranch,
+  Globe,
   History,
   KeyRound,
   Layers,
@@ -27,6 +29,7 @@ import { EmptyState, Status, statusTone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
+import { Checkbox } from '@rig/ui/checkbox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
 import {
   Dialog,
@@ -36,6 +39,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@rig/ui/dialog'
+import { EngineMark } from '@rig/ui/marks'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import { ApprovalInbox } from '../panels/ApprovalInbox'
@@ -48,6 +52,7 @@ import { desktopApi } from '@/lib/ipc'
 import { summarizeIncidents } from '@/lib/ux'
 import type {
   App,
+  Database as DbType,
   Project,
   ProjectSpec,
   SpecConflict,
@@ -64,10 +69,12 @@ interface TopologyViewProps {
   role?: 'owner' | 'admin' | 'developer' | 'viewer' | string
   projects: Project[]
   apps: App[]
+  databases?: DbType[]
   initialTab?: TopologyTab
   focusProjectId?: string | null
   onConsumeFocusProject?: () => void
   onOpenApp: (appId: string) => void
+  onOpenDatabase?: (dbId: string) => void
   onRefreshServer: () => void
 }
 
@@ -102,10 +109,12 @@ export function TopologyView({
   role,
   projects,
   apps,
+  databases = [],
   initialTab = 'services',
   focusProjectId,
   onConsumeFocusProject,
   onOpenApp,
+  onOpenDatabase,
   onRefreshServer,
 }: TopologyViewProps) {
   const qc = useQueryClient()
@@ -254,7 +263,17 @@ export function TopologyView({
     return map
   }, [apps, selectedProjectId])
 
-  // Compute bidirectional sync status pill
+  const projectDbsByName = useMemo(() => {
+    const map = new Map<string, DbType>()
+    for (const d of databases) {
+      if (d.project_id === selectedProjectId) {
+        map.set(d.name, d)
+      }
+    }
+    return map
+  }, [databases, selectedProjectId])
+
+  // Compute bidirectional sync status pill (status only — action lives on the button beside it)
   const syncStatus = useMemo(() => {
     if (headQuery.isError) return { state: 'error' as const, label: 'Spec API unavailable' }
     if (!head) return { state: 'loading' as const, label: 'Loading…' }
@@ -276,15 +295,15 @@ export function TopologyView({
     const localDirty = Boolean(baseHash && localHash !== baseHash)
     const serverAhead = baseRev > 0 && head.revision > baseRev
     if (localDirty && serverAhead) {
-      return { state: 'conflict' as const, label: 'Conflict · Resolve' }
+      return { state: 'conflict' as const, label: 'Conflict' }
     }
     if (serverAhead && !localDirty) {
       return {
         state: 'pull' as const,
-        label: `Server: ${head.revision - baseRev} newer · Pull`,
+        label: `Server: ${head.revision - baseRev} newer`,
       }
     }
-    return { state: 'push' as const, label: 'rig.toml: unapplied · Plan' }
+    return { state: 'push' as const, label: 'Local changes' }
   }, [head, headQuery.isError, linkedDir, localToml])
 
   function unlinkFolder() {
@@ -633,8 +652,8 @@ export function TopologyView({
       title="Topology"
       description={
         selectedProjectName ? (
-          <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px] tabular-nums">
-            <span className="font-sans font-medium text-foreground">{selectedProjectName}</span>
+          <span className="inline-flex flex-wrap items-center gap-2 text-caption tabular-nums">
+            <span className="font-medium text-foreground">{selectedProjectName}</span>
             {head && <span>· rev {head.revision}</span>}
             {head && (
               <span>
@@ -725,7 +744,7 @@ export function TopologyView({
                 const summary = summarizeIncidents(projectApps, [])
                 if (projectApps.length === 0) return null
                 return (
-                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11.5px] tabular-nums">
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-micro tabular-nums">
                     {summary.counts.failed > 0 && (
                       <span className="font-medium text-fail">{summary.counts.failed} failed</span>
                     )}
@@ -745,13 +764,13 @@ export function TopologyView({
                       </span>
                     )}
                     {summary.counts.running > 0 && (
-                      <span className="text-ok">{summary.counts.running} running</span>
+                      <span className="text-ok-text">{summary.counts.running} running</span>
                     )}
                   </span>
                 )
               })()}
               {linkedDir && (
-                <span className="truncate font-mono text-[12px] text-muted-foreground">
+                <span className="truncate font-mono text-caption text-muted-foreground">
                   {linkedDir}/rig.toml
                 </span>
               )}
@@ -760,13 +779,13 @@ export function TopologyView({
                   variant="solid"
                   color={
                     budget.status === 'ok'
-                      ? 'emerald'
+                      ? 'gray'
                       : budget.status === 'warning'
                         ? 'amber'
                         : 'red'
                   }
                   size="compact"
-                  className="font-mono"
+                  className="tabular-nums"
                 >
                   RAM {formatBytes(budget.guaranteed_high_bytes)} / {formatBytes(budget.available_bytes)}
                 </Badge>
@@ -829,7 +848,7 @@ export function TopologyView({
           {localToml?.parse_error && (
             <Banner role="alert" status="error" contrast="high" size="compact">
               <BannerTitle>Local rig.toml parse error</BannerTitle>
-              <BannerDescription className="font-mono text-[12px] whitespace-pre-wrap">
+              <BannerDescription className="font-mono text-caption whitespace-pre-wrap">
                 {localToml.parse_error}
               </BannerDescription>
             </Banner>
@@ -842,7 +861,7 @@ export function TopologyView({
                 {localToml.validation_errors.length === 1 ? 'issue' : 'issues'}
               </BannerTitle>
               <BannerDescription>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-caption">
                   {localToml.validation_errors.map((err, i) => (
                     <li key={i}>{err}</li>
                   ))}
@@ -889,8 +908,9 @@ export function TopologyView({
               topoTabs.findIndex((t) => t.id === tab),
             )
             return (
-              <div className="overflow-x-auto">
+              <div className="scroll-fade-x overflow-x-auto scrollbar-hide">
                 <Tabs
+                  variant="underline"
                   aria-label="Topology sections"
                   selectedIndex={activeIdx}
                   onSelect={(idx) => {
@@ -899,15 +919,85 @@ export function TopologyView({
                   }}
                 >
                   {topoTabs.map((t, idx) => (
-                    <TabsItem key={t.id} index={idx} label={t.label} icon={t.icon} />
+                    <TabsItem key={t.id} index={idx} label={t.label} />
                   ))}
                 </Tabs>
               </div>
             )
           })()}
 
+          {tab === 'services' && serviceEntries.length > 0 && (
+            <Panel title="Service connections" flush>
+              <div className="divide-y divide-border/70">
+                {serviceEntries.map(([name, service]) => {
+                  const app = projectAppsBySlug.get(name)
+                  const databases = referencedDatabases(service, databaseEntries.map(([key]) => key))
+                  const linkClass = 'rounded-sm text-left font-medium underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring'
+                  return (
+                    <div key={name} className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2 px-4 py-3 text-body [overflow-wrap:anywhere]">
+                      <div className="min-w-0 space-y-1 text-caption">
+                        {service.domains?.length ? service.domains.map(domain => (
+                          <div key={domain} className="flex items-center gap-1.5">
+                            <Globe aria-hidden className="size-3.5 shrink-0" />
+                            {domain}
+                          </div>
+                        )) : <span className="text-muted-foreground">No domain</span>}
+                      </div>
+                      <ChevronRight aria-hidden className={cn('size-4 text-muted-foreground', !service.domains?.length && 'invisible')} />
+                      <div className="min-w-0">
+                        {app ? (
+                          <button type="button" className={linkClass} onClick={() => onOpenApp(app.id)}>{name}</button>
+                        ) : name}
+                        {service.port && !service.static_site && service.kind !== 'static' ? (
+                          <span className="ml-1 text-caption text-muted-foreground tabular-nums">:{service.port}</span>
+                        ) : null}
+                      </div>
+                      <ChevronRight aria-hidden className={cn('size-4 text-muted-foreground', !databases.length && 'invisible')} />
+                      <div className="flex min-w-0 flex-col items-start gap-1 text-caption">
+                        {databases.length ? databases.map(dbName => {
+                          const db = projectDbsByName.get(dbName)
+                          return db && onOpenDatabase ? (
+                            <button key={dbName} type="button" className={linkClass} onClick={() => onOpenDatabase(db.id)}>
+                              {dbName}
+                            </button>
+                          ) : <span key={dbName}>{dbName}</span>
+                        }) : <span className="text-muted-foreground">No database reference</span>}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Panel>
+          )}
+
           {/* Host RAM Budget Card — shown on Services tab where memory sliders live */}
-          {tab === 'services' && budget && (
+          {tab === 'services' && budget && (() => {
+            const guaranteedPct =
+              budget.available_bytes > 0
+                ? (budget.guaranteed_high_bytes / budget.available_bytes) * 100
+                : 0
+            const burstExtraBytes = Math.max(
+              0,
+              budget.worst_case_max_bytes - budget.guaranteed_high_bytes,
+            )
+            const burstPct =
+              budget.available_bytes > 0
+                ? (burstExtraBytes / budget.available_bytes) * 100
+                : 0
+            const totalPct = guaranteedPct + burstPct
+            const guaranteedBarClass =
+              guaranteedPct >= 95
+                ? 'bg-fail'
+                : guaranteedPct >= 85
+                  ? 'bg-warn'
+                  : 'bg-foreground/85'
+            const burstBarClass =
+              totalPct >= 95 || budget.status === 'error'
+                ? 'bg-fail'
+                : totalPct >= 85 || budget.status === 'warning'
+                  ? 'bg-warn'
+                  : 'bg-chart-2'
+            return (
             <Panel
               title="Host RAM Budget"
               description={
@@ -920,40 +1010,40 @@ export function TopologyView({
                   variant="solid"
                   color={
                     budget.status === 'ok'
-                      ? 'emerald'
+                      ? 'gray'
                       : budget.status === 'warning'
                         ? 'amber'
                         : 'red'
                   }
-                  className="font-mono tabular-nums"
+                  className="tabular-nums"
                 >
                   {(budget.overcommit_ratio ?? 0).toFixed(2)}x overcommit
                 </Badge>
               }
             >
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-3 text-[12.5px] sm:grid-cols-4">
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-4">
                   <div>
                     <div className="text-muted-foreground">Host RAM</div>
-                    <div className="font-mono font-medium tabular-nums">
+                    <div className="font-medium text-foreground tabular-nums">
                       {formatBytes(budget.host_total_bytes)}
                     </div>
                   </div>
                   <div>
                     <div className="text-muted-foreground">Available (after OS)</div>
-                    <div className="font-mono font-medium tabular-nums">
+                    <div className="font-medium text-foreground tabular-nums">
                       {formatBytes(budget.available_bytes)}
                     </div>
                   </div>
                   <div>
                     <div className="text-muted-foreground">Guaranteed RAM</div>
-                    <div className="font-mono font-medium text-ok tabular-nums">
+                    <div className="font-medium text-foreground tabular-nums">
                       {formatBytes(budget.guaranteed_high_bytes)}
                     </div>
                   </div>
                   <div>
                     <div className="text-muted-foreground">Max burst RAM</div>
-                    <div className="font-mono font-medium tabular-nums">
+                    <div className="font-medium text-foreground tabular-nums">
                       {formatBytes(budget.worst_case_max_bytes)}
                     </div>
                   </div>
@@ -961,44 +1051,34 @@ export function TopologyView({
                 <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface">
                   <div className="flex h-full w-full">
                     <div
-                      className="h-full bg-ok transition-[width] duration-200"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          budget.available_bytes > 0
-                            ? (budget.guaranteed_high_bytes / budget.available_bytes) * 100
-                            : 0,
-                        )}%`,
-                      }}
+                      className={cn('h-full transition-[width] duration-200', guaranteedBarClass)}
+                      style={{ width: `${Math.min(100, guaranteedPct)}%` }}
                     />
                     <div
-                      className={cn(
-                        'h-full transition-[width] duration-200',
-                        budget.status === 'error' ? 'bg-fail' : 'bg-warn',
-                      )}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          budget.available_bytes > 0
-                            ? (Math.max(0, budget.worst_case_max_bytes - budget.guaranteed_high_bytes) /
-                                budget.available_bytes) *
-                              100
-                            : 0,
-                        )}%`,
-                      }}
+                      className={cn('h-full transition-[width] duration-200', burstBarClass)}
+                      style={{ width: `${Math.min(100, burstPct)}%` }}
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between text-[11.5px] text-muted-foreground tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground tabular-nums">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={cn('size-2 rounded-sm', guaranteedBarClass)} />
+                      Guaranteed ({formatBytes(budget.guaranteed_high_bytes)})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={cn('size-2 rounded-sm', burstBarClass)} />
+                      Burst (+{formatBytes(burstExtraBytes)})
+                    </span>
+                  </div>
                   <span>
-                    Soft memory limits:{' '}
-                    {budget.memory_high_supported ? 'active' : 'best-effort'}
+                    Soft limits: {budget.memory_high_supported ? 'active' : 'best-effort'} · OS reserve {formatBytes(budget.system_reserve_bytes)}
                   </span>
-                  <span>OS reserve: {formatBytes(budget.system_reserve_bytes)}</span>
                 </div>
               </div>
             </Panel>
-          )}
+            )
+          })()}
 
           {/* Services & Databases Lists */}
           {tab === 'services' && head && (
@@ -1033,13 +1113,13 @@ export function TopologyView({
                                     {liveApp ? (
                                       <button
                                         type="button"
-                                        className="text-[14.5px] font-semibold text-foreground transition-colors hover:text-primary"
+                                        className="text-subtitle font-medium text-foreground transition-colors hover:text-primary"
                                         onClick={() => onOpenApp(liveApp.id)}
                                       >
                                         {svcName}
                                       </button>
                                     ) : (
-                                      <span className="text-[14.5px] font-semibold text-foreground">
+                                      <span className="text-subtitle font-medium text-foreground">
                                         {svcName}
                                       </span>
                                     )}
@@ -1047,12 +1127,12 @@ export function TopologyView({
                                       {isStatic ? 'static · 0 MB' : svc.kind ?? 'server'}
                                     </Badge>
                                     {svc.framework && (
-                                      <Badge variant="solid" color="purple" size="compact">
+                                      <Badge variant="solid" color="gray" size="compact">
                                         {svc.framework}
                                       </Badge>
                                     )}
                                   </div>
-                                  <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] text-muted-foreground tabular-nums">
+                                  <div className="flex flex-wrap items-center gap-2 font-mono text-caption text-muted-foreground tabular-nums">
                                     {svc.port && !isStatic && <span>:{svc.port}</span>}
                                     {(svc.domains ?? []).map((d) => (
                                       <span key={d} className="text-primary">
@@ -1070,6 +1150,7 @@ export function TopologyView({
                                   {liveApp && (
                                     <Status
                                       tone={statusTone(liveApp.sleeping ? 'stopped' : liveApp.status)}
+                                      size="compact"
                                     >
                                       {liveApp.sleeping ? 'sleeping' : liveApp.status}
                                     </Status>
@@ -1101,15 +1182,22 @@ export function TopologyView({
                               </div>
 
                               {!isStatic && (
-                                <div className="grid grid-cols-1 gap-4 border-t border-border/60 pt-3 md:grid-cols-[1fr_auto] md:items-center">
-                                  <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between text-[12px]">
-                                      <span className="text-muted-foreground">Memory limit{draftMb !== currentMaxMb ? ' · Unsaved' : ''}</span>
-                                      <span className="font-mono font-medium tabular-nums">
+                                <div className="divide-y divide-border/50 border-t border-border/60">
+                                  <div className="space-y-2 py-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+                                      <span className="font-medium text-foreground">
+                                        Memory limit
+                                        {draftMb !== currentMaxMb && (
+                                          <span className="ml-2 font-normal text-muted-foreground">
+                                            Unsaved change
+                                          </span>
+                                        )}
+                                      </span>
+                                      <span className="font-medium text-foreground tabular-nums">
                                         {draftMb} MB
                                       </span>
                                     </div>
-                                    <div className="flex items-center gap-2.5">
+                                    <div className="flex flex-wrap items-center gap-2.5">
                                       <input
                                         type="range"
                                         aria-label={`Memory limit for ${svcName} in MB`}
@@ -1124,8 +1212,30 @@ export function TopologyView({
                                             [svcName]: Number(e.target.value),
                                           }))
                                         }
-                                        className="h-1.5 flex-1 accent-primary disabled:opacity-50"
+                                        className="h-1.5 min-w-36 flex-1 accent-primary disabled:opacity-50"
                                       />
+                                      <div className="flex items-center gap-1">
+                                        {[256, 512, 1024, 2048]
+                                          .filter((mb) => mb <= maxSliderMb)
+                                          .map((mb) => (
+                                            <Button
+                                              key={mb}
+                                              type="button"
+                                              variant={draftMb === mb ? 'secondary' : 'ghost'}
+                                              size="compact"
+                                              disabled={!canEdit}
+                                              onClick={() =>
+                                                setMemoryDraft((prev) => ({
+                                                  ...prev,
+                                                  [svcName]: mb,
+                                                }))
+                                              }
+                                              className="tabular-nums"
+                                            >
+                                              {mb >= 1024 ? `${mb / 1024}G` : `${mb}M`}
+                                            </Button>
+                                          ))}
+                                      </div>
                                       {canEdit && draftMb !== currentMaxMb && (
                                         <Button
                                           type="button"
@@ -1156,12 +1266,14 @@ export function TopologyView({
                                   </div>
 
                                   {!isCompose && (
-                                    <div className="flex items-center justify-between gap-3 border-t border-border/40 pt-2.5 md:justify-end md:border-l md:border-t-0 md:pl-4 md:pt-0">
-                                      <div className="text-right">
-                                        <div className="text-[12px] text-muted-foreground">Idle sleep</div>
+                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+                                      <div>
+                                        <div className="text-caption font-medium text-foreground">
+                                          Idle sleep
+                                        </div>
                                         {canEdit && (
-                                          <div className="text-[10.5px] text-muted-foreground/75">
-                                            Saves immediately
+                                          <div className="text-caption text-muted-foreground">
+                                            Applies immediately
                                           </div>
                                         )}
                                       </div>
@@ -1208,31 +1320,61 @@ export function TopologyView({
                   {databaseEntries.length > 0 && (
                     <Panel title={`Databases (${databaseEntries.length})`} flush>
                       <div className="divide-y divide-border/80">
-                        {databaseEntries.map(([dbName, db]) => (
-                          <div
-                            key={dbName}
-                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
-                          >
-                            <div className="flex min-w-0 flex-wrap items-center gap-2">
-                              <Database className="size-4 text-muted-foreground" />
-                              <span className="text-[14px] font-semibold text-foreground">
-                                {dbName}
-                              </span>
-                              <Badge variant="solid" color="gray" size="compact">
-                                {db.engine}
-                                {db.version ? ` ${db.version}` : ''}
-                              </Badge>
-                              {db.backups && (
-                                <Badge variant="solid" color="blue" size="compact">
-                                  backups: {db.backups.schedule} (keep {db.backups.keep})
-                                </Badge>
-                              )}
+                        {databaseEntries.map(([dbName, db]) => {
+                          const liveDb = projectDbsByName.get(dbName)
+                          const rowBody = (
+                            <>
+                              <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                                <EngineMark
+                                  engine={db.engine}
+                                  className="size-4 shrink-0 text-muted-foreground"
+                                />
+                                <span className="text-body font-medium text-foreground">
+                                  {dbName}
+                                </span>
+                                <span className="text-caption text-muted-foreground">
+                                  {db.engine}
+                                  {db.version ? ` ${db.version}` : ''}
+                                </span>
+                                {db.backups && (
+                                  <Badge variant="solid" color="gray" size="compact">
+                                    backups: {db.backups.schedule} (keep {db.backups.keep})
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                {liveDb && (
+                                  <Status tone={statusTone(liveDb.status)} size="compact">
+                                    {liveDb.status}
+                                  </Status>
+                                )}
+                                <span className="text-caption text-muted-foreground tabular-nums">
+                                  {formatBytes(db.memory?.max_bytes ?? 1024 * 1024 * 1024)} limit
+                                </span>
+                                {liveDb && onOpenDatabase && (
+                                  <ChevronRight className="size-4 text-muted-foreground/60" />
+                                )}
+                              </div>
+                            </>
+                          )
+                          return liveDb && onOpenDatabase ? (
+                            <button
+                              key={dbName}
+                              type="button"
+                              onClick={() => onOpenDatabase(liveDb.id)}
+                              className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                            >
+                              {rowBody}
+                            </button>
+                          ) : (
+                            <div
+                              key={dbName}
+                              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                            >
+                              {rowBody}
                             </div>
-                            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-                              {formatBytes(db.memory?.max_bytes ?? 1024 * 1024 * 1024)} limit
-                            </span>
-                          </div>
-                        ))}
+                          )
+                        })}
                       </div>
                     </Panel>
                   )}
@@ -1283,7 +1425,7 @@ export function TopologyView({
                   </div>
                 }
               >
-                <pre className="max-h-[65vh] overflow-auto rounded-lg bg-terminal p-4 font-mono text-[12.5px] leading-relaxed text-terminal-foreground">
+                <pre className="max-h-[65vh] overflow-auto rounded-lg bg-terminal p-4 font-mono text-caption leading-relaxed text-terminal-foreground">
                   {displayedText}
                 </pre>
               </Panel>
@@ -1316,7 +1458,7 @@ export function TopologyView({
                   </EmptyState>
                 </div>
               ) : (revisionsQuery.data ?? []).length === 0 ? (
-                <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
+                <div className="px-5 py-10 text-center text-body text-muted-foreground">
                   No revisions recorded yet.
                 </div>
               ) : (
@@ -1328,15 +1470,15 @@ export function TopologyView({
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[13px] font-semibold tabular-nums">
+                          <span className="font-mono text-body font-semibold tabular-nums">
                             rev {rev.revision}
                           </span>
                           <Badge variant="solid" color="gray" size="compact">
                             {rev.origin}
                           </Badge>
-                          <span className="truncate text-[13px] text-foreground">{rev.summary}</span>
+                          <span className="truncate text-body text-foreground">{rev.summary}</span>
                         </div>
-                        <div className="text-[12px] text-muted-foreground tabular-nums">
+                        <div className="text-caption text-muted-foreground tabular-nums">
                           {rev.author_name ?? rev.author_id ?? 'system'} · {relativeTime(rev.created_at)} ·{' '}
                           <code className="font-mono">{rev.hash.slice(0, 12)}</code>
                         </div>
@@ -1444,7 +1586,7 @@ export function TopologyView({
                       }
                       flush
                     >
-                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-[12px]">
+                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-caption">
                         {(driftQuery.data?.local_drift ?? []).map((c, idx) => (
                           <div key={`local-${c.path}-${idx}`} className="py-1.5">
                             <span className="font-semibold">
@@ -1483,7 +1625,7 @@ export function TopologyView({
                       }
                       flush
                     >
-                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-[12px]">
+                      <div className="divide-y divide-border/70 px-4 py-2 font-mono text-caption">
                         {(driftQuery.data?.remote_drift ?? []).map((c, idx) => (
                           <div key={`remote-${c.path}-${idx}`} className="py-1.5">
                             <span className="font-semibold">
@@ -1515,19 +1657,19 @@ export function TopologyView({
                         return (
                           <div
                             key={`${item.service}-${item.kind}-${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body"
                           >
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <GitBranch className="size-3.5 text-warn" />
+                                <GitBranch className="size-3.5 text-warn-text" />
                                 <span className="font-mono font-semibold">{item.service}</span>
                                 <Badge variant="solid" color="amber" size="compact">
                                   {formatDriftKind(item.kind)}
                                 </Badge>
                               </div>
-                              <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-                                expected <span className="text-ok">{item.expected}</span> · actual{' '}
-                                <span className="text-fail">{item.actual}</span>
+                              <div className="mt-1 font-mono text-caption text-muted-foreground">
+                                expected <span className="rounded bg-ok/10 px-1 text-foreground">{item.expected}</span> · actual{' '}
+                                <span className="rounded bg-warn/10 px-1 text-foreground">{item.actual}</span>
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5">
@@ -1595,7 +1737,7 @@ export function TopologyView({
               <Banner role="alert" status="error" contrast="high" size="compact">
                 <BannerTitle>Blocking errors ({planPreview.errors.length})</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                     {planPreview.errors.map((err, i) => (
                       <li key={i}>{err}</li>
                     ))}
@@ -1607,7 +1749,7 @@ export function TopologyView({
               <Banner status="error" contrast="low" size="compact">
                 <BannerTitle>Destructive operations</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-caption">
                     {planPreview.destructive_ops.map((op, i) => (
                       <li key={i}>{op}</li>
                     ))}
@@ -1619,7 +1761,7 @@ export function TopologyView({
               <Banner status="warning" contrast="low" size="compact">
                 <BannerTitle>Warnings ({planPreview.warnings.length})</BannerTitle>
                 <BannerDescription>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                     {planPreview.warnings.map((w, i) => (
                       <li key={i}>{w}</li>
                     ))}
@@ -1628,23 +1770,23 @@ export function TopologyView({
               </Banner>
             )}
             {planPreview && planPreview.validation_issues.length > 0 && (
-              <div className="space-y-1.5 rounded-lg border border-border/80 bg-surface/60 p-3 text-[12px]">
+              <div className="space-y-1.5 rounded-lg border border-border/80 bg-surface/60 p-3 text-caption">
                 <div className="font-medium text-foreground">Validation notes</div>
                 {planPreview.validation_issues.map((issue, idx) => (
                   <div key={idx} className="font-mono">
-                    <span className={issue.severity === 'error' ? 'text-fail' : 'text-warn'}>
+                    <span className={issue.severity === 'error' ? 'text-fail' : 'text-warn-text'}>
                       [{issue.severity}]
                     </span>{' '}
                     <span className="text-foreground">{issue.path}:</span>{' '}
                     <span className="text-muted-foreground">{issue.message}</span>
                     {issue.fix_hint && (
-                      <div className="pl-4 text-[11.5px] text-primary">Hint: {issue.fix_hint}</div>
+                      <div className="pl-4 text-micro text-primary">Hint: {issue.fix_hint}</div>
                     )}
                   </div>
                 ))}
               </div>
             )}
-            <div className="space-y-1.5 rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-[12px]">
+            <div className="space-y-1.5 rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-caption">
               {(planPreview?.changes ?? []).length === 0 ? (
                 <div className="text-muted-foreground">No spec field changes.</div>
               ) : (
@@ -1652,11 +1794,17 @@ export function TopologyView({
                   <div
                     key={`${c.path}-${idx}`}
                     className={cn(
-                      c.op === 'add' ? 'text-ok' : c.op === 'remove' ? 'text-fail' : 'text-foreground',
+                      c.op === 'add'
+                        ? 'text-foreground'
+                        : c.op === 'remove'
+                          ? 'text-muted-foreground line-through'
+                          : 'text-foreground',
                     )}
                   >
-                    {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'} {c.path}{' '}
-                    {c.new !== undefined ? `→ ${JSON.stringify(c.new)}` : ''}
+                    <span className={c.op === 'add' ? 'text-ok-text' : c.op === 'remove' ? 'text-fail' : 'text-warn-text'}>
+                      {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'}
+                    </span>{' '}
+                    {c.path} {c.new !== undefined ? `→ ${JSON.stringify(c.new)}` : ''}
                   </div>
                 ))
               )}
@@ -1665,12 +1813,10 @@ export function TopologyView({
           <DialogFooter className="flex-wrap items-center justify-between gap-2">
             {planPreview &&
             (planPreview.warnings.length > 0 || planPreview.budget.status === 'warning') ? (
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
-                <input
-                  type="checkbox"
-                  className="size-3.5 rounded border-border accent-primary"
+              <label className="inline-flex cursor-pointer items-center gap-2 text-caption text-muted-foreground">
+                <Checkbox
                   checked={ackPlanWarnings}
-                  onChange={(e) => setAckPlanWarnings(e.target.checked)}
+                  onCheckedChange={(checked) => setAckPlanWarnings(Boolean(checked))}
                 />
                 Acknowledge warnings
               </label>
@@ -1711,10 +1857,10 @@ export function TopologyView({
             </DialogDescription>
           </DialogHeader>
           <div className="grid max-h-[60vh] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
-            <pre className="rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-[11.5px] whitespace-pre-wrap">
+            <pre className="rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-micro whitespace-pre-wrap">
               {diffDialog?.before}
             </pre>
-            <pre className="rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-[11.5px] whitespace-pre-wrap">
+            <pre className="rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-micro whitespace-pre-wrap">
               {diffDialog?.after}
             </pre>
           </div>
@@ -1735,7 +1881,7 @@ export function TopologyView({
               {revisionDetailQuery.data?.summary.summary ?? 'Loading revision…'}
             </DialogDescription>
           </DialogHeader>
-          <pre className="max-h-[55vh] overflow-auto rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-[12px]">
+          <pre className="max-h-[55vh] overflow-auto rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-caption">
             {revisionDetailQuery.data?.source_text ??
               JSON.stringify(revisionDetailQuery.data?.spec, null, 2)}
           </pre>

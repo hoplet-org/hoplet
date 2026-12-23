@@ -16,6 +16,8 @@ import { relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import type { ProjectSecretMeta } from '@/lib/types'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 interface SecretsPanelProps {
   serverId: string
   projectId: string
@@ -197,7 +199,7 @@ export function SecretsPanel({
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Lock className="size-3.5 text-muted-foreground" />
-                      <code className="font-mono text-[13px] font-medium text-foreground">
+                      <code className="font-mono text-body font-medium text-foreground">
                         vault:{sec.path}
                       </code>
                       <Badge variant="solid" color="gray" size="compact" className="font-mono tabular-nums">
@@ -214,12 +216,21 @@ export function SecretsPanel({
                         </Badge>
                       ))}
                     </div>
-                    <div className="text-[12px] text-muted-foreground tabular-nums">
+                    <div
+                      className="text-caption text-muted-foreground tabular-nums"
+                      title={
+                        sec.created_by && UUID_RE.test(sec.created_by)
+                          ? `Updated by ${sec.created_by}`
+                          : undefined
+                      }
+                    >
                       Updated {relativeTime(sec.updated_at)}
-                      {sec.created_by ? ` by ${sec.created_by}` : ''}
+                      {sec.created_by && !UUID_RE.test(sec.created_by)
+                        ? ` by ${sec.created_by}`
+                        : ''}
                     </div>
                     {plain !== undefined && (
-                      <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border/70 bg-surface px-2.5 py-1.5 font-mono text-[12px]">
+                      <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border/70 bg-surface px-2.5 py-1.5 font-mono text-caption">
                         <span className="min-w-0 flex-1 break-all">{plain}</span>
                         <Button
                           type="button"

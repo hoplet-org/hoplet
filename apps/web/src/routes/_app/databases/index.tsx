@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Activity, Archive, Database as DatabaseIcon, Ellipsis, Eye, EyeOff, KeyRound, Play, Plus, Square, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { Activity, Archive, ChevronDown, ChevronRight, Database as DatabaseIcon, Ellipsis, Eye, EyeOff, KeyRound, Play, Plus, Square, Trash2, X } from 'lucide-react'
+import { Fragment, useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { databaseEnginesQuery, databasesQuery, meQuery, projectsQuery } from '@/api/queries'
 import { BackupsSheet } from '@/components/app/backups-sheet'
@@ -46,6 +46,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { DATABASE_STATUS } from '@/lib/status'
+import { cn } from '@rig/ui/lib/utils'
 
 type Database = Schemas['Database']
 type Engine = Schemas['DatabaseEngine']
@@ -113,6 +114,7 @@ function DatabasesPage() {
         <ErrorState error={databases.error} onRetry={() => void databases.refetch()} />
       ) : databases.data.length === 0 ? (
         <EmptyState
+          bordered
           icon={DatabaseIcon}
           title="No databases"
           action={
@@ -137,7 +139,9 @@ function DatabasesPage() {
                 <TableHead className="hidden md:table-cell">Project</TableHead>
                 <TableHead className="hidden sm:table-cell">Internal address</TableHead>
                 <TableHead className="hidden lg:table-cell">Created</TableHead>
-                <TableHead className="w-20 pr-4" />
+                <TableHead className="w-20 pr-4">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -145,139 +149,150 @@ function DatabasesPage() {
                 const look = DATABASE_STATUS[db.status]
                 const usageOpen = inspectedDb?.id === db.id
                 return (
-                  <TableRow key={db.id} index={index}>
-                    <TableCell className="pl-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-                          <EngineMark engine={db.engine} className="size-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
-                            aria-expanded={usageOpen}
-                            className="block max-w-52 truncate text-left font-medium text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
-                          >
-                            {db.name}
-                          </button>
-                          <span className="block text-[12px] text-muted-foreground">
-                            {engineLabel(db.engine)} {db.version}
-                            <span className="md:hidden">
-                              {' · '}
-                              <Link
-                                to="/projects/$projectId"
-                                params={{ projectId: db.project_id }}
-                                className="underline-offset-2 hover:text-foreground hover:underline"
-                              >
-                                {db.project_name}
-                              </Link>
-                            </span>
+                  <Fragment key={db.id}>
+                    <TableRow index={index} className={cn(usageOpen && 'bg-active/60', db.error && 'border-b-0')}>
+                      <TableCell className="pl-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                            <EngineMark engine={db.engine} className="size-[18px]" />
                           </span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="max-w-72">
-                      <Status tone={look.tone}>{look.label}</Status>
-                      {db.error ? (
-                        <p className="mt-1 line-clamp-2 text-[12px] whitespace-normal text-fail" title={db.error}>
-                          {db.error}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
-                      <Link
-                        to="/projects/$projectId"
-                        params={{ projectId: db.project_id }}
-                        className="underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
-                      >
-                        {db.project_name}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      <span className="inline-flex items-center gap-1">
-                        <code className="text-[12.5px] text-foreground">
-                          {db.host}:{db.port}
-                        </code>
-                        <CopyButton value={`${db.host}:${db.port}`} label="Copy address" />
-                      </span>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground lg:table-cell">{timeAgo(db.created_at)}</TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <Tooltip content={usageOpen ? 'Hide usage history' : 'View usage history'}>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`${usageOpen ? 'Hide' : 'Show'} usage for ${db.name}`}
-                            aria-expanded={usageOpen}
-                            onClick={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
-                            className={usageOpen ? 'text-foreground' : 'text-muted-foreground'}
-                          >
-                            <Activity />
-                          </Button>
-                        </Tooltip>
-                        {canEdit ? (
-                          <DropdownMenu>
-                            <DropdownTrigger
-                              render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${db.name}`} />}
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
+                              aria-expanded={usageOpen}
+                              className="inline-flex max-w-52 items-center gap-1 text-left font-medium text-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
                             >
-                              <Ellipsis />
-                            </DropdownTrigger>
-                            <DropdownContent align="end" className="w-48">
-                              <MenuItem
-                                index={0}
-                                icon={Activity}
-                                label={usageOpen ? 'Hide usage' : 'Usage'}
-                                onSelect={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
-                              />
-                              <MenuItem
-                                index={1}
-                                icon={KeyRound}
-                                label="Connection details"
-                                onSelect={() => setConnecting(db)}
-                              />
-                              <MenuItem
-                                index={2}
-                                icon={Archive}
-                                label="Backups"
-                                onSelect={() => setBackingUp(db)}
-                              />
-                              {db.status === 'running' ? (
-                                <MenuItem
-                                  index={3}
-                                  icon={Square}
-                                  label="Stop"
-                                  disabled={stop.isPending}
-                                  onSelect={() => stop.mutate(db.id)}
-                                />
+                              <span className="truncate">{db.name}</span>
+                              {usageOpen ? (
+                                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
                               ) : (
-                                <MenuItem
-                                  index={3}
-                                  icon={Play}
-                                  label="Start"
-                                  disabled={db.status === 'creating' || start.isPending}
-                                  onSelect={() => start.mutate(db.id)}
-                                />
+                                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" strokeWidth={1.75} aria-hidden="true" />
                               )}
-                              {canDelete ? (
-                                <>
-                                  <DropdownSeparator />
+                            </button>
+                            <span className="block text-caption text-muted-foreground">
+                              {engineLabel(db.engine)} {db.version}
+                              <span className="md:hidden">
+                                {' · '}
+                                <Link
+                                  to="/projects/$projectId"
+                                  params={{ projectId: db.project_id }}
+                                  className="underline-offset-2 hover:text-foreground hover:underline"
+                                >
+                                  {db.project_name}
+                                </Link>
+                              </span>
+                            </span>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Status tone={look.tone} size="compact">{look.label}</Status>
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        <Link
+                          to="/projects/$projectId"
+                          params={{ projectId: db.project_id }}
+                          className="underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+                        >
+                          {db.project_name}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell">
+                        <span className="inline-flex items-center gap-1">
+                          <code className="font-mono text-caption text-foreground">
+                            {db.host}:{db.port}
+                          </code>
+                          <CopyButton value={`${db.host}:${db.port}`} label="Copy address" />
+                        </span>
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-caption text-muted-foreground tabular-nums lg:table-cell">
+                        {timeAgo(db.created_at)}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Tooltip content={usageOpen ? 'Hide usage history' : 'View usage history'}>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`${usageOpen ? 'Hide' : 'Show'} usage for ${db.name}`}
+                              aria-expanded={usageOpen}
+                              onClick={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
+                              className={usageOpen ? 'text-foreground' : 'text-muted-foreground'}
+                            >
+                              <Activity />
+                            </Button>
+                          </Tooltip>
+                          {canEdit ? (
+                            <DropdownMenu>
+                              <DropdownTrigger
+                                render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${db.name}`} />}
+                              >
+                                <Ellipsis />
+                              </DropdownTrigger>
+                              <DropdownContent align="end" className="w-48">
+                                <MenuItem
+                                  index={0}
+                                  icon={Activity}
+                                  label={usageOpen ? 'Hide usage' : 'Usage'}
+                                  onSelect={() => setInspectedUsageId((prev) => (prev === db.id ? null : db.id))}
+                                />
+                                <MenuItem
+                                  index={1}
+                                  icon={KeyRound}
+                                  label="Connection details"
+                                  onSelect={() => setConnecting(db)}
+                                />
+                                <MenuItem
+                                  index={2}
+                                  icon={Archive}
+                                  label="Backups"
+                                  onSelect={() => setBackingUp(db)}
+                                />
+                                {db.status === 'running' ? (
                                   <MenuItem
-                                    index={4}
-                                    icon={Trash2}
-                                    label="Delete database"
-                                    destructive
-                                    disabled={db.status === 'creating'}
-                                    onSelect={() => setDeleting(db)}
+                                    index={3}
+                                    icon={Square}
+                                    label="Stop"
+                                    disabled={stop.isPending}
+                                    onSelect={() => stop.mutate(db.id)}
                                   />
-                                </>
-                              ) : null}
-                            </DropdownContent>
-                          </DropdownMenu>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                                ) : (
+                                  <MenuItem
+                                    index={3}
+                                    icon={Play}
+                                    label="Start"
+                                    disabled={db.status === 'creating' || start.isPending}
+                                    onSelect={() => start.mutate(db.id)}
+                                  />
+                                )}
+                                {canDelete ? (
+                                  <>
+                                    <DropdownSeparator />
+                                    <MenuItem
+                                      index={4}
+                                      icon={Trash2}
+                                      label="Delete database"
+                                      destructive
+                                      disabled={db.status === 'creating'}
+                                      onSelect={() => setDeleting(db)}
+                                    />
+                                  </>
+                                ) : null}
+                              </DropdownContent>
+                            </DropdownMenu>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                    {db.error ? (
+                      <TableRow className={cn('bg-fail/[0.03] hover:bg-fail/[0.05]', usageOpen && 'bg-active/60')}>
+                        <TableCell colSpan={6} className="px-4 py-2 text-caption whitespace-normal text-fail-text">
+                          {db.error}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </Fragment>
                 )
               })}
             </TableBody>
@@ -292,7 +307,7 @@ function DatabasesPage() {
           title={
             <span className="inline-flex items-center gap-2">
               <span>Usage · {inspectedDb.name}</span>
-              <span className="text-xs font-normal text-muted-foreground">
+              <span className="text-caption font-normal text-muted-foreground">
                 {engineLabel(inspectedDb.engine)} {inspectedDb.version}
               </span>
             </span>
@@ -363,12 +378,12 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
           Private to apps in {db.project_name}. Store the URL as a secret env var (e.g. <code className="font-mono">DATABASE_URL</code>).
         </DialogDescription>
       </DialogHeader>
-      <dl className="divide-y divide-border/80 rounded-lg border border-border/80 text-[13px]">
+      <dl className="divide-y divide-border/80 border-y border-border/80 text-body">
         {rows.map((row) => (
-          <div key={row.label} className="flex min-h-10 items-center gap-3 py-1 pr-1 pl-3">
+          <div key={row.label} className="flex min-h-10 items-center gap-3 py-1 pr-1 pl-0">
             <dt className="w-20 shrink-0 text-muted-foreground">{row.label}</dt>
             <dd className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
-              <code className="text-[12.5px]">{row.value}</code>
+              <code className="font-mono text-caption">{row.value}</code>
             </dd>
             {row.copy !== undefined || !['Password', 'URL'].includes(row.label) ? (
               <CopyButton value={row.copy ?? row.value} label={`Copy ${row.label.toLowerCase()}`} />
@@ -377,7 +392,7 @@ function ConnectionDetails({ database: db, onClose }: { database: Database; onCl
         ))}
       </dl>
       {db.host_port ? (
-        <p className="text-[12.5px] text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Localhost port <code className="font-mono">127.0.0.1:{db.host_port}</code> (use an SSH tunnel from your machine).
         </p>
       ) : null}

@@ -75,11 +75,15 @@ function Body({ database, canBackup, canManage }: { database: Database; canBacku
         </SheetDescription>
         {canBackup ? (
           <div className="flex items-center gap-3 pt-2">
-            <Button disabled={stopped || running || take.isPending} onClick={() => take.mutate()}>
-              {running || take.isPending ? <Spinner data-icon="inline-start" /> : <Archive data-icon="inline-start" />}
+            <Button
+              loading={running || take.isPending}
+              disabled={stopped || running || take.isPending}
+              onClick={() => take.mutate()}
+            >
+              <Archive data-icon="inline-start" />
               {running ? 'Backing up' : 'Back up now'}
             </Button>
-            {stopped ? <span className="text-[12.5px] text-muted-foreground">Start the database first.</span> : null}
+            {stopped ? <span className="text-caption text-muted-foreground">Start the database first.</span> : null}
           </div>
         ) : null}
       </SheetHeader>
@@ -125,23 +129,24 @@ function BackupRow({
   onAsk: (p: Pending) => void
 }) {
   const look = BACKUP_STATUS[b.status]
+  const when = fullDate(b.created_at)
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate font-medium" title={fullDate(b.created_at)}>
+          <span className="truncate font-medium" title={when}>
             {timeAgo(b.created_at)}
           </span>
           {b.size_bytes != null ? (
-            <span className="text-[12.5px] text-muted-foreground tabular-nums">{bytes(b.size_bytes)}</span>
+            <span className="text-caption text-muted-foreground tabular-nums">{bytes(b.size_bytes)}</span>
           ) : null}
         </div>
         {b.status === 'failed' && b.error ? (
-          <p className="mt-0.5 line-clamp-2 text-[12.5px] text-destructive" title={b.error}>
+          <p className="mt-0.5 line-clamp-2 text-caption text-destructive" title={b.error}>
             {b.error}
           </p>
         ) : (
-          <Status tone={look.tone} className="mt-0.5 text-muted-foreground">
+          <Status tone={look.tone} size="compact" className="mt-0.5 text-muted-foreground">
             {look.label}
           </Status>
         )}
@@ -154,7 +159,7 @@ function BackupRow({
                 <a
                   href={`/api/v1/backups/${b.id}/download`}
                   download
-                  aria-label="Download backup"
+                  aria-label={`Download backup from ${when}`}
                   className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
                 >
                   <Download />
@@ -165,7 +170,7 @@ function BackupRow({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Restore backup"
+                    aria-label={`Restore backup from ${when}`}
                     onClick={() => onAsk({ kind: 'restore', backup: b })}
                   >
                     <RotateCcw />
@@ -175,16 +180,19 @@ function BackupRow({
             </>
           ) : null}
           {b.status !== 'running' ? (
-            <Tooltip content="Delete">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Delete backup"
-                onClick={() => onAsk({ kind: 'delete', backup: b })}
-              >
-                <Trash2 />
-              </Button>
-            </Tooltip>
+            <span className={b.status === 'ok' ? 'ml-1 border-l border-border/80 pl-1' : undefined}>
+              <Tooltip content="Delete">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete backup from ${when}`}
+                  className="hover:text-fail"
+                  onClick={() => onAsk({ kind: 'delete', backup: b })}
+                >
+                  <Trash2 />
+                </Button>
+              </Tooltip>
+            </span>
           ) : null}
         </div>
       ) : null}

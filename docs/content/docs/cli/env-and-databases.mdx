@@ -1,228 +1,70 @@
 ---
-title: Environment, Databases & Backups
-description: Reference for rig env, rig db (rig databases), and rig backup (rig backups) commands.
+title: Variables, databases and backups
+description: Commands for environment variables, vault secrets, databases, backups and snapshots.
 ---
 
-Use these commands to manage encrypted application secrets, synchronize `.env` files, provision and connect to managed databases, and create or restore database backups.
+## Variables
 
-## Manage environment variables (`rig env`)
+| Command | What it does |
+| --- | --- |
+| `rig env ls [app]` | List names. Secret values are hidden |
+| `rig env set [app] KEY=value …` | Add or change. `--plain` stores a readable value. `KEY=-` reads it from a pipe |
+| `rig env get [app] KEY` | Print one value. Recorded in the audit log. Doesn't work with an API token |
+| `rig env rm [app] KEY` | Delete one |
+| `rig env import [app] <file>` | Load a `.env` file. `--replace` deletes variables that aren't in it |
+| `rig env pull [app]` | Print as `.env`. `--file` saves it, `--reveal` includes secret values |
+| `rig env diff [app] <file>` | Compare with a local file. `--reveal` compares secret values too |
 
-### List variables (`rig env ls`)
+A running app picks up changes on its next deploy or restart.
 
-Lists variable keys for an app. Plain variables show their value; secrets show `(secret)`:
+## Project secrets
 
-```sh
-rig env ls [app]
-```
-
-### Set variables (`rig env set`)
-
-Atomically create or update one or more variables. Stored encrypted and masked (`is_secret: true`) by default unless `--plain` is passed:
-
-```sh
-rig env set <app> <KEY=VALUE>... [--plain]
-```
-
-- **Read from stdin (`KEY=-`):** Pass `-` as the value for at most one key to read the secret directly from standard input (trailing newline trimmed) so sensitive multi-line keys or tokens never appear in your shell history:
-  ```sh
-  openssl rand -hex 32 | rig env set production/web SESSION_SECRET=-
-  ```
-
-### Reveal one variable (`rig env get`)
-
-Decrypts and prints a single variable's value (<RoleBadge role="Developer" /> required; records `env.reveal` in the audit log):
+For values that [`rig.toml`](/docs/platform/rig-toml/) refers to as `vault:<name>`.
 
 ```sh
-rig env get <app> <KEY>
+rig secrets set prod/stripe_key     # asks for the value, or pipe it in
+rig secrets ls
+rig secrets rm prod/stripe_key
 ```
 
-### Delete a variable (`rig env rm`)
+Outside a folder with a `rig.toml`, add `--project production`.
+
+## Databases
+
+| Command | What it does |
+| --- | --- |
+| `rig db` | List databases |
+| `rig db engines` | List engines and versions |
+| `rig db create <name> --project <p> --engine <e>` | Create one. `--version` picks a version, `--wait` waits until it's ready |
+| `rig db show <db>` | Status, address and ports |
+| `rig db url <db>` | Print the address with its password. `--password` prints only that. Recorded in the audit log |
+| `rig db connect <db>` | Open `psql`, `mysql` or similar. `--print` shows the command |
+| `rig db stop <db>`, `rig db start <db>` | Stop or start. The data stays |
+| `rig db rm <db>` | Delete the database, its data and its backups |
+
+`rig db connect` uses the server's own loopback address. From your laptop, [open a tunnel first](/docs/platform/databases-and-backups/#connect-from-your-laptop).
+
+## Backups
+
+| Command | What it does |
+| --- | --- |
+| `rig backup create <db>` | Start a backup. `--wait` waits for it |
+| `rig backup ls <db>` | List them |
+| `rig backup download <id>` | Save the file. `-f` sets the name |
+| `rig backup restore <id>` | Write it over the live database |
+| `rig backup rm <id>` | Delete it |
+
+Developers can create and list backups. The rest needs the Admin role.
+
+## Snapshots
+
+`download` asks for a passphrase to encrypt the file. For the other commands, and in scripts, set `RIG_SNAPSHOT_PASSPHRASE`.
 
 ```sh
-rig env rm <app> <KEY>
+rig snapshot --node old download -f rig-backup.rigsnap
+rig snapshot --node new inspect rig-backup.rigsnap
+rig snapshot --node new restore rig-backup.rigsnap
+rig snapshot --node new status <restore-id>
 ```
 
-### Import a `.env` file (`rig env import`)
-
-Atomically import all `KEY=VALUE` pairs from a `.env` file (or `-` for `stdin`) in a single server transaction:
-
-```sh
-rig env import <app> <file-or-dash> [--plain] [--replace]
-```
-
-- Pass `--replace` to delete any existing server variables on `<app>` that are not present in the imported file.
-- Pass `--plain` to store imported variables as readable plain text instead of secrets.
-
-### Export variables to `.env` format (`rig env pull`)
-
-Export an app's environment variables in standard `.env` format to `stdout` or a file:
-
-```sh
-rig env pull [app] [-f / --file <path>] [--reveal]
-```
-
-- Without `--reveal`, secret values are written as `# SECRET_KEY=(secret; pass --reveal to export)`.
-- With `--reveal`, Rig calls the audited reveal endpoint for each secret and writes the decrypted values formatted for `.env`.
-
-### Compare local `.env` against server (`rig env diff`)
-
-Compare a local `.env` file with an app's configured variables on the server:
-
-```sh
-rig env diff <app> <path-to-dotenv> [--reveal]
-```
-
-```text
-CHANGE                     KEY             LOCAL           SERVER
-+ local only               FEATURE_X       true
-- server only              LEGACY_FLAG                     1
-~ changed                  LOG_LEVEL       debug           info
-? secret (pass --reveal)   DATABASE_URL    postgres://...  (secret)
-```
-
-## Manage databases (`rig db`)
-
-`rig db` (aliased as `rig databases`) manages isolated PostgreSQL, MySQL, MariaDB, Redis, and MongoDB instances.
-
-### List databases and supported engines
-
-```sh
-# List managed databases (optionally filtered by project)
-rig db [--project <project>]
-rig db ls [--project <project>]
-
-# List supported database engines, versions, and internal ports
-rig db engines
-```
-
-```text
-ENGINE     LABEL        VERSIONS         PORT
-postgres   PostgreSQL   17, 16, 15       5432
-mysql      MySQL        8.4, 8.0         3306
-mariadb    MariaDB      11.4, 10.11      3306
-redis      Redis        7.4, 7.2         6379
-mongodb    MongoDB      8.0, 7.0         27017
-```
-
-### Create a database (`rig db create`)
-
-Requires <RoleBadge role="Developer" /> or higher:
-
-```sh
-rig db create <name> \
-  --project <project> \
-  --engine <postgres|mysql|mariadb|redis|mongodb> \
-  [--version <ver>] \
-  [--wait]
-```
-
-- `--version <ver>`: Defaults to the newest supported version for the chosen engine (for example `17` for `postgres`, `8.4` for `mysql`, `7.4` for `redis`).
-- `--wait`: Polls the database until image pull and initial data directory setup complete (`status == running`, up to 180 seconds).
-
-### Inspect, start, stop, and delete databases
-
-```sh
-# Show engine, version, status, in-project address, loopback port, db name, and username
-rig db show <database>
-
-# Start a stopped or failed database
-rig db start <database> [--wait]
-
-# Stop a running database (removes container, keeps data volume)
-rig db stop <database>
-
-# Permanently delete a database, its data volume, and all backups (Admin+ required)
-rig db rm <database> [--yes]
-```
-
-### Reveal credentials and connect (`rig db url` and `rig db connect`)
-
-```sh
-# Print the in-project connection URL (audited; Developer+ required)
-rig db url <database>
-
-# Print only the raw database password
-rig db url <database> --password
-
-# Launch an interactive local client (psql, mysql, mariadb, redis-cli, or mongosh)
-# against the database's 127.0.0.1:<host_port> loopback port
-rig db connect <database> [--print]
-```
-
-Pass `--print` to `rig db connect` to print the client invocation command without executing it.
-
-## Manage database backups (`rig backup`)
-
-`rig backup` (aliased as `rig backups`) creates, downloads, restores, and deletes native database dumps. Creating, downloading, restoring, and deleting backups require <RoleBadge role="Admin" /> or higher (`rig backup ls` is available to <RoleBadge role="Viewer" /> and higher).
-
-```sh
-# List backups for a database
-rig backup ls <database>
-
-# Start a new backup dump on a running database (add --wait to wait up to 5 minutes for completion)
-rig backup create <database> [--wait]
-
-# Download a backup dump file to disk (defaults to server-suggested filename in current dir)
-rig backup download <backup-id> [-f / --out-file <path>]
-
-# Apply the dump in place. Objects created after the backup may remain.
-rig backup restore <backup-id> [--yes]
-
-# Delete a backup and its dump file from the server
-rig backup rm <backup-id> [--yes]
-```
-
-Example `rig backup ls production/main-db` output:
-
-```text
-SHORT      STATUS   SIZE      RESTORABLE   CREATED   ID
-81b4c920   ok       14.2 MB   yes          12m ago   019a1e30-...
-3f09a114   ok       14.1 MB   yes          1d ago    019a1d10-...
-```
-
-## Project vault secrets (`rig secrets`)
-
-Manage project-scoped encrypted secrets referenced in `rig.toml` v2 as `vault:<path>` (values are read from `stdin` or a hidden prompt, never command-line arguments):
-
-```sh
-# Set or rotate a project vault secret (prompts securely or reads from stdin)
-rig secrets set prod/stripe_key [--project <project>]
-printf '%s' "$STRIPE_KEY" | rig secrets set prod/stripe_key
-
-# List secret paths and versions in a project (values are never printed)
-rig secrets ls [--project <project>]
-
-# Delete a project vault secret
-rig secrets rm prod/stripe_key [--project <project>] [--yes]
-```
-
-## Portable server snapshots (`rig snapshot`)
-
-Export and restore require <RoleBadge role="Owner" />. An <RoleBadge role="Admin" /> can also inspect an archive against the target without changing it.
-
-```sh
-# Download a passphrase-encrypted full server snapshot (Argon2id + XChaCha20-Poly1305)
-rig snapshot [--node <ctx>] download [-f <path>] \
-  [--passphrase <secret>] [--no-databases] [--no-alerts] [--include-github]
-
-# Dry-run inspect a local snapshot against a target server without modifying anything
-rig snapshot [--node <target-ctx>] inspect <file> [--passphrase <secret>]
-
-# Restore a snapshot onto any Rig server (merge by default, or --mode replace)
-rig snapshot [--node <target-ctx>] restore <file> [--mode <merge|replace>] \
-  [--passphrase <secret>] [--no-branding] [--no-databases] [--no-alerts] \
-  [--restore-github] [--no-deploy] [--yes]
-
-# Follow database imports and application deployments
-rig snapshot [--node <target-ctx>] status <restore-id>
-```
-
-Restore reports cover the last 32 operations since server startup. A queued deployment or scheduled dump can still fail. For a stopped database or when startup is disabled, start the database and restore its staged backup using the backup ID in the report.
-
-New encrypted exports use chunked encryption. Upgrade older destination servers before importing them. This release can also read older encrypted snapshots.
-
-Inspect the archive against the intended target first. **Merge** keeps matching workloads and can add missing apps, databases, and vault entries inside an existing project. **Replace** removes all projects and workloads on the target, including those absent from the archive. Export a separate copy of the target before replacing it.
-
-Both modes apply source branding unless you pass `--no-branding`. Merge adds missing alert channels by name. Replace clears the target channels before importing source channels. Use `--no-alerts` to leave channels unchanged. In either mode, `--restore-github` replaces the target GitHub App when the archive contains one.
-
-Passphrases may also be supplied via `RIG_SNAPSHOT_PASSPHRASE` to keep them out of shell history. All secrets are decrypted on export and re-encrypted under the target server's own `master.key` on restore while preserving target users, sessions, and paired devices.
+You need the Owner role. An Admin can run `inspect` and `status`. Read [Move or copy a server](/docs/operations/snapshots/) before you restore.

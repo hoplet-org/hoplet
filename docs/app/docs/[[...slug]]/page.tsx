@@ -7,7 +7,12 @@ import {
   DocsTitle,
 } from 'fumadocs-ui/page';
 import { getMDXComponents } from '@/mdx-components';
-import { source } from '@/lib/source';
+import { PageActions } from '@/components/page-actions';
+import { markdownUrl, source } from '@/lib/source';
+import { site } from '@/lib/site';
+
+// Rebuilt from Rust source, so edits on GitHub would be lost.
+const GENERATED = new Set(['api/endpoints.mdx', 'mcp/tools-reference.mdx']);
 
 type PageProps = { params: Promise<{ slug?: string[] }> };
 
@@ -21,6 +26,10 @@ export default async function Page({ params }: PageProps) {
     <DocsPage toc={page.data.toc} tableOfContent={{ style: 'clerk' }}>
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
+      <PageActions
+        markdownUrl={markdownUrl(page.url)}
+        editUrl={GENERATED.has(page.path) ? undefined : `${site.repository}/edit/main/docs/content/docs/${page.path}`}
+      />
       <DocsBody>
         <Content components={getMDXComponents()} />
       </DocsBody>
@@ -40,7 +49,10 @@ export async function generateMetadata({
   return {
     title: page.data.title,
     description: page.data.description,
-    alternates: { canonical: page.url.endsWith('/') ? page.url : `${page.url}/` },
+    alternates: {
+      canonical: page.url.endsWith('/') ? page.url : `${page.url}/`,
+      types: { 'text/markdown': markdownUrl(page.url) },
+    },
     openGraph: { title: page.data.title, description: page.data.description, url: page.url, type: 'article' },
   };
 }

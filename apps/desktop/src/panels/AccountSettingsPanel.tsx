@@ -138,18 +138,18 @@ export function AccountSettingsPanel({
                 serverId={serverId}
                 name={me.user.name}
                 avatarUrl={me.user.avatar_url}
-                className="size-11 shrink-0 text-[15px]"
+                className="size-11 shrink-0 text-subtitle"
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="truncate text-[14.5px] font-semibold text-foreground">
+                  <span className="truncate text-subtitle font-semibold text-foreground">
                     {me.user.name}
                   </span>
                   <Badge variant="solid" color="emerald" size="compact" className="capitalize">
                     {me.role}
                   </Badge>
                 </div>
-                <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
+                <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground">
                   {me.user.email}
                 </div>
               </div>
@@ -181,7 +181,7 @@ export function AccountSettingsPanel({
       <Panel
         title={
           <>
-            <Lock className="size-4 text-primary" />
+            <Lock className="size-4 text-muted-foreground" />
             Security
           </>
         }
@@ -190,8 +190,8 @@ export function AccountSettingsPanel({
         <div className="divide-y divide-border/80">
           <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div className="min-w-0">
-              <div className="text-[13.5px] font-medium text-foreground">Password</div>
-              <div className="mt-0.5 text-[12px] text-muted-foreground">
+              <div className="text-body font-medium text-foreground">Password</div>
+              <div className="mt-0.5 text-caption text-muted-foreground">
                 Signs out browser sessions; paired desktop devices stay connected.
               </div>
             </div>
@@ -210,11 +210,11 @@ export function AccountSettingsPanel({
           <div className="space-y-3 px-4 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[13.5px] font-medium text-foreground">
+                <div className="flex items-center gap-2 text-body font-medium text-foreground">
                   {totp?.enabled ? (
-                    <ShieldCheck className="size-4 text-ok" />
+                    <ShieldCheck className="size-4 text-ok-text" />
                   ) : (
-                    <ShieldAlert className="size-4 text-warn" />
+                    <ShieldAlert className="size-4 text-warn-text" />
                   )}
                   <span>Two-Factor Authentication (TOTP)</span>
                   {totp?.enabled && (
@@ -223,7 +223,7 @@ export function AccountSettingsPanel({
                     </Badge>
                   )}
                 </div>
-                <div className="mt-0.5 text-[12px] text-muted-foreground tabular-nums">
+                <div className="mt-0.5 text-caption text-muted-foreground tabular-nums">
                   {totpQuery.isPending
                     ? 'Checking status…'
                     : totp?.enabled
@@ -233,25 +233,15 @@ export function AccountSettingsPanel({
               </div>
 
               {totp?.enabled ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="tertiary"
-                    size="compact"
-                    leadingIcon={RefreshCw}
-                    onClick={() => setTotpDialog('regenerate')}
-                  >
-                    New Recovery Codes
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="compact"
-                    onClick={() => setTotpDialog('disable')}
-                  >
-                    Turn Off 2FA
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="tertiary"
+                  size="compact"
+                  leadingIcon={RefreshCw}
+                  onClick={() => setTotpDialog('regenerate')}
+                >
+                  New Recovery Codes
+                </Button>
               ) : (
                 <Button
                   type="button"
@@ -275,6 +265,25 @@ export function AccountSettingsPanel({
               </Banner>
             )}
           </div>
+
+          {totp?.enabled && (
+            <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-body font-medium text-fail">Disable Two-Factor Authentication</div>
+                <div className="mt-0.5 text-caption text-muted-foreground">
+                  Removes authenticator verification from sign-ins.
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="destructive"
+                size="compact"
+                onClick={() => setTotpDialog('disable')}
+              >
+                Turn Off 2FA
+              </Button>
+            </div>
+          )}
         </div>
       </Panel>
 
@@ -282,7 +291,7 @@ export function AccountSettingsPanel({
       <Panel
         title={
           <>
-            <Globe className="size-4 text-primary" />
+            <Globe className="size-4 text-muted-foreground" />
             <span className="tabular-nums">
               Active Browser Sessions{sessionsQuery.data ? ` (${sessions.length})` : ''}
             </span>
@@ -290,15 +299,15 @@ export function AccountSettingsPanel({
         }
         flush
       >
-        <div className="divide-y divide-border/80 text-[13.5px]">
+        <div className="divide-y divide-border/80 text-body">
           {sessionsQuery.isPending ? (
-            <div className="px-4 py-4 text-[13px] text-muted-foreground">Loading sessions…</div>
+            <div className="px-4 py-4 text-body text-muted-foreground">Loading sessions…</div>
           ) : sessionsQuery.isError ? (
-            <div className="px-4 py-4 text-[13px] text-fail">
+            <div className="px-4 py-4 text-body text-fail">
               {sentenceCaseError(sessionsQuery.error)}
             </div>
           ) : sessions.length === 0 ? (
-            <div className="px-4 py-6 text-[13px] text-muted-foreground">
+            <div className="px-4 py-6 text-body text-muted-foreground">
               No active browser sessions.
             </div>
           ) : (
@@ -318,7 +327,7 @@ export function AccountSettingsPanel({
                       </Badge>
                     )}
                   </div>
-                  <div className="mt-0.5 truncate text-[12px] text-muted-foreground tabular-nums">
+                  <div className="mt-0.5 truncate text-caption text-muted-foreground tabular-nums">
                     {s.ip ? <span className="font-mono">{s.ip} · </span> : null}
                     Active {relativeTime(s.last_active_at ?? s.created_at)} · Signed in{' '}
                     {relativeTime(s.created_at)}
@@ -348,7 +357,7 @@ export function AccountSettingsPanel({
       <Panel
         title={
           <>
-            <KeyRound className="size-4 text-busy" />
+            <KeyRound className="size-4 text-muted-foreground" />
             <span className="tabular-nums">Personal API &amp; CLI Tokens ({tokens.length})</span>
           </>
         }
@@ -366,9 +375,9 @@ export function AccountSettingsPanel({
         }
         flush
       >
-        <div className="divide-y divide-border/80 text-[13.5px]">
+        <div className="divide-y divide-border/80 text-body">
           {tokens.length === 0 ? (
-            <div className="px-4 py-6 text-[13px] text-muted-foreground">
+            <div className="px-4 py-6 text-body text-muted-foreground">
               No personal API tokens yet. Create one for CI pipelines, the CLI, or MCP clients.
             </div>
           ) : (
@@ -391,7 +400,7 @@ export function AccountSettingsPanel({
                         </Badge>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground tabular-nums">
                       <span className="font-mono">{tok.prefix}…</span>
                       <span>·</span>
                       <span>
@@ -593,13 +602,13 @@ function EditProfileDialog({
               serverId={serverId}
               name={name || me.user.name}
               avatarUrl={avatarUrl}
-              className="size-14 text-[18px]"
+              className="size-14 text-title"
             />
             <div className="min-w-0">
-              <div className="truncate text-[14.5px] font-semibold text-foreground">
+              <div className="truncate text-subtitle font-semibold text-foreground">
                 {name || me.user.name}
               </div>
-              <div className="truncate font-mono text-[12px] text-muted-foreground">
+              <div className="truncate font-mono text-caption text-muted-foreground">
                 {me.user.email}
               </div>
             </div>
@@ -723,7 +732,7 @@ function ChangePasswordDialog({
         <DialogHeader>
           <DialogTitle>Change Password</DialogTitle>
           <DialogDescription>
-            Enter your current password and choose a new password of at least 10 characters.
+            Signs out browser sessions; paired desktop devices stay connected.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -815,7 +824,7 @@ function RecoveryCodesBlock({
           again.
         </BannerDescription>
       </Banner>
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/80 bg-surface p-3.5 font-mono text-[13px] text-foreground">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/80 bg-surface p-3.5 font-mono text-body text-foreground">
         {codes.map((c) => (
           <div key={c} className="rounded bg-card px-2.5 py-1.5 text-center select-all">
             {c}
@@ -974,7 +983,7 @@ function EnableTotpDialog({
                 height={176}
                 className="size-44 rounded-lg bg-white p-2.5 shadow-sm"
               />
-              <div className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-[12px]">
+              <div className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 font-mono text-caption">
                 <span className="truncate select-all">{enrollment.secret}</span>
                 <Button
                   type="button"
@@ -1304,8 +1313,8 @@ function TokenSecretDialog({
   const envCmd = `export RIG_URL=${origin} RIG_TOKEN=${secret}`
 
   return (
-    <Dialog open={Boolean(created)} onOpenChange={() => undefined}>
-      <DialogContent size="lg">
+    <Dialog open={Boolean(created)} dismissible={false} onOpenChange={() => undefined}>
+      <DialogContent size="lg" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Copy your token now</DialogTitle>
           <DialogDescription>
@@ -1314,9 +1323,9 @@ function TokenSecretDialog({
         </DialogHeader>
         <div className="space-y-3.5">
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-muted-foreground">Token secret</div>
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-              <code className="min-w-0 flex-1 break-all font-mono text-[12.5px] text-foreground select-all">
+            <div className="text-caption font-medium text-muted-foreground">Token secret</div>
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+              <code className="min-w-0 flex-1 break-all font-mono text-caption text-foreground select-all">
                 {secret}
               </code>
               <Button
@@ -1335,11 +1344,11 @@ function TokenSecretDialog({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-muted-foreground">
+            <div className="text-caption font-medium text-muted-foreground">
               Interactive CLI sign-in
             </div>
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-              <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-foreground">
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+              <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-caption text-foreground select-all">
                 {cliCmd}
               </code>
               <Button
@@ -1358,11 +1367,11 @@ function TokenSecretDialog({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-muted-foreground">
+            <div className="text-caption font-medium text-muted-foreground">
               Environment variables (CI / scripts)
             </div>
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-              <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-foreground">
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+              <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-caption text-foreground select-all">
                 {envCmd}
               </code>
               <Button
@@ -1380,7 +1389,7 @@ function TokenSecretDialog({
             </div>
           </div>
 
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Avoid passing <code className="font-mono">--token</code> on the command line so the
             secret stays out of shell history.
           </p>

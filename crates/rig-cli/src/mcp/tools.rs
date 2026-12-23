@@ -740,7 +740,7 @@ pub static TOOLS: [Tool; 48] = [
     ),
     write(
         "export_server_snapshot",
-        "Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. Supports optional passphrase encryption (Argon2id + XChaCha20-Poly1305).",
+        "Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the RIG_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.",
         &[
             Param {
                 name: "out_file",
@@ -770,7 +770,13 @@ pub static TOOLS: [Tool; 48] = [
                 name: "passphrase",
                 kind: Kind::Str,
                 required: false,
-                about: "Optional passphrase to encrypt the snapshot archive.",
+                about: "Passphrase to encrypt the archive. Prefer setting RIG_SNAPSHOT_PASSPHRASE for `rig mcp`, which keeps it out of the conversation.",
+            },
+            Param {
+                name: "allow_unencrypted",
+                kind: Kind::Bool,
+                required: false,
+                about: "Save without encryption when no passphrase is set (default false). Ask the person first.",
             },
             Param {
                 name: "node",
@@ -1181,6 +1187,23 @@ fn untrusted_logs(lines: Vec<String>) -> Value {
 
 fn text<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
+}
+
+/// The passphrase for a snapshot export: the argument, then the environment. A
+/// snapshot holds every secret in plain text, so going without has to be asked for.
+fn snapshot_passphrase(
+    given: Option<&str>,
+    env: Option<String>,
+    allow_unencrypted: bool,
+) -> CliResult<Option<String>> {
+    let passphrase = given.map(str::to_owned).or(env).filter(|s| !s.is_empty());
+    if passphrase.is_none() && !allow_unencrypted {
+        return Err(CliError::message(
+            "a snapshot contains secrets, so it needs a passphrase. Ask the person to set \
+             RIG_SNAPSHOT_PASSPHRASE for `rig mcp`, or to agree to allow_unencrypted=true",
+        ));
+    }
+    Ok(passphrase)
 }
 
 fn flag(args: &Map<String, Value>, key: &str, default: bool) -> bool {
@@ -1858,13 +1881,16 @@ pub async fn run(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(std::path::PathBuf::from);
+            let passphrase = snapshot_passphrase(
+                text(args, "passphrase"),
+                std::env::var("RIG_SNAPSHOT_PASSPHRASE").ok(),
+                flag(args, "allow_unencrypted", false),
+            )?;
             let req = SnapshotExportRequest {
                 include_database_dumps: flag(args, "include_databases", true),
                 include_alerts: flag(args, "include_alerts", true),
                 include_github: flag(args, "include_github", false),
-                passphrase: text(args, "passphrase")
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned),
+                passphrase,
             };
             let (path, written, encrypted) =
                 api.export_snapshot(&req, dest.as_deref()).await?;
@@ -2183,6 +2209,21 @@ mod tests {
         dispatch(&format!(
             r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"{name}","arguments":{args}}}}}"#
         ))
+    }
+
+    #[test]
+    fn snapshot_export_needs_a_passphrase_or_explicit_consent() {
+        assert!(snapshot_passphrase(None, None, false).is_err());
+        assert!(snapshot_passphrase(Some(""), None, false).is_err());
+        assert_eq!(snapshot_passphrase(None, None, true).unwrap(), None);
+        assert_eq!(
+            snapshot_passphrase(None, Some("from-env".into()), true).unwrap().as_deref(),
+            Some("from-env")
+        );
+        assert_eq!(
+            snapshot_passphrase(Some("given"), Some("from-env".into()), false).unwrap().as_deref(),
+            Some("given")
+        );
     }
 
     #[test]

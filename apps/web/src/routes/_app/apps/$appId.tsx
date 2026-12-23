@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
-import { ExternalLink, FileCode2, GitBranch, Layers, Package, Play, RefreshCw, RotateCw, Square } from 'lucide-react'
-import { useState } from 'react'
+import { ExternalLink, FileCode2, GitBranch, Package, Play, RefreshCw, RotateCw, Square } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, unwrap } from '@/api/client'
 import { appQuery, deploymentsQuery, domainsQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { ErrorState, Status } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Tabs, TabsItem } from '@rig/ui/tabs'
 import {
@@ -69,8 +68,16 @@ function AppLayout() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [confirmStop, setConfirmStop] = useState(false)
+  const tabsWrapRef = useRef<HTMLDivElement>(null)
   const canDeploy = me ? hasRole(me.role, 'developer') : false
   const { pathname } = useLocation()
+
+  useEffect(() => {
+    const wrap = tabsWrapRef.current
+    if (!wrap) return
+    const active = wrap.querySelector<HTMLElement>('[aria-selected="true"]')
+    active?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [pathname, app?.build_type, app?.service_kind])
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['apps'] })
 
@@ -172,29 +179,17 @@ function AppLayout() {
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="truncate text-xl font-semibold tracking-tight">{app.name}</h1>
+            <h1 className="min-w-0 truncate text-title font-semibold tracking-tight" title={app.name}>
+              {app.name}
+            </h1>
             <Status tone={app.sleeping ? 'idle' : status.tone} variant="solid">
               {app.sleeping ? 'Sleeping' : status.label}
             </Status>
-            {isCompose ? (
-              <Badge variant="solid" color="blue" size="compact" icon={Layers}>
-                Docker Compose
-              </Badge>
-            ) : app.build_type === 'spa' ? (
-              <Badge variant="solid" color="blue" size="compact">
-                Static / SPA
-              </Badge>
-            ) : null}
-            {app.framework ? (
-              <Badge variant="solid" color="purple" size="compact">
-                {app.framework}
-              </Badge>
-            ) : null}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
             <span className="flex min-w-0 items-center gap-1.5">
               <SourceIcon className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate font-mono text-xs">
+              <span className="truncate font-mono" title={app.source_kind === 'git' ? (app.git_url ?? undefined) : isLocal ? undefined : (app.image ?? undefined)}>
                 {app.source_kind === 'git'
                   ? app.git_url
                   : isLocal
@@ -203,26 +198,47 @@ function AppLayout() {
               </span>
             </span>
             {isCompose ? (
-              <span className="flex items-center gap-1.5 font-mono text-xs">
+              <span>Docker Compose</span>
+            ) : app.build_type === 'spa' ? (
+              <span>Static / SPA</span>
+            ) : null}
+            {app.framework ? <span>{app.framework}</span> : null}
+            {isCompose ? (
+              <span className="flex items-center gap-1.5 font-mono">
                 <FileCode2 className="size-3.5 shrink-0" aria-hidden />
                 {app.compose_path || 'docker-compose.yml'}
               </span>
             ) : null}
             {url && urlHref ? (
-              <a
-                href={urlHref}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
-              >
-                {url}
-                <ExternalLink className="size-3" aria-hidden />
-              </a>
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                <a
+                  href={urlHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={urlHref}
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 text-foreground underline-offset-4 hover:underline"
+                >
+                  <span className="min-w-0 truncate">{url}</span>
+                  <ExternalLink className="size-3 shrink-0" aria-hidden />
+                </a>
+                <CopyButton value={urlHref} label="Copy URL" />
+              </span>
             ) : null}
           </div>
         </div>
         {canDeploy ? (
           <div className="flex shrink-0 flex-wrap items-center gap-2 [&>button]:whitespace-nowrap">
+            {app.status === 'running' ? (
+              <Button
+                variant="ghost"
+                onClick={() => setConfirmStop(true)}
+                disabled={busy}
+                className="text-muted-foreground hover:text-fail"
+              >
+                <Square data-icon="inline-start" />
+                Stop
+              </Button>
+            ) : null}
             {app.sleeping ? (
               <Button variant="outline" onClick={() => wake.mutate()} disabled={wake.isPending}>
                 <Play data-icon="inline-start" />
@@ -232,28 +248,22 @@ function AppLayout() {
             {app.status === 'running' && !isSpa && !app.sleeping && !bannerShowsRestart ? (
               <Button
                 variant="outline"
+                loading={restart.isPending}
                 onClick={() => restart.mutate()}
                 disabled={busy || restart.isPending}
               >
-                {restart.isPending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RefreshCw data-icon="inline-start" />
-                )}
+                <RefreshCw data-icon="inline-start" />
                 Restart
               </Button>
             ) : null}
-            {app.status === 'running' ? (
-              <Button variant="outline" onClick={() => setConfirmStop(true)} disabled={busy}>
-                <Square data-icon="inline-start" />
-                Stop
-              </Button>
+            {app.status === 'running' && (!isLocal || !bannerShowsRestart) ? (
+              <span aria-hidden="true" className="hidden h-4 w-px bg-border/80 sm:inline-block" />
             ) : null}
             {isLocal ? (
               app.status === 'stopped' || app.status === 'failed' ? (
                 hasPriorRelease ? (
-                  <Button onClick={() => start.mutate()} disabled={busy || start.isPending}>
-                    {start.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
+                  <Button loading={start.isPending} onClick={() => start.mutate()} disabled={busy || start.isPending}>
+                    <Play data-icon="inline-start" />
                     Start
                   </Button>
                 ) : (
@@ -279,18 +289,17 @@ function AppLayout() {
                 {(app.status === 'stopped' || app.status === 'failed') && hasPriorRelease ? (
                   <Button
                     variant="outline"
+                    loading={start.isPending}
                     onClick={() => start.mutate()}
                     disabled={busy || start.isPending}
                   >
-                    {start.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
+                    <Play data-icon="inline-start" />
                     Start
                   </Button>
                 ) : null}
                 {!bannerShowsRedeploy ? (
-                  <Button onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
-                    {busy || deploy.isPending ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : app.current_deployment_id ? (
+                  <Button loading={busy || deploy.isPending} onClick={() => deploy.mutate()} disabled={busy || deploy.isPending}>
+                    {app.current_deployment_id ? (
                       <RotateCw data-icon="inline-start" />
                     ) : (
                       <Play data-icon="inline-start" />
@@ -340,26 +349,21 @@ function AppLayout() {
         </Banner>
       ) : null}
 
-      <div className="relative -mx-4 md:mx-0">
-        <div className="overflow-x-auto px-4 md:px-0">
-          <Tabs
-            selectedIndex={selectedIndex}
-            onSelect={(i) => {
-              const target = visibleTabs[i]
-              if (target) void navigate({ to: target.to, params: { appId } })
-            }}
-            aria-label="App sections"
-            className="w-fit border border-border/80 bg-card/70"
-          >
-            {visibleTabs.map((tab, i) => (
-              <TabsItem key={tab.to} index={i} label={tab.label} />
-            ))}
-          </Tabs>
-        </div>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent md:hidden"
-        />
+      <div ref={tabsWrapRef} className="-mx-4 overflow-x-auto overflow-y-hidden px-4 scroll-fade-x md:mx-0 md:px-0">
+        <Tabs
+          variant="underline"
+          selectedIndex={selectedIndex}
+          onSelect={(i) => {
+            const target = visibleTabs[i]
+            if (target) void navigate({ to: target.to, params: { appId } })
+          }}
+          aria-label="App sections"
+          className="w-full"
+        >
+          {visibleTabs.map((tab, i) => (
+            <TabsItem key={tab.to} index={i} label={tab.label} />
+          ))}
+        </Tabs>
       </div>
 
       <Outlet />

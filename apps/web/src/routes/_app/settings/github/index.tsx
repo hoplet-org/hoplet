@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
+import { SecretValue } from '@/components/app/secret-reveal'
 import { Page, Panel } from '@rig/ui/app/page'
 import { BrandMark } from '@/components/app/service-icons'
 import { EmptyState, ErrorState } from '@/components/app/state'
@@ -13,7 +14,6 @@ import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Field, FieldError, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
-import { InputCopy } from '@rig/ui/input-copy'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,7 +67,7 @@ function GithubPage() {
   const isDeveloper = me.data ? hasRole(me.data.role, 'developer') : false
 
   return (
-    <Page title="GitHub">
+    <Page title="GitHub" className="max-w-3xl">
       {status.isPending ? (
         <Panel>
           <Skeleton className="h-24" />
@@ -125,26 +125,21 @@ function Connect({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <Panel title="Connect GitHub App">
-      <div className="space-y-5">
-        <ol className="grid gap-4 text-[13px] md:grid-cols-3">
+    <Panel title="Connect GitHub App" flush>
+      <div className="divide-y divide-border/80">
+        <ul className="divide-y divide-border/70 text-body">
           {[
             ['Create the App', 'Registers a private GitHub App with read-only code and webhook permissions.'],
             ['Install it', 'Pick which repositories or organizations the App can access.'],
             ['Deploy on push', 'Apps list those repos and redeploy automatically on push.'],
-          ].map(([title, body], i) => (
-            <li key={title} className="flex gap-3 rounded-lg border border-border/70 bg-surface/40 p-3.5">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-mono text-[12px] text-muted-foreground tabular-nums">
-                {i + 1}
-              </span>
-              <span className="min-w-0">
-                <span className="block font-medium text-foreground">{title}</span>
-                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{body}</span>
-              </span>
+          ].map(([title, body]) => (
+            <li key={title} className="px-4 py-3">
+              <div className="font-medium text-foreground">{title}</div>
+              <div className="mt-0.5 text-caption text-muted-foreground">{body}</div>
             </li>
           ))}
-        </ol>
-        <form onSubmit={submit} className="flex flex-col gap-3 border-t border-border/80 pt-4 sm:flex-row sm:items-start">
+        </ul>
+        <form onSubmit={submit} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start">
           <Field className="min-w-0 flex-1" data-invalid={Boolean(orgError)}>
             <FieldLabel htmlFor="gh-org">Organization (optional)</FieldLabel>
             <Input
@@ -241,7 +236,7 @@ function Connected({
           ) : undefined
         }
       >
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-body text-muted-foreground">
           Private repositories clone with short-lived installation tokens. Enable{' '}
           <span className="font-medium text-foreground">Deploy on push</span> in an app&apos;s Settings tab.
         </p>
@@ -255,7 +250,7 @@ function Connected({
             <>
               Repositories
               {repos.isSuccess ? (
-                <Badge color="gray" size="compact" className="font-mono tabular-nums">
+                <Badge color="gray" size="compact" className="tabular-nums">
                   {needle ? `${filteredRepos.length}/${allRepos.length}` : allRepos.length}
                 </Badge>
               ) : null}
@@ -303,14 +298,14 @@ function Connected({
           ) : allRepos.length === 0 ? (
             <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
               <GitBranch className="size-5 text-muted-foreground" aria-hidden="true" />
-              <p className="text-[14px] font-medium text-foreground">No repositories installed</p>
-              <p className="text-[13px] text-muted-foreground">
+              <p className="text-subtitle font-medium text-foreground">No repositories installed</p>
+              <p className="text-body text-muted-foreground">
                 Install the App on the repositories you want to deploy.
               </p>
             </div>
           ) : filteredRepos.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <p className="text-[13px] text-muted-foreground">
+              <p className="text-body text-muted-foreground">
                 No repositories match &ldquo;{filter.trim()}&rdquo;.
               </p>
               <Button type="button" variant="outline" size="sm" onClick={() => setFilter('')}>
@@ -320,10 +315,10 @@ function Connected({
           ) : (
             <ul className="divide-y divide-border/80">
               {filteredRepos.map((r) => (
-                <li key={r.full_name} className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-[13px]">
+                <li key={r.full_name} className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-body">
                   <span className="min-w-0 flex-1 truncate font-medium text-foreground">{r.full_name}</span>
                   {r.private && <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-label="Private" />}
-                  <span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">{r.default_branch}</span>
+                  <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">{r.default_branch}</span>
                   <CopyButton value={r.clone_url} label="Copy clone URL" />
                 </li>
               ))}
@@ -335,7 +330,7 @@ function Connected({
       {isAdmin ? (
         <Panel title="Danger zone" tone="danger">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <p className="max-w-[55ch] text-[13px] text-muted-foreground">
+            <p className="max-w-[55ch] text-body text-muted-foreground">
               Removes the App&apos;s keys from Rig. Private repositories stop cloning and push deploys stop.
             </p>
             <Button variant="destructive" onClick={() => setConfirm(true)}>
@@ -354,6 +349,9 @@ function Connected({
               Rig removes the App&apos;s keys. Private repos stop cloning and push deploys stop. Delete the App on GitHub too if no longer needed.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
+            {app.name}
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
@@ -388,10 +386,7 @@ function Polling({ status }: { status: GithubStatus }) {
               : 'GitHub webhooks cannot reach this private or loopback origin, and polling is disabled (--poll-interval 0).'}
           </p>
         ) : null}
-        <div className="mt-2.5 w-full min-w-0 max-w-lg space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Webhook URL</span>
-          <InputCopy value={webhook} size="compact" />
-        </div>
+        <SecretValue label="Webhook URL" value={webhook} className="mt-3" />
       </BannerDescription>
     </Banner>
   )

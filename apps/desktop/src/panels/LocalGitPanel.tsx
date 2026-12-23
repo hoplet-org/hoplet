@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
-  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -420,14 +419,14 @@ export function LocalGitPanel({
             </form>
 
             {scanningMatch ? (
-              <div className="py-2 text-[12.5px] text-muted-foreground">
+              <div className="py-2 text-caption text-muted-foreground">
                 Looking for a local checkout matching{' '}
                 <span className="font-mono text-foreground">{app.name}</span>
                 {app.git_url ? ` (${app.git_url})` : ''}…
               </div>
             ) : matchingCandidates.length > 0 ? (
               <div className="space-y-2">
-                <div className="text-[12px] font-medium text-muted-foreground">
+                <div className="text-caption font-medium text-muted-foreground">
                   Matching local checkouts ({matchingCandidates.length})
                 </div>
                 <div className="divide-y divide-border/80 overflow-hidden rounded-lg border border-border/80">
@@ -437,7 +436,7 @@ export function LocalGitPanel({
                       type="button"
                       disabled={!canDeploy || isBuildingOrUploading}
                       onClick={() => linkFolder(r.path, false)}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] transition-colors hover:bg-hover disabled:opacity-50"
+                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-body transition-colors hover:bg-hover disabled:opacity-50"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 font-medium text-foreground">
@@ -448,7 +447,7 @@ export function LocalGitPanel({
                             </Badge>
                           )}
                         </div>
-                        <div className="truncate font-mono text-[11.5px] text-muted-foreground">
+                        <div className="truncate font-mono text-caption text-muted-foreground">
                           {r.path}
                         </div>
                       </div>
@@ -460,7 +459,7 @@ export function LocalGitPanel({
                 </div>
               </div>
             ) : (
-              <div className="space-y-2.5 border-t border-border/70 pt-3 text-[12.5px] text-muted-foreground">
+              <div className="space-y-2.5 border-t border-border/70 pt-3 text-caption text-muted-foreground">
                 <div>
                   No local checkout matching{' '}
                   <span className="font-mono text-foreground">{app.name}</span> was auto-detected.
@@ -468,7 +467,7 @@ export function LocalGitPanel({
                 </div>
                 {app.source_kind === 'git' && app.git_url && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                    <span className="min-w-0 truncate text-[12px]">
+                    <span className="min-w-0 truncate text-caption">
                       Shallow-clone{' '}
                       <span className="font-mono text-foreground">{app.git_url}</span>
                       {app.git_branch ? ` (${app.git_branch})` : ''} and build locally:
@@ -492,13 +491,13 @@ export function LocalGitPanel({
             )}
           </div>
         ) : (
-          <div className="divide-y divide-border/80 text-[13px]">
+          <div className="divide-y divide-border/80 text-body">
             {/* Row 1: Path, Git branch/HEAD, stacks */}
             <div className="space-y-2 px-5 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <FolderGit2 className="size-4 shrink-0 text-primary" />
-                  <span className="truncate font-mono text-[12.5px] text-foreground" title={linkedPath}>
+                  <span className="truncate font-mono text-caption text-foreground" title={linkedPath}>
                     {linkedPath}
                   </span>
                 </div>
@@ -529,7 +528,7 @@ export function LocalGitPanel({
               )}
 
               {status && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption">
                   <div className="flex items-center gap-1.5 font-mono text-foreground">
                     <GitBranch className="size-3.5 text-primary" />
                     <span>
@@ -546,7 +545,7 @@ export function LocalGitPanel({
                     </div>
                   )}
                   {status.remote_url && (
-                    <span className="truncate font-mono text-[11.5px] text-muted-foreground">
+                    <span className="truncate font-mono text-caption text-muted-foreground">
                       {status.remote_url}
                     </span>
                   )}
@@ -555,9 +554,8 @@ export function LocalGitPanel({
 
               {status && (status.dirty_files > 0 || status.unpushed_commits > 0) && (
                 <div className="space-y-2 pt-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3 py-2 text-[12px] text-amber-200/95">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="size-3.5 shrink-0 text-amber-400" />
+                  <Banner status="warning" contrast="low" size="compact">
+                    <BannerDescription className="flex flex-wrap items-center justify-between gap-2 text-caption">
                       <span>
                         {status.dirty_files > 0 && (
                           <>
@@ -574,48 +572,49 @@ export function LocalGitPanel({
                           </>
                         )}
                       </span>
-                    </div>
-                    {status.is_git_repo && status.dirty_files > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowDiff((v) => !v)}
-                        className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
-                      >
-                        {showDiff ? (
-                          <ChevronDown className="size-3.5" />
-                        ) : (
-                          <ChevronRight className="size-3.5" />
-                        )}
-                        {showDiff ? 'Hide diff' : 'Inspect changes'}
-                      </button>
-                    )}
-                  </div>
+                      {status.is_git_repo && status.dirty_files > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowDiff((v) => !v)}
+                          aria-expanded={showDiff}
+                          className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+                        >
+                          {showDiff ? (
+                            <ChevronDown className="size-3.5" />
+                          ) : (
+                            <ChevronRight className="size-3.5" />
+                          )}
+                          {showDiff ? 'Hide diff' : 'Inspect changes'}
+                        </button>
+                      )}
+                    </BannerDescription>
+                  </Banner>
 
                   {showDiff && (
                     <div className="space-y-2 rounded-lg border border-border/80 bg-surface/80 p-3">
                       {diffQuery.isPending ? (
-                        <div className="text-[12px] text-muted-foreground">Loading git diff…</div>
+                        <div className="text-caption text-muted-foreground">Loading git diff…</div>
                       ) : diffQuery.data ? (
                         <>
                           {diffQuery.data.files.length > 0 && (
-                            <ul className="max-h-28 space-y-0.5 overflow-y-auto font-mono text-[11.5px]">
+                            <ul className="max-h-28 space-y-0.5 overflow-y-auto font-mono text-caption">
                               {diffQuery.data.files.map((f) => (
                                 <li key={`${f.status}:${f.path}`} className="flex items-center gap-2">
-                                  <span className="w-6 shrink-0 text-amber-400">{f.status}</span>
+                                  <span className="w-6 shrink-0 text-warn-text">{f.status}</span>
                                   <span className="truncate text-foreground">{f.path}</span>
                                 </li>
                               ))}
                             </ul>
                           )}
                           {diffQuery.data.diff && (
-                            <pre className="max-h-44 overflow-auto rounded-md bg-terminal p-2.5 font-mono text-[11px] leading-relaxed text-terminal-foreground">
+                            <pre className="max-h-44 overflow-auto rounded-md bg-terminal p-2.5 font-mono text-micro leading-relaxed text-terminal-foreground">
                               {diffQuery.data.diff}
                               {diffQuery.data.truncated ? '\n… (diff truncated at 32 KiB)' : ''}
                             </pre>
                           )}
                         </>
                       ) : (
-                        <div className="text-[12px] text-muted-foreground">
+                        <div className="text-caption text-muted-foreground">
                           Could not load diff.
                         </div>
                       )}
@@ -629,7 +628,7 @@ export function LocalGitPanel({
             {status && canDeployPreview && (
               <div className="space-y-2.5 px-5 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-medium text-foreground">Deploy Target</span>
+                  <span className="text-caption font-medium text-foreground">Deploy Target</span>
                   <SegmentedControl<LocalDeployTargetKind>
                     aria-label="Deploy target"
                     disabled={isBuildingOrUploading || !canDeploy}
@@ -664,7 +663,7 @@ export function LocalGitPanel({
                     </Field>
 
                     {existingPreviews.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-caption">
                         <span className="text-muted-foreground">Active previews:</span>
                         {existingPreviews.map((p) => (
                           <button
@@ -676,7 +675,7 @@ export function LocalGitPanel({
                               setPreviewTouched(true)
                             }}
                             className={cn(
-                              'rounded-md border px-2 py-0.5 font-mono text-[11.5px] transition-colors disabled:opacity-50',
+                              'rounded-md border px-2 py-0.5 font-mono text-caption transition-colors disabled:opacity-50',
                               sanitizedPreviewName === p.preview_name
                                 ? 'border-primary/70 bg-primary/15 text-primary'
                                 : 'border-border/80 bg-card text-muted-foreground hover:text-foreground',
@@ -736,7 +735,7 @@ export function LocalGitPanel({
                       {runningJob?.mode === 'local'
                         ? activeStageText
                         : targetKind === 'preview'
-                          ? 'Build Locally → Preview'
+                          ? 'Deploy local preview'
                           : 'Build Locally & Deploy'}
                     </Button>
                     <Button
@@ -759,14 +758,14 @@ export function LocalGitPanel({
                       {runningJob?.mode === 'remote'
                         ? activeStageText
                         : targetKind === 'preview'
-                          ? 'Upload → Preview'
+                          ? 'Upload preview'
                           : 'Upload & Build on Server'}
                     </Button>
                   </div>
                 </div>
 
                 {buildEnv && (
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                     <span>Local builder:</span>
                     {buildEnv.engine ? (
                       <>

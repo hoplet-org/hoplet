@@ -1,34 +1,36 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDownToLine, Copy, Pause, Play, RefreshCw, Search, Trash2, WrapText, X } from 'lucide-react'
+import { ArrowDownToLine, Copy, Pause, Play, RefreshCw, Trash2, WrapText } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Status, statusTone } from '@rig/ui/app/state'
 import { Button } from '@rig/ui/button'
-import { Input } from '@rig/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
+import { SearchInput } from '../components/SearchInput'
 import { formatLogTime } from '@/lib/format'
+import { terminalTheme } from '@rig/ui/terminal-theme'
 import { desktopApi } from '@/lib/ipc'
 import { usePreferences } from '@/lib/preferences'
 import type { AnsiSpan, LogChannelFrame, ParsedLogLine } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
+const ANSI_PALETTE = terminalTheme(true)
 const ANSI_COLORS: Record<number, string> = {
-  0: '#71717a',
-  1: '#f87171',
-  2: '#34d399',
-  3: '#fbbf24',
-  4: '#60a5fa',
-  5: '#c084fc',
-  6: '#22d3ee',
-  7: '#e4e4e7',
-  8: '#a1a1aa',
-  9: '#fca5a5',
-  10: '#6ee7b7',
-  11: '#fde68a',
-  12: '#93c5fd',
-  13: '#d8b4fe',
-  14: '#67e8f9',
-  15: '#ffffff',
+  0: ANSI_PALETTE.black,
+  1: ANSI_PALETTE.red,
+  2: ANSI_PALETTE.green,
+  3: ANSI_PALETTE.yellow,
+  4: ANSI_PALETTE.blue,
+  5: ANSI_PALETTE.magenta,
+  6: ANSI_PALETTE.cyan,
+  7: ANSI_PALETTE.white,
+  8: ANSI_PALETTE.brightBlack,
+  9: ANSI_PALETTE.brightRed,
+  10: ANSI_PALETTE.brightGreen,
+  11: ANSI_PALETTE.brightYellow,
+  12: ANSI_PALETTE.brightBlue,
+  13: ANSI_PALETTE.brightMagenta,
+  14: ANSI_PALETTE.brightCyan,
+  15: ANSI_PALETTE.brightWhite,
 }
 
 function renderSpans(line: ParsedLogLine) {
@@ -228,7 +230,7 @@ export function LogStreamView({
           <Status tone={statusTone(status)} size="compact">
             {title ?? 'Live Logs'}
           </Status>
-          <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+          <span className="font-mono text-caption text-muted-foreground tabular-nums">
             {filter.trim() || streamFilter !== 'all'
               ? `${visibleLines.length.toLocaleString()} / ${Math.max(lines.length, totalBuffered).toLocaleString()} lines`
               : `${visibleLines.length.toLocaleString()} ${visibleLines.length === 1 ? 'line' : 'lines'}`}
@@ -236,35 +238,20 @@ export function LogStreamView({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              size="compact"
-              type="text"
+          <div title="Press Enter to search full buffered history">
+            <SearchInput
               value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value)
+              onChange={(next) => {
+                setFilter(next)
                 if (historyResults) setHistoryResults(null)
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void searchLogHistory()
               }}
-              placeholder="Filter logs (Enter = full buffer)"
-              className="w-56 pr-7 pl-8"
+              placeholder="Filter logs…"
+              ariaLabel="Filter logs (press Enter to search full buffer)"
+              className="w-52"
             />
-            {filter && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter('')
-                  setHistoryResults(null)
-                }}
-                aria-label="Clear filter"
-                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
           </div>
 
           <Select
@@ -344,10 +331,10 @@ export function LogStreamView({
         <div
           role={status === 'error' ? 'alert' : 'status'}
           className={cn(
-            'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-[12px]',
+            'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-caption',
             status === 'error'
               ? 'border-fail/30 bg-fail/[0.08] text-fail'
-              : 'border-amber-500/30 bg-amber-500/[0.08] text-foreground',
+              : 'border-warn/30 bg-warn/[0.08] text-foreground',
           )}
         >
           <span>
@@ -369,7 +356,7 @@ export function LogStreamView({
       )}
 
       {historyResults && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-4 py-1.5 text-[12px] text-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-4 py-1.5 text-caption text-foreground">
           <span>
             Showing <strong>{historyResults.lines.length.toLocaleString()}</strong> of{' '}
             <strong>{historyResults.matchedCount.toLocaleString()}</strong> matches for{' '}
@@ -404,7 +391,7 @@ export function LogStreamView({
           className="h-full overflow-auto bg-terminal py-2 font-mono text-terminal-foreground"
         >
           {visibleLines.length === 0 ? (
-            <div className="px-5 py-8 font-sans text-[13.5px] text-terminal-muted">
+            <div className="px-5 py-8 font-sans text-body text-terminal-muted">
               Waiting for log output…
             </div>
           ) : (
@@ -435,15 +422,15 @@ export function LogStreamView({
                       'flex gap-3.5 border-l-2 px-4 hover:bg-white/[0.04]',
                       prefs.logWrap ? 'w-full whitespace-pre-wrap break-all' : 'w-max whitespace-pre',
                       line.stream === 'stderr'
-                        ? 'border-l-rose-500/75 bg-rose-500/[0.05]'
+                        ? 'border-l-fail/75 bg-fail/[0.05]'
                         : line.stream === 'deploy'
-                          ? 'border-l-amber-400/75'
+                          ? 'border-l-warn/75'
                           : line.stream === 'system'
-                            ? 'border-l-amber-400/75 bg-amber-400/[0.08] text-amber-200'
+                            ? 'border-l-warn/75 bg-warn/[0.08] text-warn-text'
                             : 'border-l-transparent',
                     )}
                   >
-                    <span className="w-[68px] shrink-0 text-zinc-500 tabular-nums select-none">
+                    <span className="w-[68px] shrink-0 text-terminal-muted tabular-nums select-none">
                       {formatLogTime(line.ts)}
                     </span>
                     <span className={cn('min-w-0', prefs.logWrap ? 'flex-1' : 'pr-4')}>

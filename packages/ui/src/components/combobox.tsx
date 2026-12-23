@@ -421,7 +421,7 @@ const chipRadius = { pill: "rounded-full", rounded: "rounded-md", sharp: "rounde
 const fieldButtonRadius = { pill: "rounded-full", rounded: "", sharp: "rounded-[1px]" };
 
 const fieldButtonClass =
-  "flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-80 hover:text-foreground focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)] data-[disabled]:pointer-events-none";
+  "flex shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] data-[disabled]:pointer-events-none";
 // The clear ✕ is a real icon button: the hover fill says "press me", where
 // the chevron beside it only decorates the field it belongs to.
 const clearButtonClass = cn(
@@ -549,8 +549,8 @@ const ComboboxInput = forwardRef<HTMLInputElement, ComboboxInputProps>(
           {Icon && (
             <Icon
               size={sizeClasses.icon}
-              strokeWidth={1.5}
-              className="shrink-0 text-muted-foreground transition-[color,stroke-width] duration-80 group-focus-within:text-foreground group-focus-within:stroke-[2]"
+              strokeWidth={1.75}
+              className="shrink-0 text-muted-foreground transition-colors duration-80 group-focus-within:text-foreground"
             />
           )}
           <ComboboxPrimitive.Input
@@ -569,7 +569,7 @@ const ComboboxInput = forwardRef<HTMLInputElement, ComboboxInputProps>(
           <FieldControls clearable={clearable} compact={compact} iconSize={sizeClasses.icon} />
         </ComboboxPrimitive.InputGroup>
         {error && (
-          <span className="text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)] text-destructive pl-3">{error}</span>
+          <span className="text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)] text-destructive pl-3">{error}</span>
         )}
       </div>
     );
@@ -684,8 +684,8 @@ const ComboboxChips = forwardRef<HTMLInputElement, ComboboxChipsProps>(
             <span className={cn("flex shrink-0 items-center", compact ? "h-5" : "h-6")}>
               <Icon
                 size={sizeClasses.icon}
-                strokeWidth={1.5}
-                className="shrink-0 text-muted-foreground transition-[color,stroke-width] duration-80 group-focus-within:text-foreground group-focus-within:stroke-[2]"
+                strokeWidth={1.75}
+                className="shrink-0 text-muted-foreground transition-colors duration-80 group-focus-within:text-foreground"
               />
             </span>
           )}
@@ -732,7 +732,7 @@ const ComboboxChips = forwardRef<HTMLInputElement, ComboboxChipsProps>(
                             className={cn(
                               "inline-flex max-w-full shrink-0 items-center gap-0.5 bg-hover pl-2 pr-0.5 text-foreground outline-none",
                               chipRadius[shape.variant],
-                              "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+                              "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
                               compact ? "h-5" : "h-6",
                               typeClass("caption", compact ? "compact" : "default")
                             )}
@@ -779,7 +779,7 @@ const ComboboxChips = forwardRef<HTMLInputElement, ComboboxChipsProps>(
           <FieldControls clearable={clearable} compact={compact} iconSize={sizeClasses.icon} />
         </ComboboxPrimitive.Chips>
         {error && (
-          <span className="text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)] text-destructive pl-3">{error}</span>
+          <span className="text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)] text-destructive pl-3">{error}</span>
         )}
       </div>
     );
@@ -1212,14 +1212,12 @@ const ComboboxItem = memo(forwardRef<HTMLDivElement, ComboboxItemProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={isActive || isChecked ? 2 : 1.5}
-            className="shrink-0 transition-[color,stroke-width] duration-80"
+            strokeWidth={1.75}
+            className="shrink-0 transition-colors duration-80"
           />
         )}
 
-        {/* py-1/-my-1 keeps truncate's overflow:hidden from clipping
-            ascenders/descenders outside the trimmed box. */}
-        <span className="flex-1 min-w-0 truncate [text-box:trim-both_cap_alphabetic] py-1 -my-1">
+        <span className="flex-1 min-w-0 truncate">
           {children}
         </span>
 

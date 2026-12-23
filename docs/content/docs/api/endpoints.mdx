@@ -1,560 +1,228 @@
 ---
-title: Endpoints Reference
-description: Complete HTTP endpoint reference for the Rig REST API (/api/v1/*), grouped by resource domain with required roles and payloads.
+title: API endpoints
+description: All 143 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
-Every endpoint below is served by `rig-server` under `/api/v1/`. Unless marked <RoleBadge role="Public" />, endpoints require either `Authorization: Bearer rig_<token>` or the `rig_session` cookie (with `x-rig-csrf` on state-changing requests).
+{/* Generated from crates/rig-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
 
-## Setup & Authentication
+For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).
 
-<Endpoint method="GET" path="/api/v1/setup" role="Public">
-  Returns `{ "setup_complete": bool, "branding": PublicBranding | null }` (server `version` is omitted from unauthenticated responses). Used by the browser to decide whether to render the first-time setup screen or the sign-in screen.
-</Endpoint>
+Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API tokens. Use a browser session or a paired device.
 
-<Endpoint method="POST" path="/api/v1/setup" role="Public">
-  Consumes the one-time 30-minute setup token (`SetupRequest: { token, name, email, password, org_name }`), creates the initial organization and `Owner` account, sets the `rig_session` cookie, and returns `Me`.
-</Endpoint>
+## Sign-in and setup
 
-<Endpoint method="POST" path="/api/v1/auth/login" role="Public">
-  Authenticates with `{ email, password, code? }` or step-2 `{ challenge_token, code }`. If TOTP 2FA is enabled on the account and `code` is omitted, returns `401` with `error.code = "second_factor_required"` and a single-use, 5-minute, IP/UA-bound `error.challenge_token`. On success, sets `rig_session` and returns `Me`.
-</Endpoint>
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /setup` | Public | Whether the instance still needs its first owner account |
+| `POST /setup` | Public | Create the first owner and organization using the one-time setup token |
+| `POST /auth/login` | Public | Sign in with email and password |
+| `POST /auth/logout` | Viewer | End the current session |
+| `GET /auth/me` | Viewer | The signed-in user, their organization and role |
+| `POST /auth/password` | Viewer, signed in | Change your own password |
 
-<Endpoint method="POST" path="/api/v1/auth/logout" role="Viewer">
-  Deletes the current browser session and clears the `rig_session` cookie (`204 No Content`).
-</Endpoint>
+## Your account
 
-<Endpoint method="GET" path="/api/v1/auth/me" role="Viewer">
-  Returns the currently authenticated principal (`Me: { user, org, role, csrf_token, must_change_password }`).
-</Endpoint>
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `PATCH /account/profile` | Viewer, signed in | Update your own display name or avatar (built-in preset, image URL, or empty to reset) |
+| `POST /account/avatar` | Viewer, signed in | Upload a custom avatar image for your account |
+| `DELETE /account/avatar` | Viewer, signed in | Remove your custom avatar and reset to initials |
+| `GET /account/sessions` | Viewer, signed in | Active browser sessions for your account |
+| `DELETE /account/sessions/{id}` | Viewer, signed in | Revoke one of your browser sessions by its short id (cannot revoke the current session; use logout) |
+| `GET /account/totp` | Viewer | Whether two-factor sign-in is on for you |
+| `POST /account/totp/setup` | Viewer, signed in | Start turning on two-factor sign-in |
+| `POST /account/totp/enable` | Viewer, signed in | Confirm the new authenticator with a code |
+| `POST /account/totp/disable` | Viewer, signed in | Turn two-factor sign-in off |
+| `POST /account/totp/recovery-codes` | Viewer, signed in | Replace your recovery codes |
 
-<Endpoint method="POST" path="/api/v1/auth/password" role="Session Only">
-  Changes the signed-in user's password (`ChangePasswordRequest: { current_password, new_password }`), clears `must_change_password`, rotates the active session (returning a fresh `x-rig-csrf` response header), and revokes all other active browser sessions (`204 No Content`).
-</Endpoint>
+## Tokens and devices
 
----
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /tokens` | Viewer | Your API tokens in this organization |
+| `POST /tokens` | Viewer, signed in | Create an API token for the CLI or MCP |
+| `DELETE /tokens/current` | Viewer | Revoke the bearer token authenticating this request (API or paired device token) |
+| `DELETE /tokens/{id}` | Viewer | Revoke one of your API tokens |
+| `POST /devices/pair` | Viewer, signed in | Create a short-lived one-time pairing code for Rig Desktop or mobile |
+| `POST /devices/exchange` | Public | Exchange a one-time pairing code for a revocable device token |
+| `POST /devices/login` | Public | Pair a device with an email and password |
+| `GET /devices` | Viewer | List paired devices for the signed-in user |
+| `DELETE /devices/{id}` | Viewer, signed in | Revoke a paired device token |
 
-## API Tokens & Audit Log
+## Organization and members
 
-<Endpoint method="GET" path="/api/v1/tokens" role="Viewer">
-  Lists the signed-in user's API tokens (`ApiToken[]`, showing `id`, `name`, `prefix`, `role`, `last_used_at`, `expires_at`, `created_at`).
-</Endpoint>
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /audit` | Admin | Paginated, filterable audit log entries for the organization |
+| `GET /members` | Admin | Everyone in this organization |
+| `POST /members` | Admin, signed in | Add a person |
+| `PATCH /members/{user_id}` | Admin, signed in | Change a member's role |
+| `DELETE /members/{user_id}` | Admin, signed in | Remove a member |
+| `POST /members/{user_id}/reset-password` | Admin, signed in | Give a member a new temporary password, sign them out everywhere, and revoke their API tokens |
+| `PATCH /org` | Admin | Update organization name, logo URL, brand accent color, or environment badge |
+| `POST /org/logo` | Admin | Upload a custom organization logo image (PNG, JPEG, WebP, GIF, or SVG) |
+| `DELETE /org/logo` | Admin | Remove the organization logo and fall back to the default mark |
+| `GET /media/{id}` | Public | Get an uploaded logo or avatar. Avatars need a sign-in |
 
-<Endpoint method="POST" path="/api/v1/tokens" role="Session Only">
-  Creates a new scoped API token (`CreateApiTokenRequest: { name, role, expires_in_days? }`, capped at 25 active tokens per user). Requires an interactive browser session. Returns `201 Created` with `CreatedApiToken: { token, secret }`. The `secret` is shown once.
-</Endpoint>
+## Server
 
-<Endpoint method="DELETE" path="/api/v1/tokens/current" role="Viewer">
-  Revokes whichever API or paired `device` token authenticated the request (`200 OK` with `ApiToken`). Used by `rig logout --revoke` and Rig Desktop when disconnecting a server.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/tokens/{id}" role="Viewer">
-  Revokes an API token belonging to the signed-in user (`204 No Content`). When authenticated with a Bearer API token, only self-revocation (`id` matches the calling token) is allowed; revoking *other* tokens requires an interactive browser session or paired device.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/devices" role="Viewer">
-  Lists the signed-in user's paired Rig Desktop and CLI devices (`ApiToken[]`, marking the calling device with `current: true`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/devices/pair" role="Viewer">
-  Requires an interactive browser session or paired device (rejects `kind = 'api'` tokens with `403`). Generates a single-use pairing code (`CreatePairingRequest: { role?, expires_in_secs? }`) returning `PairingCode`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/devices/exchange" role="Public">
-  Exchanges a single-use pairing code (`ExchangePairingRequest: { code, device_name }`) for a revocable `kind = 'device'` bearer token (`PairedDevice`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/devices/login" role="Public">
-  Authenticates directly with email, password, optional TOTP/recovery code, and optional `new_password` (completing `must_change_password` on headless servers or Rig Desktop) to mint a `kind = 'device'` token (`PairedDevice`).
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/devices/{id}" role="Viewer">
-  Revokes a paired device (`204 No Content`). Requires an interactive browser session or paired device (or self-revocation).
-</Endpoint>
-
-<Endpoint method="SSE" path="/api/v1/events" role="Viewer">
-  Streams organization-scoped live server events (`ServerEvent`) with `Last-Event-ID` / `?after=` ring-buffer resume and periodic `verify_still_valid` authorization checks.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/audit" role="Admin">
-  Returns matching audit events newest first (`AuditEntry[]`, up to 200 per page). Filter with `q`, `actor`, `action`, `since`, or `until`. When `X-Rig-Has-More` is true, pass `X-Rig-Next-Cursor` as `before` with the same filters.
-</Endpoint>
-
----
-
-## Account Profile, Sessions & Two-Factor Authentication (TOTP)
-
-<Endpoint method="PATCH" path="/api/v1/account/profile" role="Viewer">
-  Updates the signed-in user's display name or avatar (`UpdateProfileRequest: { name?, avatar_url? }`). Supports `preset:<slug>`, external `https://` URLs (no embedded credentials or local/private hosts), or empty string `""` to reset to initials. Returns `User`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/account/avatar" role="Viewer">
-  Uploads a custom raster profile avatar (`UploadImageRequest: { content_type, data_base64 }`, max 768 KB, `PNG`/`JPEG`/`WebP`/`GIF` only, stored privately with `is_public = 0`). Returns `User`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/account/avatar" role="Viewer">
-  Removes the signed-in user's avatar and resets to initials. Returns `User`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/account/sessions" role="Session Only">
-  Lists the signed-in user's active browser sessions (`SessionInfo[]`, including `id`, `user_agent`, `ip`, `created_at`, `last_active_at`, `expires_at`, and `current`).
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/account/sessions/{id}" role="Session Only">
-  Revokes one active browser session belonging to the signed-in user (`204 No Content`). Audited (`auth.session_revoked`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/account/totp" role="Viewer">
-  Returns the signed-in user's 2FA status (`TotpStatus: { enabled, enabled_at, recovery_codes_left }`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/account/totp/setup" role="Session Only">
-  Confirms current password (rate-limited and audited on failure, `PasswordConfirm: { password }`) and generates a pending TOTP secret valid for 15 minutes (`TotpEnrollment: { secret, otpauth_uri, qr_svg }`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/account/totp/enable" role="Session Only">
-  Verifies a 6-digit authenticator code (`TotpCode: { code }`) against the pending TOTP secret, enables 2FA, rotates the active session (emitting a fresh `x-rig-csrf` response header), and returns 10 single-use 16-character recovery codes (`RecoveryCodes: { codes }`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/account/totp/disable" role="Session Only">
-  Verifies current password (rate-limited) and a TOTP or recovery code (`TotpDisable: { password, code }`), turns off 2FA, and rotates the active session (`204 No Content`, emitting a fresh `x-rig-csrf` response header).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/account/totp/recovery-codes" role="Session Only">
-  Verifies current password (rate-limited, `PasswordConfirm: { password }`), invalidates old recovery codes, and returns 10 fresh 16-character recovery codes (`RecoveryCodes: { codes }`).
-</Endpoint>
-
----
-
-## Organization, Branding & Members
-
-<Endpoint method="PATCH" path="/api/v1/org" role="Admin">
-  Updates organization branding (`UpdateOrganizationRequest: { name?, logo_url?, accent_color?, env_label?, env_color? }`). External `logo_url` values must use `https://` without credentials or private hosts. Valid accents: `emerald`, `indigo`, `sky`, `violet`, `amber`, `rose`, `graphite`. Returns `Organization`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/org/logo" role="Admin">
-  Uploads a custom raster organization logo (`UploadImageRequest: { content_type, data_base64 }`, max 768 KB, `PNG`/`JPEG`/`WebP`/`GIF` only, stored with `is_public = 1`). Returns `Organization`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/org/logo" role="Admin">
-  Deletes the custom organization logo and falls back to the default Rig mark. Returns `Organization`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/media/{id}" role="Public">
-  Serves uploaded media bytes with `nosniff` and `ETag` / `If-None-Match` conditional `304 Not Modified` support (checked before reading the BLOB from SQLite). Public logos (`is_public = 1`) are cached immutably without auth; user avatars (`is_public = 0`) require `Auth<Viewer>` in the same organization (returning uniform `404 Not Found` otherwise) and set `Cache-Control: private, max-age=3600`. Legacy SVGs continue to serve with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/members" role="Admin">
-  Lists all members of the organization (`Member[]`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/members" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Adds a member (`AddMemberRequest: { name, email, role }`) with a 7-day temporary password requiring change on first sign-in. Creating `Admin` or `Owner` members requires <RoleBadge role="Owner" />. Returns `201 Created` with `MemberWithPassword: { member, temporary_password }`.
-</Endpoint>
-
-<Endpoint method="PATCH" path="/api/v1/members/{user_id}" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Atomically changes a member's role (`UpdateMemberRequest: { role }`). Modifying `Admin`/`Owner` roles requires <RoleBadge role="Owner" />. Returns `Member`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/members/{user_id}" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Removes a member from the organization and revokes their active sessions and API tokens (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/members/{user_id}/reset-password" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Generates a new 7-day temporary password requiring change on next sign-in, revokes active sessions, API tokens, and pending 2FA challenges, clears login rate limits, and returns `MemberWithPassword`.
-</Endpoint>
-
----
-
-## System, Network & Snapshots
-
-<Endpoint method="GET" path="/api/v1/meta" role="Public">
-  Returns server version, capabilities (`local_deploy`, `server_snapshot`, `project_spec`, etc.), `sealed_box_public_key`, and (when authenticated) active `mode` (`full` | `headless`) and `access` (`public` | `lan` | `tailscale` | `local`) (`ServerMeta`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system" role="Viewer">
-  Returns host resource usage, container engine version, Caddy proxy status (served from a background-refreshed snapshot), and live SQLite app counts (`SystemInfo`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system/budget" role="Viewer">
-  Returns host memory capacity, allocated workload budgets, and headroom summary (`BudgetReport`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system/mcp-policy" role="Viewer">
-  Returns the current server-wide approval policy for MCP `rig.toml` config applies (`McpPolicySetting`).
-</Endpoint>
-
-<Endpoint method="PUT" path="/api/v1/system/mcp-policy" role="Admin">
-  Requires an interactive browser session or paired device. Updates the MCP approval policy (`McpPolicySetting`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system/network" role="Viewer">
-  Returns detected `public_ip`, private LAN IPv4 addresses, and Tailscale MagicDNS/IP info (cached for 30 seconds), alongside live `dashboard_access`, caller's seen IP (`your_address`), and configured `dashboard_domain` (`NetworkInfo`).
-</Endpoint>
-
-<Endpoint method="PUT" path="/api/v1/system/dashboard-access" role="Owner">
-  Requires an interactive browser session or paired device. Updates who may reach the dashboard/API (`DashboardAccessRequest: { access: "public" | "lan" | "tailscale" | "local" }`). Refuses with `422` if the caller's current IP (with container bridges excluded) would be locked out. Returns `NetworkInfo`.
-</Endpoint>
-
-<Endpoint method="PUT" path="/api/v1/system/dashboard-domain" role="Owner">
-  Requires an interactive browser session or paired device. Sets or clears the dashboard hostname and TLS mode (`DashboardDomainRequest: { host: string | null, tls_mode?: "auto" | "internal" | "tailscale" | "off" }`). Returns `NetworkInfo`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/system/snapshot/export" role="Owner">
-  Streams a portable `zstd` full-server snapshot tarball (optionally wrapped in the `RIGSNAP1` Argon2id + XChaCha20-Poly1305 passphrase envelope) containing org branding/media, projects, apps, decrypted-for-portability secrets, domains, volumes, alerts, optional live DB dumps, and optional GitHub App.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/system/snapshot/inspect" role="Admin">
-  Dry-run inspects a streamed snapshot archive against the target server, returning archive contents, naming conflicts, and warnings without modifying state.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/system/snapshot/restore" role="Owner">
-  Restores a streamed snapshot archive (`merge` preserves matching workloads, `replace` removes every target project including those missing from the archive), re-encrypting all secrets under the target server's `master.key` while preserving target users, active sessions, and paired devices.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system/snapshot/restores/{id}" role="Admin">
-  Returns database import and app deployment outcomes for the supplied `restore_id`. The server keeps the latest 32 reports in memory. A restart clears the reports.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/system/metrics" role="Viewer">
-  Returns host CPU, memory, and network throughput time series (`MetricSeries`). Query parameter: `?range=1h|6h|24h` (default `1h`).
-</Endpoint>
-
----
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /system/metrics` | Viewer | CPU and memory use of the server over time |
+| `POST /system/snapshot/export` | Owner | Export a server snapshot |
+| `GET /system/snapshot/restores/{id}` | Admin | Follow the databases and deploys of a restore |
+| `GET /meta` | Public | Server version and capability negotiation |
+| `GET /system/budget` | Viewer | Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown) |
+| `GET /system/mcp-policy` | Viewer | Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
+| `PUT /system/mcp-policy` | Admin, signed in | Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
+| `GET /system` | Viewer | Health of the server Rig runs on: engine, proxy and resource usage |
+| `GET /system/network` | Viewer | Where this machine can be reached (public IP, LAN addresses, Tailscale name) and who may open the dashboard |
+| `PUT /system/dashboard-access` | Owner, signed in | Limit who may open the dashboard and API to the local network or the tailnet |
+| `PUT /system/dashboard-domain` | Owner, signed in | Change or clear the dashboard's address |
+| `GET /events` | Viewer | Follow live server events (server-sent events) |
+| `POST /system/snapshot/inspect` | Admin | Check a snapshot against this server without changing it |
+| `POST /system/snapshot/restore` | Owner | Restore a snapshot |
 
 ## Projects
 
-<Endpoint method="GET" path="/api/v1/projects" role="Viewer">
-  Lists all projects in the organization (`Project[]`).
-</Endpoint>
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /projects` | Viewer | Every project in the organization, with how many apps each holds |
+| `POST /projects` | Developer | Create a project |
+| `PATCH /projects/{id}` | Developer | Rename a project or change its description |
+| `DELETE /projects/{id}` | Admin | Delete a project, its apps and their containers |
 
-<Endpoint method="POST" path="/api/v1/projects" role="Developer">
-  Creates a project (`CreateProjectRequest: { name, description? }`). Returns `201 Created` with `Project`.
-</Endpoint>
+## Apps
 
-<Endpoint method="PATCH" path="/api/v1/projects/{id}" role="Developer">
-  Renames a project or updates its description (`UpdateProjectRequest: { name?, description? }`). Keeps `slug` unchanged. Returns `Project`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/projects/{id}" role="Admin">
-  Deletes a project and all of its apps (`204 No Content`). Query parameters when the project has databases: `?databases=move&move_to=<target_project_id>` or `?databases=delete`.
-</Endpoint>
-
----
-
-## Applications, Logs & Terminal
-
-<Endpoint method="GET" path="/api/v1/apps" role="Viewer">
-  Lists applications (`App[]`). Optional query parameter: `?project_id=<uuid>`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/resolve" role="Viewer">
-  Resolves an application by name, slug, `project/app`, or UUID (`?ref=<query>`). Returns `App`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps" role="Developer">
-  Creates an application (`CreateAppRequest`). Returns `201 Created` with `App`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/{id}" role="Viewer">
-  Returns full details for one application (`App`), including `volumes`, `domains`, and `last_crash`.
-</Endpoint>
-
-<Endpoint method="PATCH" path="/api/v1/apps/{id}" role="Developer">
-  Updates application settings (`UpdateAppRequest`). Changes take effect on the next deploy or restart. Returns `App`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/apps/{id}" role="Admin">
-  Stops and removes the app's containers, persistent named volumes, domains, env vars, and deployment history (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/deploy" role="Developer">
-  Queues a new build and deployment for the app. Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/start" role="Developer">
-  Queues a deployment to start a `stopped` or `failed` app, reusing its most recent image when available. Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/restart" role="Developer">
-  Queues a zero-downtime restart deployment reusing the currently live image. Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/stop" role="Developer">
-  Stops the app's container and removes its active route from Caddy. Returns `App`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/{id}/webhook" role="Developer">
-  Returns the app's push-to-deploy webhook path and secret (`AppWebhook: { path, secret }`). Audited (`app.webhook_read`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/webhook/rotate" role="Developer">
-  Rotates the app's webhook secret and returns the new `AppWebhook`. Audited (`app.webhook_rotate`).
-</Endpoint>
-
-<Endpoint method="SSE" path="/api/v1/apps/{id}/logs" role="Viewer">
-  Streams runtime container logs over Server-Sent Events (`event: log`, data: `LogLine`), re-verifying the caller's session or API token every 30 seconds. A failed source emits `stream_error` while healthy sources continue. The final `end` event reports `source_error`, `auth_expired`, `ended`, or `eof`. Query parameters: `tail` (`1–10000`, default `200`), `follow` (`true`/`false`), `since` (`10m`, `2h`, or RFC 3339), `timestamps` (`true`/`false`), `grep` (case-insensitive substring).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/{id}/metrics" role="Viewer">
-  Returns container CPU, memory, and network time series (`MetricSeries`). Query parameter: `?range=1h|6h|24h`.
-</Endpoint>
-
-<Endpoint method="WS" path="/api/v1/apps/{id}/terminal" role="Developer">
-  Upgrades to a bidirectional WebSocket attached to a PTY (`/bin/bash` or `/bin/sh`) inside the running app container. Capped at 5 concurrent sessions per app and 5 per user, with 30-second periodic authorization re-checks (`Developer` role required). Query parameters: `cols` (default `80`), `rows` (default `24`). Accepts text control frames `{"type":"resize","cols":120,"rows":40}`. Audited (`app.terminal`).
-</Endpoint>
-
----
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /apps` | Viewer | List apps |
+| `GET /apps/resolve` | Viewer | Resolve an app by id, name, slug, or `project/app` |
+| `POST /apps` | Developer | Create an app |
+| `GET /apps/{id}` | Viewer | Get one app |
+| `PATCH /apps/{id}` | Developer | Change an app's settings |
+| `DELETE /apps/{id}` | Admin | Delete an app, its containers, deployments, variables and domains |
+| `POST /apps/{id}/start` | Developer | Start a stopped or failed app, reusing its most recent built image or static release when available |
+| `POST /apps/{id}/restart` | Developer | Restart an app with a zero-downtime swap reusing its current image |
+| `POST /apps/{id}/stop` | Developer | Stop an app's containers and take it off the proxy |
+| `GET /apps/{id}/logs` | Viewer | The running container's output as server-sent events: the last `tail` lines, then live output when `follow=true` |
+| `GET /apps/{id}/compose/services` | Viewer | List all services in a Docker Compose app with live container state, ports, and usage |
+| `POST /apps/{id}/compose/services/{service}/{action}` | Developer | Start, stop, or restart an individual service inside a Docker Compose stack |
+| `GET /apps/{id}/compose/file` | Viewer | Read the staged Docker Compose YAML file for an app |
+| `GET /catalog` | Viewer | List curated one-click app templates with pinned images, ports, health paths, volumes, and variables |
+| `GET /apps/{id}/metrics` | Viewer | CPU and memory use of an app's container over time |
+| `POST /apps/{id}/wake` | Developer | Wake a sleeping app |
+| `GET /apps/{id}/terminal` | Developer | Open a shell in the app (WebSocket) |
 
 ## Deployments
 
-<Endpoint method="GET" path="/api/v1/apps/{id}/deployments" role="Viewer">
-  Lists deployments for an app (`Deployment[]`), newest first. Optional pagination query parameters: `?limit=<1-200>&before=<deployment_id>`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/deployments/{id}" role="Viewer">
-  Returns one deployment by ID (`Deployment`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/deployments/{id}/rollback" role="Developer">
-  Queues a rollback deployment that redeploys the target deployment's built image without rebuilding. Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/deployments/{id}/cancel" role="Developer">
-  Signals an active or queued deployment to cancel. Returns `Deployment` with `status: "cancelled"`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/deployments/{id}/logs/history" role="Viewer">
-  Fetch persisted lines before or after a sequence number with `before` or `after`. Use `q` to search plain text across the log. Each page returns up to `limit` lines (default 2,000, maximum 5,000). Search results include the match count and a `truncated` flag.
-</Endpoint>
-
-<Endpoint method="SSE" path="/api/v1/deployments/{id}/logs" role="Viewer">
-  Streams build and deploy logs over Server-Sent Events (`event: log` with `id: <seq>` and `LogLine` JSON, followed by `event: end` with `DeploymentEndEvent: { status, domains }`), re-verifying the caller's session or API token every 30 seconds. Supports tailing the latest lines via `?tail=<1-10000>` and stream resumption via `?after=<seq>` or the `Last-Event-ID` header.
-</Endpoint>
-
----
-
-## Environment Variables & Domains
-
-<Endpoint method="GET" path="/api/v1/apps/{id}/env" role="Viewer">
-  Lists environment variables for an app (`EnvVar[]`). Secret values are masked (`value: null`).
-</Endpoint>
-
-<Endpoint method="PUT" path="/api/v1/apps/{id}/env" role="Developer">
-  Creates or updates one variable (`SetEnvVarRequest: { key, value, is_secret }`, returning `EnvVar`) **or** atomically updates a batch of variables (`BulkSetEnvRequest: { vars: SetEnvVarRequest[], replace?: bool }`, returning `EnvVar[]`).
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/apps/{id}/env/{key}" role="Developer">
-  Deletes an environment variable (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/env/{key}/reveal" role="Developer">
-  Decrypts and returns a secret variable's value (`RevealedEnvVar: { key, value }`). Audited (`env.reveal`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/{id}/domains" role="Viewer">
-  Lists custom domains attached to an app (`Domain[]`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/domains" role="Developer">
-  Attaches a domain to an app (`AddDomainRequest: { host, tls_mode, access?, port? }`) and triggers an immediate Caddy config sync. Returns `201 Created` with `Domain`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/apps/{id}/domains/{domain_id}" role="Developer">
-  Removes a domain from an app and updates Caddy (`204 No Content`).
-</Endpoint>
-
----
-
-## Managed Databases & Backups
-
-<Endpoint method="GET" path="/api/v1/databases/engines" role="Viewer">
-  Lists supported database engines, versions, and internal ports (`DatabaseEngineInfo[]`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/databases" role="Viewer">
-  Lists managed databases in the organization (`Database[]`). Optional query parameter: `?project_id=<uuid>`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/databases" role="Developer">
-  Creates and starts provisioning a managed database (`CreateDatabaseRequest: { project_id, name, engine, version? }`). Returns `202 Accepted` with `Database` (`status: "creating"`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/databases/{id}" role="Viewer">
-  Returns one managed database (`Database`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/databases/{id}/start" role="Developer">
-  Starts a `stopped` or `failed` database on its existing persistent volume. Returns `202 Accepted` with `Database`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/databases/{id}/stop" role="Developer">
-  Stops and removes the database container while keeping its data volume. Returns `Database` (`status: "stopped"`).
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/databases/{id}" role="Admin">
-  Permanently deletes the database container, its persistent data volume, and all backup dump files (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/databases/{id}/reveal" role="Developer">
-  Audits `database.reveal`, decrypts the database password, and returns `DatabaseCredentials: { password, url }`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/databases/{id}/metrics" role="Viewer">
-  Returns database container CPU, memory, and network time series (`MetricSeries`). Query parameter: `?range=1h|6h|24h`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/databases/{id}/backups" role="Viewer">
-  Lists backups for a database (`Backup[]`), newest first.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/databases/{id}/backups" role="Admin">
-  Starts a new native backup dump of a running database, encrypted at rest in 64 KiB XChaCha20-Poly1305 chunks. Returns `202 Accepted` with `Backup` (`status: "running"`), or `409 Conflict` if another operation is in progress on the database.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/backups/{id}/download" role="Admin">
-  Decrypts on the fly and streams the backup dump file (`application/octet-stream`) with a `Content-Disposition: attachment; filename="<db>-<timestamp>.<ext>"` header. Audited (`backup.download`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/backups/{id}/restore" role="Admin">
-  Applies a dump in place to its running database. Objects created after the backup can remain (`204 No Content`, or `409 Conflict` if the database is busy). Audited (`backup.restore`).
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/backups/{id}" role="Admin">
-  Deletes a backup row and removes its dump file from disk (`204 No Content`).
-</Endpoint>
-
----
-
-## GitHub Integration, Alerts & Deploy Webhooks
-
-<Endpoint method="GET" path="/api/v1/github" role="Viewer">
-  Returns the organization's connected GitHub App status, branch poll interval, and push webhook path (`GithubStatus`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/github/manifest" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Starts the GitHub App manifest creation flow (`GithubManifestRequest: { organization? }`, max 64 concurrent pending states). Returns `GithubManifest: { post_url, manifest }`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/github/manifest/complete" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Completes the GitHub App manifest exchange (`GithubManifestComplete: { code, state }`), encrypts the App's credentials in `Vault`, and returns `GithubAppInfo`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/github" role="Admin">
-  Requires an interactive browser session (<RoleBadge role="Session Only" />). Disconnects the organization's GitHub App and purges cached installation tokens (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/github/repos" role="Developer">
-  Lists repositories accessible to the organization's GitHub App (`GithubRepo[]`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/github/repos/{owner}/{repo}/branches" role="Developer">
-  Lists branches for a repository (`GithubBranch[]`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/alerts/channels" role="Admin">
-  Lists configured outbound alert channels (`AlertChannel[]`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/alerts/channels" role="Admin">
-  Creates an outbound alert webhook channel (`CreateAlertChannelRequest: { name, url, events }`). Rejects loopback/private/metadata destinations unless `--allow-private-alerts` is set; encrypts both `url` and `signing_secret` at rest. Returns `201 Created` with `CreatedAlertChannel: { channel, signing_secret }`.
-</Endpoint>
-
-<Endpoint method="PATCH" path="/api/v1/alerts/channels/{id}" role="Admin">
-  Updates an alert channel's name, subscribed events, or enabled state (`UpdateAlertChannelRequest`). Returns `AlertChannel`.
-</Endpoint>
-
-<Endpoint method="DELETE" path="/api/v1/alerts/channels/{id}" role="Admin">
-  Deletes an alert channel (`204 No Content`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/alerts/channels/{id}/test" role="Admin">
-  Sends a live signed test alert to the channel (validating resolved IPs at connect time and returning sanitized errors) and returns `AlertTestResult: { ok, error? }`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/hooks/apps/{id}" role="Public">
-  Triggers a push-to-deploy build for an application when signed with the app's webhook secret in `X-Hub-Signature-256`, `X-Rig-Signature`, or `X-Gitlab-Token`. Returns `202 Accepted` (or `200 OK` when skipped) with `WebhookResult: { deployment_id, skipped }`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/hooks/github/{org_id}" role="Public">
-  Receives GitHub App `push` webhook deliveries verified strictly via HMAC-SHA256 (`X-Hub-Signature-256` or `X-Rig-Signature`, rejecting `X-Gitlab-Token`) using the organization's GitHub App webhook secret and queues deployments for all matching `auto_deploy` applications. Returns `GithubPushResult: { deployment_ids, skipped }`.
-</Endpoint>
-
----
-
-## Local Uploads & Direct Deploys (`rig up`)
-
-<Endpoint method="POST" path="/api/v1/uploads/blobs/check" role="Developer">
-  Checks which lowercase hex SHA-256 digests (`CheckBlobsRequest: { hashes }`) are already present in the server's content-addressed blob cache. Returns `CheckBlobsResponse: { present, missing }`.
-</Endpoint>
-
-<Endpoint method="PUT" path="/api/v1/uploads/blobs/{sha256}" role="Developer">
-  Streams a single blob (up to 512 MiB, `Content-Type: application/zstd` or raw bytes), verifies that the decompressed payload hashes to `{sha256}`, and stores it atomically. Returns `201 Created` with `StoredBlob: { sha256, size }`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/uploads/blobs/batch" role="Developer">
-  Streams a `zstd`-compressed delta tarball (`application/zstd`, up to 256 MiB decompressed) whose entries are named `<sha256>`. Verifies every entry's checksum before caching. Returns `201 Created` with `StoredBlobBatch: { stored, bytes }`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/deploy/local-image" role="Developer">
-  Reassembles a locally built OCI/Docker image tar from cached + uploaded blobs (`LocalImageDeployRequest: { image_ref, entries, label? }`), loads it into Docker/Podman, and queues a zero-downtime deployment (`trigger: "local"`). Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/deploy/local-source" role="Developer">
-  Materializes a symlink-checked build context from cached blobs (`LocalSourceDeployRequest: { files, dockerfile?, label? }`) and queues a remote build via `Dockerfile`, `Containerfile`, or Railpack (`trigger: "local"`). Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/apps/{id}/deploy/binary" role="Developer">
-  Validates an uploaded Linux ELF binary blob (`BinaryDeployRequest: { sha256, filename, args?, base_image?, port? }`), wraps static binaries in a pure-Rust `FROM scratch` OCI image (or dynamically linked binaries on `distroless` / `base_image`), and queues a zero-downtime deployment (`trigger: "local"`). Returns `202 Accepted` with `Deployment`.
-</Endpoint>
-
----
-
-## Container Adoption (`rig adopt`)
-
-<Endpoint method="GET" path="/api/v1/adopt/containers" role="Admin">
-  Inspects unmanaged Docker/Podman containers on the server and returns `DiscoveredContainer[]` with image digests, origin (`standalone`, `compose`, `coolify`, `dokploy`), ports, preserved mounts, networks, Traefik/Caddy/`VIRTUAL_HOST` domains, and secret-masked environment variables.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/adopt/preview" role="Admin">
-  Generates a read-only dry-run `AdoptPreview` (`AdoptPreviewRequest: { container_id, project_id?, app_name?, port?, health_path?, domains?, secret_keys?, plain_keys? }`) containing generated `rig.toml`, Podman Quadlet `.container` and `.network` units, cutover strategy, and warnings without modifying state.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/adopt/execute" role="Admin">
-  Executes safe adoption (`AdoptExecuteRequest: { container_id, project_id, app_name?, port?, health_path?, domains?, secret_keys?, plain_keys?, stop_old?, remove_old? }`): preserves host bind mounts and external volumes (`owned = 0`), encrypts secrets into `Vault`, starts and health-checks the adopted container, cuts over Caddy atomically, and rolls back automatically on failure. Returns `201 Created` with `AdoptExecuteResult`.
-</Endpoint>
-
----
-
-## Declarative Spec (`rig.toml` v2), Vault Secrets & Previews
-
-<Endpoint method="POST" path="/api/v1/detect" role="Viewer">
-  Runs manifest-only framework and runtime detection (`DetectFilesRequest`) and returns a `DetectReport` with suggested build/start commands, port, static output dir, and optimization hints.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/projects/{id}/spec" role="Viewer">
-  Returns the project's current declarative `SpecHead` (canonical `ProjectSpec`, revision number, hash, and preserved TOML source text).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/projects/{id}/spec/revisions" role="Viewer">
-  Lists numbered `spec_revisions` for a project (`SpecRevisionSummary[]`). Fetch a specific revision via `GET /api/v1/projects/{id}/spec/revisions/{rev}`.
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/projects/{id}/spec/plan" role="Developer">
-  Plans a proposed `rig.toml` v2 document or JSON field patch (`SpecPlanRequest`) against `base_revision`, returning `SpecPlan` (diff, ops, RAM budget check, validation) or `409 Conflict` with structured `SpecConflict` entries for 3-way resolution (`POST /api/v1/projects/{id}/spec/merge`).
-</Endpoint>
-
-<Endpoint method="POST" path="/api/v1/projects/{id}/spec/apply" role="Developer">
-  Applies a planned `plan_id` against `expected_head` (`SpecApplyRequest`), returning `SpecApplyResult` (or holding in `pending_approval` under MCP approval policy; list/approve/reject pending plans via `GET /api/v1/projects/{id}/spec/plans` and `POST /api/v1/projects/{id}/spec/plans/{pid}/{approve,reject}`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/projects/{id}/drift" role="Viewer">
-  Compares the project's recorded spec revision against live runtime container/proxy state and returns `DriftReport`.
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/projects/{id}/secrets" role="Viewer">
-  Lists project-scoped `vault:` secret paths and versions (`ProjectSecretMeta[]`, values never returned). Create/rotate via `PUT /api/v1/projects/{id}/secrets/{*path}` (`Developer`), delete via `DELETE /api/v1/projects/{id}/secrets/{*path}` (`Developer`), or perform an audited reveal via `POST /api/v1/projects/{id}/secrets/reveal/{*path}` (`Developer`).
-</Endpoint>
-
-<Endpoint method="GET" path="/api/v1/apps/{id}/previews" role="Viewer">
-  Lists ephemeral preview deployments for an app (`PreviewInfo[]`). Create/update via `POST /api/v1/apps/{id}/previews` (`Developer`), delete via `DELETE /api/v1/apps/{id}/previews/{name}` (`Developer`), or wake a sleeping app via `POST /api/v1/apps/{id}/wake` (`Developer`).
-</Endpoint>
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /apps/{id}/webhook` | Developer | The app's push-to-deploy webhook |
+| `POST /apps/{id}/webhook/rotate` | Developer | Replace the webhook secret |
+| `POST /apps/{id}/deploy` | Developer | Queue a deployment of the app's current source |
+| `POST /deployments/{id}/rollback` | Developer | Deploy the image (or static release) of an earlier deployment again |
+| `POST /deployments/{id}/cancel` | Developer | Cancel a queued or in-progress deployment |
+| `GET /apps/{id}/deployments` | Viewer | List an app's deployments |
+| `GET /deployments/{id}` | Viewer | Get one deployment |
+| `GET /deployments/{id}/logs/history` | Viewer | Paginated or searchable slice of a deployment's persisted build log |
+| `GET /deployments/{id}/logs` | Viewer | A deployment's build and deploy output as server-sent events |
+| `POST /hooks/apps/{id}` | Public | Deploy an app from a Git host or CI webhook |
+
+## Variables and domains
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /apps/{id}/env` | Viewer | An app's variables |
+| `PUT /apps/{id}/env` | Developer | Create or replace one variable, or atomically update a batch (`{"vars": [...]}`) |
+| `PUT /apps/{id}/env/bulk` | Developer | Atomically create or replace multiple variables in one transaction |
+| `DELETE /apps/{id}/env/{key}` | Developer | Delete a variable |
+| `POST /apps/{id}/env/{key}/reveal` | Developer, signed in | Read one app variable's value |
+| `GET /apps/{id}/domains` | Viewer | List an app's domains |
+| `POST /apps/{id}/domains` | Developer | Route a hostname (and optional path / compose service / container port) to the app |
+| `DELETE /apps/{id}/domains/{domain_id}` | Developer | Remove a domain |
+
+## Databases and backups
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /databases` | Viewer | List databases |
+| `GET /databases/engines` | Viewer | Engines and versions Rig can run |
+| `POST /databases` | Developer | Create a database and start it |
+| `GET /databases/{id}` | Viewer | Get one database |
+| `POST /databases/{id}/start` | Developer | Start a stopped or failed database on its existing data |
+| `POST /databases/{id}/stop` | Developer | Stop a running database |
+| `DELETE /databases/{id}` | Admin | Delete a database and all of its data |
+| `POST /databases/{id}/reveal` | Developer | Reveal the password and connection URL |
+| `GET /databases/{id}/backups` | Viewer | Backups of a database, newest first |
+| `POST /databases/{id}/backups` | Developer | Take a backup now |
+| `DELETE /backups/{id}` | Admin | Delete a backup and its file |
+| `GET /backups/{id}/download` | Admin | Download a backup file |
+| `POST /backups/{id}/restore` | Admin | Restore a backup into its live database |
+| `GET /databases/{id}/metrics` | Viewer | CPU and memory use of a database's container over time |
+
+## rig.toml, secrets and previews
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /apps/{id}/previews` | Viewer | List an app's previews |
+| `POST /apps/{id}/previews` | Developer | Create or update a preview |
+| `DELETE /apps/{id}/previews/{name}` | Developer | Delete a preview |
+| `GET /projects/{id}/secrets` | Viewer | List all vault secret paths and versions in a project (values are never returned here) |
+| `PUT /projects/{id}/secrets/{*path}` | Developer | Set or rotate a vault secret |
+| `DELETE /projects/{id}/secrets/{*path}` | Developer | Delete a vault secret |
+| `POST /projects/{id}/secrets/reveal/{*path}` | Admin, signed in | Audited, interactive, admin-only secret reveal |
+| `GET /projects/{id}/spec` | Viewer | Get the project as `rig.toml` |
+| `GET /projects/{id}/spec/revisions` | Viewer | List past versions |
+| `GET /projects/{id}/spec/revisions/{rev}` | Viewer | Get one past version |
+| `POST /projects/{id}/spec/plan` | Developer | Preview a change |
+| `POST /projects/{id}/spec/merge` | Developer | Merge your changes with the server's |
+| `POST /projects/{id}/spec/apply` | Developer | Apply a plan |
+| `GET /projects/{id}/spec/plans` | Viewer | List plans |
+| `POST /projects/{id}/spec/plans/{pid}/approve` | Admin, signed in | Approve a plan |
+| `POST /projects/{id}/spec/plans/{pid}/approve-and-apply` | Admin, signed in | Approve a plan and apply it |
+| `POST /projects/{id}/spec/plans/{pid}/reject` | Admin, signed in | Reject a plan |
+| `GET /projects/{id}/drift` | Viewer | Compare the saved project with what's running |
+| `POST /detect` | Viewer | Server-side manifest detection for web uploads and Git repositories |
+
+## Local deploys
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `POST /uploads/blobs/check` | Developer | Check which SHA-256 content blobs are already cached on the server |
+| `POST /apps/{id}/deploy/local-image` | Developer | Deploy an image built on your computer |
+| `POST /apps/{id}/deploy/local-source` | Developer | Build and deploy an uploaded folder |
+| `POST /apps/{id}/deploy/binary` | Developer | Deploy an uploaded Linux binary |
+| `PUT /uploads/blobs/{sha256}` | Developer | Upload one file |
+| `POST /uploads/blobs/batch` | Developer | Upload many files at once |
+
+## Adopting containers
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /adopt/containers` | Admin | List containers Rig could adopt. Suspected secrets are masked |
+| `POST /adopt/preview` | Admin | Preview an adoption without changing anything |
+| `POST /adopt/execute` | Admin | Adopt a container |
+
+## Alerts
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /alerts/channels` | Admin | Alert channels in this organization |
+| `POST /alerts/channels` | Admin | Add a channel |
+| `PATCH /alerts/channels/{id}` | Admin | Rename a channel, change its events, or pause it |
+| `DELETE /alerts/channels/{id}` | Admin | Remove a channel |
+| `POST /alerts/channels/{id}/test` | Admin | Send a test alert now and report what happened |
+
+## GitHub and webhooks
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /github` | Viewer | The GitHub App connected to this organization, if any |
+| `DELETE /github` | Admin, signed in | Forget the GitHub App |
+| `POST /github/manifest` | Admin, signed in | Start creating a GitHub App |
+| `POST /github/manifest/complete` | Admin, signed in | Finish creating the GitHub App with the code GitHub redirected back with |
+| `GET /github/repos` | Developer | Repositories the GitHub App is installed on |
+| `GET /github/repos/{owner}/{repo}/branches` | Developer | Branches of one repository the GitHub App is installed on, default first |
+| `POST /github/repos/{owner}/{repo}/clone-token` | Developer, signed in | Get a short-lived, read-only token to clone one repository |
+| `POST /hooks/github/{org_id}` | Public | Push and pull request events from the organization's GitHub App |

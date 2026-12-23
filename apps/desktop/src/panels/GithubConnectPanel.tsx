@@ -72,11 +72,11 @@ export function GithubConnectPanel({
       <div className="space-y-3.5 rounded-xl border border-border/80 bg-surface/60 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-[14px] font-medium text-foreground">
+            <div className="flex items-center gap-2 text-body font-medium text-foreground">
               <GitBranch className="size-4 text-primary" />
               Connect a GitHub account to this server
             </div>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
               Creates a private GitHub App owned by your account or organization so you can pick
               private repositories, list branches, and deploy automatically on push.
             </p>
@@ -117,7 +117,7 @@ export function GithubConnectPanel({
 
         {connecting ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-3">
-            <div className="flex items-center gap-2.5 text-[13px] text-foreground">
+            <div className="flex items-center gap-2.5 text-body text-foreground">
               <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
               <span>Finish creating the GitHub App in your browser…</span>
             </div>
@@ -207,46 +207,22 @@ export function GithubConnectPanel({
         </Banner>
       )}
 
-      <div className="space-y-5">
-        <ol className="grid gap-3.5 text-[13px] md:grid-cols-3">
-          {[
-            [
-              'Create the GitHub App',
-              'Opens GitHub in your browser to register a private App with read-only code and push webhook permissions.',
-            ],
-            [
-              'Install on repositories',
-              'Choose which repositories or organizations the App can access on GitHub.',
-            ],
-            [
-              'Deploy with branch picker & push triggers',
-              'Deploy directly from Rig Desktop with searchable repositories, branches, and auto-deploy on push.',
-            ],
-          ].map(([title, body], i) => (
-            <li
-              key={title}
-              className="flex gap-3 rounded-lg border border-border/70 bg-surface/50 p-3.5"
-            >
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-hover font-mono text-[12px] font-medium text-muted-foreground tabular-nums">
-                {i + 1}
-              </span>
-              <span className="min-w-0">
-                <span className="block font-medium text-foreground">{title}</span>
-                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{body}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+      <div className="space-y-4">
+        <p className="text-body leading-relaxed text-muted-foreground">
+          Opens GitHub in your browser to register a private App with read-only code and push
+          webhook permissions. Once installed on your repositories, you can pick branches and
+          auto-deploy on push from Rig Desktop.
+        </p>
 
         <form onSubmit={handleConnect} className="space-y-3 border-t border-border/80 pt-4">
           {connecting ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/8 px-3.5 py-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+                <div className="flex items-center gap-2 text-body font-medium text-foreground">
                   <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
                   Waiting for GitHub callback…
                 </div>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">
+                <p className="mt-0.5 text-caption text-muted-foreground">
                   Complete the form in your browser. Rig Desktop will capture the callback
                   automatically.
                 </p>

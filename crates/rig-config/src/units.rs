@@ -141,6 +141,29 @@ pub fn parse_duration(raw: &str) -> Result<u64> {
         .ok_or_else(|| anyhow::anyhow!("duration `{raw}` overflows u64"))
 }
 
+/// Shortest gap allowed between scheduled backups.
+pub const MIN_BACKUP_INTERVAL_SECS: u64 = 3600;
+
+/// Parse a backup schedule (`hourly`, `daily`, `weekly`, or a gap like `6h` or `2d`)
+/// into the seconds between backups.
+pub fn parse_backup_schedule(raw: &str) -> Result<u64> {
+    let secs = match raw.trim().to_ascii_lowercase().as_str() {
+        "hourly" => 3600,
+        "daily" => 86_400,
+        "weekly" => 7 * 86_400,
+        other => match parse_duration(other) {
+            Ok(secs) => secs,
+            Err(_) => bail!(
+                "unknown backup schedule `{raw}`; use hourly, daily, weekly, or a gap like 6h or 2d"
+            ),
+        },
+    };
+    if secs < MIN_BACKUP_INTERVAL_SECS {
+        bail!("backup schedule `{raw}` is too short; the minimum is 1h");
+    }
+    Ok(secs)
+}
+
 /// Format seconds into a concise human string (`"off"`, `"30s"`, `"10m"`, `"7d"`).
 pub fn format_duration(secs: u64) -> String {
     if secs == 0 {

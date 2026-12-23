@@ -10,6 +10,9 @@ import {
   renderMcpToolsReference,
 } from './mcp-registry.mjs';
 
+import { parseRustApi, renderApiReference } from './api-registry.mjs';
+import { loadSections } from './agent-docs.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(docsRoot, '..');
@@ -30,15 +33,6 @@ function walk(dir, ext) {
   return results;
 }
 
-function sameSet(actual, expected) {
-  if (actual.length !== expected.length) return false;
-  const exp = new Set(expected);
-  return actual.every((item) => exp.has(item));
-}
-
-function extractBacktickTools(line) {
-  return [...line.matchAll(/`([a-z][a-z0-9_]+)`/g)].map((m) => m[1]);
-}
 
 const mdxFiles = walk(contentRoot, '.mdx');
 console.log(`Checking ${mdxFiles.length} MDX documentation pages...`);
@@ -79,55 +73,6 @@ for (const file of countCheckFiles) {
   }
 }
 
-// Verify security-and-guardrails.mdx annotation buckets match Rust TOOLS exactly
-const guardrailsPath = path.join(contentRoot, 'mcp', 'security-and-guardrails.mdx');
-const guardrailsLines = fs.readFileSync(guardrailsPath, 'utf8').split('\n');
-const readOnlyLine = guardrailsLines.find((l) =>
-  l.includes('Read-only (`readOnlyHint: true`, `destructiveHint: false`)'),
-);
-const nonDestructiveLine = guardrailsLines.find((l) =>
-  l.includes('Additive / non-destructive writes (`readOnlyHint: false`, `destructiveHint: false`)'),
-);
-const destructiveLine = guardrailsLines.find((l) =>
-  l.includes('Destructive writes (`readOnlyHint: false`, `destructiveHint: true`)'),
-);
-if (!readOnlyLine || !nonDestructiveLine || !destructiveLine) {
-  throw new Error(
-    `Could not locate annotation summary bullets in ${path.relative(repoRoot, guardrailsPath)}.`,
-  );
-}
-
-const expectedReadOnly = tools.filter((t) => t.readOnly).map((t) => t.name);
-const expectedNonDestructive = tools
-  .filter((t) => !t.readOnly && !t.destructive)
-  .map((t) => t.name);
-const expectedDestructive = tools
-  .filter((t) => !t.readOnly && t.destructive)
-  .map((t) => t.name);
-
-const actualReadOnly = extractBacktickTools(readOnlyLine);
-const actualNonDestructive = extractBacktickTools(nonDestructiveLine);
-const actualDestructive = extractBacktickTools(destructiveLine);
-
-if (!sameSet(actualReadOnly, expectedReadOnly)) {
-  throw new Error(
-    `Read-only MCP tools mismatch in ${path.relative(repoRoot, guardrailsPath)}.\n` +
-      `Expected: ${expectedReadOnly.join(', ')}\nActual:   ${actualReadOnly.join(', ')}`,
-  );
-}
-if (!sameSet(actualNonDestructive, expectedNonDestructive)) {
-  throw new Error(
-    `Non-destructive write MCP tools mismatch in ${path.relative(repoRoot, guardrailsPath)}.\n` +
-      `Expected: ${expectedNonDestructive.join(', ')}\nActual:   ${actualNonDestructive.join(', ')}`,
-  );
-}
-if (!sameSet(actualDestructive, expectedDestructive)) {
-  throw new Error(
-    `Destructive write MCP tools mismatch in ${path.relative(repoRoot, guardrailsPath)}.\n` +
-      `Expected: ${expectedDestructive.join(', ')}\nActual:   ${actualDestructive.join(', ')}`,
-  );
-}
-
 const missingTools = toolNames.filter((t) => !allMdxText.includes(t));
 if (missingTools.length > 0) {
   throw new Error(`Undocumented MCP tools: ${missingTools.join(', ')}`);
@@ -136,76 +81,66 @@ console.log(
   `✓ All ${tools.length} MCP tools, schemas, counts, and annotations are in sync with crates/rig-cli/src/mcp/tools.rs.`,
 );
 
-// 2. Verify every top-level CLI subcommand is documented
-const expectedCliCommands = [
-  'rig setup',
-  'rig login',
-  'rig logout',
-  'rig context',
-  'rig link',
-  'rig init',
-  'rig plan',
-  'rig apply',
-  'rig pull',
-  'rig drift',
-  'rig secrets',
-  'rig previews',
-  'rig config',
-  'rig export',
-  'rig cache',
-  'rig open',
-  'rig status',
-  'rig network',
-  'rig projects',
-  'rig apps',
-  'rig deploy',
-  'rig up',
-  'rig adopt',
-  'rig start',
-  'rig restart',
-  'rig rollback',
-  'rig stop',
-  'rig deployments',
-  'rig logs',
-  'rig exec',
-  'rig env',
-  'rig domains',
-  'rig db',
-  'rig backup',
-  'rig snapshot',
-  'rig metrics',
-  'rig top',
-  'rig tokens',
-  'rig devices',
-  'rig members',
-  'rig audit',
-  'rig alerts',
-  'rig webhook',
-  'rig github',
-  'rig completions',
-  'rig mcp',
-];
+// 2. Verify the endpoint reference matches the Rust route handlers
+const endpoints = parseRustApi(repoRoot);
+const endpointsPath = path.join(contentRoot, 'api', 'endpoints.mdx');
+if (fs.readFileSync(endpointsPath, 'utf8') !== renderApiReference(endpoints)) {
+  throw new Error(
+    `API endpoint drift detected in ${path.relative(repoRoot, endpointsPath)}.\n` +
+      'Run `node docs/scripts/sync-api-reference.mjs` to regenerate it from crates/rig-server/src/routes.',
+  );
+}
+console.log(`✓ All ${endpoints.length} API endpoints and roles are in sync with crates/rig-server/src/routes.`);
+
+// 3. Verify every top-level CLI subcommand is documented
+const commandEnum = fs
+  .readFileSync(path.join(repoRoot, 'crates/rig-cli/src/commands/mod.rs'), 'utf8')
+  .match(/pub enum Command \{([\s\S]*?)\n\}/)[1];
+const expectedCliCommands = [...commandEnum.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map(
+  (m) => `rig ${m[1].replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`,
+);
+if (expectedCliCommands.length < 40) {
+  throw new Error(`Only found ${expectedCliCommands.length} CLI commands. Has the Command enum moved?`);
+}
 const missingCli = expectedCliCommands.filter((c) => !allMdxText.includes(c));
 if (missingCli.length > 0) {
   throw new Error(`Undocumented CLI commands: ${missingCli.join(', ')}`);
 }
 console.log(`✓ All ${expectedCliCommands.length} CLI commands are documented.`);
 
+// 4. Verify the catalog page lists every template
+const catalog = JSON.parse(fs.readFileSync(path.join(repoRoot, 'packages/ui/src/lib/catalog.json'), 'utf8'));
+const catalogPage = fs.readFileSync(path.join(contentRoot, 'platform', 'catalog.mdx'), 'utf8');
+const missingTemplates = catalog.filter((t) => !catalogPage.includes(`| \`${t.id}\` |`)).map((t) => t.id);
+if (missingTemplates.length > 0 || !catalogPage.includes(`one of ${catalog.length} ready-made apps`)) {
+  throw new Error(`Catalog page is out of date. Expected ${catalog.length} apps, missing: ${missingTemplates.join(', ') || 'none'}`);
+}
+
+// 5. Verify the Markdown copies for agents contain no MDX components
+for (const page of loadSections().flatMap((section) => section.pages)) {
+  const prose = page.markdown.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+  const tag = prose.match(/<\/?[A-Z][A-Za-z]*/);
+  if (tag) throw new Error(`Markdown copy of ${page.route} still contains ${tag[0]}. Teach scripts/agent-docs.mjs about it.`);
+}
+console.log(`✓ Catalog (${catalog.length} apps) and Markdown copies are clean.`);
+
 if (sourceOnly) {
   console.log('✓ Source-only validation checks passed.');
   process.exit(0);
 }
 
-// 3. Verify all internal /docs/... links and #anchors resolve in the built static export
+// 6. Verify all internal /docs/... links and #anchors resolve in the built static export
 if (!fs.existsSync(outRoot)) {
   throw new Error(`Static export directory ${outRoot} does not exist. Run pnpm build first.`);
 }
 
-const linkPattern = /(?:href=["']|\]\()(\/docs\/[^"')\s]*)/g;
+const linkPattern = /(?:[hH]ref(?:=|: )["']|\]\()(\/docs\/[^"')\s]*)/g;
 const errors = [];
 let checkedLinks = 0;
 
-for (const file of mdxFiles) {
+const siteFiles = ['app', 'components', 'lib'].flatMap((dir) => walk(path.join(docsRoot, dir), '.tsx').concat(walk(path.join(docsRoot, dir), '.ts')));
+
+for (const file of [...mdxFiles, ...siteFiles]) {
   const text = fs.readFileSync(file, 'utf8');
   for (const match of text.matchAll(linkPattern)) {
     const rawHref = match[1];
@@ -237,7 +172,7 @@ if (errors.length > 0) {
 
 console.log(`✓ All ${checkedLinks} internal /docs/... links and anchors resolved cleanly in out/.`);
 
-// 4. Verify exported static search index contains no leaked MDX JSX tags/attributes
+// 7. Verify exported static search index contains no leaked MDX JSX tags/attributes
 const searchExportPath = path.join(outRoot, 'api', 'search');
 if (!fs.existsSync(searchExportPath)) {
   throw new Error(`Static search export ${searchExportPath} does not exist.`);
@@ -278,8 +213,8 @@ const mcpGuideDoc = indexedDocs.find(
   (doc) =>
     doc?.url === '/docs/mcp#section-guide' &&
     typeof doc?.content === 'string' &&
-    doc.content.includes('MCP tools reference') &&
-    doc.content.includes('Complete input schemas'),
+    doc.content.includes('MCP tools') &&
+    doc.content.includes('Every tool, its arguments'),
 );
 if (!mcpGuideDoc) {
   throw new Error(

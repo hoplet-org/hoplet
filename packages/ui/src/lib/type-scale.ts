@@ -18,15 +18,15 @@ const typeStyles = {
     default: { size: 28, leading: 34 },
     compact: { size: 24, leading: 30 },
   },
-  /** Section headings, dialog titles. */
+  /** Page/section titles (20/28). */
   title: {
-    default: { size: 16, leading: 22 },
-    compact: { size: 15, leading: 20 },
+    default: { size: 20, leading: 28 },
+    compact: { size: 17, leading: 24 },
   },
-  /** Card titles, chat bubbles, emphasized rows. */
+  /** Card/panel titles, emphasized rows (15/22). */
   subtitle: {
-    default: { size: 14, leading: 20 },
-    compact: { size: 13, leading: 18 },
+    default: { size: 15, leading: 22 },
+    compact: { size: 14, leading: 20 },
   },
   /** Control labels, body copy, and paragraphs. 20px also puts a row of
    *  padded text on the 36px ladder (8 + 20 + 8), 18px on the 28px one. */
@@ -60,33 +60,27 @@ const typeScale = Object.fromEntries(
 ) as Record<TypeScaleRole, TypeScaleStep>;
 
 // Class strings per role and step (size + leading). Arbitrary values over the CSS variables,
-// with the px values as fallbacks, so a component renders the right size even
-// where the `type-scale` tokens were never installed, and stock
+// with rem fallbacks so density scaling on root font-size scales consistently, and stock
 // tailwind-merge reads them as font-size / line-height (a bare `text-caption`
 // would be taken for a color and dropped next to `text-muted-foreground`).
-// Literal strings on purpose: Tailwind only generates classes it can read in
-// source. Written by scripts/generate-type-scale.mjs, do not edit by hand.
-// <generated:type-classes>
 const typeClasses = {
   default: {
-    display: "text-[length:var(--fs-display,28px)] leading-[var(--lh-display,34px)]",
-    title: "text-[length:var(--fs-title,16px)] leading-[var(--lh-title,22px)]",
-    subtitle: "text-[length:var(--fs-subtitle,14px)] leading-[var(--lh-subtitle,20px)]",
-    body: "text-[length:var(--fs-body,13px)] leading-[var(--lh-body,20px)]",
-    caption: "text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)]",
-    micro: "text-[length:var(--fs-micro,11px)] leading-[var(--lh-micro,14px)]",
+    display: "text-[length:var(--fs-display,1.75rem)] leading-[var(--lh-display,2.125rem)]",
+    title: "text-[length:var(--fs-title,1.25rem)] leading-[var(--lh-title,1.75rem)]",
+    subtitle: "text-[length:var(--fs-subtitle,0.9375rem)] leading-[var(--lh-subtitle,1.375rem)]",
+    body: "text-[length:var(--fs-body,0.8125rem)] leading-[var(--lh-body,1.25rem)]",
+    caption: "text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)]",
+    micro: "text-[length:var(--fs-micro,0.6875rem)] leading-[var(--lh-micro,0.875rem)]",
   },
   compact: {
-    display: "text-[length:var(--fs-display-compact,24px)] leading-[var(--lh-display-compact,30px)]",
-    title: "text-[length:var(--fs-title-compact,15px)] leading-[var(--lh-title-compact,20px)]",
-    subtitle: "text-[length:var(--fs-subtitle-compact,13px)] leading-[var(--lh-subtitle-compact,18px)]",
-    body: "text-[length:var(--fs-body-compact,12px)] leading-[var(--lh-body-compact,18px)]",
-    caption: "text-[length:var(--fs-caption-compact,11px)] leading-[var(--lh-caption-compact,14px)]",
-    micro: "text-[length:var(--fs-micro-compact,10px)] leading-[var(--lh-micro-compact,12px)]",
+    display: "text-[length:var(--fs-display-compact,1.5rem)] leading-[var(--lh-display-compact,1.875rem)]",
+    title: "text-[length:var(--fs-title-compact,1.0625rem)] leading-[var(--lh-title-compact,1.5rem)]",
+    subtitle: "text-[length:var(--fs-subtitle-compact,0.875rem)] leading-[var(--lh-subtitle-compact,1.25rem)]",
+    body: "text-[length:var(--fs-body-compact,0.75rem)] leading-[var(--lh-body-compact,1.125rem)]",
+    caption: "text-[length:var(--fs-caption-compact,0.6875rem)] leading-[var(--lh-caption-compact,0.875rem)]",
+    micro: "text-[length:var(--fs-micro-compact,0.625rem)] leading-[var(--lh-micro-compact,0.75rem)]",
   },
 } as const satisfies Record<TypeScaleVariant, Record<TypeScaleRole, string>>;
-
-// </generated:type-classes>
 
 /** The class string for one role at one step (size + leading). */
 function typeClass(role: TypeScaleRole, variant: TypeScaleVariant = "default"): string {

@@ -181,6 +181,26 @@ pub fn validate(spec: &ProjectSpec) -> Vec<PlanValidationIssue> {
         });
     }
 
+    for (name, db) in &norm.databases {
+        let Some(backups) = &db.backups else { continue };
+        if let Err(e) = crate::units::parse_backup_schedule(&backups.schedule) {
+            issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("databases.{name}.backups.schedule"),
+                message: e.to_string(),
+                fix_hint: Some("set `schedule = \"daily\"`".into()),
+            });
+        }
+        if backups.keep == 0 {
+            issues.push(PlanValidationIssue {
+                severity: "error".into(),
+                path: format!("databases.{name}.backups.keep"),
+                message: "keep must be at least 1".into(),
+                fix_hint: Some("set `keep = 7`, or remove `backups` to turn it off".into()),
+            });
+        }
+    }
+
     // Track duplicate domains across services.
     let mut seen_domains: BTreeMap<String, String> = BTreeMap::new();
 

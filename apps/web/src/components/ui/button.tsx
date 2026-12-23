@@ -23,11 +23,11 @@ const VARIANT = {
 } as const
 
 const SIZE = {
-  default: 'compact',
+  default: 'default',
   xs: 'compact',
   sm: 'compact',
   lg: 'default',
-  icon: 'icon-compact',
+  icon: 'icon',
   'icon-xs': 'icon-compact',
   'icon-sm': 'icon-compact',
   'icon-lg': 'icon',
@@ -52,7 +52,7 @@ function Button({ variant = 'default', size = 'default', className, ...props }: 
 
 /** Class-only button look, for plain anchors and router links. */
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg text-body font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -64,12 +64,12 @@ const buttonVariants = cva(
         link: 'underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-7 px-3',
-        xs: 'h-6 px-2 text-xs',
-        sm: 'h-7 px-3',
+        default: 'h-9 px-4',
+        xs: 'h-7 px-2.5 text-caption',
+        sm: 'h-7 px-3 text-caption',
         lg: 'h-9 px-4',
-        icon: 'size-7',
-        'icon-xs': 'size-6',
+        icon: 'size-9',
+        'icon-xs': 'size-7',
         'icon-sm': 'size-7',
         'icon-lg': 'size-9',
       },

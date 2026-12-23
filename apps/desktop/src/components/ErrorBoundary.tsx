@@ -36,22 +36,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-lg rounded-xl border border-border/80 bg-card p-6 shadow-[var(--shadow-3)] space-y-4">
+        <div className="w-full max-w-lg rounded-xl bg-card p-6 shadow-[var(--shadow-3)] space-y-4">
           <div className="flex items-start gap-3">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-fail/15 text-fail">
-              <AlertTriangle className="size-5" />
+              <AlertTriangle className="size-5" strokeWidth={1.75} />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="text-[15.5px] font-semibold text-foreground">
+              <h2 className="text-subtitle font-semibold text-foreground">
                 {this.props.title ?? 'Something went wrong in this view'}
               </h2>
-              <p className="mt-1 text-[13px] text-muted-foreground">
+              <p className="mt-1 text-body text-muted-foreground">
                 An unexpected UI error occurred. You can retry this view or reload the window.
               </p>
             </div>
           </div>
 
-          <pre className="max-h-36 overflow-auto rounded-lg border border-border/70 bg-surface/70 p-3 font-mono text-[12px] text-fail whitespace-pre-wrap break-words">
+          <pre className="max-h-36 overflow-auto rounded-lg border border-border/70 bg-surface/70 p-3 font-mono text-caption text-fail whitespace-pre-wrap break-words">
             {error.message || String(error)}
           </pre>
 

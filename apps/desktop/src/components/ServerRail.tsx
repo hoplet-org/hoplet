@@ -1,11 +1,9 @@
 import { Moon, Plus, Settings, Sun } from 'lucide-react'
-import { motion } from 'motion/react'
 import { useState } from 'react'
 import { Logo } from '@rig/ui/app/logo'
 import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
-import { accentHex, healthDotClass, healthLabel, initials, MOD_KEY } from '@/lib/format'
+import { accentForeground, accentHex, healthDotClass, healthLabel, initials, MOD_KEY } from '@/lib/format'
 import { useShape } from '@rig/ui/lib/shape-context'
-import { spring } from '@rig/ui/lib/springs'
 import type { ServerView } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
 
@@ -67,6 +65,7 @@ export function ServerRail({
           {servers.map((server, idx) => {
             const active = !appSettingsOpen && server.id === activeId
             const color = accentHex(server.accent)
+            const activeFg = accentForeground(color)
             const isDropTarget = overId === server.id && dragId !== server.id
             const statusText = healthLabel(server.health)
             const tooltipLabel = server.health_error
@@ -98,14 +97,14 @@ export function ServerRail({
                 }}
                 className="relative flex w-full items-center justify-center"
               >
-                {active && (
-                  <motion.span
-                    layoutId="server-rail-active-indicator"
-                    transition={spring.moderate}
-                    className="absolute -left-2 h-5 w-[3px] rounded-r-full"
-                    style={{ backgroundColor: color }}
-                  />
-                )}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute -left-2 h-5 w-[3px] rounded-r-full transition-[opacity,transform] duration-150',
+                    active ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0',
+                  )}
+                  style={{ backgroundColor: color }}
+                />
                 <Tooltip
                   side="right"
                   content={tooltipLabel}
@@ -117,10 +116,10 @@ export function ServerRail({
                     aria-label={`${server.name} (${statusText})`}
                     aria-current={active ? 'true' : undefined}
                     className={cn(
-                      'group relative flex size-10 items-center justify-center text-[12.5px] font-semibold tracking-tight transition-[transform,background-color,box-shadow,color] duration-100 active:scale-95',
+                      'group relative flex size-10 items-center justify-center text-caption font-semibold tracking-tight transition-[transform,background-color,box-shadow,color] duration-100 active:scale-95',
                       shape.container,
                       active
-                        ? 'text-white shadow-[var(--shadow-2)]'
+                        ? 'shadow-[var(--shadow-2)]'
                         : 'bg-card/85 text-foreground/80 shadow-[var(--shadow-1)] hover:bg-surface-4 hover:text-foreground',
                       isDropTarget && 'ring-2 ring-primary',
                     )}
@@ -128,7 +127,7 @@ export function ServerRail({
                       active
                         ? {
                             backgroundColor: color,
-                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.28)`,
+                            color: activeFg,
                           }
                         : undefined
                     }
@@ -177,20 +176,20 @@ export function ServerRail({
               )}
             >
               {theme === 'dark' ? (
-                <Sun className="size-4" strokeWidth={1.65} />
+                <Sun className="size-4" strokeWidth={1.75} />
               ) : (
-                <Moon className="size-4" strokeWidth={1.65} />
+                <Moon className="size-4" strokeWidth={1.75} />
               )}
             </button>
           </Tooltip>
           <div className="relative flex w-full items-center justify-center">
-            {appSettingsOpen && (
-              <motion.span
-                layoutId="server-rail-active-indicator"
-                transition={spring.moderate}
-                className="absolute -left-2 h-5 w-[3px] rounded-r-full bg-primary"
-              />
-            )}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'absolute -left-2 h-5 w-[3px] rounded-r-full bg-primary transition-[opacity,transform] duration-150',
+                appSettingsOpen ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0',
+              )}
+            />
             <Tooltip side="right" content="App settings" shortcut={[MOD_KEY, ',']}>
               <button
                 type="button"
@@ -205,7 +204,7 @@ export function ServerRail({
                     : 'text-muted-foreground hover:bg-hover hover:text-foreground',
                 )}
               >
-                <Settings className="size-4" strokeWidth={appSettingsOpen ? 2 : 1.65} />
+                <Settings className="size-4" strokeWidth={1.75} />
               </button>
             </Tooltip>
           </div>

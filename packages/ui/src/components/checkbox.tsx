@@ -66,7 +66,7 @@ const Checkbox = forwardRef<HTMLElement, CheckboxProps>(
           onKeyDown?.(e);
         }}
         className={cn(
-          "relative inline-block shrink-0 cursor-pointer border-[1.5px] border-solid border-border bg-transparent p-0 outline-none",
+          "relative inline-block shrink-0 cursor-pointer border-[1.5px] border-solid border-input bg-transparent p-0 outline-none",
           // Base UI's hidden form input is `position: fixed`, and every
           // fixed element is a layer of its own that splits what paints
           // around it into more: a box per row cut a 34-row table into 230
@@ -75,15 +75,12 @@ const Checkbox = forwardRef<HTMLElement, CheckboxProps>(
           // stays where it is in the flow: at the top left of a far
           // ancestor, a label click that focuses it scrolled the page there.
           "[&+input]:absolute! [&+input]:inset-auto!",
-          "transition-[border-color] duration-80",
-          // Hovering the box, or the Field row it sits in, darkens the
-          // border; a checked box keeps it clear at rest and brings it back
-          // on hover.
-          "hover:not-data-checked:border-foreground/40 group-hover/field:not-data-checked:border-foreground/40",
-          "data-checked:border-transparent data-indeterminate:border-transparent",
-          "hover:data-checked:border-foreground/40 group-hover/field:not-data-disabled:data-checked:border-foreground/40",
-          "aria-invalid:not-data-checked:border-destructive/50",
-          "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+          "transition-[background-color,border-color,color] duration-80",
+          "hover:not-data-checked:not-data-indeterminate:border-foreground/50 group-hover/field:not-data-checked:not-data-indeterminate:border-foreground/50",
+          "data-checked:border-foreground data-checked:bg-foreground data-checked:text-background",
+          "data-indeterminate:border-foreground data-indeterminate:bg-foreground data-indeterminate:text-background",
+          "aria-invalid:not-data-checked:border-destructive/60",
+          "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
           "data-disabled:pointer-events-none data-disabled:opacity-50",
           compact ? "size-[14px]" : "size-4",
           sharp ? "rounded-none" : compact ? "rounded-[4px]" : "rounded-[5px]",
@@ -116,10 +113,10 @@ const Checkbox = forwardRef<HTMLElement, CheckboxProps>(
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth={2}
+                    strokeWidth={1.75}
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-foreground"
+                    className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-current"
                     initial={{ opacity: 1 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 1 }}

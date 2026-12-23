@@ -302,10 +302,10 @@ export function ImagePicker({
             className="hidden"
           />
           <ImageUp className="size-5 text-muted-foreground" />
-          <div className="text-[13px] font-medium text-foreground">
+          <div className="text-body font-medium text-foreground">
             Drop an image here, or choose a file
           </div>
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {square
               ? 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically cropped and resized'
               : 'PNG, JPEG, WebP, or GIF · up to 5 MB, automatically resized to 512px'}
@@ -374,10 +374,10 @@ export function ImagePicker({
                     className="size-full object-cover"
                   />
                 ) : (
-                  <span className="text-[10px] text-muted-foreground">Error</span>
+                  <span className="text-micro text-muted-foreground">Error</span>
                 )}
               </div>
-              <div className="min-w-0 flex-1 text-[12px]">
+              <div className="min-w-0 flex-1 text-caption">
                 {preview.loading ? (
                   <p className="text-muted-foreground">Loading preview…</p>
                 ) : preview.error ? (

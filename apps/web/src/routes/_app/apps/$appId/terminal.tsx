@@ -4,11 +4,11 @@ import { SquareTerminal } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 
 import { appQuery, composeServicesQuery, meQuery } from '@/api/queries'
+import { ComposeServiceFilter } from '@/components/app/compose-service-filter'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState } from '@/components/app/state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { hasRole } from '@/lib/nav'
-import { cn } from '@rig/ui/lib/utils'
 
 // xterm is the heaviest thing in the dashboard; only this tab pays for it.
 const Terminal = lazy(() => import('@/components/app/terminal'))
@@ -68,36 +68,15 @@ function AppTerminal() {
   return (
     <div className="flex flex-col gap-3">
       {isCompose && serviceList.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-muted-foreground">Service:</span>
-          {serviceList.map((svc) => {
-            const isSvcRunning = svc.status === 'running'
-            return (
-              <button
-                key={svc.name}
-                type="button"
-                disabled={!isSvcRunning}
-                onClick={() =>
-                  void navigate({ to: '/apps/$appId/terminal', params: { appId }, search: { service: svc.name } })
-                }
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                  activeService === svc.name
-                    ? 'border-primary/70 bg-primary/10 font-medium text-foreground'
-                    : 'border-border/80 bg-card/70 text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    isSvcRunning ? 'bg-emerald-500' : 'bg-muted-foreground/50',
-                  )}
-                />
-                {svc.name}
-              </button>
-            )
-          })}
-        </div>
+        <ComposeServiceFilter
+          services={serviceList}
+          activeService={activeService}
+          disableStopped
+          label="Service:"
+          onSelect={(svc) =>
+            void navigate({ to: '/apps/$appId/terminal', params: { appId }, search: svc ? { service: svc } : {} })
+          }
+        />
       ) : null}
 
       <Suspense fallback={<Skeleton className={SIZE} />}>
@@ -109,7 +88,7 @@ function AppTerminal() {
           className={SIZE}
         />
       </Suspense>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-caption text-muted-foreground">
         Changes made here live only in this container and are gone after the next deployment. Every shell is recorded
         in the audit log.
       </p>

@@ -5,7 +5,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { alertChannelsQuery, meQuery } from '@/api/queries'
-import { CopyButton } from '@/components/app/copy-button'
+import { SecretRevealDialog, SecretValue } from '@/components/app/secret-reveal'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@rig/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@rig/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { Switch } from '@rig/ui/switch'
 import { Tooltip } from '@rig/ui/tooltip'
@@ -97,6 +97,7 @@ function AlertsPage() {
   return (
     <Page
       title="Alerts"
+      className="max-w-3xl"
       actions={channels.data?.length ? newButton : undefined}
     >
       {channels.isPending ? (
@@ -200,48 +201,56 @@ function ChannelRow({
             </Badge>
           ) : null}
         </div>
-        <p className="text-[12.5px] text-muted-foreground tabular-nums">
+        <p className="text-caption text-muted-foreground tabular-nums">
           {labels.length === EVENTS.length ? 'All events' : labels.join(', ')}
           {' · '}
           {deliverySummary}
         </p>
         {channel.last_error ? (
-          <p className="text-[12.5px] break-words text-fail" role="status">
+          <p className="text-caption break-words text-fail" role="status">
             Last attempt failed: {channel.last_error}
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-3">
         <Switch
           checked={channel.enabled}
           disabled={update.isPending}
           onToggle={() => update.mutate({ enabled: !channel.enabled })}
           aria-label={`Send alerts to ${channel.name}`}
         />
-        <Tooltip
-          content={
-            channel.enabled
-              ? 'Send a test alert now'
-              : 'Send a test alert (runs even while automatic alerts are paused)'
-          }
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Send test alert to ${channel.name}`}
-            disabled={test.isPending}
-            onClick={() => test.mutate()}
+        <div className="flex items-center gap-1.5 border-l border-border/80 pl-3">
+          <Tooltip
+            content={
+              channel.enabled
+                ? 'Send a test alert now'
+                : 'Send a test alert (runs even while automatic alerts are paused)'
+            }
           >
-            {test.isPending ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" />}
-            Test
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Send test alert to ${channel.name}`}
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
+            >
+              {test.isPending ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" />}
+              Test
+            </Button>
+          </Tooltip>
+          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${channel.name}`} onClick={onEdit}>
+            <Pencil />
           </Button>
-        </Tooltip>
-        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${channel.name}`} onClick={onEdit}>
-          <Pencil />
-        </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${channel.name}`} onClick={onRemove}>
-          <Trash2 />
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground hover:bg-destructive-light hover:text-fail focus-visible:text-fail"
+            aria-label={`Remove ${channel.name}`}
+            onClick={onRemove}
+          >
+            <Trash2 />
+          </Button>
+        </div>
       </div>
     </li>
   )
@@ -320,7 +329,9 @@ function CreateChannelDialog({
               <FieldDescription>Encrypted at rest; only the hostname is shown later.</FieldDescription>
             </Field>
             <fieldset className="grid gap-2">
-              <legend className="mb-1 text-[13px] font-medium">Events</legend>
+              <FieldLegend variant="label" className="text-body font-medium text-foreground">
+                Events
+              </FieldLegend>
               <CheckboxGroup checkedIndices={checkedIndices} size="compact">
                 {EVENTS.map((ev, index) => (
                   <CheckboxItem
@@ -389,7 +400,6 @@ function EditChannelDialog({ channel, onClose }: { channel: Channel; onClose: ()
         <form onSubmit={submit} className="contents">
           <DialogHeader>
             <DialogTitle>Edit alert channel</DialogTitle>
-            <DialogDescription>Update the display name or subscribed events.</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
@@ -406,7 +416,7 @@ function EditChannelDialog({ channel, onClose }: { channel: Channel; onClose: ()
             </Field>
             <Field>
               <FieldLabel>Destination</FieldLabel>
-              <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 font-mono text-[12.5px] text-muted-foreground">
+              <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 font-mono text-caption text-muted-foreground">
                 {channel.url_host}
               </div>
               <FieldDescription>
@@ -415,7 +425,9 @@ function EditChannelDialog({ channel, onClose }: { channel: Channel; onClose: ()
               </FieldDescription>
             </Field>
             <fieldset className="grid gap-2">
-              <legend className="mb-1 text-[13px] font-medium">Events</legend>
+              <FieldLegend variant="label" className="text-body font-medium text-foreground">
+                Events
+              </FieldLegend>
               <CheckboxGroup checkedIndices={checkedIndices} size="compact">
                 {EVENTS.map((ev, index) => (
                   <CheckboxItem
@@ -446,26 +458,20 @@ function EditChannelDialog({ channel, onClose }: { channel: Channel; onClose: ()
 
 function SecretDialog({ created, onClose }: { created: Schemas['CreatedAlertChannel'] | null; onClose: () => void }) {
   return (
-    <Dialog open={created !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent size="sm">
-        <DialogHeader>
-          <DialogTitle>Channel added</DialogTitle>
-          <DialogDescription>
-            Alerts to “{created?.channel.name}” include <code className="font-mono">x-rig-signature: sha256=…</code>.
-            Copy this signing secret now; it is not shown again.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex items-center gap-1 rounded-lg border border-border/80 bg-surface/60 py-1 pr-1 pl-3">
-          <code className="min-w-0 flex-1 overflow-x-auto py-1 text-[12.5px] whitespace-nowrap">
-            {created?.signing_secret}
-          </code>
-          <CopyButton value={created?.signing_secret ?? ''} label="Copy signing secret" />
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <SecretRevealDialog
+      open={created !== null}
+      size="sm"
+      title="Channel added"
+      description={
+        <>
+          Alerts to “{created?.channel.name}” include <code className="font-mono">x-rig-signature: sha256=…</code>.
+          Shown once.
+        </>
+      }
+      onDone={onClose}
+    >
+      <SecretValue label="Signing secret" value={created?.signing_secret ?? ''} />
+    </SecretRevealDialog>
   )
 }
 
@@ -485,10 +491,15 @@ function RemoveDialog({ channel, onClose }: { channel: Channel | null; onClose: 
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove “{channel?.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>Rig will stop sending alerts to {channel?.url_host}.</AlertDialogDescription>
+          <AlertDialogDescription>Rig will stop sending alerts to this destination.</AlertDialogDescription>
         </AlertDialogHeader>
+        {channel ? (
+          <div className="rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
+            {channel.url_host}
+          </div>
+        ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep channel</AlertDialogCancel>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={remove.isPending}

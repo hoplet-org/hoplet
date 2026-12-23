@@ -16,7 +16,6 @@ import {
   type HTMLAttributes,
 } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { fontWeights } from "../lib/font-weight";
 import { motion } from "motion/react";
 import { cn } from "../lib/utils";
 import { useIcons } from "../lib/icon-context";
@@ -78,9 +77,11 @@ function usePopupExit(
   return { actionsRef, rootOpen: open || rootOpen, onOpenChange };
 }
 
-// Lets DialogContent release the held unmount once its exit spring ends.
+// Lets DialogContent release the held unmount once its exit spring ends
+// and hide the close button when dismissible is false.
 const DialogExitContext = createContext<{
   open: boolean;
+  dismissible: boolean;
   actionsRef: React.RefObject<DialogActions | null>;
 } | null>(null);
 
@@ -103,7 +104,7 @@ function Dialog({
     setOpen,
     dismissible
   );
-  const exit = useMemo(() => ({ open, actionsRef }), [open, actionsRef]);
+  const exit = useMemo(() => ({ open, dismissible, actionsRef }), [open, dismissible, actionsRef]);
 
   return (
     <DialogExitContext.Provider value={exit}>
@@ -207,6 +208,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     // where rAF-driven animation callbacks can stall.
     const exit = useContext(DialogExitContext);
     const exitOpen = exit?.open ?? true;
+    const isDismissible = exit?.dismissible ?? true;
     const exitActionsRef = exit?.actionsRef;
     useEffect(() => {
       if (exitOpen) return;
@@ -281,8 +283,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                   container ? "absolute" : "fixed",
                   "left-1/2 z-[var(--z-modal,50)] w-[calc(100%-2rem)]",
                   position === "top" ? "top-[12dvh]" : "top-1/2",
-                  "bg-card text-foreground border border-border/90 shadow-[var(--shadow-6)]",
-                  "dark:bg-background dark:border-white/12 dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85),inset_0_1px_0_0_rgba(255,255,255,0.06)]",
+                  "bg-popover text-popover-foreground border border-border shadow-[var(--shadow-6)]",
                   "p-6 max-h-[90dvh] overflow-y-auto focus:outline-none",
                   size === "sm" && (compact ? "max-w-[360px]" : "max-w-[400px]"),
                   size === "lg" && (compact ? "max-w-[480px]" : "max-w-[540px]"),
@@ -308,7 +309,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
               >
                 <SurfaceProvider value={1}>
                   {children}
-                  {showCloseButton && (
+                  {showCloseButton && isDismissible && (
                     <DialogPrimitive.Close
                       render={
                         <Button
@@ -336,7 +337,18 @@ DialogContent.displayName = "DialogContent";
 function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex flex-col gap-1.5 mb-4", className)}
+      className={cn("flex flex-col gap-1.5 mb-4 pr-10", className)}
+      {...props}
+    />
+  );
+}
+
+/** Optional scrollable body slot for DialogContent layouts with a pinned header and footer. */
+function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn("min-h-0 flex-1 overflow-y-auto", className)}
       {...props}
     />
   );
@@ -362,10 +374,9 @@ const DialogTitle = forwardRef<
       ref={ref}
       className={cn(
         typeClass("title", compact ? "compact" : "default"),
-        "text-foreground",
+        "font-semibold text-foreground",
         className
       )}
-      style={{ fontVariationSettings: fontWeights.semibold }}
       {...props}
     />
   );
@@ -396,6 +407,7 @@ export {
   DialogTrigger,
   DialogContent,
   DialogHeader,
+  DialogBody,
   DialogFooter,
   DialogTitle,
   DialogDescription,

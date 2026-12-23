@@ -23,7 +23,6 @@ import {
   type Ref,
 } from "react";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { SizeProvider, useSize, type SizeVariant } from "../lib/size-context";
 import { useIcons } from "../lib/icon-context";
@@ -419,7 +418,7 @@ function useTargetClasses() {
     // Only a menu trigger's open state: Base UI's Tooltip marks its trigger
     // data-popup-open too, and a truncated link's tooltip is not a menu.
     "[&[aria-haspopup][data-state=open]]:text-foreground [&[aria-haspopup][data-popup-open]]:text-foreground",
-    "focus-visible:text-foreground focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+    "focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
     "disabled:pointer-events-none disabled:opacity-50"
   );
 }
@@ -453,7 +452,7 @@ const BreadcrumbLink = forwardRef<HTMLAnchorElement, BreadcrumbLinkProps>(
             [TARGET_ATTR]: "",
             "data-slot": "breadcrumb-link",
             className: cn(classes, className),
-            style: { fontVariationSettings: fontWeights.normal, ...style },
+            style,
             onPointerEnter: (e: React.PointerEvent<HTMLAnchorElement>) => {
               onPointerEnter?.(e);
               check(e.currentTarget);
@@ -492,7 +491,7 @@ const BreadcrumbButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTML
           {...{ [TARGET_ATTR]: "" }}
           data-slot="breadcrumb-button"
           className={cn(classes, className)}
-          style={{ fontVariationSettings: fontWeights.normal, ...style }}
+          style={style}
           aria-label={onlyEllipsis ? "Show hidden steps" : undefined}
           {...props}
           onPointerEnter={(e) => {
@@ -531,7 +530,7 @@ const BreadcrumbPage = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElemen
           {...{ [TARGET_ATTR]: "" }}
           data-slot="breadcrumb-page"
           className={cn(classes, "shrink cursor-default text-foreground", className)}
-          style={{ fontVariationSettings: fontWeights.normal, ...style }}
+          style={style}
           {...props}
           onPointerEnter={(e) => {
             onPointerEnter?.(e);

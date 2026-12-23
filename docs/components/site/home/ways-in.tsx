@@ -62,7 +62,7 @@ const examples: WorkflowExample[] = [
     label: 'rig up',
     heading: 'Deploy the current folder',
     summary:
-      'Build locally on your laptop, upload only changed image layers, and wait for the health check before traffic switches.',
+      'With a Dockerfile, the image builds on your laptop and only changed layers are uploaded. Traffic switches after the health check.',
     note: (
       <>
         Use the same CLI in CI with <code className="whitespace-nowrap">RIG_URL</code> and{' '}
@@ -87,59 +87,38 @@ const examples: WorkflowExample[] = [
   {
     id: 'logs',
     label: 'Logs',
-    heading: 'Filter logs, inspect, or roll back',
+    heading: 'Read logs, then roll back',
     summary:
-      'Pull filtered container logs straight from your terminal. If a release is broken, open a shell with rig exec or revert with rig rollback.',
-    note: 'Check which release is serving traffic before rolling back.',
+      'Search recent output without leaving your terminal. If a release is broken, rig rollback brings back the previous one.',
+    note: 'Need a closer look? rig exec opens a shell in the container.',
     fileLabel: 'Terminal · acme',
     command: 'rig logs acme/web --since 15m --grep error',
     outputLabel: 'Example output',
     outputLines: [
-      { t: '14:02:11 stderr  error: pool timeout on db:5432', tone: 'str' },
-      { t: '14:02:14 stderr  retrying postgres connection (attempt 2/3)', tone: 'dim' },
-      { t: '14:02:18 stderr  error: pool timeout on db:5432', tone: 'str' },
+      { t: 'error: pool timeout on db:5432', tone: 'str' },
+      { t: 'error: pool timeout on db:5432', tone: 'str' },
     ],
     copyLabel: 'Copy logs command',
     docHref: '/docs/cli/deployments-and-logs/',
-    docLabel: 'Deployments & logs CLI',
-  },
-  {
-    id: 'mcp',
-    label: 'MCP',
-    heading: 'Connect your coding agent',
-    summary:
-      'Register Rig’s built-in stdio MCP server in Claude Code, Cursor, or any MCP client to inspect logs and propose config changes.',
-    note: 'Scope troubleshooting agents with a Viewer token and require approval before MCP plans apply.',
-    fileLabel: 'Terminal · MCP setup',
-    command: 'claude mcp add rig -- rig mcp',
-    outputLabel: 'Example session',
-    outputLines: [
-      { t: 'You: Why is acme/web timing out?', tone: 'key' },
-      { t: 'app_logs  { "app": "acme/web", "tail": 100 }', tone: 'dim' },
-      { t: 'error: pool timeout on db:5432', tone: 'str' },
-      { t: 'Agent: The web service timed out waiting for Postgres. Checking db status next.', tone: 'key' },
-    ],
-    copyLabel: 'Copy MCP command',
-    docHref: '/docs/mcp/client-setup/',
-    docLabel: 'MCP client setup',
+    docLabel: 'Deploy and log commands',
   },
   {
     id: 'toml',
     label: 'rig.toml',
-    heading: 'Commit topology, keep secrets out of Git',
+    heading: 'Keep the whole setup in one file',
     summary:
-      'Describe services, memory caps, and database references in rig.toml. Preview diffs and host RAM headroom with rig plan before applying.',
-    note: 'Run rig init to generate a file, rig plan to check diffs, and rig drift to spot out-of-band edits.',
+      'Describe your services, limits and databases, and commit the file. rig plan shows what would change before anything does.',
+    note: 'rig init writes a first version by looking at your project.',
     fileLabel: 'rig.toml',
     command: exampleConfig,
     copyLabel: 'Copy rig.toml',
-    docHref: '/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2',
-    docLabel: 'rig.toml reference',
+    docHref: '/docs/platform/rig-toml/',
+    docLabel: 'rig.toml guide',
   },
 ];
 
 const docLinkCls =
-  'group inline-flex min-h-[36px] items-center gap-1.5 font-mono text-[12.5px] text-porcelain transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft';
+  'group inline-flex min-h-11 items-center gap-1.5 text-[14.5px] font-medium text-porcelain transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mulberry-soft';
 
 export function WaysIn() {
   const [activeId, setActiveId] = useState(examples[0].id);
@@ -163,16 +142,16 @@ export function WaysIn() {
   return (
     <Section labelledBy="ways-title">
       <div className="flex flex-col gap-4">
-        <SectionTitle id="ways-title">From your terminal or coding agent</SectionTitle>
+        <SectionTitle id="ways-title">Stay in your terminal</SectionTitle>
         <Lede>
-          Deploy an app, inspect its logs and manage its settings in <code>rig.toml</code>.
+          Deploy, search logs, and keep your settings in a file you can review.
         </Lede>
       </div>
 
       <div className="mt-10 overflow-hidden rounded-xl border border-basalt-700 bg-basalt-900">
         <div
           role="tablist"
-          aria-label="CLI, MCP, and rig.toml workflow examples"
+          aria-label="CLI and rig.toml examples"
           onKeyDown={handleTabKey}
           className="flex flex-wrap border-b border-basalt-700 bg-basalt-950/60 px-2 sm:px-4"
         >
@@ -221,12 +200,6 @@ export function WaysIn() {
                 {current.docLabel}
                 <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
               </Link>
-              {current.id === 'mcp' && (
-                <Link href="/docs/mcp/security-and-guardrails/" className={docLinkCls}>
-                  Security &amp; guardrails
-                  <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
-                </Link>
-              )}
             </div>
           </div>
 

@@ -7,7 +7,6 @@ import { meQuery } from '@/api/queries'
 import { Page, Panel } from '@rig/ui/app/page'
 import { CopyButton } from '@/components/app/copy-button'
 import { EmptyState, ErrorState } from '@/components/app/state'
-import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import {
   Dialog,
@@ -59,16 +58,33 @@ export const Route = createFileRoute('/_app/settings/audit')({
   component: AuditPage,
 })
 
-function actionColor(action: string): 'red' | 'emerald' | 'amber' | 'blue' | 'gray' {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function actionDotClass(action: string): string {
   if (action.includes('delete') || action.includes('revoke') || action.includes('disable') || action.includes('remove')) {
-    return 'red'
+    return 'bg-fail'
   }
   if (action.includes('deploy') || action.includes('create') || action.includes('enable') || action.includes('add')) {
-    return 'emerald'
+    return 'bg-ok'
   }
-  if (action.includes('reveal') || action.includes('rotate') || action.includes('reset')) return 'amber'
-  if (action.startsWith('auth.')) return 'blue'
-  return 'gray'
+  if (action.includes('reveal') || action.includes('rotate') || action.includes('reset')) return 'bg-warn'
+  if (action.startsWith('auth.')) return 'bg-busy'
+  return 'bg-idle'
+}
+
+function summarizeTarget(entry: AuditEntry): { display: string; full: string } {
+  const full = [entry.detail, entry.target].filter(Boolean).join(' · ')
+  const shortTarget = entry.target
+    ? UUID_RE.test(entry.target)
+      ? `${entry.target.slice(0, 8)}…`
+      : entry.target
+    : null
+  const display = entry.detail
+    ? shortTarget
+      ? `${entry.detail} · ${shortTarget}`
+      : entry.detail
+    : shortTarget ?? ''
+  return { display, full }
 }
 
 function AuditPage() {
@@ -169,7 +185,7 @@ function AuditPage() {
               size="compact"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search action, actor, target, detail, or IP…"
+              placeholder="Search action, actor, token, target, detail, or IP…"
               aria-label="Filter audit events"
               className="pl-8 pr-7"
             />
@@ -189,7 +205,7 @@ function AuditPage() {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
-            <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
+            <label className="flex items-center gap-1.5 text-caption text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
               <span>From</span>
               <Input
                 type="date"
@@ -197,10 +213,10 @@ function AuditPage() {
                 aria-label="From date"
                 value={since}
                 onChange={(e) => setDateParam('since', e.target.value)}
-                className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
+                className="w-36 font-mono text-caption tabular-nums max-sm:min-w-0 max-sm:w-full"
               />
             </label>
-            <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
+            <label className="flex items-center gap-1.5 text-caption text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
               <span>To</span>
               <Input
                 type="date"
@@ -208,7 +224,7 @@ function AuditPage() {
                 aria-label="To date"
                 value={until}
                 onChange={(e) => setDateParam('until', e.target.value)}
-                className="w-36 font-mono text-[12px] max-sm:min-w-0 max-sm:w-full"
+                className="w-36 font-mono text-caption tabular-nums max-sm:min-w-0 max-sm:w-full"
               />
             </label>
             {hasFilters ? (
@@ -225,12 +241,12 @@ function AuditPage() {
             <BannerDescription>The start date must be earlier than or equal to the end date.</BannerDescription>
           </Banner>
         ) : audit.isSuccess ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
-            <span className="font-mono tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
+            <span className="tabular-nums">
               {entries.length} {entries.length === 1 ? 'event' : 'events'} loaded
               {audit.hasNextPage ? ' · more available' : ''}
             </span>
-            {visibleSpan ? <span className="font-mono tabular-nums">Range: {visibleSpan}</span> : null}
+            {visibleSpan ? <span className="tabular-nums">Range: {visibleSpan}</span> : null}
           </div>
         ) : null}
       </div>
@@ -280,7 +296,7 @@ function AuditPage() {
             </TableHeader>
             <TableBody>
               {entries.map((e, index) => {
-                const fullTarget = [e.target, e.detail ? `(${e.detail})` : null].filter(Boolean).join(' ')
+                const { display: targetDisplay, full: fullTarget } = summarizeTarget(e)
                 return (
                   <TableRow
                     key={e.id}
@@ -289,26 +305,41 @@ function AuditPage() {
                     onClick={() => setSelected(e)}
                   >
                     <TableCell className="pl-4 max-sm:max-w-[43vw]">
-                      <Badge variant="solid" color={actionColor(e.action)} size="compact" className="max-w-full font-mono">
+                      <span className="inline-flex max-w-full items-center gap-2 font-mono text-caption text-foreground">
+                        <span
+                          className={`size-1.5 shrink-0 rounded-full ${actionDotClass(e.action)}`}
+                          aria-hidden="true"
+                        />
                         <span className="truncate">{e.action}</span>
-                      </Badge>
-                      {fullTarget && (
-                        <span className="mt-1 block truncate text-xs text-muted-foreground sm:hidden">{fullTarget}</span>
+                      </span>
+                      {targetDisplay && (
+                        <span className="mt-1 block truncate text-caption text-muted-foreground sm:hidden">
+                          {targetDisplay}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="hidden max-w-64 text-muted-foreground sm:table-cell">
-                      {fullTarget ? (
+                      {targetDisplay ? (
                         <Tooltip content={fullTarget}>
-                          <span className="block truncate font-mono text-[12px]">{fullTarget}</span>
+                          <span className="block truncate text-caption text-muted-foreground">
+                            {targetDisplay}
+                          </span>
                         </Tooltip>
                       ) : (
                         '–'
                       )}
                     </TableCell>
-                    <TableCell className="hidden max-w-48 truncate text-foreground sm:table-cell">
-                      {e.actor}
+                    <TableCell className="hidden max-w-48 text-foreground sm:table-cell">
+                      <Tooltip content={e.token_name ? `${e.actor} via ${e.token_name}` : e.actor}>
+                        <span className="block truncate">{e.actor}</span>
+                      </Tooltip>
+                      {e.token_name ? (
+                        <span className="block truncate text-caption text-muted-foreground">
+                          via {e.token_name}
+                        </span>
+                      ) : null}
                     </TableCell>
-                    <TableCell className="hidden font-mono text-[12px] text-muted-foreground tabular-nums md:table-cell">
+                    <TableCell className="hidden font-mono text-caption text-muted-foreground tabular-nums md:table-cell">
                       {e.ip ?? '–'}
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap text-muted-foreground tabular-nums">
@@ -339,9 +370,9 @@ function AuditPage() {
           {audit.hasNextPage ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-2.5">
               {audit.isFetchNextPageError ? (
-                <span className="text-[12.5px] text-fail">{audit.error.message}</span>
+                <span className="text-caption text-fail">{audit.error.message}</span>
               ) : (
-                <span className="text-[12px] text-muted-foreground">
+                <span className="text-caption text-muted-foreground">
                   Older matching events exist in history.
                 </span>
               )}
@@ -368,13 +399,17 @@ function AuditPage() {
 function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClose: () => void }) {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {entry ? (
-              <Badge variant="solid" color={actionColor(entry.action)} size="compact" className="font-mono">
+              <span className="inline-flex items-center gap-2 font-mono text-body font-medium text-foreground">
+                <span
+                  className={`size-2 shrink-0 rounded-full ${actionDotClass(entry.action)}`}
+                  aria-hidden="true"
+                />
                 {entry.action}
-              </Badge>
+              </span>
             ) : null}
             <span>Event details</span>
           </DialogTitle>
@@ -383,17 +418,17 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClo
           </DialogDescription>
         </DialogHeader>
         {entry ? (
-          <dl className="space-y-3 text-[13px]">
+          <dl className="space-y-3 text-body">
             <div className="space-y-1">
-              <dt className="text-[11.5px] font-medium text-muted-foreground">Exact timestamp</dt>
+              <dt className="text-caption font-medium text-muted-foreground">Exact timestamp</dt>
               <dd className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="font-mono text-[12.5px] text-foreground tabular-nums">
+                  <div className="text-body text-foreground tabular-nums">
                     {fullDateWithSeconds(entry.created_at)}
                   </div>
                   <time
                     dateTime={entry.created_at}
-                    className="block break-all font-mono text-[11.5px] text-muted-foreground tabular-nums"
+                    className="block break-all font-mono text-caption text-muted-foreground tabular-nums"
                   >
                     {entry.created_at}
                   </time>
@@ -403,19 +438,31 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClo
             </div>
 
             <div className="space-y-1">
-              <dt className="text-[11.5px] font-medium text-muted-foreground">Actor</dt>
+              <dt className="text-caption font-medium text-muted-foreground">Actor</dt>
               <dd className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
                 <span className="min-w-0 flex-1 break-all text-foreground">{entry.actor}</span>
                 <CopyButton value={entry.actor} label="Copy actor" />
               </dd>
             </div>
 
+            {entry.token_name ? (
+              <div className="space-y-1">
+                <dt className="text-caption font-medium text-muted-foreground">
+                  {entry.token_kind === 'device' ? 'Paired device' : 'API token'}
+                </dt>
+                <dd className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
+                  <span className="min-w-0 flex-1 break-all text-foreground">{entry.token_name}</span>
+                  <CopyButton value={entry.token_name} label="Copy token name" />
+                </dd>
+              </div>
+            ) : null}
+
             <div className="space-y-1">
-              <dt className="text-[11.5px] font-medium text-muted-foreground">Target</dt>
+              <dt className="text-caption font-medium text-muted-foreground">Target</dt>
               <dd>
                 {entry.target ? (
                   <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
-                    <span className="min-w-0 flex-1 break-all font-mono text-[12.5px] text-foreground">
+                    <span className="min-w-0 flex-1 break-all font-mono text-caption text-foreground">
                       {entry.target}
                     </span>
                     <CopyButton value={entry.target} label="Copy target" />
@@ -427,7 +474,7 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClo
             </div>
 
             <div className="space-y-1">
-              <dt className="text-[11.5px] font-medium text-muted-foreground">Detail</dt>
+              <dt className="text-caption font-medium text-muted-foreground">Detail</dt>
               <dd>
                 {entry.detail ? (
                   <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-1.5">
@@ -444,15 +491,15 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditEntry | null; onClo
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Source IP</dt>
-                <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
+                <dt className="text-caption font-medium text-muted-foreground">Source IP</dt>
+                <dd className="font-mono text-caption text-foreground tabular-nums">
                   {entry.ip ?? '–'}
                 </dd>
               </div>
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Event ID</dt>
+                <dt className="text-caption font-medium text-muted-foreground">Event ID</dt>
                 <dd className="flex items-center justify-between gap-1">
-                  <span className="min-w-0 flex-1 break-all font-mono text-[12px] text-muted-foreground">
+                  <span className="min-w-0 flex-1 break-all font-mono text-caption text-muted-foreground">
                     {entry.id}
                   </span>
                   <CopyButton value={entry.id} label="Copy event ID" />

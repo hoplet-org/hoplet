@@ -25,7 +25,6 @@ import { motion, AnimatePresence } from "motion/react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 import { spring } from "../lib/springs";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 import { useSize, SizeProvider, typeClass, type SizeVariant } from "../lib/size-context";
 import {
@@ -554,7 +553,7 @@ function useMenuScope(
       <AnimatePresence>
         {focusRect && (
           <motion.div
-            className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+            className={`absolute ${shape.focusRing} pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]`}
             initial={false}
             animate={{
               left: focusRect.left - 2,
@@ -920,8 +919,7 @@ function MenuRowLabel({
             descenders — symmetric padding extends the clip box past both
             and the negative margins cancel it out of the row's height. */}
         <span
-          className="col-start-1 row-start-1 invisible truncate pt-[0.25em] -mt-[0.25em] pb-[0.25em] -mb-[0.25em] [text-box:trim-both_cap_alphabetic]"
-          style={{ fontVariationSettings: fontWeights.semibold }}
+          className="col-start-1 row-start-1 invisible truncate font-medium"
           aria-hidden="true"
         >
           {label}
@@ -929,12 +927,10 @@ function MenuRowLabel({
         {/* Visible: animates between weights in the same cell */}
         <span
           className={cn(
-            "col-start-1 row-start-1 truncate pt-[0.25em] -mt-[0.25em] pb-[0.25em] -mb-[0.25em] transition-[color,font-variation-settings] duration-80 [text-box:trim-both_cap_alphabetic]",
+            "col-start-1 row-start-1 truncate transition-colors duration-80",
+            emphasized ? "font-medium" : "font-normal",
             lit ? "text-foreground" : "text-muted-foreground"
           )}
-          style={{
-            fontVariationSettings: emphasized ? fontWeights.semibold : fontWeights.normal,
-          }}
         >
           {label}
         </span>
@@ -1066,9 +1062,9 @@ const SidebarMenuButton = forwardRef<HTMLButtonElement, SidebarMenuButtonProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={lit ? 2 : 1.5}
+            strokeWidth={1.75}
             className={cn(
-              "shrink-0 transition-[color,stroke-width] duration-80",
+              "shrink-0 transition-colors duration-80",
               lit ? "text-foreground" : "text-muted-foreground"
             )}
           />
@@ -1184,12 +1180,10 @@ const SidebarMenuAction = forwardRef<HTMLButtonElement, SidebarMenuActionProps>(
             !inCluster && item?.hasBadge && "right-8.5",
             !inCluster && ACTION_TOP,
             "hover:bg-hover hover:text-foreground transition-[color,background-color,opacity] duration-80",
-            "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+            "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
             // One icon size across the sidebar: row actions match the leading
             // icons and the section header's actions, all on the size ladder.
-            // Normalize bare icons to the site's 1.5 stroke (library defaults
-            // vary), thickening to 2 on hover — Button's icon-only treatment.
-            "[&_svg]:size-[var(--icon-size)] [&_svg]:shrink-0 [&_svg]:stroke-[1.5] [&_svg]:transition-[stroke-width] [&_svg]:duration-80 hover:[&_svg]:stroke-[2]",
+            "[&_svg]:size-[var(--icon-size)] [&_svg]:shrink-0 [&_svg]:stroke-[1.75]",
             shape.item,
             // Reveal on the OWN row only. A sub action must not use the
             // menu-item group — its nearest one is the parent li, which would
@@ -1295,13 +1289,10 @@ const SidebarMenuBadge = forwardRef<HTMLDivElement, SidebarMenuBadgeProps>(
           "pointer-events-none absolute right-2 z-10 flex h-5 min-w-5 items-center justify-center px-1 tabular-nums",
           BADGE_TOP,
           typeClass("micro", sizeClasses.variant),
-          "transition-[color,font-variation-settings] duration-80",
-          lit ? "text-foreground" : "text-muted-foreground",
+          "transition-colors duration-80",
+          lit ? "font-medium text-foreground" : "font-normal text-muted-foreground",
           className
         )}
-        style={{
-          fontVariationSettings: lit ? fontWeights.semibold : fontWeights.normal,
-        }}
         {...props}
       />
     );
@@ -1531,9 +1522,9 @@ const SidebarMenuSubButton = forwardRef<HTMLAnchorElement, SidebarMenuSubButtonP
           {Icon && (
             <Icon
               size={sizeClasses.icon}
-              strokeWidth={lit ? 2 : 1.5}
+              strokeWidth={1.75}
               className={cn(
-                "shrink-0 transition-[color,stroke-width] duration-80",
+                "shrink-0 transition-colors duration-80",
                 lit ? "text-foreground" : "text-muted-foreground"
               )}
             />

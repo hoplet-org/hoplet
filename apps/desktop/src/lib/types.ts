@@ -595,6 +595,8 @@ export interface Backup {
   size_bytes?: number | null
   error?: string | null
   restorable: boolean
+  /** Taken by the schedule in rig.toml. */
+  scheduled?: boolean
   created_at: string
   finished_at?: string | null
 }
@@ -667,6 +669,10 @@ export interface AuditEntry {
   detail?: string | null
   ip?: string | null
   created_at: string
+  /** The API token or paired device that acted. Absent for browser sessions. */
+  token_id?: string | null
+  token_name?: string | null
+  token_kind?: 'api' | 'device' | null
 }
 
 export interface AuditQuery {

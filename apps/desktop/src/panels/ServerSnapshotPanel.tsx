@@ -6,8 +6,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
-  EyeOff,
   FileArchive,
   FolderOpen,
   HardDriveDownload,
@@ -35,6 +33,8 @@ import {
 } from '@rig/ui/dialog'
 import { Field, FieldDescription, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { PasswordInput } from '@rig/ui/password-input'
+import { RadioGroup, RadioItem } from '@rig/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { Switch } from '@rig/ui/switch'
 import { SegmentedControl } from '../components/SegmentedControl'
@@ -194,7 +194,6 @@ export function ServerSnapshotPanel({
   const [encrypt, setEncrypt] = useState(true)
   const [exportPass, setExportPass] = useState('')
   const [exportPassConfirm, setExportPassConfirm] = useState('')
-  const [showExportPass, setShowExportPass] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState<SnapshotExportProgress | null>(null)
 
@@ -202,7 +201,6 @@ export function ServerSnapshotPanel({
   const [restorePath, setRestorePath] = useState('')
   const [targetServerId, setTargetServerId] = useState(server.id)
   const [restorePass, setRestorePass] = useState('')
-  const [showRestorePass, setShowRestorePass] = useState(false)
   const [inspecting, setInspecting] = useState(false)
   const [inspectError, setInspectError] = useState<string | null>(null)
   const [preview, setPreview] = useState<SnapshotInspectResult | null>(null)
@@ -621,7 +619,7 @@ export function ServerSnapshotPanel({
           <Panel
             title={
               <>
-                <HardDriveDownload className="size-4 text-primary" />
+                <HardDriveDownload className="size-4 text-muted-foreground" />
                 Download Full Server Snapshot
               </>
             }
@@ -629,31 +627,31 @@ export function ServerSnapshotPanel({
           >
             <form onSubmit={handleExport} className="divide-y divide-border/80">
               <div className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-3">
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-body">
                   <Checkbox checked={includeDbs} onCheckedChange={(v) => setIncludeDbs(Boolean(v))} />
                   <div className="min-w-0">
                     <div className="font-medium text-foreground">Database dumps</div>
-                    <div className="text-[11.5px] text-muted-foreground">Managed DB dumps</div>
+                    <div className="text-caption text-muted-foreground">Managed DB dumps</div>
                   </div>
                 </label>
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-body">
                   <Checkbox
                     checked={includeAlerts}
                     onCheckedChange={(v) => setIncludeAlerts(Boolean(v))}
                   />
                   <div className="min-w-0">
                     <div className="font-medium text-foreground">Alert channels</div>
-                    <div className="text-[11.5px] text-muted-foreground">Webhooks &amp; secrets</div>
+                    <div className="text-caption text-muted-foreground">Webhooks &amp; secrets</div>
                   </div>
                 </label>
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-[13px]">
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-surface/50 px-3 py-2.5 text-body">
                   <Checkbox
                     checked={includeGithub}
                     onCheckedChange={(v) => setIncludeGithub(Boolean(v))}
                   />
                   <div className="min-w-0">
                     <div className="font-medium text-foreground">GitHub App</div>
-                    <div className="text-[11.5px] text-muted-foreground">Private key &amp; install</div>
+                    <div className="text-caption text-muted-foreground">Private key &amp; install</div>
                   </div>
                 </label>
               </div>
@@ -662,11 +660,11 @@ export function ServerSnapshotPanel({
                 <label className="flex cursor-pointer items-start gap-2.5 select-none">
                   <Checkbox checked={encrypt} onCheckedChange={(v) => setEncrypt(Boolean(v))} />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-foreground">
+                    <div className="flex items-center gap-1.5 text-body font-medium text-foreground">
                       <Lock className="size-3.5 text-primary" />
                       Encrypt archive with passphrase (recommended)
                     </div>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                    <div className="mt-0.5 text-caption text-muted-foreground">
                       Protects app secrets and database dumps inside the exported archive.
                     </div>
                   </div>
@@ -676,32 +674,19 @@ export function ServerSnapshotPanel({
                   <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
                     <Field>
                       <FieldLabel htmlFor="snap-exp-pw">Passphrase</FieldLabel>
-                      <div className="relative">
-                        <Input
-                          id="snap-exp-pw"
-                          type={showExportPass ? 'text' : 'password'}
-                          required
-                          minLength={8}
-                          value={exportPass}
-                          onChange={(e) => setExportPass(e.target.value)}
-                          placeholder="At least 8 characters"
-                          className="pr-9"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowExportPass((v) => !v)}
-                          aria-label={showExportPass ? 'Hide passphrase' : 'Show passphrase'}
-                          className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                        >
-                          {showExportPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                        </button>
-                      </div>
+                      <PasswordInput
+                        id="snap-exp-pw"
+                        required
+                        minLength={8}
+                        value={exportPass}
+                        onChange={(e) => setExportPass(e.target.value)}
+                        placeholder="At least 8 characters"
+                      />
                     </Field>
                     <Field>
                       <FieldLabel htmlFor="snap-exp-pw2">Confirm Passphrase</FieldLabel>
-                      <Input
+                      <PasswordInput
                         id="snap-exp-pw2"
-                        type={showExportPass ? 'text' : 'password'}
                         required
                         minLength={8}
                         value={exportPassConfirm}
@@ -721,7 +706,7 @@ export function ServerSnapshotPanel({
               </div>
 
               {exporting && exportProgress && (
-                <div className="space-y-1.5 px-4 py-3 text-[12px]">
+                <div className="space-y-1.5 px-4 py-3 text-caption">
                   <div className="flex items-center justify-between gap-2 tabular-nums">
                     <span className="font-medium text-foreground">
                       {exportProgress.phase === 'preparing'
@@ -756,7 +741,7 @@ export function ServerSnapshotPanel({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <span className="text-[12px] text-muted-foreground">
+                <span className="text-caption text-muted-foreground">
                   Stages beside the destination and saves atomically on completion.
                 </span>
                 <Button
@@ -785,17 +770,22 @@ export function ServerSnapshotPanel({
           <Panel
             title={
               <>
-                <BellRing className="size-4 text-primary" />
+                <BellRing className="size-4 text-muted-foreground" />
                 Backup Reminders
               </>
             }
-            actions={
-              <div className="flex items-center gap-2">
-                {remDirty && (
-                  <Badge variant="solid" color="amber" size="compact">
-                    Unsaved
-                  </Badge>
-                )}
+            flush
+          >
+            <div className="divide-y divide-border/80">
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="min-w-0">
+                  <div className="text-body font-medium text-foreground">
+                    Remind me to download snapshots
+                  </div>
+                  <div className="mt-0.5 text-caption text-muted-foreground">
+                    Applies immediately on this device.
+                  </div>
+                </div>
                 <Switch
                   size="compact"
                   checked={remEnabled}
@@ -806,41 +796,29 @@ export function ServerSnapshotPanel({
                   aria-label="Enable periodic snapshot reminder"
                 />
               </div>
-            }
-            flush
-          >
-            <div className="divide-y divide-border/80">
+
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
                   void saveReminder(true, remDays)
                 }}
-                className="flex flex-wrap items-center gap-2 px-4 py-3"
+                className="flex flex-wrap items-center gap-2.5 px-4 py-3"
               >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {REMINDER_PRESETS.map((p) => {
-                    const active = parsedRemDays.valid && parsedRemDays.days === p.days
-                    return (
-                      <button
-                        key={p.days}
-                        type="button"
-                        disabled={savingRem}
-                        aria-pressed={active}
-                        onClick={() => setRemDays(String(p.days))}
-                        className={cn(
-                          'inline-flex h-7 items-center rounded-full border px-2.5 text-[12px] transition-colors',
-                          active
-                            ? 'border-primary bg-primary/12 font-medium text-foreground'
-                            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {p.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                <SegmentedControl<number>
+                  aria-label="Reminder preset interval"
+                  value={
+                    parsedRemDays.valid && REMINDER_PRESETS.some((p) => p.days === parsedRemDays.days)
+                      ? parsedRemDays.days
+                      : -1
+                  }
+                  disabled={savingRem}
+                  onChange={(days) => {
+                    if (days > 0) setRemDays(String(days))
+                  }}
+                  options={REMINDER_PRESETS.map((p) => ({ value: p.days, label: p.label }))}
+                />
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                  <label htmlFor="snap-rem-days" className="text-[12px] text-muted-foreground">
+                  <label htmlFor="snap-rem-days" className="text-caption text-muted-foreground">
                     Every
                   </label>
                   <Input
@@ -853,9 +831,14 @@ export function ServerSnapshotPanel({
                     value={remDays}
                     aria-invalid={!parsedRemDays.valid}
                     onChange={(e) => setRemDays(e.target.value)}
-                    className="w-[124px] font-mono tabular-nums"
+                    className="w-[104px] font-mono tabular-nums"
                   />
-                  <span className="text-[12px] text-muted-foreground">days</span>
+                  <span className="text-caption text-muted-foreground">days</span>
+                  {remDirty && (
+                    <Badge variant="solid" color="amber" size="compact">
+                      Unsaved
+                    </Badge>
+                  )}
                   <Button
                     type="submit"
                     variant="secondary"
@@ -867,13 +850,13 @@ export function ServerSnapshotPanel({
                   </Button>
                 </div>
                 {!parsedRemDays.valid && (
-                  <p role="alert" className="w-full text-[12px] text-fail">
+                  <p role="alert" className="w-full text-caption text-fail">
                     {parsedRemDays.error}
                   </p>
                 )}
               </form>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-caption">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground tabular-nums">
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="size-3.5" />
@@ -889,7 +872,7 @@ export function ServerSnapshotPanel({
                     <strong
                       className={cn(
                         'font-medium',
-                        due ? 'text-warn' : 'text-foreground',
+                        due ? 'text-warn-text' : 'text-foreground',
                       )}
                     >
                       {nextReminder.label}
@@ -918,14 +901,16 @@ export function ServerSnapshotPanel({
         <Panel
           title={
             <>
-              <Upload className="size-4 text-primary" />
+              <Upload className="size-4 text-muted-foreground" />
               Restore Snapshot to Any Server
             </>
           }
           description="Secrets re-encrypt for the target server; target users and paired devices are preserved."
+          flush
         >
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="divide-y divide-border/80">
+            <div className="space-y-4 p-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Target Rig Server</FieldLabel>
                 <Select
@@ -958,7 +943,7 @@ export function ServerSnapshotPanel({
                     readOnly
                     value={restorePath}
                     placeholder="Choose a .rig-snapshot.tar.zst or .enc file…"
-                    className="flex-1 bg-surface/60 font-mono text-[12.5px]"
+                    className="flex-1 bg-surface/60 font-mono text-caption"
                   />
                   <Button
                     type="button"
@@ -981,24 +966,12 @@ export function ServerSnapshotPanel({
                       ({restorePath.endsWith('.enc') ? 'required for .enc' : 'if encrypted'})
                     </span>
                   </FieldLabel>
-                  <div className="relative">
-                    <Input
-                      id="snap-res-pw"
-                      type={showRestorePass ? 'text' : 'password'}
-                      value={restorePass}
-                      onChange={(e) => setRestorePass(e.target.value)}
-                      placeholder="Enter snapshot passphrase…"
-                      className="pr-9"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowRestorePass((v) => !v)}
-                      aria-label={showRestorePass ? 'Hide passphrase' : 'Show passphrase'}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      {showRestorePass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
-                  </div>
+                  <PasswordInput
+                    id="snap-res-pw"
+                    value={restorePass}
+                    onChange={(e) => setRestorePass(e.target.value)}
+                    placeholder="Enter snapshot passphrase…"
+                  />
                 </Field>
                 <Button
                   type="button"
@@ -1017,13 +990,14 @@ export function ServerSnapshotPanel({
                 <BannerDescription>{inspectError}</BannerDescription>
               </Banner>
             )}
+            </div>
 
             {preview && (
-              <div className="space-y-4 rounded-xl border border-border/80 bg-surface/60 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+              <div className="divide-y divide-border/70">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-foreground">
-                      <Archive className="size-4 text-primary" />
+                    <div className="flex flex-wrap items-center gap-2 text-subtitle font-semibold text-foreground">
+                      <Archive className="size-4 text-muted-foreground" />
                       <span className="break-all">{preview.source_org_name}{preview.source_url && ` (${preview.source_url})`}</span>
                       <Badge variant="solid" color="gray" size="compact" className="font-mono">
                         v{preview.rig_version}
@@ -1034,10 +1008,10 @@ export function ServerSnapshotPanel({
                         </Badge>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                    <div className="mt-0.5 text-caption text-muted-foreground">
                       Taken {relativeTime(preview.created_at)} · Target:{' '}
                       <span className="font-medium text-foreground">{targetServer.name}</span>{' '}
-                      <span className="font-mono text-[11.5px]">({targetServer.url})</span>
+                      <span className="font-mono text-caption">({targetServer.url})</span>
                     </div>
                   </div>
                   {conflictSummary.total > 0 && (
@@ -1049,7 +1023,7 @@ export function ServerSnapshotPanel({
                   )}
                 </div>
 
-                <dl className="grid grid-cols-3 divide-x divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-card text-center text-[13px] sm:grid-cols-6 sm:divide-y-0">
+                <dl className="grid grid-cols-3 divide-x divide-y divide-border/70 bg-surface/40 text-center text-body sm:grid-cols-6 sm:divide-y-0">
                   {[
                     { label: 'Projects', count: preview.projects.length },
                     { label: 'Vault', count: preview.project_secret_count ?? 0 },
@@ -1059,302 +1033,280 @@ export function ServerSnapshotPanel({
                     { label: 'Media', count: preview.media_count },
                   ].map((stat) => (
                     <div key={stat.label} className="px-2.5 py-2.5">
-                      <dt className="truncate text-[11px] text-muted-foreground">{stat.label}</dt>
-                      <dd className="mt-0.5 font-mono text-[15px] font-semibold text-foreground tabular-nums">
+                      <dt className="truncate text-caption text-muted-foreground">{stat.label}</dt>
+                      <dd className="mt-0.5 font-mono text-subtitle font-semibold text-foreground tabular-nums">
                         {stat.count}
                       </dd>
                     </div>
                   ))}
                 </dl>
 
-                {/* Named archive resources & conflict visibility */}
-                {preview.projects.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] font-medium text-muted-foreground">
-                      Included Projects
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {preview.projects.map((p) => (
-                        <Badge
-                          key={p.slug}
-                          variant="solid"
-                          color={p.exists_on_target ? 'amber' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          {p.name} ({p.slug}){p.exists_on_target ? ' · exists' : ''}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {preview.apps.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] font-medium text-muted-foreground">
-                      Included Apps
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {preview.apps.map((a) => (
-                        <Badge
-                          key={`${a.project_slug}/${a.slug}`}
-                          variant="solid"
-                          color={a.exists_on_target ? 'amber' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          {a.project_slug}/{a.name} ({a.source_kind})
-                          {a.exists_on_target ? ' · exists' : ''}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {preview.databases.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] font-medium text-muted-foreground">
-                      Included Databases
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {preview.databases.map((db) => (
-                        <Badge
-                          key={`${db.project_slug}/${db.slug}`}
-                          variant="solid"
-                          color={db.exists_on_target ? 'amber' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          {db.project_slug}/{db.name} ({db.engine} {db.version}
-                          {db.has_dump && db.dump_size_bytes != null
-                            ? ` · ${formatBytes(db.dump_size_bytes)}${!db.was_running ? ' · stopped' : ''}`
-                            : ' · schema only'}
-                          ){db.exists_on_target ? ' · exists' : ''}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {(preview.project_secret_conflict_paths?.length ?? 0) > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] font-medium text-muted-foreground">
-                      Conflicting Vault Secrets
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(preview.project_secret_conflict_paths ?? []).slice(0, 8).map((path) => (
-                        <Badge
-                          key={path}
-                          variant="solid"
-                          color="amber"
-                          size="compact"
-                          className="font-mono"
-                        >
-                          {path}
-                        </Badge>
-                      ))}
-                      {(preview.project_secret_conflict_paths?.length ?? 0) > 8 && (
-                        <Badge variant="solid" color="gray" size="compact">
-                          +{(preview.project_secret_conflict_paths?.length ?? 0) - 8} more
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {targetOnlyCount > 0 && (
-                  <div
-                    className={cn(
-                      'space-y-1.5 rounded-lg border px-3 py-2.5 text-[12px]',
-                      restoreMode === 'replace'
-                        ? 'border-fail/40 bg-fail/5'
-                        : 'border-border/70 bg-card/60',
-                    )}
-                  >
-                    <div
-                      className={cn(
-                        'font-medium',
-                        restoreMode === 'replace' ? 'text-fail' : 'text-muted-foreground',
-                      )}
-                    >
-                      Target-only resources on {targetServer.name} (
-                      {restoreMode === 'replace' ? 'deleted in Replace mode' : 'kept in Merge mode'}
-                      )
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(preview.target_only_projects ?? []).map((p) => (
-                        <Badge
-                          key={`tp-${p.slug}`}
-                          variant="solid"
-                          color={restoreMode === 'replace' ? 'red' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          project:{p.slug}
-                        </Badge>
-                      ))}
-                      {(preview.target_only_apps ?? []).map((a) => (
-                        <Badge
-                          key={`ta-${a.project_slug ?? ''}/${a.slug}`}
-                          variant="solid"
-                          color={restoreMode === 'replace' ? 'red' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          app:{a.project_slug ? `${a.project_slug}/` : ''}
-                          {a.name}
-                        </Badge>
-                      ))}
-                      {(preview.target_only_databases ?? []).map((d) => (
-                        <Badge
-                          key={`td-${d.project_slug ?? ''}/${d.slug}`}
-                          variant="solid"
-                          color={restoreMode === 'replace' ? 'red' : 'gray'}
-                          size="compact"
-                          className="font-mono"
-                        >
-                          db:{d.project_slug ? `${d.project_slug}/` : ''}
-                          {d.name}
-                        </Badge>
-                      ))}
-                    </div>
+                {/* Archive resources & conflicts table (flat hairline rows instead of badge clouds) */}
+                {(preview.projects.length > 0 ||
+                  preview.apps.length > 0 ||
+                  preview.databases.length > 0 ||
+                  (preview.project_secret_conflict_paths?.length ?? 0) > 0 ||
+                  targetOnlyCount > 0) && (
+                  <div className="max-h-72 overflow-auto">
+                    <table className="w-full border-collapse text-left text-caption">
+                      <thead className="sticky top-0 bg-card text-muted-foreground">
+                        <tr className="border-b border-border/70">
+                          <th className="px-4 py-2 font-medium">Resource</th>
+                          <th className="px-3 py-2 font-medium">Kind</th>
+                          <th className="px-3 py-2 font-medium">Detail</th>
+                          <th className="px-4 py-2 text-right font-medium">Target</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {preview.projects.map((p) => (
+                          <tr key={`p-${p.slug}`} className="hover:bg-hover/60">
+                            <td className="px-4 py-2 font-mono text-foreground">{p.name}</td>
+                            <td className="px-3 py-2 text-muted-foreground">Project</td>
+                            <td className="px-3 py-2 font-mono text-muted-foreground">{p.slug}</td>
+                            <td className="px-4 py-2 text-right">
+                              {p.exists_on_target ? (
+                                <span className="inline-flex items-center gap-1.5 text-warn-text">
+                                  <span className="size-1.5 rounded-full bg-warn" />
+                                  Exists
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">New</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {preview.apps.map((a) => (
+                          <tr key={`a-${a.project_slug}/${a.slug}`} className="hover:bg-hover/60">
+                            <td className="px-4 py-2 font-mono text-foreground">
+                              {a.project_slug}/{a.name}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">App</td>
+                            <td className="px-3 py-2 text-muted-foreground">{a.source_kind}</td>
+                            <td className="px-4 py-2 text-right">
+                              {a.exists_on_target ? (
+                                <span className="inline-flex items-center gap-1.5 text-warn-text">
+                                  <span className="size-1.5 rounded-full bg-warn" />
+                                  Exists
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">New</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {preview.databases.map((db) => (
+                          <tr key={`d-${db.project_slug}/${db.slug}`} className="hover:bg-hover/60">
+                            <td className="px-4 py-2 font-mono text-foreground">
+                              {db.project_slug}/{db.name}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">Database</td>
+                            <td className="px-3 py-2 font-mono text-muted-foreground tabular-nums">
+                              {db.engine} {db.version}
+                              {db.has_dump && db.dump_size_bytes != null
+                                ? ` · ${formatBytes(db.dump_size_bytes)}${!db.was_running ? ' · stopped' : ''}`
+                                : ' · schema only'}
+                            </td>
+                            <td className="px-4 py-2 text-right">
+                              {db.exists_on_target ? (
+                                <span className="inline-flex items-center gap-1.5 text-warn-text">
+                                  <span className="size-1.5 rounded-full bg-warn" />
+                                  Exists
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">New</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {(preview.project_secret_conflict_paths ?? []).map((path) => (
+                          <tr key={`s-${path}`} className="hover:bg-hover/60">
+                            <td className="px-4 py-2 font-mono text-foreground">{path}</td>
+                            <td className="px-3 py-2 text-muted-foreground">Vault secret</td>
+                            <td className="px-3 py-2 text-muted-foreground">Path collision</td>
+                            <td className="px-4 py-2 text-right">
+                              <span className="inline-flex items-center gap-1.5 text-warn-text">
+                                <span className="size-1.5 rounded-full bg-warn" />
+                                Conflict
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                        {(preview.target_only_projects ?? []).map((p) => (
+                          <tr
+                            key={`tp-${p.slug}`}
+                            className={restoreMode === 'replace' ? 'bg-fail/[0.04]' : 'hover:bg-hover/60'}
+                          >
+                            <td className="px-4 py-2 font-mono text-foreground">{p.slug}</td>
+                            <td className="px-3 py-2 text-muted-foreground">Project</td>
+                            <td className="px-3 py-2 text-muted-foreground">Target only</td>
+                            <td className="px-4 py-2 text-right">
+                              {restoreMode === 'replace' ? (
+                                <span className="text-fail">Deleted</span>
+                              ) : (
+                                <span className="text-muted-foreground">Kept</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {(preview.target_only_apps ?? []).map((a) => (
+                          <tr
+                            key={`ta-${a.project_slug ?? ''}/${a.slug}`}
+                            className={restoreMode === 'replace' ? 'bg-fail/[0.04]' : 'hover:bg-hover/60'}
+                          >
+                            <td className="px-4 py-2 font-mono text-foreground">
+                              {a.project_slug ? `${a.project_slug}/` : ''}
+                              {a.name}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">App</td>
+                            <td className="px-3 py-2 text-muted-foreground">Target only</td>
+                            <td className="px-4 py-2 text-right">
+                              {restoreMode === 'replace' ? (
+                                <span className="text-fail">Deleted</span>
+                              ) : (
+                                <span className="text-muted-foreground">Kept</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {(preview.target_only_databases ?? []).map((d) => (
+                          <tr
+                            key={`td-${d.project_slug ?? ''}/${d.slug}`}
+                            className={restoreMode === 'replace' ? 'bg-fail/[0.04]' : 'hover:bg-hover/60'}
+                          >
+                            <td className="px-4 py-2 font-mono text-foreground">
+                              {d.project_slug ? `${d.project_slug}/` : ''}
+                              {d.name}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">Database</td>
+                            <td className="px-3 py-2 text-muted-foreground">Target only</td>
+                            <td className="px-4 py-2 text-right">
+                              {restoreMode === 'replace' ? (
+                                <span className="text-fail">Deleted</span>
+                              ) : (
+                                <span className="text-muted-foreground">Kept</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
 
                 {preview.warnings.length > 0 && (
-                  <Banner status="warning" contrast="low" size="compact">
-                    <BannerTitle>Inspection Notes</BannerTitle>
-                    <BannerDescription>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                        {preview.warnings.map((w, i) => (
-                          <li key={i}>{w}</li>
-                        ))}
-                      </ul>
-                    </BannerDescription>
-                  </Banner>
+                  <div className="px-4 py-3">
+                    <Banner status="warning" contrast="low" size="compact">
+                      <BannerTitle>Inspection Notes</BannerTitle>
+                      <BannerDescription>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                          {preview.warnings.map((w, i) => (
+                            <li key={i}>{w}</li>
+                          ))}
+                        </ul>
+                      </BannerDescription>
+                    </Banner>
+                  </div>
                 )}
 
                 {/* Restore Strategy */}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <label
-                    className={cn(
-                      'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-[13px] transition-colors',
-                      restoreMode === 'merge'
-                        ? 'border-primary bg-primary/8'
-                        : 'border-border/80 bg-card hover:bg-hover',
-                    )}
+                <div className="space-y-2.5 px-4 py-3.5">
+                  <div className="text-caption font-medium text-muted-foreground">Restore mode</div>
+                  <RadioGroup
+                    value={restoreMode}
+                    onValueChange={(v) => setRestoreMode(v as SnapshotRestoreMode)}
+                    className="w-full"
+                    aria-label="Restore mode"
                   >
-                    <input
-                      type="radio"
-                      name="snap-mode"
-                      checked={restoreMode === 'merge'}
-                      onChange={() => setRestoreMode('merge')}
-                      className="mt-0.5 accent-[var(--primary)]"
+                    <RadioItem
+                      index={0}
+                      value="merge"
+                      label="Merge safely (recommended)"
                     />
-                    <div>
-                      <div className="font-medium text-foreground">Merge safely (recommended)</div>
-                      <div className="text-[12px] text-muted-foreground">
-                        Matches projects by slug, adds missing apps, databases, and vault secrets
-                        inside existing projects, and skips name/slug conflicts.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label
-                    className={cn(
-                      'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-[13px] transition-colors',
-                      restoreMode === 'replace'
-                        ? 'border-fail bg-fail/8'
-                        : 'border-border/80 bg-card hover:bg-hover',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="snap-mode"
-                      checked={restoreMode === 'replace'}
-                      onChange={() => setRestoreMode('replace')}
-                      className="mt-0.5 accent-[var(--fail)]"
+                    <RadioItem
+                      index={1}
+                      value="replace"
+                      label="Replace all target workloads"
                     />
-                    <div>
-                      <div className="font-medium text-fail">Replace all target workloads</div>
-                      <div className="text-[12px] text-muted-foreground">
-                        Deletes all existing projects, apps, and databases {replaceAlertClause} on{' '}
-                        {targetServer.name} before restoring. Target users &amp; devices are kept.
-                      </div>
-                    </div>
-                  </label>
+                  </RadioGroup>
+                  <p className={cn('text-caption', restoreMode === 'replace' ? 'text-fail' : 'text-muted-foreground')}>
+                    {restoreMode === 'merge'
+                      ? 'Matches projects by slug, adds missing apps, databases, and vault secrets inside existing projects, and skips name/slug conflicts.'
+                      : `Deletes all existing projects, apps, and databases ${replaceAlertClause} on ${targetServer.name} before restoring. Target users & devices are kept.`}
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
-                  <label className="inline-flex cursor-pointer items-center gap-2">
-                    <Checkbox
-                      checked={restoreBranding}
-                      onCheckedChange={(v) => setRestoreBranding(Boolean(v))}
-                    />
-                    <span>Org branding &amp; logo</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2">
-                    <Checkbox
-                      checked={startDatabases}
-                      onCheckedChange={(v) => setStartDatabases(Boolean(v))}
-                    />
-                    <span>Provision DBs &amp; import dumps</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2">
-                    <Checkbox
-                      checked={deployRunningApps}
-                      onCheckedChange={(v) => setDeployRunningApps(Boolean(v))}
-                    />
-                    <span>Auto-deploy running apps</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2">
-                    <Checkbox
-                      checked={restoreAlerts}
-                      onCheckedChange={(v) => setRestoreAlerts(Boolean(v))}
-                    />
-                    <span>Alert channels</span>
-                  </label>
-                  {preview.has_github_app && (
+                <div className="space-y-3 px-4 py-3.5">
+                  <div className="flex flex-wrap gap-x-5 gap-y-2 text-body">
                     <label className="inline-flex cursor-pointer items-center gap-2">
                       <Checkbox
-                        checked={restoreGithub}
-                        onCheckedChange={(v) => setRestoreGithub(Boolean(v))}
+                        checked={restoreBranding}
+                        onCheckedChange={(v) => setRestoreBranding(Boolean(v))}
                       />
-                      <span>GitHub App (replaces target integration)</span>
+                      <span>Org branding &amp; logo</span>
                     </label>
-                  )}
-                </div>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <Checkbox
+                        checked={startDatabases}
+                        onCheckedChange={(v) => setStartDatabases(Boolean(v))}
+                      />
+                      <span>Provision DBs &amp; import dumps</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <Checkbox
+                        checked={deployRunningApps}
+                        onCheckedChange={(v) => setDeployRunningApps(Boolean(v))}
+                      />
+                      <span>Auto-deploy running apps</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <Checkbox
+                        checked={restoreAlerts}
+                        onCheckedChange={(v) => setRestoreAlerts(Boolean(v))}
+                      />
+                      <span>Alert channels</span>
+                    </label>
+                    {preview.has_github_app && (
+                      <label className="inline-flex cursor-pointer items-center gap-2">
+                        <Checkbox
+                          checked={restoreGithub}
+                          onCheckedChange={(v) => setRestoreGithub(Boolean(v))}
+                        />
+                        <span>GitHub App (replaces target integration)</span>
+                      </label>
+                    )}
+                  </div>
 
-                {/* Live summary of independent option effects */}
-                <div className="space-y-1 rounded-lg border border-border/70 bg-card/60 px-3 py-2.5 text-[12px] text-muted-foreground">
-                  <div className="font-medium text-foreground">Settings applied with current options</div>
-                  <div>
-                    <strong className="font-medium text-foreground">Branding:</strong>{' '}
-                    {!restoreBranding
-                      ? 'Unchanged'
-                      : (preview.branding_changes?.length ?? 0) > 0
-                        ? preview.branding_changes!.join(' · ')
-                        : 'Matches target organization'}
-                  </div>
-                  <div>
-                    <strong className="font-medium text-foreground">Alert channels:</strong>{' '}
-                    {!restoreAlerts
-                      ? 'Unchanged (existing target channels kept)'
-                      : restoreMode === 'replace'
-                        ? `Replaces ${preview.target_alert_channel_count ?? 0} existing target channel(s) with ${preview.alert_channel_count} from archive`
-                        : `Adds ${alertMergeStats.added} new, skips ${alertMergeStats.skipped} existing`}
-                  </div>
-                  {preview.has_github_app && (
+                  {/* Live summary of independent option effects */}
+                  <div className="space-y-1 border-t border-border/60 pt-2.5 text-caption text-muted-foreground">
+                    <div className="font-medium text-foreground">Settings applied with current options</div>
                     <div>
-                      <strong className="font-medium text-foreground">GitHub App:</strong>{' '}
-                      {restoreGithub
-                        ? `Replaces target GitHub App${preview.target_github_app_name ? ` (${preview.target_github_app_name})` : ''} with ${preview.archive_github_app_name ?? 'snapshot integration'} even in Merge mode`
-                        : 'Skipped (opt-in off)'}
+                      <strong className="font-medium text-foreground">Branding:</strong>{' '}
+                      {!restoreBranding
+                        ? 'Unchanged'
+                        : (preview.branding_changes?.length ?? 0) > 0
+                          ? preview.branding_changes!.join(' · ')
+                          : 'Matches target organization'}
                     </div>
-                  )}
+                    <div>
+                      <strong className="font-medium text-foreground">Alert channels:</strong>{' '}
+                      {!restoreAlerts
+                        ? 'Unchanged (existing target channels kept)'
+                        : restoreMode === 'replace'
+                          ? `Replaces ${preview.target_alert_channel_count ?? 0} existing target channel(s) with ${preview.alert_channel_count} from archive`
+                          : `Adds ${alertMergeStats.added} new, skips ${alertMergeStats.skipped} existing`}
+                    </div>
+                    {preview.has_github_app && (
+                      <div>
+                        <strong className="font-medium text-foreground">GitHub App:</strong>{' '}
+                        {restoreGithub
+                          ? `Replaces target GitHub App${preview.target_github_app_name ? ` (${preview.target_github_app_name})` : ''} with ${preview.archive_github_app_name ?? 'snapshot integration'} even in Merge mode`
+                          : 'Skipped (opt-in off)'}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-3">
+                <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3">
                   {canManageSnapshot ? (
                     <Button
                       type="button"
@@ -1368,7 +1320,7 @@ export function ServerSnapshotPanel({
                       Restore onto {targetServer.name}…
                     </Button>
                   ) : (
-                    <span className="text-[12px] text-muted-foreground">
+                    <span className="text-caption text-muted-foreground">
                       Owner role required to execute snapshot restore.
                     </span>
                   )}
@@ -1377,6 +1329,7 @@ export function ServerSnapshotPanel({
             )}
 
             {report && reportBannerMeta && (
+              <div className="p-4">
               <Banner status={reportBannerMeta.status} contrast="high">
                 <BannerTitle className="flex items-center gap-2">
                   {reportBannerMeta.status === 'error' ? (
@@ -1402,7 +1355,7 @@ export function ServerSnapshotPanel({
                     </div>
 
                     {(report.database_outcomes?.length ?? 0) > 0 && (
-                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/80 p-2.5 text-[12px] text-foreground">
+                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/80 p-2.5 text-caption text-foreground">
                         <div className="font-medium">Database dump outcomes</div>
                         <div className="divide-y divide-border/60">
                           {(report.database_outcomes ?? []).map((db) => {
@@ -1420,7 +1373,7 @@ export function ServerSnapshotPanel({
                                   </span>{' '}
                                   <span className="text-muted-foreground">({db.engine})</span>
                                   {db.error && (
-                                    <div className="text-[11.5px] text-fail">{db.error}</div>
+                                    <div className="text-caption text-fail">{db.error}</div>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -1456,7 +1409,7 @@ export function ServerSnapshotPanel({
                     )}
 
                     {(report.app_deployments?.length ?? 0) > 0 && (
-                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/80 p-2.5 text-[12px] text-foreground">
+                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/80 p-2.5 text-caption text-foreground">
                         <div className="font-medium">Queued app deployment outcomes</div>
                         <div className="divide-y divide-border/60">
                           {(report.app_deployments ?? []).map((dep) => (
@@ -1469,7 +1422,7 @@ export function ServerSnapshotPanel({
                                   {dep.project_slug}/{dep.name}
                                 </span>
                                 {dep.error && (
-                                  <div className="text-[11.5px] text-fail">{dep.error}</div>
+                                  <div className="text-caption text-fail">{dep.error}</div>
                                 )}
                               </div>
                               <Badge
@@ -1486,7 +1439,7 @@ export function ServerSnapshotPanel({
                     )}
 
                     {report.warnings.length > 0 && (
-                      <ul className="list-disc pl-4 text-[12px]">
+                      <ul className="list-disc pl-4 text-caption">
                         {report.warnings.map((w, i) => (
                           <li key={i}>{w}</li>
                         ))}
@@ -1495,6 +1448,7 @@ export function ServerSnapshotPanel({
                   </div>
                 </BannerDescription>
               </Banner>
+              </div>
             )}
           </div>
         </Panel>
@@ -1520,7 +1474,7 @@ export function ServerSnapshotPanel({
           </DialogHeader>
 
           <div className="space-y-4">
-            <div className="space-y-1 rounded-lg border border-border/80 bg-surface/60 px-3 py-2.5 text-[12px] text-muted-foreground">
+            <div className="space-y-1 rounded-lg border border-border/80 bg-surface/60 px-3 py-2.5 text-caption text-muted-foreground">
               <div>
                 <strong className="font-medium text-foreground">Source:</strong>{' '}
                 {preview?.source_org_name} {preview?.source_url && <span className="break-all font-mono">({preview.source_url})</span>}
@@ -1552,7 +1506,7 @@ export function ServerSnapshotPanel({
                 </div>
               )}
               {restoreGithub && preview?.has_github_app && (
-                <div className="text-warn">
+                <div className="text-warn-text">
                   <strong className="font-medium">GitHub App:</strong> Replaces target GitHub App
                   even in Merge mode.
                 </div>

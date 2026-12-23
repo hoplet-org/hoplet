@@ -20,6 +20,7 @@ import { EmptyState, Status, statusTone, type Tone } from '@rig/ui/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
+import { EngineMark } from '@rig/ui/marks'
 import { isBackupReminderDue } from '../panels/ServerSnapshotPanel'
 import { UsagePanel } from '../panels/UsagePanel'
 import {
@@ -80,10 +81,14 @@ export function OverviewView({
   const cpuPct = sys ? Math.round(sys.cpu_percent) : 0
 
   const apps = (snapshot?.apps ?? []).filter((a) => !a.parent_app_id)
+  const appSortRank = (a: (typeof apps)[number]) => {
+    const base = WORKLOAD_STATUS_ORDER[a.status] ?? 5
+    // Promote running apps that have recorded a recent crash right after failed/degraded.
+    if (a.status === 'running' && a.last_crash?.reason) return 1.5
+    return base
+  }
   const sortedApps = [...apps].sort(
-    (a, b) =>
-      (WORKLOAD_STATUS_ORDER[a.status] ?? 5) - (WORKLOAD_STATUS_ORDER[b.status] ?? 5) ||
-      a.name.localeCompare(b.name),
+    (a, b) => appSortRank(a) - appSortRank(b) || a.name.localeCompare(b.name),
   )
   const appsRunning = apps.filter((a) => a.status === 'running').length
   const dbs = snapshot?.databases ?? []
@@ -94,6 +99,27 @@ export function OverviewView({
   )
   const dbsRunning = dbs.filter((d) => d.status === 'running').length
   const incidents = summarizeIncidents(apps, dbs)
+  const incidentAppIds = new Set([
+    ...incidents.failedApps.map((a) => a.id),
+    ...incidents.deployingApps.map((a) => a.id),
+  ])
+  const previewApps = (
+    incidents.hasIncidents ? sortedApps.filter((a) => !incidentAppIds.has(a.id)) : sortedApps
+  ).slice(0, 6)
+  const accessLabel = (access: string) => {
+    switch (access.toLowerCase()) {
+      case 'lan':
+        return 'LAN'
+      case 'tailscale':
+        return 'Tailscale'
+      case 'local':
+        return 'Local'
+      case 'public':
+        return 'Public'
+      default:
+        return access.charAt(0).toUpperCase() + access.slice(1)
+    }
+  }
   const recentEvents = snapshot?.recent_events ?? []
 
   return (
@@ -101,14 +127,14 @@ export function OverviewView({
       title={server.name}
       description={
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[13px]">{server.url}</span>
+          <span className="font-mono text-body">{server.url}</span>
           {snapshot?.meta?.access && (
-            <Badge variant="dot" color="gray" size="compact" className="font-mono uppercase">
-              {snapshot.meta.access}
+            <Badge variant="dot" color="gray" size="compact">
+              {accessLabel(snapshot.meta.access)}
             </Badge>
           )}
           {snapshot?.meta?.server_version && (
-            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+            <span className="text-caption text-muted-foreground tabular-nums">
               v{snapshot.meta.server_version}
             </span>
           )}
@@ -214,7 +240,7 @@ export function OverviewView({
             </>
           }
           description={
-            <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] tabular-nums">
+            <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-caption tabular-nums">
               {incidents.counts.failed > 0 && (
                 <span className="font-medium text-fail">{incidents.counts.failed} failed</span>
               )}
@@ -235,7 +261,7 @@ export function OverviewView({
           }
           flush
         >
-          <ul className="divide-y divide-border/80 text-[13px]">
+          <ul className="divide-y divide-border/80 text-body">
             {incidents.failedApps.map((app) => (
               <li key={`inc-app-${app.id}`}>
                 <button
@@ -246,7 +272,7 @@ export function OverviewView({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-medium text-foreground">{app.name}</span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground">
+                      <span className="shrink-0 text-caption text-muted-foreground">
                         · {app.project_name}
                       </span>
                       <Status tone="fail" size="compact">
@@ -254,12 +280,12 @@ export function OverviewView({
                       </Status>
                     </div>
                     {app.last_crash?.reason && (
-                      <div className="mt-0.5 truncate font-mono text-[11.5px] text-fail">
+                      <div className="mt-0.5 truncate font-mono text-micro text-fail">
                         {app.last_crash.reason}
                       </div>
                     )}
                   </div>
-                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                  <span className="inline-flex shrink-0 items-center gap-1 text-caption font-medium text-primary">
                     Inspect logs
                     <ChevronRight className="size-3.5" aria-hidden="true" />
                   </span>
@@ -276,7 +302,7 @@ export function OverviewView({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-medium text-foreground">{db.name}</span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground">
+                      <span className="shrink-0 text-caption text-muted-foreground">
                         · {db.project_name}
                       </span>
                       <Status tone="fail" size="compact">
@@ -284,12 +310,12 @@ export function OverviewView({
                       </Status>
                     </div>
                     {db.error && (
-                      <div className="mt-0.5 truncate font-mono text-[11.5px] text-fail">
+                      <div className="mt-0.5 truncate font-mono text-micro text-fail">
                         {db.error}
                       </div>
                     )}
                   </div>
-                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                  <span className="inline-flex shrink-0 items-center gap-1 text-caption font-medium text-primary">
                     Inspect database
                     <ChevronRight className="size-3.5" aria-hidden="true" />
                   </span>
@@ -305,14 +331,14 @@ export function OverviewView({
                 >
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <span className="truncate font-medium text-foreground">{app.name}</span>
-                    <span className="shrink-0 text-[12px] text-muted-foreground">
+                    <span className="shrink-0 text-caption text-muted-foreground">
                       · {app.project_name}
                     </span>
                     <Status tone="busy" size="compact">
                       {app.status}
                     </Status>
                   </div>
-                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-primary">
+                  <span className="inline-flex shrink-0 items-center gap-1 text-caption font-medium text-primary">
                     View deploy
                     <ChevronRight className="size-3.5" aria-hidden="true" />
                   </span>
@@ -347,7 +373,7 @@ export function OverviewView({
               : 'unavailable'
           }
         />
-        <div className="flex flex-col justify-center gap-2.5 px-5 py-4 text-[13.5px]">
+        <div className="flex flex-col justify-center gap-2.5 px-5 py-4 text-body">
           <Health tone={sys?.engine ? 'ok' : 'fail'} label="Engine">
             {sys?.engine ? `${sys.engine} ${sys.engine_version ?? ''}`.trim() : 'Unreachable'}
           </Health>
@@ -377,7 +403,7 @@ export function OverviewView({
         >
           <BannerTitle>
             {budget.status === 'error' ? 'Memory allocation exceeded' : 'High memory allocation'}{' '}
-            <span className="font-mono text-[12px] font-normal tabular-nums">
+            <span className="text-caption font-normal tabular-nums">
               ({(budget.overcommit_ratio ?? 0).toFixed(2)}x · {formatBytes(budget.guaranteed_high_bytes ?? 0)} /{' '}
               {formatBytes(budget.available_bytes ?? 0)})
             </span>
@@ -390,7 +416,10 @@ export function OverviewView({
         </Banner>
       )}
 
-      {/* Apps — full-width scannable list */}
+      {/* Historical Host Metrics (1h / 6h / 24h) — directly beneath telemetry strip */}
+      <UsagePanel serverId={server.id} target={{ kind: 'host' }} title="Host Usage" />
+
+      {/* Apps — full-width scannable list (excludes active incident items already surfaced above) */}
       <Panel
         title={
           <>
@@ -417,7 +446,7 @@ export function OverviewView({
             </Button>
           ) : undefined
         }
-        flush={sortedApps.length > 0}
+        flush={previewApps.length > 0}
       >
         {sortedApps.length === 0 ? (
           <EmptyState
@@ -445,9 +474,13 @@ export function OverviewView({
               ? 'Deploy a local folder, GitHub repository, or container image.'
               : 'Ask a developer or admin to deploy an application.'}
           </EmptyState>
+        ) : previewApps.length === 0 ? (
+          <div className="px-5 py-4 text-body text-muted-foreground">
+            All apps are listed above under {incidents.counts.failed > 0 ? 'Needs Attention' : 'Active Rollouts'}.
+          </div>
         ) : (
           <ul className="divide-y divide-border/80">
-            {sortedApps.map((app) => {
+            {previewApps.map((app) => {
               const primaryDomain = app.domains[0]
               const isSpa = app.build_type === 'spa' || app.service_kind === 'static'
               return (
@@ -455,12 +488,12 @@ export function OverviewView({
                   <button
                     type="button"
                     onClick={() => onOpenApp(app.id)}
-                    className="flex min-w-0 flex-1 items-center gap-4 py-3 pl-5 pr-2 text-left text-[14px] outline-none focus-visible:bg-hover"
+                    className="flex min-w-0 flex-1 items-center gap-4 py-3 pl-5 pr-2 text-left text-body outline-none focus-visible:bg-hover"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 truncate">
                         <span className="truncate font-medium text-foreground">{app.name}</span>
-                        <span className="shrink-0 text-[13px] text-muted-foreground">
+                        <span className="shrink-0 text-caption text-muted-foreground">
                           · {app.project_name}
                         </span>
                         {app.last_crash?.reason && (
@@ -470,14 +503,14 @@ export function OverviewView({
                           />
                         )}
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
+                      <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground tabular-nums">
                         {app.source_kind === 'local' ? 'local (rig up)' : app.source_kind}
                         {!isSpa ? ` · :${app.port}` : ' · static'}
                         {app.git_branch ? ` · ${app.git_branch}` : ''}
                         {primaryDomain ? ` · ${primaryDomain}` : ''}
                       </div>
                     </div>
-                    <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} className="shrink-0">
+                    <Status tone={statusTone(app.sleeping ? 'stopped' : app.status)} size="compact" className="shrink-0">
                       {app.sleeping ? 'sleeping' : app.status}
                     </Status>
                   </button>
@@ -515,7 +548,7 @@ export function OverviewView({
         <Panel
           title={
             <>
-              <Database className="size-4 text-busy" />
+              <Database className="size-4 text-muted-foreground" />
               Databases
             </>
           }
@@ -545,18 +578,21 @@ export function OverviewView({
                   onClick={() => onOpenDatabases(db.id)}
                   className="group flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition-colors duration-80 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="truncate text-[14px] font-medium text-foreground">
-                        {db.name}
-                      </span>
-                      <span className="shrink-0 text-[13px] text-muted-foreground">
-                        · {db.project_name}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
-                      {db.engine} {db.version} · :{db.port}
-                      {db.db_name ? ` / ${db.db_name}` : ''}
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <EngineMark engine={db.engine} className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="truncate text-body font-medium text-foreground">
+                          {db.name}
+                        </span>
+                        <span className="shrink-0 text-caption text-muted-foreground">
+                          · {db.project_name}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground tabular-nums">
+                        {db.engine} {db.version} · :{db.port}
+                        {db.db_name ? ` / ${db.db_name}` : ''}
+                      </div>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
@@ -571,9 +607,6 @@ export function OverviewView({
           </ul>
         </Panel>
       )}
-
-      {/* Historical Host Metrics (1h / 6h / 24h) */}
-      <UsagePanel serverId={server.id} target={{ kind: 'host' }} title="Host Usage" />
 
       {/* Recent Activity — full-width compact feed (no stretched side column) */}
       <Panel
@@ -593,7 +626,7 @@ export function OverviewView({
         flush
       >
         {recentEvents.length === 0 ? (
-          <div className="px-5 py-4 text-[13px] text-muted-foreground">
+          <div className="px-5 py-4 text-body text-muted-foreground">
             No recent server events.
           </div>
         ) : (
@@ -604,12 +637,12 @@ export function OverviewView({
                 <>
                   <div className="flex items-center justify-between gap-4">
                     <span className="min-w-0 truncate font-medium text-foreground">{ev.title}</span>
-                    <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                    <span className="shrink-0 text-micro text-muted-foreground tabular-nums">
                       {relativeTime(ev.at)}
                     </span>
                   </div>
                   {ev.detail && (
-                    <p className="mt-0.5 truncate text-[12.5px] text-muted-foreground">
+                    <p className="mt-0.5 truncate text-caption text-muted-foreground">
                       {ev.detail}
                     </p>
                   )}
@@ -622,12 +655,12 @@ export function OverviewView({
                   onClick={() =>
                     onOpenApp(ev.app_id!, ev.kind.startsWith('app.') ? 'logs' : 'deployments')
                   }
-                  className="block w-full px-5 py-3 text-left text-[13.5px] transition-colors hover:bg-hover"
+                  className="block w-full px-5 py-3 text-left text-body transition-colors hover:bg-hover"
                 >
                   {content}
                 </button>
               ) : (
-                <div key={ev.id} className="px-5 py-3 text-[13.5px]">
+                <div key={ev.id} className="px-5 py-3 text-body">
                   {content}
                 </div>
               )
@@ -650,17 +683,17 @@ function Gauge({
   detail: string
   ready: boolean
 }) {
-  const tone = used >= 90 ? 'bg-fail' : used >= 75 ? 'bg-warn' : 'bg-primary'
+  const tone = used >= 95 ? 'bg-fail' : used >= 85 ? 'bg-warn' : 'bg-foreground/85'
   return (
     <div className="flex flex-col gap-2 px-5 py-4">
-      <dt className="text-[13px] font-medium text-muted-foreground">{label}</dt>
+      <dt className="text-caption font-medium text-muted-foreground">{label}</dt>
       <dd className="flex flex-col gap-2.5">
         {ready ? (
           <span className="flex items-baseline gap-2.5">
-            <span className="font-mono text-[26px] leading-none font-semibold tracking-tight text-foreground tabular-nums">
+            <span className="text-display leading-none font-semibold tracking-tight text-foreground tabular-nums">
               {used}%
             </span>
-            <span className="truncate text-[12.5px] text-muted-foreground tabular-nums">
+            <span className="truncate text-caption text-muted-foreground tabular-nums">
               {detail}
             </span>
           </span>
@@ -691,10 +724,10 @@ function Gauge({
 function Health({ tone, label, children }: { tone: Tone; label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <Status tone={tone} size="compact" className="text-muted-foreground">
-        {label}
+      <span className="text-muted-foreground">{label}</span>
+      <Status tone={tone} size="compact" variant="ghost" className="min-w-0 truncate font-medium text-foreground">
+        {children}
       </Status>
-      <span className="min-w-0 truncate text-[13px] font-medium text-foreground">{children}</span>
     </div>
   )
 }

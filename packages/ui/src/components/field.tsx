@@ -12,7 +12,6 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "../lib/utils";
-import { fontWeights } from "../lib/font-weight";
 import { useIcons } from "../lib/icon-context";
 import { useShape } from "../lib/shape-context";
 import { useSize } from "../lib/size-context";
@@ -65,14 +64,11 @@ const FieldLegend = forwardRef<HTMLLegendElement, FieldLegendProps>(
         className={cn(
           "mb-1 p-0",
           variant === "legend"
-            ? cn(sizeClasses.type.subtitle, "text-foreground")
-            : cn(sizeClasses.type.body, "text-muted-foreground"),
+            ? cn(sizeClasses.type.subtitle, "font-semibold text-foreground")
+            : cn(sizeClasses.type.caption, "font-medium text-foreground"),
           className
         )}
-        style={{
-          fontVariationSettings: variant === "legend" ? fontWeights.semibold : fontWeights.normal,
-          ...style,
-        }}
+        style={style}
         {...props}
       />
     );
@@ -214,10 +210,8 @@ const FieldLabel = forwardRef<HTMLLabelElement, LabelHTMLAttributes<HTMLLabelEle
         data-slot="field-label"
         className={cn(
           "w-fit",
-          sizeClasses.type.body,
-          // Muted above a control; full contrast beside one, where it reads
-          // as the control's own text (a switch, a checkbox).
-          "text-muted-foreground group-data-[orientation=horizontal]/field:text-foreground",
+          sizeClasses.type.caption,
+          "font-medium text-foreground",
           "group-data-[invalid=true]/field:text-destructive",
           // Choice card: a whole Field wrapped in the label becomes one
           // bordered, hoverable target. Block, since an inline label would
@@ -239,11 +233,11 @@ const FieldLabel = forwardRef<HTMLLabelElement, LabelHTMLAttributes<HTMLLabelEle
           "has-[[data-state=checked]]:border-foreground/40 has-[[data-checked]]:border-foreground/40",
           // Keyboard focus on the control inside rings the whole card, and
           // the control's own ring steps aside.
-          "has-[>[data-slot=field]]:has-focus-visible:ring-1 has-[>[data-slot=field]]:has-focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+          "has-[>[data-slot=field]]:has-focus-visible:ring-2 has-[>[data-slot=field]]:has-focus-visible:ring-[color:var(--focus-ring)] has-[>[data-slot=field]]:has-focus-visible:ring-offset-1 has-[>[data-slot=field]]:has-focus-visible:ring-offset-background",
           "has-[>[data-slot=field]]:[&_[data-slot=checkbox]:focus-visible]:ring-0",
           className
         )}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        style={style}
         {...props}
       />
     );
@@ -258,8 +252,8 @@ const FieldTitle = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
       <div
         ref={ref}
         data-slot="field-title"
-        className={cn(sizeClasses.type.body, "text-foreground", className)}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        className={cn(sizeClasses.type.body, "font-medium text-foreground", className)}
+        style={style}
         {...props}
       />
     );
@@ -278,7 +272,7 @@ const FieldDescription = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLPar
         id={id ?? autoId}
         data-slot="field-description"
         className={cn(sizeClasses.type.caption, "text-pretty text-muted-foreground", className)}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        style={style}
         {...props}
       />
     );
@@ -303,7 +297,6 @@ const FieldSeparator = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>
           // className with the surface's own bg when it sits on a card.
           <span
             className={cn("relative mx-auto bg-background px-2 text-muted-foreground", sizeClasses.type.caption)}
-            style={{ fontVariationSettings: fontWeights.normal }}
           >
             {children}
           </span>
@@ -363,7 +356,7 @@ const FieldError = forwardRef<HTMLDivElement, FieldErrorProps>(
           sizeClasses.type.caption,
           className
         )}
-        style={{ fontVariationSettings: fontWeights.normal, ...style }}
+        style={style}
         {...props}
       >
         {/* 14px glyph on a 16px line (12 on 14 compact): 1px down centers it

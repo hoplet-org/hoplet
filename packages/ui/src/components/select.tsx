@@ -236,7 +236,7 @@ const triggerVariants = cva(
     // trigger's height and padding.
     "transition-[color,background-color,border-radius,box-shadow,opacity] duration-80",
     "disabled:opacity-50 disabled:pointer-events-none",
-    "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+    "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   ],
   {
     variants: {
@@ -304,17 +304,13 @@ const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
             {Icon && (
               <Icon
                 size={sizeClasses.icon}
-                strokeWidth={1.5}
-                className="shrink-0 text-muted-foreground transition-[color,stroke-width] duration-80 group-hover:text-foreground group-hover:stroke-[2]"
+                strokeWidth={1.75}
+                className="shrink-0 text-muted-foreground transition-colors duration-80 group-hover:text-foreground"
               />
             )}
             <SelectPrimitive.Value
               placeholder={placeholder}
-              // py-1/-my-1: truncate's overflow:hidden clips at the padding
-              // box, and the trimmed box excludes ascenders/descenders — the
-              // padding gives glyphs room while the negative margin keeps the
-              // trimmed layout box.
-              className="min-w-0 flex-1 text-left truncate [text-box:trim-both_cap_alphabetic] py-1 -my-1 data-[placeholder]:text-muted-foreground"
+              className="min-w-0 flex-1 text-left truncate data-[placeholder]:text-muted-foreground"
             />
           </span>
 
@@ -333,7 +329,7 @@ const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
           </svg>
         </SelectPrimitive.Trigger>
         {error && (
-          <span className="text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)] text-destructive pl-3">{error}</span>
+          <span className="text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)] text-destructive pl-3">{error}</span>
         )}
       </div>
     );
@@ -589,7 +585,7 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(
                   <AnimatePresence>
                     {focusRect && (
                       <motion.div
-                        className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+                        className={`absolute ${shape.focusRing} pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]`}
                         initial={false}
                         animate={{
                           left: focusRect.left - 2,
@@ -701,15 +697,13 @@ const SelectItem = forwardRef<HTMLDivElement, SelectItemProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={isActive || isChecked ? 2 : 1.5}
-            className="shrink-0 transition-[color,stroke-width] duration-80"
+            strokeWidth={1.75}
+            className="shrink-0 transition-colors duration-80"
           />
         )}
 
         <SelectPrimitive.ItemText
-          // py-1/-my-1 keeps truncate's overflow:hidden from clipping
-          // ascenders/descenders outside the trimmed box.
-          render={<span className="flex-1 min-w-0 truncate [text-box:trim-both_cap_alphabetic] py-1 -my-1" />}
+          render={<span className="flex-1 min-w-0 truncate" />}
         >
           {children}
         </SelectPrimitive.ItemText>

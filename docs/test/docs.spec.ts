@@ -1,42 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const ALL_DOC_ROUTES = [
-  '/docs/',
-  '/docs/installation/',
-  '/docs/quickstart/',
-  '/docs/architecture/',
-  '/docs/platform/',
-  '/docs/platform/apps-and-deployments/',
-  '/docs/platform/databases-and-backups/',
-  '/docs/platform/domains-and-networking/',
-  '/docs/platform/environment-and-secrets/',
-  '/docs/platform/git-and-webhooks/',
-  '/docs/platform/monitoring-and-alerts/',
-  '/docs/platform/catalog/',
-  '/docs/platform/dashboard-and-rbac/',
-  '/docs/cli/',
-  '/docs/cli/auth-and-contexts/',
-  '/docs/cli/projects-and-apps/',
-  '/docs/cli/deployments-and-logs/',
-  '/docs/cli/env-and-databases/',
-  '/docs/cli/admin-and-monitoring/',
-  '/docs/mcp/',
-  '/docs/mcp/client-setup/',
-  '/docs/mcp/tools-reference/',
-  '/docs/mcp/security-and-guardrails/',
-  '/docs/operations/server-cli-and-config/',
-  '/docs/operations/podman-and-docker/',
-  '/docs/operations/troubleshooting/',
-  '/docs/api/',
-  '/docs/api/endpoints/',
-];
+const meta = (folder: string) =>
+  JSON.parse(readFileSync(join('content/docs', folder, 'meta.json'), 'utf8')).pages as string[];
+const ALL_DOC_ROUTES = meta('')
+  .filter((page) => !/^(---|\[)/.test(page))
+  .flatMap((page) => (page === 'cli' || page === 'api' ? meta(page).map((child) => `${page}/${child}`) : page))
+  .map((page) => `/docs/${page}/`.replace(/\/index\/$/, '/'));
 
 test('introduction renders without horizontal overflow and displays main sections', async ({
   page,
 }, info) => {
   await page.goto('/docs/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Introduction',
+    'Rig documentation',
   );
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
@@ -51,11 +29,11 @@ test('introduction renders without horizontal overflow and displays main section
 
   for (const section of [
     'Get started',
-    'Platform',
-    'CLI',
-    'MCP Server',
-    'Server & Operations',
-    'REST API',
+    'Deploy',
+    'Run',
+    'Coding agents',
+    'Look after the server',
+    'Reference',
   ]) {
     await expect(page.getByText(section, { exact: true }).first()).toBeVisible();
   }
@@ -65,6 +43,7 @@ test('every documentation page resolves with status 200 and renders its title', 
   page,
   request,
 }) => {
+  expect(ALL_DOC_ROUTES.length).toBeGreaterThan(30);
   for (const route of ALL_DOC_ROUTES) {
     const response = await request.get(route);
     expect(response.status(), route).toBe(200);
@@ -72,17 +51,17 @@ test('every documentation page resolves with status 200 and renders its title', 
 
   await page.goto('/docs/cli/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'CLI Overview & Global Flags',
+    'CLI reference',
   );
 
   await page.goto('/docs/mcp/tools-reference/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'MCP Tools Reference',
+    'MCP tools',
   );
 
   await page.goto('/docs/api/endpoints/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Endpoints Reference',
+    'API endpoints',
   );
 });
 
@@ -112,8 +91,8 @@ test('built static search finds CLI, MCP, and platform topics without leaking MD
       (doc) =>
         doc.url === '/docs/mcp#section-guide' &&
         typeof doc.content === 'string' &&
-        doc.content.includes('MCP tools reference') &&
-        doc.content.includes('Complete input schemas'),
+        doc.content.includes('MCP tools') &&
+        doc.content.includes('Every tool, its arguments'),
     ),
   ).toBe(true);
 
@@ -132,30 +111,21 @@ test('built static search finds CLI, MCP, and platform topics without leaking MD
     expect(text).not.toMatch(/\(\s*,/);
   }
   expect(
-    optionTexts.some((text) => text.includes('MCP tools reference')),
+    optionTexts.some((text) => text.includes('MCP tools')),
   ).toBe(true);
 
   await input.fill('rollback_app');
   await expect(
     page
       .getByRole('option')
-      .filter({ hasText: 'MCP Tools Reference' })
+      .filter({ hasText: 'MCP tools' })
       .first(),
   ).toBeVisible();
 });
 
-test('MCP overview and tools reference document all 48 tools in sync with Rust registry', async ({
-  page,
-}) => {
-  await page.goto('/docs/mcp/');
-  await expect(page.getByText(/48 schema-validated tools/)).toBeVisible();
-  await expect(page.getByText(/39 schema-validated tools/)).toHaveCount(0);
-
+test('MCP tools page documents every tool in the Rust registry', async ({ page }) => {
   await page.goto('/docs/mcp/tools-reference/');
-  await expect(page.getByText(/exposes 48 tools/)).toBeVisible();
-
-  const summaryRows = page.locator('table').first().locator('tbody tr');
-  await expect(summaryRows).toHaveCount(48);
+  await expect(page.locator('table').first().locator('tbody tr')).toHaveCount(48);
 
   for (const toolName of [
     'wake_app',
@@ -200,4 +170,49 @@ test('theme defaults to dark and toggles cleanly to light and back', async ({
     .first()
     .click();
   await expect(page.locator('html')).toHaveClass(/dark/);
+});
+
+test('agents can read every page as Markdown', async ({ page, request }) => {
+  const index = await (await request.get('/llms.txt')).text();
+  for (const route of ALL_DOC_ROUTES) {
+    const url = `${route.replace(/\/$/, '')}.md`;
+    expect(index, url).toContain(`(${url})`);
+    const markdown = await request.get(url);
+    expect(markdown.status(), url).toBe(200);
+    expect(await markdown.text(), url).toMatch(/^# /);
+  }
+  expect((await request.get('/llms-full.txt')).status()).toBe(200);
+
+  await page.goto('/docs/quickstart/');
+  await expect(page.locator('link[type="text/markdown"]')).toHaveAttribute('href', /\/docs\/quickstart\.md$/);
+});
+
+test('copy page puts Markdown on the clipboard and reports failure', async ({ page }) => {
+  await page.goto('/docs/quickstart/');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+    });
+  });
+  await page.getByRole('button', { name: 'Copy page' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', /^# Quickstart/);
+  await page.route('**/docs/quickstart.md', (route) => route.abort());
+  await expect(page.getByRole('button', { name: 'Copy page' })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy page' }).click();
+  await expect(page.getByRole('button', { name: /Copy failed/ })).toBeVisible();
+});
+
+test('moved pages send readers to the new address', async ({ page }) => {
+  await page.goto('/docs/platform/');
+  await expect(page).toHaveURL(/\/docs\/architecture\/$/);
+});
+
+test('documentation pages fit narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const route of ALL_DOC_ROUTES) {
+    await page.goto(route);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBeLessThanOrEqual(360);
+  }
 });

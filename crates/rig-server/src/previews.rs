@@ -489,6 +489,11 @@ pub async fn delete_preview(
 
 pub async fn delete_preview_by_id(state: &AppState, preview_app_id: &str) -> Result<()> {
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let image_volumes: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM app_image_volumes WHERE app_id = ?")
+            .bind(preview_app_id)
+            .fetch_all(&mut *tx)
+            .await?;
     let active: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM deployments WHERE app_id = ? AND status IN ('queued', 'building', 'deploying')",
     )
@@ -518,6 +523,11 @@ pub async fn delete_preview_by_id(state: &AppState, preview_app_id: &str) -> Res
         for cid in cids {
             let _ = state.runtime.stop(&cid, 5).await;
             let _ = state.runtime.remove(&cid).await;
+        }
+    }
+    for volume in image_volumes {
+        if let Err(e) = state.runtime.remove_volume(&volume).await {
+            tracing::warn!(%volume, error = %format!("{e:#}"), "removing a preview volume");
         }
     }
     let static_dir = crate::static_site::app_static_base(&state.config.data_dir, preview_app_id);

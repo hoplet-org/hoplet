@@ -877,11 +877,11 @@ struct AuditListQuery {
     limit: Option<u32>,
     /// Cursor from `X-Rig-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID.
     before: Option<String>,
-    /// Case-insensitive substring match across action, actor, target, detail, and IP.
+    /// Case-insensitive substring match across action, actor, token name, target, detail, and IP.
     q: Option<String>,
     /// Case-insensitive substring match on action.
     action: Option<String>,
-    /// Case-insensitive substring match on actor.
+    /// Case-insensitive substring match on actor or token name.
     actor: Option<String>,
     /// Lower time bound (inclusive): RFC 3339, `YYYY-MM-DD`, or relative like `24h`, `7d`.
     since: Option<String>,
@@ -1060,7 +1060,8 @@ async fn list_audit(
     };
 
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
-        "SELECT id, actor, action, target, detail, ip, created_at FROM audit_log WHERE ",
+        "SELECT id, actor, action, target, detail, ip, created_at, token_id, token_name, token_kind
+           FROM audit_log WHERE ",
     );
     if include_null_org {
         qb.push("(org_id = ")
@@ -1094,9 +1095,11 @@ async fn list_audit(
 
     if let Some(actor) = q.actor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let pat = format!("%{}%", escape_like(&actor.to_lowercase()));
-        qb.push(" AND LOWER(actor) LIKE ")
+        qb.push(" AND (LOWER(actor) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(COALESCE(token_name, '')) LIKE ")
             .push_bind(pat)
-            .push(" ESCAPE '\\'");
+            .push(" ESCAPE '\\')");
     }
 
     if let Some(needle) = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1108,6 +1111,8 @@ async fn list_audit(
             .push(" ESCAPE '\\' OR LOWER(COALESCE(target, '')) LIKE ")
             .push_bind(pat.clone())
             .push(" ESCAPE '\\' OR LOWER(COALESCE(detail, '')) LIKE ")
+            .push_bind(pat.clone())
+            .push(" ESCAPE '\\' OR LOWER(COALESCE(token_name, '')) LIKE ")
             .push_bind(pat.clone())
             .push(" ESCAPE '\\' OR LOWER(COALESCE(ip, '')) LIKE ")
             .push_bind(pat)
@@ -1141,6 +1146,11 @@ async fn list_audit(
             detail: r.get("detail"),
             ip: r.get("ip"),
             created_at: r.get("created_at"),
+            token_id: r.get("token_id"),
+            token_name: r.get("token_name"),
+            token_kind: r
+                .get::<Option<&str>, _>("token_kind")
+                .map(TokenKind::parse),
         })
         .collect();
 

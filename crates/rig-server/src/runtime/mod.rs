@@ -404,8 +404,20 @@ pub trait Runtime: Send + Sync {
     /// Stop with a grace period. Succeeds if the container is already gone.
     async fn stop(&self, id: &str, grace_secs: u32) -> Result<()>;
 
-    /// Force-remove. Succeeds if the container is already gone.
+    /// Force-remove, keeping every volume, named or not. Succeeds if the
+    /// container is already gone.
     async fn remove(&self, id: &str) -> Result<()>;
+
+    /// Force-remove along with the container's unnamed volumes. Only for
+    /// containers whose data all lives in volumes Rig named itself.
+    async fn remove_with_unnamed_volumes(&self, id: &str) -> Result<()> {
+        self.remove(id).await
+    }
+
+    /// Paths the image declares with `VOLUME`.
+    async fn image_volumes(&self, _image: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
 
     /// Container output with full query options.
     fn logs_with(&self, id: &str, opts: LogOptions) -> LogStream;

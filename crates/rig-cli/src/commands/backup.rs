@@ -81,13 +81,14 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
                         style_status(&label(&b.status)),
                         size,
                         if b.restorable { "yes" } else { "no" }.into(),
+                        if b.scheduled { "schedule" } else { "manual" }.into(),
                         relative_time(&b.created_at),
                         b.id.clone(),
                     ]
                 })
                 .collect();
             table(
-                &["SHORT", "STATUS", "SIZE", "RESTORABLE", "CREATED", "ID"],
+                &["SHORT", "STATUS", "SIZE", "RESTORABLE", "TAKEN BY", "CREATED", "ID"],
                 rows,
                 Some(&format!(
                     "No backups for {} yet. Take one with: rig backup create {}",

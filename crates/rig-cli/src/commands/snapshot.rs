@@ -13,7 +13,7 @@ use rig_client::SnapshotExportProgress;
 use serde_json::json;
 
 use crate::api::Client;
-use crate::error::CliResult;
+use crate::error::{CliError, CliResult};
 use crate::output::{OutputOpts, bytes, confirm, print_structured, style_status, table};
 
 #[derive(Args)]
@@ -47,9 +47,12 @@ pub enum SnapshotCommand {
         /// Destination file path (defaults to the server-suggested filename).
         #[arg(long, short = 'f')]
         out_file: Option<PathBuf>,
-        /// Encrypt the snapshot archive with Argon2id + XChaCha20-Poly1305.
+        /// Encrypt the snapshot with this passphrase. Prompts for one when omitted on a terminal.
         #[arg(long, env = "RIG_SNAPSHOT_PASSPHRASE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         passphrase: Option<String>,
+        /// Save without encryption. Anyone with the file can read every secret in it.
+        #[arg(long)]
+        unencrypted: bool,
         /// Skip live database dumps (configuration & secrets only).
         #[arg(long)]
         no_databases: bool,
@@ -355,20 +358,58 @@ fn print_restore_report_human(server_url: &str, report: &SnapshotRestoreReport) 
     }
 }
 
+/// The passphrase to encrypt an export with. A snapshot holds every secret in
+/// plain text, so leaving encryption out has to be a decision, not a default.
+fn export_passphrase(given: Option<String>, unencrypted: bool) -> CliResult<Option<String>> {
+    if unencrypted {
+        eprintln!("Warning: this snapshot is not encrypted. Anyone with the file can read your secrets.");
+        return Ok(None);
+    }
+    if let Some(passphrase) = given.filter(|s| !s.is_empty()) {
+        return Ok(Some(passphrase));
+    }
+    let term = console::Term::stderr();
+    if !std::io::stdin().is_terminal() || !term.is_term() {
+        return Err(CliError::message(
+            "a snapshot contains your secrets, so it needs a passphrase. Set RIG_SNAPSHOT_PASSPHRASE, \
+             or pass --unencrypted to save it without one",
+        ));
+    }
+    let ask = |prompt: &str| -> CliResult<String> {
+        eprint!("{prompt}: ");
+        std::io::stderr().flush().ok();
+        term.read_secure_line()
+            .map_err(|e| CliError::message(format!("could not read the passphrase: {e}")))
+    };
+    eprintln!("Choose a passphrase. You need it to restore, and it cannot be recovered.");
+    let first = ask("Passphrase")?;
+    if first.is_empty() {
+        return Err(CliError::message(
+            "the passphrase is empty. Pass --unencrypted to save without one",
+        ));
+    }
+    if ask("Repeat passphrase")? != first {
+        return Err(CliError::message("the passphrases do not match"));
+    }
+    Ok(Some(first))
+}
+
 pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult<()> {
     match args.command {
         SnapshotCommand::Download {
             out_file,
             passphrase,
+            unencrypted,
             no_databases,
             no_alerts,
             include_github,
         } => {
+            let passphrase = export_passphrase(passphrase, unencrypted)?;
             let req = SnapshotExportRequest {
                 include_database_dumps: !no_databases,
                 include_alerts: !no_alerts,
                 include_github,
-                passphrase: passphrase.filter(|s| !s.is_empty()),
+                passphrase,
             };
             let show_progress =
                 !out.is_structured() && !out.is_name() && std::io::stderr().is_terminal();
@@ -665,6 +706,14 @@ pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_is_encrypted_unless_told_otherwise() {
+        assert_eq!(export_passphrase(Some("pw".into()), false).unwrap().as_deref(), Some("pw"));
+        assert_eq!(export_passphrase(None, true).unwrap(), None);
+        // Explicit consent wins over a passphrase left in the environment.
+        assert_eq!(export_passphrase(Some("pw".into()), true).unwrap(), None);
+    }
     use rig_api::{SnapshotAlertChannelPreview, SnapshotProjectPreview, SnapshotTargetResource};
 
     fn sample_preview() -> SnapshotInspectResult {

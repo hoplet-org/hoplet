@@ -422,7 +422,7 @@ async fn reveal_database(
 macro_rules! select_backups {
     ($tail:literal) => {
         concat!(
-            "SELECT b.id, b.database_id, b.status, b.size_bytes, b.error, b.created_at,
+            "SELECT b.id, b.database_id, b.status, b.size_bytes, b.error, b.created_at, b.scheduled,
                     b.finished_at, b.path, d.engine, d.busy_op, d.name AS database_name
                FROM backups b JOIN databases d ON d.id = b.database_id ",
             $tail
@@ -442,6 +442,7 @@ fn to_backup(r: &SqliteRow) -> ApiResult<Backup> {
         size_bytes: r.get("size_bytes"),
         error: r.get("error"),
         restorable: status == BackupStatus::Ok && backups::restorable(engine),
+        scheduled: r.get("scheduled"),
         created_at: r.get("created_at"),
         finished_at: r.get("finished_at"),
     })
@@ -509,30 +510,12 @@ async fn create_backup(
     crate::deploy::ensure_disk_space(&state)
         .await
         .map_err(|e| ApiError::Unavailable(e.to_string()))?;
-    let backup_id = new_id();
-    // The partial check and insert run as one statement, so two clicks
-    // cannot start two dumps or race with a restore/delete.
-    let inserted = sqlx::query(
-        "INSERT INTO backups (id, org_id, database_id, created_at)
-         SELECT ?, ?, ?, ?
-          WHERE NOT EXISTS (SELECT 1 FROM backups WHERE database_id = ? AND status = 'running')
-            AND EXISTS (SELECT 1 FROM databases WHERE id = ? AND status = 'running' AND busy_op IS NULL)",
-    )
-    .bind(&backup_id)
-    .bind(&auth.org_id)
-    .bind(&id)
-    .bind(now())
-    .bind(&id)
-    .bind(&id)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if inserted == 0 {
+    let Some(backup_id) = backups::begin(&state, &auth.org_id, &id, false).await? else {
         return Err(ApiError::Conflict(format!(
             "a backup or restore of {} is already running",
             db.name
         )));
-    }
+    };
     auth.audit(&state, "database.backup", Some(&id), Some(&db.name))
         .await?;
     tokio::spawn(backups::run(state.clone(), backup_id.clone(), id));

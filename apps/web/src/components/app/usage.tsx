@@ -189,24 +189,24 @@ function Chart({
   return (
     <figure className="flex min-w-0 flex-col gap-1.5">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span className="min-w-0 truncate text-[12.5px]">
+        <span className="min-w-0 truncate text-caption">
           <span className="font-medium text-foreground">{label}</span>
-          {unit ? <span className="ml-1.5 text-[11.5px] text-muted-foreground">{unit}</span> : null}
+          {unit ? <span className="ml-1.5 text-caption text-muted-foreground">{unit}</span> : null}
         </span>
         <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
           {activeIdx !== null && shown ? (
-            <time dateTime={new Date(shown.ts * 1000).toISOString()} className="text-[11px] text-muted-foreground">
+            <time dateTime={new Date(shown.ts * 1000).toISOString()} className="text-micro text-muted-foreground">
               {activeTimeLabel}
             </time>
           ) : null}
-          <span className="text-[13px] font-semibold text-foreground">{shown ? format(value(shown)) : '–'}</span>
+          <span className="text-body font-semibold text-foreground">{shown ? format(value(shown)) : '–'}</span>
         </span>
       </figcaption>
 
-      <div className="flex items-stretch gap-2">
+      <div className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[3.5rem_minmax(0,1fr)]">
         <div
           aria-hidden="true"
-          className="flex w-16 shrink-0 flex-col justify-between py-0 text-right font-mono text-[10.5px] leading-none text-muted-foreground/80 tabular-nums"
+          className="flex flex-col justify-between py-0 text-right font-mono text-micro leading-none text-muted-foreground tabular-nums"
         >
           {shape ? (
             <>
@@ -235,7 +235,7 @@ function Chart({
           aria-valuemax={points.length > 0 ? points.length - 1 : undefined}
           aria-valuenow={points.length > 0 ? (activeIdx ?? points.length - 1) : undefined}
           aria-valuetext={points.length > 0 ? valueText : undefined}
-          className="relative h-24 min-w-0 flex-1 touch-none rounded-sm border-b border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="relative h-24 min-w-0 touch-none rounded-sm border-b border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           style={{ color }}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
@@ -314,24 +314,24 @@ function Chart({
               ) : null}
             </>
           ) : (
-            <div className="flex h-full items-center justify-center border-t border-dashed border-border/50 text-[11.5px] text-muted-foreground">
+            <div className="flex h-full items-center justify-center border-t border-dashed border-border/50 text-caption text-muted-foreground">
               {emptyMessage ?? 'No samples'}
             </div>
           )}
         </div>
-      </div>
 
-      {shape ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 pl-[72px] text-[11px] text-muted-foreground/85 tabular-nums">
-          <span>{metricTime(shape.start, { timeZone, hourCycle, includeDate })}</span>
-          <span className="truncate">
-            peak {format(shape.peak)}
-            <span className="hidden sm:inline"> · avg {format(shape.avg)}</span>
-            {scaleNote ? <span className="hidden sm:inline"> · {scaleNote}</span> : shape.autoScaled ? <span className="hidden sm:inline"> · auto</span> : null}
-          </span>
-          <span>{metricTime(shape.end, { timeZone, hourCycle, includeDate })}</span>
-        </div>
-      ) : null}
+        {shape ? (
+          <div className="col-start-2 mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-micro text-muted-foreground tabular-nums">
+            <span>{metricTime(shape.start, { timeZone, hourCycle, includeDate })}</span>
+            <span className="truncate">
+              peak {format(shape.peak)}
+              <span className="hidden sm:inline"> · avg {format(shape.avg)}</span>
+              {scaleNote ? <span className="hidden sm:inline"> · {scaleNote}</span> : shape.autoScaled ? <span className="hidden sm:inline"> · auto</span> : null}
+            </span>
+            <span>{metricTime(shape.end, { timeZone, hourCycle, includeDate })}</span>
+          </div>
+        ) : null}
+      </div>
       {footer}
     </figure>
   )
@@ -393,16 +393,12 @@ export function UsagePanel({
       : 'actual'
   const memoryScaleNote = memoryCeiling !== undefined ? (host ? 'host scale' : 'limit scale') : 'auto'
   const cpuUnit = host ? '% of all cores' : '% of 1 core'
-  const zoneSuffix = prefs.timeZone === 'utc' ? ' · UTC' : ''
-  const description =
-    data && !empty
-      ? `${data.points.length} sample${data.points.length === 1 ? '' : 's'} · ${formatStepSeconds(data.step_seconds)} steps${zoneSuffix}`
-      : undefined
+  const zoneSuffix = prefs.timeZone === 'utc' ? 'UTC' : undefined
 
   return (
     <Panel
       title={title}
-      description={description}
+      description={zoneSuffix}
       className={className}
       actions={
         <div className="flex flex-wrap items-center gap-2">
@@ -445,11 +441,11 @@ export function UsagePanel({
           <Skeleton className="h-32" />
         </div>
       ) : isError || !data ? (
-        <p className="text-[13px] text-muted-foreground">Usage could not be loaded. It will retry automatically.</p>
+        <p className="text-body text-muted-foreground">Usage could not be loaded. It will retry automatically.</p>
       ) : empty ? (
         <div className="flex flex-col gap-3">
           {memoryNotice}
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-body text-muted-foreground">
             {host
               ? 'No samples yet. First sample arrives within 30 seconds.'
               : 'No samples in this range yet.'}
@@ -463,7 +459,7 @@ export function UsagePanel({
             aria-label="Historical usage samples"
             className="max-h-72 overflow-auto rounded-lg border border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <table className="w-full border-collapse text-left text-[12.5px] tabular-nums">
+            <table className="w-full border-collapse text-left text-caption tabular-nums">
               <caption className="sr-only">
                 Usage samples for the last {range}, {formatStepSeconds(data.step_seconds)} intervals
                 {prefs.timeZone === 'utc' ? ', UTC' : ', local time'}.
@@ -473,7 +469,7 @@ export function UsagePanel({
                     : ` Container memory limit: ${bytes(data.memory_total)}.`
                   : ''}
               </caption>
-              <thead className="sticky top-0 z-10 bg-card text-[11.5px] text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card text-caption text-muted-foreground">
                 <tr className="border-b border-border/80">
                   <th className="sticky left-0 top-0 z-20 whitespace-nowrap bg-card px-3 py-2 font-medium">
                     Time{prefs.timeZone === 'utc' ? ' (UTC)' : ''}
@@ -488,7 +484,7 @@ export function UsagePanel({
                   <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Net out (rate)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/70 font-mono">
+              <tbody className="divide-y divide-border/70">
                 {reversedPoints.slice(0, visibleSamples).map((p) => {
                   const iso = new Date(p.ts * 1000).toISOString()
                   return (
@@ -528,7 +524,7 @@ export function UsagePanel({
             ) : null}
           </div>
           {!host ? (
-            <p className="text-[11.5px] text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               Container CPU is relative to one core and can exceed 100% on multi-core hosts.
               {data.memory_total > 0 ? ` Configured limit: ${bytes(data.memory_total)}.` : ''}
             </p>

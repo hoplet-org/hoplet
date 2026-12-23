@@ -16,7 +16,7 @@ use tokio::{
 use crate::{
     crypto::{BACKUP_CHUNK_SIZE, BACKUP_MAGIC, Vault},
     runtime::ExecOutcome,
-    state::{AppState, now},
+    state::{AppState, new_id, now},
 };
 
 /// The commands that dump and restore one engine.
@@ -163,6 +163,162 @@ fn failure(what: &str, outcome: &ExecOutcome) -> anyhow::Error {
     } else {
         anyhow::anyhow!("{what} failed ({code}): {}", outcome.stderr)
     }
+}
+
+/// Claim a `running` backup row for a database. `None` when it is stopped or busy.
+/// The checks and the insert run as one statement, so two callers cannot start two
+/// dumps or race with a restore or delete.
+pub async fn begin(
+    state: &AppState,
+    org_id: &str,
+    database_id: &str,
+    scheduled: bool,
+) -> sqlx::Result<Option<String>> {
+    let backup_id = new_id();
+    let inserted = sqlx::query(
+        "INSERT INTO backups (id, org_id, database_id, scheduled, created_at)
+         SELECT ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM backups WHERE database_id = ? AND status = 'running')
+            AND EXISTS (SELECT 1 FROM databases WHERE id = ? AND status = 'running' AND busy_op IS NULL)",
+    )
+    .bind(&backup_id)
+    .bind(org_id)
+    .bind(database_id)
+    .bind(scheduled)
+    .bind(now())
+    .bind(database_id)
+    .bind(database_id)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    Ok((inserted > 0).then_some(backup_id))
+}
+
+/// How often the scheduler looks for databases that are due.
+const SCHEDULE_TICK: std::time::Duration = std::time::Duration::from_secs(60);
+/// A failed scheduled backup is tried again after this long, not on every tick.
+const SCHEDULE_RETRY_SECS: i64 = 3600;
+
+/// Take the backups that `rig.toml` schedules with `backups = { schedule, keep }`.
+pub async fn scheduler(state: AppState) {
+    loop {
+        tokio::time::sleep(SCHEDULE_TICK).await;
+        if let Err(e) = run_due(&state).await {
+            tracing::warn!(error = %format!("{e:#}"), "checking scheduled backups");
+        }
+    }
+}
+
+/// One pass over every running database. Backups run one after another so a small
+/// server never dumps several databases at once.
+pub(crate) async fn run_due(state: &AppState) -> Result<()> {
+    let projects: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT project_id FROM databases WHERE status = 'running' ORDER BY project_id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    for project_id in projects {
+        let spec = match crate::spec_service::load_head_spec_optional(state, &project_id).await {
+            Ok(Some(spec)) => spec,
+            Ok(None) => continue,
+            Err(e) => {
+                tracing::warn!(project = %project_id, error = %format!("{e:#}"), "reading backup schedules");
+                continue;
+            }
+        };
+        for (name, db) in &spec.databases {
+            let Some(plan) = &db.backups else { continue };
+            if let Err(e) = run_if_due(state, &project_id, name, plan).await {
+                tracing::warn!(project = %project_id, database = %name, error = %format!("{e:#}"), "scheduled backup");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn run_if_due(
+    state: &AppState,
+    project_id: &str,
+    name: &str,
+    plan: &rig_api::DatabaseBackupSpec,
+) -> Result<()> {
+    let interval = i64::try_from(rig_config::parse_backup_schedule(&plan.schedule)?)?;
+    let found: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, org_id FROM databases WHERE project_id = ? AND name = ? AND status = 'running'",
+    )
+    .bind(project_id)
+    .bind(name)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some((database_id, org_id)) = found else {
+        return Ok(());
+    };
+    let last: Option<(String, String)> = sqlx::query_as(
+        "SELECT status, created_at FROM backups
+          WHERE database_id = ? AND scheduled = 1 ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(&database_id)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some((status, created_at)) = last {
+        let wait = if status == "failed" {
+            interval.min(SCHEDULE_RETRY_SECS)
+        } else {
+            interval
+        };
+        let at = chrono::DateTime::parse_from_rfc3339(&created_at)
+            .context("reading the last backup time")?;
+        if chrono::Utc::now().signed_duration_since(at) < chrono::Duration::seconds(wait) {
+            return Ok(());
+        }
+    }
+    // The low-disk alert already covers this; the backup stays due until there is room.
+    if let Err(e) = crate::deploy::ensure_disk_space(state).await {
+        tracing::debug!(database = %name, error = %format!("{e:#}"), "scheduled backup waits for disk space");
+        return Ok(());
+    }
+    let Some(backup_id) = begin(state, &org_id, &database_id, true).await? else {
+        return Ok(());
+    };
+    run(state.clone(), backup_id, database_id.clone()).await;
+    prune_scheduled(state, &database_id, plan.keep.max(1)).await
+}
+
+/// Delete scheduled backups older than the newest `keep` good ones. Backups people
+/// took themselves are never touched.
+async fn prune_scheduled(state: &AppState, database_id: &str, keep: u32) -> Result<()> {
+    let old: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT id, path FROM backups
+          WHERE database_id = ? AND scheduled = 1 AND status != 'running'
+            AND created_at < (SELECT created_at FROM backups
+                               WHERE database_id = ? AND scheduled = 1 AND status = 'ok'
+                               ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ?)",
+    )
+    .bind(database_id)
+    .bind(database_id)
+    .bind(i64::from(keep) - 1)
+    .fetch_all(&state.db)
+    .await?;
+    for (id, path) in old {
+        // Rows go first: a restore that starts now fails cleanly instead of half way.
+        let deleted = sqlx::query(
+            "DELETE FROM backups WHERE id = ?
+                AND NOT EXISTS (SELECT 1 FROM databases WHERE id = ? AND busy_op = 'restoring')",
+        )
+        .bind(&id)
+        .bind(database_id)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+        if deleted > 0
+            && let Some(path) = path
+            && let Err(e) = fs::remove_file(&path).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%path, error = %e, "removing an old scheduled backup");
+        }
+    }
+    Ok(())
 }
 
 /// Take the dump for a `running` backup row. Runs in its own task and records

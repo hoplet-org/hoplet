@@ -13,10 +13,10 @@ import {
 } from '@rig/ui/dialog'
 import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
+import { RadioGroup, RadioItem } from '@rig/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@rig/ui/select'
 import { desktopApi } from '@/lib/ipc'
 import type { Database, Project } from '@/lib/types'
-import { cn } from '@rig/ui/lib/utils'
 
 interface EditProjectDialogProps {
   serverId: string
@@ -74,8 +74,7 @@ export function EditProjectDialog({
             Edit Project
           </DialogTitle>
           <DialogDescription>
-            Update this project&rsquo;s display name and description. Existing apps and databases stay
-            attached.
+            Existing apps and databases stay attached.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -210,78 +209,53 @@ export function DeleteProjectDialog({
             )}
 
             {projectDbs.length > 0 && (
-              <div className="space-y-2.5 rounded-xl border border-border/80 bg-surface p-3.5">
-                <div className="text-[13px] font-medium text-foreground">
+              <div className="space-y-2.5 border-y border-border/70 py-3">
+                <div className="text-body font-medium text-foreground">
                   This project owns {projectDbs.length}{' '}
                   {projectDbs.length === 1 ? 'database' : 'databases'}
                 </div>
-                <div className="space-y-2">
+                <RadioGroup
+                  value={dbAction}
+                  onValueChange={(v) => setDbAction(v as 'move' | 'delete')}
+                  className="w-full"
+                  aria-label="Database handling"
+                >
                   {canMove && (
-                    <label
-                      className={cn(
-                        'flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-[13px] transition-colors',
-                        dbAction === 'move'
-                          ? 'border-primary bg-primary/8'
-                          : 'border-border/80 bg-card hover:bg-hover',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="db-fate"
-                        checked={dbAction === 'move'}
-                        onChange={() => setDbAction('move')}
-                        className="mt-0.5 accent-[var(--primary)]"
-                      />
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="font-medium text-foreground">
-                          Move databases to another project
-                        </div>
-                        <div className="text-[12px] text-muted-foreground">
-                          Running databases restart briefly to attach to the target project&rsquo;s
-                          network. Existing data and backups are preserved.
-                        </div>
-                        {dbAction === 'move' && (
-                          <Select value={targetId} onValueChange={setTargetId}>
-                            <SelectTrigger className="w-full" placeholder="Target project" />
-                            <SelectContent>
-                              {otherProjects.map((p, idx) => (
-                                <SelectItem key={p.id} index={idx} value={p.id}>
-                                  {p.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      </div>
-                    </label>
-                  )}
-
-                  <label
-                    className={cn(
-                      'flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-[13px] transition-colors',
-                      dbAction === 'delete'
-                        ? 'border-fail bg-fail/8'
-                        : 'border-border/80 bg-card hover:bg-hover',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="db-fate"
-                      checked={dbAction === 'delete'}
-                      onChange={() => setDbAction('delete')}
-                      className="mt-0.5 accent-[var(--fail)]"
+                    <RadioItem
+                      index={0}
+                      value="move"
+                      label="Move databases to another project"
                     />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-fail">
-                        Delete databases and all their backups
-                      </div>
-                      <div className="text-[12px] text-muted-foreground">
-                        Permanently destroys {projectDbs.map((d) => d.name).join(', ')} and their
-                        volumes.
-                      </div>
-                    </div>
-                  </label>
-                </div>
+                  )}
+                  <RadioItem
+                    index={canMove ? 1 : 0}
+                    value="delete"
+                    label="Delete databases and all their backups"
+                  />
+                </RadioGroup>
+                {dbAction === 'move' && canMove ? (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-caption text-muted-foreground">
+                      Running databases restart briefly to attach to the target project&rsquo;s
+                      network. Existing data and backups are preserved.
+                    </p>
+                    <Select value={targetId} onValueChange={setTargetId}>
+                      <SelectTrigger className="w-full" placeholder="Target project" />
+                      <SelectContent>
+                        {otherProjects.map((p, idx) => (
+                          <SelectItem key={p.id} index={idx} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <p className="text-caption text-fail">
+                    Permanently destroys {projectDbs.map((d) => d.name).join(', ')} and their
+                    volumes.
+                  </p>
+                )}
               </div>
             )}
 

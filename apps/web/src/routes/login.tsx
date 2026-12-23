@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
 import { getDefaultHome } from '@/lib/preferences'
+import { cn } from '@rig/ui/lib/utils'
 
 /** Only same-site paths are followed after sign-in. */
 function safeNext(next: unknown): string | undefined {
@@ -108,20 +109,20 @@ function LoginPage() {
     return (
       <AuthLayout
         mode="login"
-        title="Two-factor verification"
+        title="Two-factor sign-in"
         description={
           useRecovery
-            ? 'Step 2 of 2: Enter one of your single-use recovery codes to complete sign-in.'
-            : 'Step 2 of 2: Enter the six-digit code from your authenticator app.'
+            ? 'Enter one of your single-use recovery codes to complete sign-in.'
+            : 'Enter the six-digit code from your authenticator app.'
         }
         branding={branding}
       >
         <form onSubmit={submit} key={useRecovery ? 'recovery' : 'totp'} className="space-y-5">
-          <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-surface/60 px-3.5 py-2.5 text-[12.5px] text-muted-foreground">
+          <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-surface/60 px-3.5 py-2.5 text-caption text-muted-foreground">
             {useRecovery ? (
-              <KeyRound className="size-4 shrink-0 text-primary" />
+              <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             ) : (
-              <ShieldCheck className="size-4 shrink-0 text-primary" />
+              <ShieldCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             )}
             <span className="truncate">
               Signing in as <span className="font-medium text-foreground">{challenge.email}</span>
@@ -139,7 +140,12 @@ function LoginPage() {
                 autoComplete="one-time-code"
                 spellCheck={false}
                 aria-invalid={error ? true : undefined}
-                className="font-mono text-base tracking-[0.2em]"
+                className={cn(
+                  'font-mono tabular-nums',
+                  useRecovery
+                    ? 'text-body tracking-[0.06em]'
+                    : 'max-w-[14rem] text-center text-title tracking-[0.28em]',
+                )}
                 {...(useRecovery
                   ? { placeholder: 'xxxx-xxxx-xxxx-xxxx', maxLength: 32 }
                   : { inputMode: 'numeric' as const, placeholder: '123 456', maxLength: 12 })}
@@ -152,7 +158,7 @@ function LoginPage() {
             </Button>
           </FieldGroup>
 
-          <div className="flex items-center justify-between border-t border-border/70 pt-4 text-[13px]">
+          <div className="flex items-center justify-between border-t border-border/70 pt-4 text-body">
             <button
               type="button"
               className="rounded-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -213,7 +219,7 @@ function LoginPage() {
             />
           </Field>
           {error ? (
-            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[13px] text-fail">
+            <div role="alert" className="rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail">
               {error}
             </div>
           ) : null}

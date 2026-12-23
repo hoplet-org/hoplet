@@ -881,7 +881,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     // ---- container
     set_status(state, deployment_id, "deploying").await?;
     let env = load_and_resolve_env(state, &app).await?;
-    let volumes = app_volumes(state, &app.id).await?;
+    let volumes = resolve_volumes(state, &app.id, &image_id, log).await?;
 
     // ---- release command (migrations etc.) runs in a one-off container BEFORE traffic switch
     if let Some(release_cmd) = app.release_cmd.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -1243,12 +1243,121 @@ async fn app_volumes(state: &AppState, app_id: &str) -> Result<Vec<VolumeMount>>
         .collect())
 }
 
+/// Everything to mount for this deployment: the volumes the app configures plus one
+/// for each path the image declares with `VOLUME`. Left alone, the engine would give
+/// every new container an empty unnamed volume there and the app's data would vanish
+/// on the next deploy.
+pub(crate) async fn resolve_volumes(
+    state: &AppState,
+    app_id: &str,
+    image_id: &str,
+    log: &LogSink,
+) -> Result<Vec<VolumeMount>> {
+    let clean = |path: &str| match path.trim_end_matches('/') {
+        "" => "/".to_string(),
+        p => p.to_string(),
+    };
+    let kept: Vec<(String, String)> =
+        sqlx::query_as("SELECT mount_path, name FROM app_image_volumes WHERE app_id = ?")
+            .bind(app_id)
+            .fetch_all(&state.db)
+            .await?;
+
+    // The app now configures a path that Rig was already keeping. Hand the data
+    // over so the setting does not switch the app to an empty volume.
+    for (path, name) in &kept {
+        let mut tx = state.db.begin().await?;
+        let taken_over = sqlx::query(
+            "UPDATE app_volumes SET name = ?
+              WHERE app_id = ? AND mount_path = ? AND kind = 'volume' AND owned = 1",
+        )
+        .bind(name)
+        .bind(app_id)
+        .bind(path)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if taken_over > 0 {
+            sqlx::query("DELETE FROM app_image_volumes WHERE app_id = ? AND mount_path = ?")
+                .bind(app_id)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+    }
+
+    let mut volumes = app_volumes(state, app_id).await?;
+    let mut declared: Vec<String> = state
+        .runtime
+        .image_volumes(image_id)
+        .await?
+        .iter()
+        .map(|p| clean(p))
+        .filter(|p| p.starts_with('/') && p != "/")
+        .filter(|p| !volumes.iter().any(|v| clean(&v.target) == *p))
+        .collect();
+    declared.sort();
+    declared.dedup();
+    if declared.is_empty() {
+        return Ok(volumes);
+    }
+
+    // Unnamed volumes of the containers this deployment replaces.
+    let mut unnamed: HashMap<String, String> = HashMap::new();
+    for id in state.runtime.list_by_label(LABEL_APP, app_id).await? {
+        if let Some(container) = state.runtime.inspect_container_full(&id).await? {
+            for m in container.mounts {
+                if m.kind == "volume" && is_unnamed_volume(&m.source) {
+                    unnamed.insert(clean(&m.destination), m.source);
+                }
+            }
+        }
+    }
+
+    for path in declared {
+        let name = match kept.iter().find(|(p, _)| *p == path) {
+            Some((_, name)) => name.clone(),
+            None => {
+                let name = unnamed
+                    .remove(&path)
+                    .unwrap_or_else(|| format!("rig-app-{}", crate::state::new_id()));
+                sqlx::query(
+                    "INSERT INTO app_image_volumes (app_id, mount_path, name, created_at)
+                     VALUES (?, ?, ?, ?)",
+                )
+                .bind(app_id)
+                .bind(&path)
+                .bind(&name)
+                .bind(now())
+                .execute(&state.db)
+                .await?;
+                log.line(
+                    "deploy",
+                    format!("Keeping {path} between deploys: the image declares it as a volume"),
+                )
+                .await;
+                name
+            }
+        };
+        volumes.push(VolumeMount::rw(name, path));
+    }
+    Ok(volumes)
+}
+
+/// Engines name volumes nobody named with 64 hex characters.
+fn is_unnamed_volume(name: &str) -> bool {
+    name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Delete an app's Rig-owned named volumes. Preserves adopted host bind mounts
 /// and pre-existing external volumes (`owned = 0` or `kind = 'bind'`).
 pub async fn remove_app_volumes(state: &AppState, app_id: &str) -> Result<()> {
     let owned: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM app_volumes WHERE app_id = ? AND kind = 'volume' AND owned = 1",
+        "SELECT name FROM app_volumes WHERE app_id = ? AND kind = 'volume' AND owned = 1
+         UNION SELECT name FROM app_image_volumes WHERE app_id = ?",
     )
+    .bind(app_id)
     .bind(app_id)
     .fetch_all(&state.db)
     .await?;

@@ -23,7 +23,6 @@ import { cn } from "../lib/utils";
 import { useIcons } from "../lib/icon-context";
 import { spring } from "../lib/springs";
 import { omit } from "../lib/omit";
-import { fontWeights } from "../lib/font-weight";
 import {
   useFluidHover,
   useFluidHoverSelect,
@@ -458,7 +457,7 @@ const AccordionGroup = forwardRef<HTMLDivElement, AccordionGroupProps>(
                 <AnimatePresence>
                   {focusRect && (
                     <motion.div
-                      className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+                      className={`absolute ${shape.focusRing} pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]`}
                       initial={false}
                       animate={{
                         left: focusRect.left - 2,
@@ -746,7 +745,7 @@ const AccordionTrigger = forwardRef<HTMLButtonElement, AccordionTriggerProps>(
           className={cn(
             `relative z-10 flex items-center ${sizeClasses.gap} ${shape.item} ${sizeClasses.px} ${sizeClasses.variant === "compact" ? "py-1" : "py-2"} w-full cursor-pointer outline-none select-none`,
             !groupCtx?.grouped &&
-              "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)] focus-visible:ring-offset-0",
+              "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-0",
             className
           )}
           {...(props as React.ButtonHTMLAttributes<HTMLButtonElement>)}
@@ -754,23 +753,19 @@ const AccordionTrigger = forwardRef<HTMLButtonElement, AccordionTriggerProps>(
           {/* Label with dual-layer text */}
           <span className={cn("inline-grid flex-1 text-left", sizeClasses.text)}>
             <span
-              className="col-start-1 row-start-1 invisible"
-              style={{ fontVariationSettings: fontWeights.semibold }}
+              className="col-start-1 row-start-1 invisible font-medium"
               aria-hidden="true"
             >
               {children}
             </span>
             <span
               className={cn(
-                "col-start-1 row-start-1 transition-[color,font-variation-settings] duration-80",
+                "col-start-1 row-start-1 transition-colors duration-80",
+                isOpen ? "font-medium" : "font-normal",
                 isOpen || isActive
                   ? "text-foreground"
                   : "text-muted-foreground"
               )}
-              style={{
-                fontVariationSettings:
-                  isOpen ? fontWeights.semibold : fontWeights.normal,
-              }}
             >
               {children}
             </span>
@@ -784,9 +779,9 @@ const AccordionTrigger = forwardRef<HTMLButtonElement, AccordionTriggerProps>(
           >
             <ChevronRight
               size={sizeClasses.icon}
-              strokeWidth={isOpen || isActive ? 2 : 1.5}
+              strokeWidth={1.75}
               className={cn(
-                "transition-[color,stroke-width] duration-80",
+                "transition-colors duration-80",
                 isOpen || isActive
                   ? "text-foreground"
                   : "text-muted-foreground"

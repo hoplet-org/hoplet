@@ -14,7 +14,6 @@ import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { cn } from "../lib/utils";
 import { spring } from "../lib/springs";
 import { omit } from "../lib/omit";
-import { fontWeights } from "../lib/font-weight";
 import { useFluidHover, useRegisterFluidHoverItem } from "../hooks/use-fluid-hover";
 import {
   useMergeSplitBlocks,
@@ -188,7 +187,7 @@ const CheckboxGroup = forwardRef<HTMLDivElement, CheckboxGroupProps>(
           <AnimatePresence>
             {focusRect && (
               <motion.div
-                className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+                className={`absolute ${shape.focusRing} pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]`}
                 initial={false}
                 animate={{
                   left: focusRect.left - 2,
@@ -390,30 +389,20 @@ const CheckboxItem = forwardRef<HTMLDivElement, CheckboxItemProps>(
         {/* Both stacked spans carry the text-box trim so the invisible bold
             sizer and the visible label keep identical boxes. */}
         <span className={cn("inline-grid min-w-0 [overflow-wrap:anywhere]", sizeClasses.text)}>
-          {/* Always semibold, so the grid cell is sized for the heaviest
-              weight and the row never shifts when the label gains weight. */}
           <span
-            className="col-start-1 row-start-1 invisible [text-box:trim-both_cap_alphabetic]"
-            style={{ fontVariationSettings: fontWeights.semibold }}
+            className="col-start-1 row-start-1 invisible font-medium"
             aria-hidden="true"
           >
             {label}
           </span>
-          {/* Weight changes only when checked ('wght' 400 → 550), so weight
-              marks state; color goes muted → foreground when checked, hovered
-              or focused. Both transition over 80ms. */}
           <span
             className={cn(
-              "col-start-1 row-start-1 transition-[color,font-variation-settings] duration-80 [text-box:trim-both_cap_alphabetic]",
+              "col-start-1 row-start-1 transition-colors duration-80",
+              checked ? "font-medium" : "font-normal",
               checked || isActive
                 ? "text-foreground"
                 : "text-muted-foreground"
             )}
-            style={{
-              fontVariationSettings: checked
-                ? fontWeights.semibold
-                : fontWeights.normal,
-            }}
           >
             {label}
           </span>

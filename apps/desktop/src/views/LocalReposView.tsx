@@ -142,7 +142,7 @@ export function LocalReposView({
       <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors duration-80 hover:bg-hover">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[14.5px] font-semibold text-foreground">
+            <span className="truncate text-subtitle font-medium text-foreground">
               {repo.name}
             </span>
             {matchedApp && (
@@ -150,17 +150,6 @@ export function LocalReposView({
                 Deployed: {matchedApp.name}
               </Badge>
             )}
-            {repo.stacks.map((s) => (
-              <Badge
-                key={s}
-                variant="solid"
-                color="emerald"
-                size="compact"
-                className="font-mono"
-              >
-                {s}
-              </Badge>
-            ))}
             {(repo.dirty_files > 0 || repo.unpushed_commits > 0) && (
               <Badge variant="solid" color="amber" size="compact" icon={AlertTriangle}>
                 {repo.dirty_files > 0 ? `${repo.dirty_files} dirty` : ''}
@@ -170,10 +159,13 @@ export function LocalReposView({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[12px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-caption text-muted-foreground">
             <span className="truncate" title={repo.path}>
               {repo.path}
             </span>
+            {repo.stacks.length > 0 && (
+              <span className="shrink-0">{repo.stacks.join(' · ')}</span>
+            )}
             {repo.branch && (
               <span className="inline-flex shrink-0 items-center gap-1 text-foreground">
                 <GitBranch className="size-3 text-primary" />
@@ -189,7 +181,7 @@ export function LocalReposView({
           </div>
 
           {repo.head_subject && (
-            <p className="truncate text-[12.5px] text-muted-foreground">
+            <p className="truncate text-caption text-muted-foreground">
               {repo.head_subject}
             </p>
           )}
@@ -294,24 +286,24 @@ export function LocalReposView({
           <SearchInput
             value={search}
             onChange={setSearch}
-            size="default"
+            size="compact"
             placeholder="Filter by name, path, branch, or stack…"
             className="w-full max-w-md"
           />
           {search.trim() && (
-            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+            <span className="text-caption text-muted-foreground tabular-nums">
               {filtered.length} / {repos.length}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
           <span>Scanned roots:</span>
-          <span className="font-mono text-[11.5px]">{defaultRootsLabel}</span>
+          <span className="font-mono text-micro">{defaultRootsLabel}</span>
           {extraRoots.map((root) => (
             <span
               key={root}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-0.5 font-mono text-[11.5px] text-foreground"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 py-0.5 font-mono text-micro text-foreground"
             >
               <span className="max-w-[260px] truncate" title={root}>
                 {shortenHome(root)}

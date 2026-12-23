@@ -1,0 +1,75 @@
+---
+title: Move or copy a server
+description: Export a Rig server to one file and restore it on another.
+---
+
+A snapshot holds your projects, apps, variables, databases and alert channels. Use one to move to a new server or keep a copy somewhere else.
+
+You need the Owner role on both servers.
+
+## Move to a new server
+
+<Steps>
+  <Step>
+    ### Export from the old server
+
+    ```sh
+    rig snapshot --node old download -f rig-backup.rigsnap
+    ```
+
+    Rig asks you to choose a passphrase. The file holds all your secrets, so keep the passphrase safe: you need it to restore, and nobody can recover it.
+
+    In a script, set `RIG_SNAPSHOT_PASSPHRASE` instead.
+  </Step>
+
+  <Step>
+    ### Check it against the new server
+
+    [Install Rig](/docs/installation/) on the new server and sign in to it. Then see what a restore would do:
+
+    ```sh
+    export RIG_SNAPSHOT_PASSPHRASE='the passphrase you chose'
+    rig snapshot --node new inspect rig-backup.rigsnap
+    ```
+  </Step>
+
+  <Step>
+    ### Restore
+
+    ```sh
+    rig snapshot --node new restore rig-backup.rigsnap
+    rig snapshot --node new status <restore-id>
+    ```
+
+    Databases import and apps deploy after the command returns. Use `status` to follow them.
+  </Step>
+
+  <Step>
+    ### Point your DNS at the new server
+
+    Check your apps first, then change the records.
+  </Step>
+</Steps>
+
+## Merge or replace
+
+By default a restore **merges**. It adds what's missing and keeps what's already there.
+
+<Callout type="warn" title="Replace deletes everything on the target">
+  `--mode replace` removes every project, app and database on the target, including their stored data and ones that aren't in the file. Export the target first.
+</Callout>
+
+People, sessions and paired devices are never copied. The target keeps its own.
+
+## Leave things out
+
+| Option | Use with | Effect |
+| --- | --- | --- |
+| `--no-databases` | `download` | Leave database contents out of the file |
+| `--no-databases` | `restore` | Save them as backups on the target instead of importing them. The databases stay stopped |
+| `--no-alerts` | Both | Skip alert channels |
+| `--unencrypted` | `download` | Save without a passphrase. Anyone with the file can read your secrets |
+| `--include-github` | `download` | Add the GitHub connection, including its private key |
+| `--restore-github` | `restore` | Replace the target's GitHub connection |
+| `--no-branding` | `restore` | Keep the target's name and logo |
+| `--no-deploy` | `restore` | Don't start apps afterwards |

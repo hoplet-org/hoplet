@@ -17,7 +17,8 @@ const columns = [
       { href: '/docs/installation/#build-and-install-from-source', label: 'Build from source' },
       { href: '/docs/quickstart/', label: 'Quickstart' },
       { href: '/docs/cli/', label: 'CLI' },
-      { href: '/docs/mcp/', label: 'MCP server' },
+      { href: '/docs/mcp/', label: 'Coding agents' },
+      { href: '/llms.txt', label: 'llms.txt' },
     ],
   },
   {
@@ -56,7 +57,7 @@ export function SiteFooter() {
             <ul className="mt-4 flex flex-col gap-2.5">
               {c.links.map((l) => (
                 <li key={l.href}>
-                  {l.href.startsWith('/') ? (
+                  {l.href.endsWith('/') || l.href.startsWith('/docs/') ? (
                     <Link href={l.href} className={footerLinkCls}>
                       {l.label}
                     </Link>

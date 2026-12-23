@@ -27,7 +27,7 @@ const buttonVariants = cva(
     // A loading button is disabled too, but stays at full strength: aria-busy
     // marks it as working, not unavailable.
     "disabled:not-aria-busy:opacity-50 disabled:pointer-events-none",
-    "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)]",
+    "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   ],
   {
     variants: {
@@ -36,17 +36,14 @@ const buttonVariants = cva(
         secondary: "text-foreground",
         tertiary: "text-foreground",
         ghost: "text-muted-foreground hover:text-foreground",
-        // Tailwind reds, with their values as fallbacks for projects that
-        // haven't emitted them. A red-500 wash in both themes under a
-        // red-700 label (light) or a red-400 label (dark).
         destructive:
-          "[--btn-red:var(--color-red-500,oklch(63.7%_0.237_25.331))] text-[color:light-dark(var(--color-red-700,oklch(50.5%_0.213_27.518)),var(--color-red-400,oklch(70.4%_0.191_22.216)))]",
+          "[--btn-red:var(--fail)] text-fail-text",
       },
       // The two-step size ladder shared by every control — see /docs/sizes.
       // default = 36px control height, compact = 28px for dense surfaces.
       size: {
-        default: "h-9 px-4 text-[length:var(--fs-body,13px)] leading-[var(--lh-body,20px)] gap-1.5",
-        compact: "h-7 px-3 text-[length:var(--fs-body-compact,12px)] leading-[var(--lh-body-compact,18px)] gap-1",
+        default: "h-9 px-4 text-[length:var(--fs-body,0.8125rem)] leading-[var(--lh-body,1.25rem)] gap-1.5",
+        compact: "h-7 px-3 text-[length:var(--fs-body-compact,0.75rem)] leading-[var(--lh-body-compact,1.125rem)] gap-1",
         icon: "h-9 w-9 p-0 [&_svg]:h-4 [&_svg]:w-4",
         "icon-compact": "h-7 w-7 p-0 [&_svg]:h-3.5 [&_svg]:w-3.5",
       },
@@ -145,7 +142,7 @@ const bgVariants: Record<string, string> = {
   // 15% at rest and 25% on hover, 20/30 in dark mode. Pressing returns
   // to the rest wash, as secondary does.
   destructive:
-    "[--btn-bg:light-dark(color-mix(in_oklab,var(--btn-red)_15%,transparent),color-mix(in_oklab,var(--btn-red)_20%,transparent))] group-hover:[--btn-bg:light-dark(color-mix(in_oklab,var(--btn-red)_25%,transparent),color-mix(in_oklab,var(--btn-red)_30%,transparent))] group-active:[--btn-bg:light-dark(color-mix(in_oklab,var(--btn-red)_15%,transparent),color-mix(in_oklab,var(--btn-red)_20%,transparent))] bg-[var(--btn-bg)] shadow-[0_0_0_1px_var(--btn-bg)] group-active:shadow-[0_0_0_0px_var(--btn-bg)]",
+    "[--btn-bg:color-mix(in_oklab,var(--btn-red)_14%,transparent)] group-hover:[--btn-bg:color-mix(in_oklab,var(--btn-red)_22%,transparent)] group-active:[--btn-bg:color-mix(in_oklab,var(--btn-red)_14%,transparent)] bg-[var(--btn-bg)] shadow-[0_0_0_1px_var(--btn-bg)] group-active:shadow-[0_0_0_0px_var(--btn-bg)]",
 };
 
 /* A loading button's fill: each variant above minus its group-hover: and
@@ -173,7 +170,7 @@ const activeBgVariants: Record<string, string> = {
   ghost:
     "bg-active shadow-[0_0_0_1px_var(--active)] group-active:shadow-[0_0_0_0px_var(--active)]",
   destructive:
-    "[--btn-bg:light-dark(color-mix(in_oklab,var(--btn-red)_25%,transparent),color-mix(in_oklab,var(--btn-red)_30%,transparent))] bg-[var(--btn-bg)] shadow-[0_0_0_1px_var(--btn-bg)] group-active:shadow-[0_0_0_0px_var(--btn-bg)]",
+    "[--btn-bg:color-mix(in_oklab,var(--btn-red)_22%,transparent)] bg-[var(--btn-bg)] shadow-[0_0_0_1px_var(--btn-bg)] group-active:shadow-[0_0_0_0px_var(--btn-bg)]",
 };
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -272,11 +269,11 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             <>
               <span className="flex items-center justify-center gap-[inherit] opacity-0">
                 {LeadingIcon && !isIconOnly && (
-                  <LeadingIcon size={iconSize} strokeWidth={2} />
+                  <LeadingIcon size={iconSize} strokeWidth={1.75} />
                 )}
                 {label}
                 {TrailingIcon && !isIconOnly && (
-                  <TrailingIcon size={iconSize} strokeWidth={2} />
+                  <TrailingIcon size={iconSize} strokeWidth={1.75} />
                 )}
                 {shortcutCaps}
               </span>
@@ -307,29 +304,17 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
               </span>
             </>
           ) : isIconOnly ? (
-            <span className="[&_svg]:stroke-[1.5] [&_svg]:transition-[stroke-width] [&_svg]:duration-80 group-hover:[&_svg]:stroke-[2]">
+            <span className="inline-flex items-center justify-center [&_svg]:stroke-[1.75]">
               {label}
             </span>
           ) : (
             <>
               {LeadingIcon && (
-                <LeadingIcon
-                  size={iconSize}
-                  strokeWidth={1.5}
-                  className="transition-[stroke-width] duration-80 group-hover:stroke-[2]"
-                />
+                <LeadingIcon size={iconSize} strokeWidth={1.75} />
               )}
-              {/* text-box only applies to block containers, so the trim lives
-                  on the label span (a blockified flex item), not the flex root.
-                  The button's height is fixed (h-*), so this doesn't change
-                  layout — it just centers the cap-to-baseline box optically. */}
-              <span className="[text-box:trim-both_cap_alphabetic]">{label}</span>
+              <span>{label}</span>
               {TrailingIcon && (
-                <TrailingIcon
-                  size={iconSize}
-                  strokeWidth={1.5}
-                  className="transition-[stroke-width] duration-80 group-hover:stroke-[2]"
-                />
+                <TrailingIcon size={iconSize} strokeWidth={1.75} />
               )}
               {shortcutCaps}
             </>

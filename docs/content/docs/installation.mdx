@@ -1,62 +1,49 @@
 ---
-title: Install on a Server
-description: Build a Rig release bundle from source and install it on Debian, Ubuntu, Fedora, or RHEL using the interactive installer wizard or unattended CLI flags.
+title: Install Rig
+description: Build the server bundle on your laptop, copy it to your Linux server, and run the installer.
 ---
 
-Prebuilt GitHub release archives are not published yet. Build a Linux release tarball from a local checkout on your laptop, copy it to a supported `x86_64` Linux server, and run `install.sh` over SSH. The installer verifies host requirements, installs rootless Podman or Docker if needed, configures HTTPS before your first browser sign-in, starts `rig-caddy` and `rig.service`, and prints a one-time setup token valid for 30 minutes.
+## Before you start
 
-## Prerequisites
+**Your server** needs:
 
-Before building and installing Rig, verify that both machines meet these requirements:
+- x86_64 Linux with systemd: Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+
+- `sudo` access
+- 1 GB of RAM and 10 GB of free disk recommended, plus room for your apps
+- Ports 80 and 443 open
+- Internet access, to download container images
 
-- **Target server OS:** `x86_64` Linux running **Debian 12+**, **Ubuntu 24.04+**, or **Fedora 40+ / RHEL 9+** with `systemd`.
-- **Target server hardware:** **1 GB host RAM recommended** (`16.9 MiB` measured for `rig-server` at idle, excluding Caddy, container runtime, and apps; 900 MB minimum before the installer warns) and **10 GB free disk space** (5 GB minimum before the installer warns).
-- **Target server privileges:** Root access via `sudo`.
-- **Target server network ports:** TCP ports **80** and **443** open in your cloud provider or host firewall. Rig itself binds only to `127.0.0.1:7460` and is reached exclusively through Caddy.
-- **Optional:** A DNS **A** or **AAAA** record pointing to the server's public IP address if you want automatic Let's Encrypt HTTPS, or an active [Tailscale](https://tailscale.com) connection if you want `*.ts.net` HTTPS.
-- **Laptop / build machine:** `git`, Node.js with `pnpm`, and Docker (or Podman with `ENGINE=podman`) to run `scripts/package.sh`.
+**Your laptop** needs Git, Node.js, pnpm, and Docker or Podman.
 
-<Callout type="info" title="Podman 4.9+ requirement">
-  Rootless Podman support requires **Podman 4.9 or newer**. Ubuntu 24.04 and Fedora 40+ / RHEL 9+ include Podman 4.9+ in their default repositories. Standard Debian 12 repositories ship Podman 4.3, so the wizard marks Podman as `[upgrade needed]` on Debian 12 unless a 4.9+ binary is already installed, and defaults to Docker there.
-</Callout>
+For automatic HTTPS, point a domain at the server first. You can also use Tailscale or a private certificate, and no domain is needed for either.
 
 ## Build and install from source
 
-<Callout type="info" title="No published GitHub releases yet">
-  The first release (`0.1.0`) is not yet tagged on GitHub. Build the release bundle from source below; when `install.sh` detects `rig-server`, `rig`, and `rig.service` in the same directory, it installs directly from the unpacked bundle without downloading from GitHub.
-</Callout>
-
 <Steps>
   <Step>
-    ### Clone the repository and package the release bundle
-
-    **On your laptop**, check out the repository and run `scripts/package.sh` (pass `ENGINE=podman` if you use Podman instead of Docker):
+    ### Build the bundle on your laptop
 
     ```sh
-    # On your laptop
     git clone https://github.com/ksaurav24/rig.git
     cd rig
     scripts/package.sh
     ```
 
-    This builds the React dashboard (`apps/web/dist`), compiles `rig-server` and `rig` inside a Debian 12 (`rust:1-bookworm`) container for broad `glibc` compatibility, and writes `dist/rig-0.1.0-x86_64-linux.tar.gz` plus `dist/rig-0.1.0-x86_64-linux.tar.gz.sha256`.
+    Using Podman? Run `ENGINE=podman scripts/package.sh` instead.
   </Step>
 
   <Step>
-    ### Copy the bundle and checksum to your server
-
-    **On your laptop**, transfer both the tarball and its SHA-256 file to your Linux server:
+    ### Copy it to your server
 
     ```sh
-    # On your laptop
     scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
     ```
   </Step>
 
   <Step>
-    ### Verify, unpack, and run `install.sh`
+    ### Run the installer on your server
 
-    Connect with `ssh you@your-server`. **On the server**, verify the checksum, unpack the bundle, and run the interactive installer:
+    Connect with `ssh you@your-server`, then run:
 
     ```sh
     sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
@@ -64,208 +51,77 @@ Before building and installing Rig, verify that both machines meet these require
       cd rig-0.1.0-x86_64-linux &&
       sudo ./install.sh
     ```
-
-    `install.sh` detects the bundled `rig-server`, `rig`, and `rig.service` files in the current directory and launches `rig-server install-wizard` attached to `/dev/tty`.
   </Step>
 
   <Step>
-    ### Claim your server within 30 minutes
+    ### Claim the server
 
-    When installation finishes, `install.sh` prints your dashboard URL and a **30-minute one-time setup token**. Open that URL in your browser (or run `rig setup <url>` for headless or loopback-only installs) and follow [Claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) before the token expires.
+    The installer ends by printing a dashboard address and a setup token. The token works once and lasts 30 minutes. Open the address and [create your owner account](/docs/quickstart/#claim-the-server-and-create-the-owner-account).
   </Step>
 </Steps>
 
-## What the interactive wizard asks
+## What the installer asks
 
-During `sudo ./install.sh` from the step above, `rig-server install-wizard` walks through four prompts on `/dev/tty` (skip all prompts with `--yes` and the flags below):
+**Container engine.** Podman runs without root, so it's the safer choice. It needs version 4.9 or newer, which Debian 12 doesn't ship. On Debian 12 the installer suggests Docker unless you've installed a newer Podman yourself.
 
-<Steps>
-  <Step>
-    ### Choose a container engine
+**Dashboard address and HTTPS.**
 
-    Use the arrow keys to select **Podman (rootless)** or **Docker**:
+| Choice | Pick it when |
+| --- | --- |
+| Let's Encrypt | You have a domain pointing at the server |
+| Tailscale | The server is on your tailnet |
+| Private certificate | You only have an IP or a LAN hostname. Your browser warns you about the certificate |
+| Plain HTTP | You'll reach the dashboard through an SSH tunnel |
 
-    - If one engine is already installed, the wizard pre-selects it.
-    - If neither is installed, the wizard defaults to rootless Podman when `4.9+` is available from your distribution repository, or Docker otherwise.
-    - If an older Podman (`< 4.9`) is installed and your distribution repository offers `4.9+`, selecting Podman upgrades it automatically.
-  </Step>
+**Who can open the dashboard.** Everyone, your LAN, your tailnet, or only the server itself. Your apps keep their own access settings.
 
-  <Step>
-    ### Select the dashboard address and HTTPS mode
+**Install mode.** `full` includes the browser dashboard. `headless` leaves it out, and you use the CLI or Rig Desktop.
 
-    Configure encryption before your initial password ever crosses the network:
+## Install without prompts
 
-    1. **Custom domain with automatic HTTPS (Let's Encrypt):** Enter a hostname such as `rig.example.com`. The wizard runs a live DNS lookup and verifies that the resolved IP matches your server's detected public or LAN IP. If DNS has not propagated yet, you can retry in place, continue anyway, or pick another mode.
-    2. **Tailscale HTTPS:** Available when `tailscale status` reports `Running` with a MagicDNS name (`<machine>.<tailnet>.ts.net`). Caddy obtains TLS certificates directly from the local `tailscaled` daemon.
-    3. **Self-signed HTTPS (Private CA):** Pre-fills your server's detected IP address or LAN hostname and configures Caddy's internal certificate authority (`tls_mode: internal`). Your browser shows a one-time certificate prompt, while your setup token and password remain encrypted in transit.
-    4. **Plain HTTP:** Serves the dashboard on `http://<server-ip>`. The wizard prints an SSH port-forwarding command (`ssh -L 7460:127.0.0.1:7460 user@server`) so you can still complete initial setup over an encrypted SSH tunnel.
-  </Step>
+Pass `--yes` and the choices as flags. Run these inside the unpacked bundle.
 
-  <Step>
-    ### Choose the dashboard access scope
-
-    Select who is allowed to reach the Rig dashboard and HTTP API:
-
-    - **Public:** Any IP address that can reach the server.
-    - **LAN only:** Private network ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, and loopback), automatically excluding local container bridge subnets (`docker*`, `br-*`, `podman*`, `cni*`) so workload containers on the host cannot bypass LAN restrictions.
-    - **Tailscale only:** Your tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and loopback). Enabled only when Tailscale is connected so you cannot lock yourself out on first boot.
-    - **Local only (`--access local`):** Direct loopback (`127.0.0.1` / `::1`, ignoring forwarded headers) only. Omits the Rig dashboard route from Caddy while preserving app domains; reach Rig over an SSH tunnel (`ssh -L 7460:127.0.0.1:7460 user@server`) or locally on the host.
-  </Step>
-
-  <Step>
-    ### Confirm and copy the one-time setup token
-
-    Review the boxed installation summary and confirm. When installation finishes, the terminal prints your dashboard URL and a **30-minute one-time setup token**:
-
-    ```text
-    Rig is running.
-
-      Open:   https://rig.example.com
-      Token:  7fK9mP2xQ4vL8nR1wY5zT3bC (valid 30 minutes)
-    ```
-
-    Continue to [Claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) within 30 minutes to create the owner account.
-  </Step>
-</Steps>
-
-## Unattended and scripted installation
-
-**On the server over SSH** inside the unpacked `rig-0.1.0-x86_64-linux` bundle directory, pass CLI flags directly to `sudo ./install.sh` or set `RIG_*` environment variables to pre-fill choices. Pass `--yes` (`-y` or `--non-interactive`) to skip all interactive prompts in cloud-init, Ansible, or CI scripts.
-
-<Tabs items={['Let\'s Encrypt Domain', 'Tailscale Tailnet', 'Self-Signed IP', 'Docker + Plain HTTP']}>
-  <Tab value="Let's Encrypt Domain">
+<Tabs items={['Domain', 'Tailscale', 'LAN', 'Docker, plain HTTP']}>
+  <Tab value="Domain">
     ```sh
-    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
-    sudo ./install.sh --podman --domain rig.example.com --tls auto --access public --yes
+    sudo ./install.sh --podman --domain rig.example.com --tls auto --yes
     ```
   </Tab>
-  <Tab value="Tailscale Tailnet">
+  <Tab value="Tailscale">
     ```sh
-    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
     sudo ./install.sh --podman --tls tailscale --access tailscale --yes
     ```
   </Tab>
-  <Tab value="Self-Signed IP">
+  <Tab value="LAN">
     ```sh
-    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
     sudo ./install.sh --podman --tls internal --access lan --yes
     ```
   </Tab>
-  <Tab value="Docker + Plain HTTP">
+  <Tab value="Docker, plain HTTP">
     ```sh
-    # On the server over SSH (inside unpacked rig-0.1.0-x86_64-linux/)
     sudo ./install.sh --docker --tls off --yes
     ```
   </Tab>
 </Tabs>
 
-### Installer flags and environment variables
+### Installer options
 
-| CLI flag | Environment variable | Default | Description |
-| --- | --- | --- | --- |
-| `--podman` | `RIG_ENGINE=podman` | Auto-detected | Use rootless Podman (`4.9+`). |
-| `--docker` | `RIG_ENGINE=docker` | Auto-detected | Use Docker Engine. |
-| `--engine <podman\|docker>` | `RIG_ENGINE` | Auto-detected | Explicit container engine selection. |
-| `--domain <host>` | `RIG_DOMAIN` | Unset | Dashboard hostname or IP address for Caddy. |
-| `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | `auto` if `--domain` set, else `off` | Dashboard HTTPS certificate mode. |
-| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `tailscale` if `--tls tailscale`, else `public` | Network access scope for the dashboard and API (`local` = direct loopback only, no Caddy dashboard route). |
-| `--mode <full\|headless>` / `--headless` | `RIG_MODE` | `full` (prompted interactively when unset) | Install mode: `full` (API + embedded dashboard) or `headless` (API only for Rig Desktop and `rig` CLI). |
-| `-y`, `--yes`, `--non-interactive` | `RIG_YES=1` | `false` | Skip interactive prompts and apply flags/defaults. |
-| `--version <ver>` | `RIG_VERSION` | `latest` | Pin a specific GitHub Release tag once published (ignored for local source bundles). |
-| `--repo <owner/repo>` | `RIG_REPO` | `ksaurav24/rig` | Override the GitHub Releases repository once releases are published. |
-| — | `RIG_PUBLIC_ADDRESS` | Detected IP | Override the detected IP/hostname used in setup messages. |
-| — | `RIG_CADDY_IMAGE` | `docker.io/library/caddy:2.11.9-alpine` | Override the container image used for `rig-caddy`. |
-| `--uninstall` | — | — | Stop and remove Rig services and binaries while keeping running apps, databases, `rig-caddy`, `/var/lib/rig`, and `/etc/rig` intact. |
-| `-h`, `--help` | — | — | Print installer usage and exit. |
+| Flag | Variable | Default |
+| --- | --- | --- |
+| `--podman`, `--docker`, `--engine <name>` | `RIG_ENGINE` | Detected |
+| `--domain <host>` | `RIG_DOMAIN` | None |
+| `--tls <auto\|internal\|tailscale\|off>` | `RIG_TLS` | `auto` with a domain, otherwise `off` |
+| `--access <public\|lan\|tailscale\|local>` | `RIG_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
+| `--mode <full\|headless>` | `RIG_MODE` | `full` |
+| `--yes` | `RIG_YES=1` | Off |
+| `--uninstall` | | [Removes Rig, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
 
-## What the installer configures on the host
+## What changes on your server
 
-The installer keeps all host changes transparent in `packaging/install.sh`:
+- `/usr/local/bin` gets `rig-server` and `rig`.
+- `/etc/rig/rig.env` holds the settings.
+- `/var/lib/rig` holds the database, backups and encryption key. **Keep a copy of `master.key` somewhere safe.** Without it, nobody can read your stored secrets or backups.
+- A `rig` system user runs the `rig` service.
+- A container named `rig-caddy` listens on ports 80 and 443.
 
-<Files>
-  <Folder name="/usr/local/bin" defaultOpen>
-    <File name="rig-server" />
-    <File name="rig" />
-  </Folder>
-  <Folder name="/etc/rig" defaultOpen>
-    <File name="rig.env" />
-  </Folder>
-  <Folder name="/etc/systemd/system" defaultOpen>
-    <File name="rig.service" />
-    <Folder name="rig.service.d" defaultOpen>
-      <File name="engine.conf" />
-    </Folder>
-  </Folder>
-  <Folder name="/var/lib/rig (0700, owned by rig:rig)" defaultOpen>
-    <File name="rig.db" />
-    <File name="master.key (0600)" />
-    <Folder name="backups" />
-    <Folder name="bin" />
-  </Folder>
-</Files>
-
-- **System user:** Creates a dedicated `rig` system user (`/var/lib/rig` home, `nologin` shell). On Podman, allocates a `65536`-ID subordinate UID/GID range in `/etc/subuid` and `/etc/subgid`, enables `loginctl enable-linger rig`, and starts `podman.socket` under the `rig` user's systemd instance. On Docker, adds `rig` to the `docker` group.
-- **Reverse proxy (`rig-caddy`):** Runs `caddy:2.11.9-alpine` with `--network host`, `--restart unless-stopped` (`--restart always` on Podman), and persistent volumes `rig-caddy-data` and `rig-caddy-config`, listening on ports `80` and `443` with its admin API bound to `127.0.0.1:2019`. `/run/tailscale` is mounted into `rig-caddy` only when `--tls tailscale` or `--access tailscale` is selected.
-
-## Upgrading and uninstalling
-
-### Upgrade in place (zero workload downtime)
-
-Package a fresh bundle from an updated checkout on your laptop, copy it to your server, and re-run `sudo ./install.sh` over SSH:
-
-```sh
-# On your laptop
-git pull && scripts/package.sh
-scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
-```
-
-Connect with `ssh you@your-server`, then run these commands on the server.
-
-```sh
-sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
-  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
-  cd rig-0.1.0-x86_64-linux &&
-  sudo ./install.sh
-```
-
-When `/etc/rig/rig.env` already exists, the installer skips the interactive wizard and performs a zero-downtime upgrade:
-
-1. **Stages binaries and unit files first:** Atomically installs `/usr/local/bin/rig-server`, `/usr/local/bin/rig`, and `/etc/systemd/system/rig.service` while existing workloads keep serving.
-2. **Pre-pulls proxy updates:** If `RIG_CADDY_IMAGE` or the Tailscale socket mount changed, `install.sh` pulls the new image *before* gracefully stopping (`stop -t 10`) and recreating `rig-caddy` with `caddy run --resume`. On normal upgrades where the proxy image is unchanged, `rig-caddy` is not restarted at all.
-3. **Graceful control-plane stop and consistent SQLite backup:** Stops `rig.service` (which cleanly aborts any in-flight deployment swap, restores any paused stateful container, and runs `PRAGMA wal_checkpoint(TRUNCATE)`), copies `/var/lib/rig/rig.db` to `/var/lib/rig/rig.db.pre-upgrade-<timestamp>`, and immediately starts the new `rig.service`. Schema migrations and startup recovery run automatically on boot.
-
-<Callout type="warn" title="Changing domain or access mode on an existing server">
-  Do not pass `--domain`, `--tls`, or `--access` when running `install.sh` to upgrade an existing server. Use `sudo -u rig rig-server --data-dir /var/lib/rig dashboard-domain` or `dashboard-access` instead (or update them in **Settings → Network** in the dashboard).
-</Callout>
-
-### Uninstall (zero workload downtime)
-
-To uninstall the Rig control plane (`rig.service`, `/usr/local/bin/rig-server`, and `/usr/local/bin/rig`) while keeping all running applications, managed databases, and their HTTPS domains online with zero downtime:
-
-```sh
-# On the server over SSH (inside the unpacked bundle directory)
-sudo ./install.sh --uninstall
-```
-
-During `--uninstall`, the installer:
-
-1. Stops `rig.service` and runs `rig-server proxy-detach-dashboard` so `rig-caddy` removes only the Rig dashboard route while continuing to proxy and renew TLS certificates for every running application.
-2. Removes `/etc/systemd/system/rig.service`, `/etc/systemd/system/rig.service.d`, `/usr/local/bin/rig-server`, and `/usr/local/bin/rig`.
-3. Leaves `/var/lib/rig`, `/etc/rig`, `rig-caddy`, and all running app and database containers untouched. Because container loopback ports are explicitly pinned (`127.0.0.1:20000..=32000`) and `rig-caddy` runs with `caddy run --resume`, your applications and databases continue working across container restarts and host reboots even after Rig is uninstalled.
-
-If you later want to tear down the running workloads, proxy, and data directory as well, run the engine commands printed at the end of `install.sh --uninstall`.
-
-## Next steps
-
-<Cards>
-  <Card
-    href="/docs/quickstart/#claim-the-server-and-create-the-owner-account"
-    title="Claim your server (Quickstart)"
-    description="Use your 30-minute one-time setup token to create the owner account and deploy your first application."
-  />
-  <Card
-    href="/docs/operations/podman-and-docker/"
-    title="Podman & Docker runtimes"
-    description="Compare rootless Podman and Docker execution, sockets, and security boundaries."
-  />
-</Cards>
+Next: [deploy your first app](/docs/quickstart/).

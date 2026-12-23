@@ -1,4 +1,9 @@
-@import 'tailwindcss';
+/* Scan site code only. The audit notes and specs in docs/ mention class names that aren't valid CSS. */
+@import 'tailwindcss' source(none);
+@source '../app';
+@source '../components';
+@source '../content';
+@source '../mdx-components.tsx';
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 
@@ -147,8 +152,16 @@ body {
   background: var(--background);
 }
 
+#nd-sidebar p:not(:first-child) {
+  margin-top: 1.5rem;
+}
+
 #nd-page {
   padding-top: 3rem;
+}
+
+#nd-page .prose > :first-child {
+  margin-top: 0;
 }
 
 #nd-page h1 {
@@ -186,7 +199,7 @@ body {
 }
 
 .prose > :where(p, ul, ol, blockquote, h2, h3, h4) {
-  max-width: 72ch;
+  max-width: 68ch;
 }
 
 .prose :where(p, li) {
@@ -236,7 +249,18 @@ body {
 }
 
 .prose :where(table) {
-  font-size: 0.875rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.prose :where(td, th) {
+  vertical-align: top;
+  text-align: start;
+}
+
+/* Keep flags and commands whole in narrow first columns */
+.prose :where(td:first-child code) {
+  overflow-wrap: anywhere;
 }
 
 .prose :where(thead th) {

@@ -34,6 +34,7 @@ import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { Checkbox } from '@rig/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -99,6 +100,7 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
 
   return (
     <Panel
+      flush
       title={`rig.toml · rev ${head.data.revision}`}
       description={`Hash ${head.data.hash.slice(0, 12)}`}
       actions={
@@ -122,7 +124,7 @@ export function ProjectTomlTab({ projectId, projectSlug }: { projectId: string; 
         </div>
       }
     >
-      <pre className="max-h-[65vh] overflow-auto rounded-lg border border-border/80 bg-surface/60 p-4 font-mono text-[12.5px] leading-relaxed">
+      <pre className="max-h-[65vh] overflow-auto bg-surface/60 p-4 font-mono text-caption leading-relaxed">
         {text}
       </pre>
     </Panel>
@@ -203,24 +205,22 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
     <>
       <Panel title="Revision history" flush>
         {items.length === 0 ? (
-          <div className="p-6">
-            <EmptyState icon={History} title="No revisions recorded yet">
-              Edits to services, databases, or rig.toml appear here with full attribution.
-            </EmptyState>
-          </div>
+          <EmptyState icon={History} title="No revisions recorded yet">
+            Edits to services, databases, or rig.toml appear here with full attribution.
+          </EmptyState>
         ) : (
           <ul className="divide-y divide-border/80">
             {items.map((rev) => (
               <li key={rev.revision} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[13px] font-semibold tabular-nums">rev {rev.revision}</span>
+                    <span className="font-mono text-body font-semibold tabular-nums">rev {rev.revision}</span>
                     <Badge variant="solid" color="gray" size="compact">
                       {rev.origin}
                     </Badge>
-                    <span className="text-[13px] text-foreground">{rev.summary}</span>
+                    <span className="text-body text-foreground">{rev.summary}</span>
                   </div>
-                  <div className="text-[12px] text-muted-foreground tabular-nums">
+                  <div className="text-caption text-muted-foreground tabular-nums">
                     {rev.author_name ?? rev.author_id ?? 'system'} · {timeAgo(rev.created_at)} ·{' '}
                     <code className="font-mono">{rev.hash.slice(0, 12)}</code>
                   </div>
@@ -254,7 +254,7 @@ export function ProjectRevisionsTab({ projectId, canEdit }: { projectId: string;
             <DialogTitle>Revision {inspectRev}</DialogTitle>
             <DialogDescription>{detail.data?.summary.summary ?? 'Loading revision…'}</DialogDescription>
           </DialogHeader>
-          <pre className="max-h-[55vh] overflow-auto rounded-lg border border-border/80 bg-surface/60 p-3 font-mono text-[12px]">
+          <pre className="max-h-[55vh] overflow-auto rounded-lg bg-surface/60 p-3 font-mono text-caption">
             {detail.data?.source_text ?? JSON.stringify(detail.data?.spec, null, 2)}
           </pre>
           <DialogFooter>
@@ -443,53 +443,54 @@ export function ProjectSecretsTab({
             <ErrorState error={secrets.error} onRetry={() => void secrets.refetch()} />
           </div>
         ) : (secrets.data ?? []).length === 0 ? (
-          <div className="p-6">
-            <EmptyState icon={KeyRound} title="No project vault secrets yet">
-              Add secrets above and reference them via <code className="font-mono">vault:prod/stripe_key</code>.
-            </EmptyState>
-          </div>
+          <EmptyState icon={KeyRound} title="No project vault secrets yet">
+            Add secrets above and reference them via <code className="font-mono">vault:prod/stripe_key</code>.
+          </EmptyState>
         ) : (
           <ul className="divide-y divide-border/80">
             {(secrets.data ?? []).map((sec) => {
               const plain = revealed[sec.path]
+              const refs = sec.referenced_by ?? []
+              const refsSummary =
+                refs.length > 3 ? `${refs.length} services` : refs.join(', ')
               return (
                 <li key={sec.path} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Lock className="size-3.5 text-muted-foreground" />
-                      <code className="font-mono text-[13px] font-medium">vault:{sec.path}</code>
-                      <Badge variant="solid" color="gray" size="compact">
-                        v{sec.version}
-                      </Badge>
+                      <Lock className="size-3.5 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                      <code className="font-mono text-body font-medium">vault:{sec.path}</code>
+                      <span className="text-caption text-muted-foreground tabular-nums">v{sec.version}</span>
                       {sec.needs_restart ? (
                         <Badge variant="solid" color="amber" size="compact">
                           Restart needed
                         </Badge>
                       ) : null}
-                      {(sec.referenced_by ?? []).map((svc) => (
-                        <Badge key={svc} variant="solid" color="gray" size="compact">
-                          {svc}
-                        </Badge>
-                      ))}
                     </div>
-                    <div className="text-[12px] text-muted-foreground">
+                    <div className="text-caption text-muted-foreground">
                       Updated {timeAgo(sec.updated_at)}
                       {sec.created_by ? ` by ${sec.created_by}` : ''}
+                      {refs.length > 0 ? (
+                        <>
+                          {' · '}
+                          <span title={refs.join(', ')}>Used by {refsSummary}</span>
+                        </>
+                      ) : null}
                     </div>
                     {plain !== undefined ? (
-                      <div className="mt-1 flex items-center gap-2 rounded-md border border-border/80 bg-surface px-2.5 py-1.5 font-mono text-[12px]">
-                        <span className="min-w-0 flex-1 break-all">{plain}</span>
+                      <div className="mt-1.5 flex items-center gap-2 rounded-md bg-surface/80 px-2.5 py-1.5 font-mono text-caption">
+                        <span className="min-w-0 flex-1 select-all break-all">{plain}</span>
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon-sm"
+                          variant="outline"
+                          size="xs"
                           aria-label={`Copy value of ${sec.path}`}
                           onClick={() => {
                             void navigator.clipboard.writeText(plain)
                             toast.success(`Copied ${sec.path}`)
                           }}
                         >
-                          <Copy className="size-3.5" />
+                          <Copy data-icon="inline-start" className="size-3.5" strokeWidth={1.75} />
+                          Copy
                         </Button>
                       </div>
                     ) : null}
@@ -595,7 +596,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
   const items = plans.data ?? []
   if (items.length === 0) {
     return (
-      <EmptyState icon={ShieldCheck} title="No pending approvals">
+      <EmptyState bordered icon={ShieldCheck} title="No pending approvals">
         Plans queued by MCP agents or destructive rig.toml updates appear here for review.
       </EmptyState>
     )
@@ -613,13 +614,16 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
         const hasWarnings = planWarnings.length > 0 || plan.budget.status === 'warning'
         const warningsAcked = !hasWarnings || Boolean(ackWarningsByPlan[plan.id])
         const expired = Boolean(plan.expires_at && new Date(plan.expires_at).getTime() <= Date.now())
+        const rawStatus = expired ? 'expired' : plan.approval_status
+        const statusLabel = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)
+        const originLabel = plan.origin === 'mcp' ? 'MCP' : plan.origin === 'cli' ? 'CLI' : plan.origin === 'web' ? 'Web' : plan.origin
 
         return (
           <Panel
             key={plan.id}
             title={
               <span className="inline-flex flex-wrap items-center gap-2 tabular-nums">
-                <ShieldAlert className={cn('size-4', pending ? 'text-warn' : 'text-muted-foreground')} />
+                <ShieldAlert className={cn('size-4', pending ? 'text-warn-text' : 'text-muted-foreground')} strokeWidth={1.75} aria-hidden="true" />
                 <span>Plan {plan.id.slice(-8)} (rev {plan.base_revision} → {plan.target_revision})</span>
                 <Badge
                   variant="solid"
@@ -634,26 +638,18 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                   }
                   size="compact"
                 >
-                  {expired ? 'expired' : plan.approval_status}
+                  {statusLabel}
                 </Badge>
-                <Badge variant="solid" color="gray" size="compact">
-                  {plan.origin}
-                </Badge>
-                {destructive ? (
-                  <Badge variant="solid" color="red" size="compact">
-                    Destructive
-                  </Badge>
-                ) : null}
               </span>
             }
-            description={`${timeAgo(plan.created_at)}${plan.expires_at ? ` · expires ${timeAgo(plan.expires_at)}` : ''}`}
+            description={`${originLabel} · ${timeAgo(plan.created_at)}${plan.expires_at ? ` · expires ${timeAgo(plan.expires_at)}` : ''}`}
           >
             <div className="space-y-3">
               {destructive ? (
                 <Banner status="error" contrast="low" size="compact">
                   <BannerTitle>Destructive operations ({destructiveOps.length})</BannerTitle>
                   <BannerDescription>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[12px]">
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-caption">
                       {destructiveOps.map((op, i) => (
                         <li key={i}>{op}</li>
                       ))}
@@ -666,7 +662,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                 <Banner role="alert" status="error" contrast="high" size="compact">
                   <BannerTitle>Blocking errors ({planErrors.length})</BannerTitle>
                   <BannerDescription>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                       {planErrors.map((err, i) => (
                         <li key={i}>{err}</li>
                       ))}
@@ -679,7 +675,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                 <Banner status="warning" contrast="low" size="compact">
                   <BannerTitle>Warnings ({planWarnings.length})</BannerTitle>
                   <BannerDescription>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px]">
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-caption">
                       {planWarnings.map((w, i) => (
                         <li key={i}>{w}</li>
                       ))}
@@ -688,38 +684,39 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                 </Banner>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border/60 bg-surface/40 px-3 py-2 text-[12px] text-muted-foreground tabular-nums">
-                <span>
-                  RAM guaranteed:{' '}
-                  <strong className="font-mono font-medium text-foreground">
-                    {bytes(plan.budget.guaranteed_high_bytes)}
-                  </strong>{' '}
-                  / {bytes(plan.budget.available_bytes)}
-                </span>
-                <span>
-                  Burst:{' '}
-                  <strong className="font-mono font-medium text-foreground">
-                    {bytes(plan.budget.worst_case_max_bytes)}
-                  </strong>
-                </span>
-                <span>
-                  Overcommit:{' '}
-                  <strong className="font-mono font-medium text-foreground">
-                    {(plan.budget.overcommit_ratio ?? 0).toFixed(2)}x
-                  </strong>
-                </span>
-              </div>
+              <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border/60 pt-3 text-caption text-muted-foreground tabular-nums">
+                <div className="flex items-baseline gap-1.5">
+                  <dt>RAM guaranteed</dt>
+                  <dd className="font-medium text-foreground">
+                    {bytes(plan.budget.guaranteed_high_bytes)}{' '}
+                    <span className="font-normal text-muted-foreground">/ {bytes(plan.budget.available_bytes)}</span>
+                  </dd>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt>Burst</dt>
+                  <dd className="font-medium text-foreground">{bytes(plan.budget.worst_case_max_bytes)}</dd>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt>Overcommit</dt>
+                  <dd className="font-medium text-foreground">{(plan.budget.overcommit_ratio ?? 0).toFixed(2)}x</dd>
+                </div>
+              </dl>
 
-              <div className="rounded-lg border border-border/70 bg-surface/60 p-3 font-mono text-[12px] space-y-1">
+              <div className="space-y-1 rounded-lg bg-surface/60 p-3 font-mono text-caption">
                 {(plan.changes ?? []).map((c, idx) => (
                   <div
                     key={`${c.path}-${idx}`}
                     className={cn(
                       'flex flex-wrap items-baseline gap-2',
-                      c.op === 'add' ? 'text-ok' : c.op === 'remove' ? 'text-fail' : 'text-foreground',
+                      c.op === 'add' ? 'text-ok-text' : 'text-foreground',
                     )}
                   >
-                    <span className="w-3 shrink-0 font-bold">
+                    <span
+                      className={cn(
+                        'w-3 shrink-0 font-bold',
+                        c.op === 'add' ? 'text-ok-text' : c.op === 'remove' ? 'text-muted-foreground' : 'text-warn-text',
+                      )}
+                    >
                       {c.op === 'add' ? '+' : c.op === 'remove' ? '-' : '~'}
                     </span>
                     <span className="font-medium">{c.path}</span>
@@ -735,24 +732,23 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                 ))}
               </div>
               {pending ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   {canApprove && hasWarnings ? (
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        className="size-3.5 rounded border-border accent-primary"
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-caption text-foreground">
+                      <Checkbox
+                        size="compact"
                         checked={Boolean(ackWarningsByPlan[plan.id])}
-                        onChange={(e) =>
+                        onCheckedChange={(checked) =>
                           setAckWarningsByPlan((prev) => ({
                             ...prev,
-                            [plan.id]: e.target.checked,
+                            [plan.id]: checked,
                           }))
                         }
                       />
                       Acknowledge warnings
                     </label>
                   ) : (
-                    <span className="text-[12px] text-muted-foreground">
+                    <span className="text-caption text-muted-foreground">
                       {!canApprove ? 'Admin role required to approve or reject.' : ''}
                     </span>
                   )}
@@ -864,19 +860,19 @@ export function ProjectDriftTab({
           return (
             <li
               key={`${item.service}-${item.kind}-${idx}`}
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <GitBranch className="size-3.5 text-warn" />
+                  <GitBranch className="size-3.5 text-warn-text" strokeWidth={1.75} aria-hidden="true" />
                   <span className="font-mono font-semibold">{item.service}</span>
                   <Badge variant="solid" color="amber" size="compact">
                     {formatDriftKind(item.kind)}
                   </Badge>
                 </div>
-                <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-                  expected <span className="text-ok">{item.expected}</span> · actual{' '}
-                  <span className="text-fail">{item.actual}</span>
+                <div className="mt-1 font-mono text-caption text-muted-foreground">
+                  expected <span className="text-foreground">{item.expected}</span> · actual{' '}
+                  <span className="text-foreground">{item.actual}</span>
                 </div>
               </div>
               <div className="flex items-center gap-2">

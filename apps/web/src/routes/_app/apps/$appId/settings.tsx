@@ -112,11 +112,11 @@ function PushPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
   return (
     <Panel title="Deploy on push">
       <div className="flex items-center justify-between gap-4">
-        <div className="space-y-0.5 text-[13px]">
+        <div className="space-y-0.5 text-body">
           <div className="font-medium text-foreground">
             Auto-deploy commits on <code className="font-mono text-xs">{app.git_branch || 'default branch'}</code>
           </div>
-          <div className="text-[12.5px] text-muted-foreground">
+          <div className="text-caption text-muted-foreground">
             Uses the{' '}
             <Link to="/settings/github" className="text-foreground underline underline-offset-4">
               GitHub App
@@ -303,8 +303,8 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                             {selected ? <span className="size-1.5 rounded-full bg-foreground" /> : null}
                           </span>
                           <span>
-                            <span className="block text-[13px] font-medium">{opt.title}</span>
-                            <span className="mt-0.5 block text-[12px] leading-snug text-muted-foreground">{opt.hint}</span>
+                            <span className="block text-body font-medium">{opt.title}</span>
+                            <span className="mt-0.5 block text-caption leading-snug text-muted-foreground">{opt.hint}</span>
                           </span>
                         </button>
                       )
@@ -393,7 +393,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                         />
                       </Field>
                     </div>
-                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-[13px] select-none">
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-surface/40 px-3 py-2.5 text-body select-none">
                       <Checkbox
                         className="mt-0.5"
                         checked={spaFallback}
@@ -405,7 +405,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                       />
                       <span className="min-w-0">
                         <span className="block font-medium">SPA fallback routing</span>
-                        <span className="block text-[12px] text-muted-foreground">
+                        <span className="block text-caption text-muted-foreground">
                           Rewrite unknown paths to <code className="font-mono">/index.html</code>.
                         </span>
                       </span>
@@ -573,13 +573,8 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                         Comma-separated absolute mount paths preserved across deploys. Apps with persistent paths stop briefly during swaps.
                       </FieldDescription>
                     </Field>
-                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border/80 bg-surface/40 px-3.5 py-3">
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-medium text-foreground">Idle sleep</div>
-                        <div className="text-[12px] text-muted-foreground">
-                          Stops container after inactivity; wakes on the next HTTP request.
-                        </div>
-                      </div>
+                    <Field>
+                      <FieldLabel htmlFor="app-idle-sleep">Idle sleep</FieldLabel>
                       <Select
                         value={sleepSecs}
                         onValueChange={(v) => {
@@ -587,7 +582,7 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                           setDirty(true)
                         }}
                       >
-                        <SelectTrigger aria-label="Idle sleep" className="w-40" />
+                        <SelectTrigger id="app-idle-sleep" aria-label="Idle sleep" className="w-full sm:w-48" />
                         <SelectContent>
                           {sleepOptionsFor(sleepSecs).map((opt, idx) => (
                             <SelectItem key={opt.value} index={idx} value={opt.value}>
@@ -596,7 +591,10 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
+                      <FieldDescription>
+                        Stops container after inactivity; wakes on the next HTTP request.
+                      </FieldDescription>
+                    </Field>
                   </>
                 ) : null}
               </>
@@ -605,14 +603,13 @@ function GeneralPanel({ app, canEdit }: { app: App; canEdit: boolean }) {
 
           {canEdit ? (
             <div className="mt-5 flex items-center justify-end gap-3 border-t border-border/70 pt-4">
-              {dirty ? <span className="text-[12.5px] text-muted-foreground">Unsaved changes</span> : null}
-              <Button type="submit" disabled={!dirty || save.isPending}>
-                {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+              {dirty ? <span className="text-caption text-muted-foreground">Unsaved changes</span> : null}
+              <Button type="submit" loading={save.isPending} disabled={!dirty || save.isPending}>
                 Save changes
               </Button>
             </div>
           ) : (
-            <p className="mt-5 text-[12.5px] text-muted-foreground">
+            <p className="mt-5 text-caption text-muted-foreground">
               Developer role or higher required to edit settings.
             </p>
           )}
@@ -629,7 +626,7 @@ function DeletePanel({ app }: { app: App }) {
   return (
     <Panel title="Danger zone" tone="danger">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <p className="max-w-[55ch] text-[13px] text-muted-foreground">
+        <p className="max-w-[55ch] text-body text-muted-foreground">
           {isSpa
             ? 'Permanently deletes this app, its static releases, deployments, variables, and domains.'
             : 'Permanently deletes this app, its containers, volumes, deployments, variables, and domains.'}
@@ -743,36 +740,34 @@ function WebhookPanel({ app }: { app: Schemas['App'] }) {
       }
     >
       {hook && url ? (
-        <dl className="grid gap-4 text-[13px]">
+        <dl className="grid gap-4 text-body">
           <div className="grid gap-1.5">
-            <dt className="text-[12.5px] font-medium text-muted-foreground">Payload URL</dt>
+            <dt className="text-caption font-medium text-muted-foreground">Payload URL</dt>
             <dd className="flex min-w-0 items-center gap-1 rounded-lg border border-border/80 bg-surface/60 py-1 pr-1 pl-3">
               <code className="min-w-0 flex-1 truncate font-mono text-xs">{url}</code>
               <CopyButton value={url} label="Copy URL" />
             </dd>
           </div>
           <div className="grid gap-1.5">
-            <dt className="text-[12.5px] font-medium text-muted-foreground">Secret</dt>
+            <dt className="text-caption font-medium text-muted-foreground">Secret</dt>
             <dd className="flex min-w-0 items-center gap-1 rounded-lg border border-border/80 bg-surface/60 py-1 pr-1 pl-3">
               <code className="min-w-0 flex-1 truncate font-mono text-xs">{hook.secret}</code>
               <CopyButton value={hook.secret} label="Copy secret" />
             </dd>
           </div>
-          <p className="text-[12.5px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Send <code className="font-mono">application/json</code> signed with{' '}
             <code className="font-mono">X-Hub-Signature-256</code>, <code className="font-mono">X-Gitlab-Token</code>, or{' '}
             <code className="font-mono">X-Rig-Signature: sha256=&lt;hex&gt;</code>.
           </p>
           <div>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmRotate(true)}>
-              {rotate.isPending ? <Spinner /> : null}
+            <Button variant="outline" size="sm" loading={rotate.isPending} disabled={busy} onClick={() => setConfirmRotate(true)}>
               Rotate secret
             </Button>
           </div>
         </dl>
       ) : (
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => reveal.mutate()}>
-          {reveal.isPending ? <Spinner /> : null}
+        <Button variant="outline" size="sm" loading={reveal.isPending} disabled={busy} onClick={() => reveal.mutate()}>
           Show webhook
         </Button>
       )}

@@ -61,7 +61,10 @@ export function Status({
       color={BADGE_COLOR[tone]}
       size={size}
       className={cn(
-        'text-[13px] font-normal',
+        'font-normal',
+        size === 'compact'
+          ? 'text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)]'
+          : 'text-[length:var(--fs-body,0.8125rem)] leading-[var(--lh-body,1.25rem)]',
         tone === 'busy' && '[&>span:first-child]:animate-pulse',
         className,
       )}
@@ -76,32 +79,34 @@ export function EmptyState({
   title,
   children,
   action,
+  bordered = false,
   className,
 }: {
   icon: LucideIcon
   title: string
   children?: ReactNode
   action?: ReactNode
+  /** Add a dashed outer frame for standalone page-level empty states. */
+  bordered?: boolean
   className?: string
 }) {
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border/90 bg-card/50 px-6 py-12 text-center',
+        'flex flex-col items-center justify-center px-6 py-10 text-center',
+        bordered && 'rounded-xl border border-dashed border-border/90 bg-card/50 py-12',
         className,
       )}
     >
-      <div className="mb-3.5 flex size-11 items-center justify-center rounded-xl bg-hover text-muted-foreground shadow-[var(--shadow-1)]">
-        <Icon className="size-5" strokeWidth={1.6} />
-      </div>
-      <div className="text-[15px] font-medium tracking-tight text-foreground">{title}</div>
+      <Icon className="mb-3 size-5 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+      <div className="text-subtitle font-medium tracking-tight text-foreground">{title}</div>
       {children ? (
-        <p className="mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted-foreground">
+        <p className="mt-1.5 max-w-md text-body text-muted-foreground">
           {children}
         </p>
       ) : null}
       {action ? (
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{action}</div>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">{action}</div>
       ) : null}
     </div>
   )

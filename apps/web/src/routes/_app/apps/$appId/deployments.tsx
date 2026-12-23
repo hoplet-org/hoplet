@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Play, RefreshCw, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { api, type Schemas, unwrap } from '@/api/client'
 import { appQuery, deploymentsQuery, meQuery } from '@/api/queries'
+import { DeploymentsSubNav } from '@/components/app/deployments-sub-nav'
 import { LogViewer } from '@/components/app/log-viewer'
 import { Panel } from '@rig/ui/app/page'
 import { EmptyState, ErrorState, Status } from '@/components/app/state'
 import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { useLogStream, type DisplayLogLine } from '@/hooks/use-log-stream'
 import { duration, fullDate, timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
@@ -28,37 +28,6 @@ export const Route = createFileRoute('/_app/apps/$appId/deployments')({
   loader: ({ context, params }) => void context.queryClient.prefetchQuery(deploymentsQuery(params.appId)),
   component: Deployments,
 })
-
-function DeploymentsSubNav({ appId, active }: { appId: string; active: 'history' | 'previews' }) {
-  return (
-    <div className="flex items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 w-fit text-[13px]">
-      <Link
-        to="/apps/$appId/deployments"
-        params={{ appId }}
-        className={cn(
-          'rounded-md px-3 py-1 font-medium transition-colors',
-          active === 'history'
-            ? 'bg-active text-foreground'
-            : 'text-muted-foreground hover:text-foreground',
-        )}
-      >
-        History
-      </Link>
-      <Link
-        to="/apps/$appId/previews"
-        params={{ appId }}
-        className={cn(
-          'rounded-md px-3 py-1 font-medium transition-colors',
-          active === 'previews'
-            ? 'bg-active text-foreground'
-            : 'text-muted-foreground hover:text-foreground',
-        )}
-      >
-        Previews
-      </Link>
-    </div>
-  )
-}
 
 function Deployments() {
   const { appId } = Route.useParams()
@@ -117,34 +86,38 @@ function Deployments() {
                     aria-current={active ? 'true' : undefined}
                     onClick={() => void navigate({ search: { d: d.id }, replace: true })}
                     className={cn(
-                      'flex w-full flex-col gap-1 px-4 py-3 text-left text-[13px] transition-colors outline-none hover:bg-hover focus-visible:bg-hover',
+                      'flex w-full flex-col gap-1 px-4 py-3 text-left text-body transition-colors outline-none hover:bg-hover focus-visible:bg-hover',
                       active && 'bg-active hover:bg-active',
                     )}
                   >
                     <span className="flex items-center justify-between gap-3">
-                      <Status tone={s.tone}>{s.label}</Status>
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-body font-medium text-foreground',
+                          !d.commit_msg && d.image_ref && 'font-mono text-caption font-normal',
+                        )}
+                      >
+                        {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
+                      </span>
                       <time
                         dateTime={d.created_at}
                         title={fullDate(d.created_at)}
-                        className="shrink-0 whitespace-nowrap text-[12px] text-muted-foreground tabular-nums"
+                        className="shrink-0 whitespace-nowrap text-caption text-muted-foreground tabular-nums"
                       >
                         {timeAgo(d.created_at)}
                       </time>
                     </span>
-                    <span
-                      className={cn(
-                        'truncate text-[13px] font-medium text-foreground',
-                        !d.commit_msg && d.image_ref && 'font-mono text-[12px] font-normal',
-                      )}
-                    >
-                      {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
-                    </span>
-                    <span className="flex min-w-0 items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                      <span className="truncate">
-                        {triggerLabel(d.trigger)}
-                        {d.commit_sha ? (
-                          <span className="ml-1.5 font-mono text-[11.5px]">{d.commit_sha.slice(0, 7)}</span>
-                        ) : null}
+                    <span className="flex min-w-0 items-center justify-between gap-2 text-caption text-muted-foreground">
+                      <span className="flex min-w-0 items-center gap-2 truncate">
+                        <Status tone={s.tone} className="shrink-0">
+                          {s.label}
+                        </Status>
+                        <span className="truncate">
+                          {triggerLabel(d.trigger)}
+                          {d.commit_sha ? (
+                            <span className="ml-1.5 font-mono text-micro">{d.commit_sha.slice(0, 7)}</span>
+                          ) : null}
+                        </span>
                       </span>
                       {took ? <span className="shrink-0 tabular-nums">{took}</span> : null}
                     </span>
@@ -297,15 +270,26 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-4 lg:h-full">
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl bg-card px-4 py-3 shadow-[var(--shadow-2)]">
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px]">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border/80 bg-card px-4 py-3">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body">
+          <dt className="text-muted-foreground">Status</dt>
+          <dd className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <Status tone={s.tone}>{s.label}</Status>
+            <time
+              dateTime={d.created_at}
+              title={fullDate(d.created_at)}
+              className="text-caption text-muted-foreground tabular-nums"
+            >
+              {timeAgo(d.created_at)}
+            </time>
+          </dd>
           <dt className="text-muted-foreground">Trigger</dt>
           <dd className="font-medium text-foreground">{triggerLabel(d.trigger)}</dd>
           {d.commit_sha ? (
             <>
               <dt className="text-muted-foreground">Commit</dt>
               <dd className="truncate">
-                <span className="font-mono text-xs">{d.commit_sha.slice(0, 7)}</span>
+                <span className="font-mono text-caption">{d.commit_sha.slice(0, 7)}</span>
                 {d.commit_msg ? <span className="text-muted-foreground"> {d.commit_msg}</span> : null}
               </dd>
             </>
@@ -313,7 +297,7 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
           {d.image_ref ? (
             <>
               <dt className="text-muted-foreground">Image</dt>
-              <dd className="truncate font-mono text-xs leading-5">{d.image_ref}</dd>
+              <dd className="truncate font-mono text-caption leading-5">{d.image_ref}</dd>
             </>
           ) : null}
           <dt className="text-muted-foreground">Duration</dt>
@@ -326,16 +310,23 @@ function DeploymentDetail({ deployment: d, app }: { deployment: Deployment; app?
             <Button
               variant="outline"
               size="sm"
+              loading={cancel.isPending}
               onClick={() => cancel.mutate()}
               disabled={cancel.isPending}
             >
-              {cancel.isPending ? <Spinner data-icon="inline-start" /> : <X data-icon="inline-start" />}
+              <X data-icon="inline-start" />
               Cancel build
             </Button>
           ) : null}
           {canRollback ? (
-            <Button variant="outline" size="sm" onClick={() => rollback.mutate()} disabled={rollback.isPending}>
-              {rollback.isPending ? <Spinner data-icon="inline-start" /> : <Undo2 data-icon="inline-start" />}
+            <Button
+              variant="outline"
+              size="sm"
+              loading={rollback.isPending}
+              onClick={() => rollback.mutate()}
+              disabled={rollback.isPending}
+            >
+              <Undo2 data-icon="inline-start" />
               Roll back to this
             </Button>
           ) : null}

@@ -18,29 +18,28 @@ import { useSizeVariant } from "../lib/size-context";
 // background at render time, so the same hex works in light and dark themes.
 // ---------------------------------------------------------------------------
 
-// Tailwind's 500 step for each hue (400 for gray). Text never takes the hue:
-// it stays on the foreground color, so it keeps its contrast on every color.
-// `accent` is the app's accent (--fluid-accent, #6B97FF without the token),
-// for marks like New that should follow the brand color.
+// Semantic token mapping keeps badges aligned with Rig's warm-graphite palette
+// across light and dark themes (no raw Tailwind hexes or violet/lavender hues).
+// Legacy color keys remain typed and accepted for API compatibility.
 const badgeColors = {
-  accent: "var(--fluid-accent, #6B97FF)",
-  gray: "#a3a3a3",
-  red: "#ef4444",
-  orange: "#f97316",
-  amber: "#f59e0b",
-  yellow: "#eab308",
-  lime: "#84cc16",
-  green: "#22c55e",
-  emerald: "#10b981",
-  teal: "#14b8a6",
-  cyan: "#06b6d4",
-  blue: "#3b82f6",
-  indigo: "#6366f1",
-  violet: "#8b5cf6",
-  purple: "#a855f7",
-  fuchsia: "#d946ef",
-  pink: "#ec4899",
-  rose: "#f43f5e",
+  accent: "var(--fluid-accent)",
+  gray: "var(--idle)",
+  red: "var(--fail)",
+  orange: "var(--warn)",
+  amber: "var(--warn)",
+  yellow: "var(--warn)",
+  lime: "var(--ok)",
+  green: "var(--ok)",
+  emerald: "var(--ok)",
+  teal: "var(--chart-2)",
+  cyan: "var(--chart-4)",
+  blue: "var(--busy)",
+  indigo: "var(--busy)",
+  violet: "var(--chart-4)",
+  purple: "var(--chart-2)",
+  fuchsia: "oklch(0.56 0.16 345)",
+  pink: "oklch(0.56 0.16 345)",
+  rose: "var(--fail)",
 } as const;
 
 type BadgeColor = keyof typeof badgeColors;
@@ -60,8 +59,8 @@ const badgeVariants = cva(
       // default, 20px compact. The height is fixed rather than padded so the
       // trimmed label below can't shrink the badge.
       size: {
-        default: "h-6 px-2.5 text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)] gap-1.5",
-        compact: "h-5 px-2 text-[length:var(--fs-caption-compact,11px)] leading-[var(--lh-caption-compact,14px)] gap-1",
+        default: "h-6 px-2.5 text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)] gap-1.5",
+        compact: "h-5 px-2 text-[length:var(--fs-caption-compact,0.6875rem)] leading-[var(--lh-caption-compact,0.875rem)] gap-1",
       },
     },
     // Ghost has nothing to pad away from, so its dot sits on the edge.
@@ -135,7 +134,7 @@ const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
         ? { backgroundColor: "var(--accent)", color: "var(--foreground)" }
         : {
             color: "var(--foreground)",
-            backgroundColor: `color-mix(in srgb, ${colorValue} 15%, var(--background))`,
+            backgroundColor: `color-mix(in oklab, ${colorValue} 15%, var(--card))`,
           }
       : {};
 
@@ -168,13 +167,7 @@ const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
             className="shrink-0"
           />
         )}
-        {/* text-box needs a block container. The badge root is a flex
-            container, so the label gets its own span. Height is fixed (h-*),
-            so trimming only recenters the letterforms. */}
-        {/* Clipped sideways only (overflow-x: clip keeps the trimmed
-            label's descenders, which hidden would cut), so a squeezed badge
-            ends in an ellipsis. */}
-        <span className="min-w-0 overflow-x-clip text-ellipsis [text-box:trim-both_cap_alphabetic]">{children}</span>
+        <span className="min-w-0 truncate">{children}</span>
       </span>
     );
   }

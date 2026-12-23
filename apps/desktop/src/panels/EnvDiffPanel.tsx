@@ -21,6 +21,7 @@ import { Badge } from '@rig/ui/badge'
 import { Button } from '@rig/ui/button'
 import { Checkbox } from '@rig/ui/checkbox'
 import { ConfirmDialog } from '@rig/ui/confirm-dialog'
+import { Field, FieldLabel } from '@rig/ui/field'
 import { Input } from '@rig/ui/input'
 import { PasswordInput } from '@rig/ui/password-input'
 import { Textarea } from '@rig/ui/textarea'
@@ -334,45 +335,54 @@ export function EnvDiffPanel({
       {/* Add Single Env Variable */}
       {canEdit && (
         <Panel>
-          <form onSubmit={handleAddVar} className="flex flex-wrap items-center gap-2.5">
-            <Input
-              type="text"
-              required
-              maxLength={128}
-              pattern="[A-Za-z_][A-Za-z0-9_]*"
-              title="Letters, digits, and underscores (cannot start with a digit)"
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-              placeholder="DATABASE_URL"
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              className="w-52 font-mono"
-            />
-            {newSecret ? (
-              <PasswordInput
-                value={newValue}
-                onChange={(e) => setNewValue(e.target.value)}
-                placeholder="value"
-                autoCapitalize="none"
-                autoComplete="off"
-                spellCheck={false}
-                className="min-w-[200px] flex-1 font-mono"
-              />
-            ) : (
+          <form onSubmit={handleAddVar} className="grid gap-3 sm:grid-cols-[208px_minmax(0,1fr)_auto_auto] sm:items-end">
+            <Field>
+              <FieldLabel htmlFor="env-add-key">Key</FieldLabel>
               <Input
+                id="env-add-key"
                 type="text"
-                value={newValue}
-                onChange={(e) => setNewValue(e.target.value)}
-                placeholder="value"
+                required
+                maxLength={128}
+                pattern="[A-Za-z_][A-Za-z0-9_]*"
+                title="Letters, digits, and underscores (cannot start with a digit)"
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                placeholder="DATABASE_URL"
                 autoCapitalize="none"
                 autoComplete="off"
                 spellCheck={false}
-                className="min-w-[200px] flex-1 font-mono"
+                className="font-mono"
               />
-            )}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="env-add-value">Value</FieldLabel>
+              {newSecret ? (
+                <PasswordInput
+                  id="env-add-value"
+                  value={newValue}
+                  onChange={(e) => setNewValue(e.target.value)}
+                  placeholder="Enter value"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
+              ) : (
+                <Input
+                  id="env-add-value"
+                  type="text"
+                  value={newValue}
+                  onChange={(e) => setNewValue(e.target.value)}
+                  placeholder="Enter value"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
+              )}
+            </Field>
             <label
-              className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground select-none"
+              className="inline-flex h-9 cursor-pointer items-center gap-2 text-body text-foreground select-none"
               title="Hidden in UI; all variables are encrypted at rest"
             >
               <Checkbox
@@ -414,7 +424,7 @@ export function EnvDiffPanel({
         flush
       >
         {env.length === 0 ? (
-          <div className="px-5 py-8 text-center text-[13.5px] text-muted-foreground">
+          <div className="px-5 py-8 text-center text-body text-muted-foreground">
             No environment variables configured yet.
             {canEdit ? (
               <>
@@ -426,7 +436,7 @@ export function EnvDiffPanel({
             ) : null}
           </div>
         ) : (
-          <div className="divide-y divide-border/80 font-mono text-[13px]">
+          <div className="divide-y divide-border/80 font-mono text-body">
             {env.map((v) => {
               const isEditing = canEdit && editingKey === v.key
               const revealedVal = revealed[v.key]
@@ -469,7 +479,7 @@ export function EnvDiffPanel({
                         autoFocus
                       />
                     )}
-                    <label className="inline-flex cursor-pointer items-center gap-2 font-sans text-[13px] text-foreground select-none">
+                    <label className="inline-flex cursor-pointer items-center gap-2 font-sans text-body text-foreground select-none">
                       <Checkbox
                         checked={editSecret}
                         onCheckedChange={(checked) => setEditSecret(Boolean(checked))}
@@ -514,14 +524,12 @@ export function EnvDiffPanel({
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {displayValue === null ? (
-                      <span className="inline-flex items-center gap-1.5 text-warn">
+                      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                         <Lock className="size-3.5" />
                         •••••••• (secret)
                       </span>
                     ) : (
-                      <span className={v.is_secret ? 'text-warn' : 'text-foreground/90'}>
-                        {displayValue}
-                      </span>
+                      <span className="text-foreground/90">{displayValue}</span>
                     )}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">
@@ -615,11 +623,11 @@ export function EnvDiffPanel({
           )}
         >
           <FileUp className="mb-2 size-5 text-primary" />
-          <div className="text-[14px] font-medium text-foreground">
+          <div className="text-body font-medium text-foreground">
             Bulk import from a{' '}
             <code className="rounded bg-surface px-1.5 py-0.5 font-mono">.env</code> file
           </div>
-          <p className="mt-1 text-[12.5px] text-muted-foreground">
+          <p className="mt-1 text-caption text-muted-foreground">
             Drop a file or paste contents to preview changes — existing secrets stay masked and
             unchecked by default.
           </p>
@@ -721,7 +729,7 @@ export function EnvDiffPanel({
                   {preview.skipped_lines} skipped line{preview.skipped_lines === 1 ? '' : 's'}
                 </Badge>
               )}
-              <span className="font-mono text-[12px] text-muted-foreground">
+              <span className="font-mono text-caption text-muted-foreground">
                 {preview.unchanged} unchanged
               </span>
             </span>
@@ -751,7 +759,7 @@ export function EnvDiffPanel({
           }
           flush
         >
-          <div className="divide-y divide-border/80 font-mono text-[13px]">
+          <div className="divide-y divide-border/80 font-mono text-body">
             {preview.items.map((item) => {
               const selectable = item.kind !== 'unchanged' && item.kind !== 'server_only'
               const checked = selectedKeys.has(item.key)
@@ -761,7 +769,14 @@ export function EnvDiffPanel({
                 <div
                   key={item.key}
                   className={cn(
-                    'flex items-center gap-3 px-5 py-2.5',
+                    'flex items-center gap-3 border-l-2 px-5 py-2.5',
+                    item.kind === 'added'
+                      ? 'border-l-ok bg-ok/[0.05]'
+                      : item.kind === 'changed'
+                        ? 'border-l-busy bg-busy/[0.05]'
+                        : item.kind === 'secret_overwrite'
+                          ? 'border-l-warn bg-warn/[0.05]'
+                          : 'border-l-transparent',
                     selectable ? 'hover:bg-hover' : 'opacity-55',
                   )}
                 >
@@ -802,11 +817,11 @@ export function EnvDiffPanel({
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {item.kind === 'changed' && (
                       <>
-                        <span className="text-fail line-through">{item.current_value}</span>
+                        <span className="text-muted-foreground line-through">{item.current_value}</span>
                         <span className="mx-2 text-muted-foreground">→</span>
                       </>
                     )}
-                    <span className="text-foreground/90">
+                    <span className={item.kind === 'added' || item.kind === 'changed' ? 'text-ok-text' : 'text-foreground/90'}>
                       {item.kind === 'server_only'
                         ? item.incoming_preview
                         : effectiveSecret

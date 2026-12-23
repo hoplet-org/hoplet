@@ -23,7 +23,6 @@ import { cn } from "../lib/utils";
 import { KeyCaps } from "../lib/key-cap";
 import { spring, exitFallbackMs } from "../lib/springs";
 import { omit } from "../lib/omit";
-import { fontWeights } from "../lib/font-weight";
 import { useShape } from "../lib/shape-context";
 
 // ---------------------------------------------------------------------------
@@ -147,7 +146,7 @@ function getSlideOffset(side: TooltipSide) {
 // padding bump only applies where text-box is supported, keeping the same
 // overall height (~24px) as untrimmed browsers.
 const bubbleText =
-  "text-background text-[length:var(--fs-caption,12px)] leading-[var(--lh-caption,16px)] px-2 py-1 [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both]:py-2";
+  "text-background text-[length:var(--fs-caption,0.75rem)] leading-[var(--lh-caption,1rem)] px-2 py-1";
 
 /** A keystroke in the bubble's inverted colors, one cap per key. Negative
  *  margins keep the caps out of the row's height, so they never make a
@@ -461,7 +460,6 @@ function GroupBubble({
       <motion.div
         className={label}
         style={{
-          fontVariationSettings: fontWeights.normal,
           x: mv.rideX,
           y: mv.rideY,
           opacity: mv.label,
@@ -477,7 +475,6 @@ function GroupBubble({
             "pointer-events-none absolute left-1/2 top-1/2 w-max -translate-x-1/2 -translate-y-1/2"
           )}
           style={{
-            fontVariationSettings: fontWeights.normal,
             x: mv.rideX,
             y: mv.rideY,
             opacity: mv.previous,
@@ -594,7 +591,7 @@ function Tooltip({
       label
     ) : (
       <span className="flex items-center gap-2">
-        <span className="[text-box:trim-both_cap_alphabetic]">{label}</span>
+        <span>{label}</span>
         <TooltipShortcut>{shortcut}</TooltipShortcut>
       </span>
     );
@@ -713,7 +710,6 @@ function Tooltip({
                         shape.bg,
                         className
                       )}
-                      style={{ fontVariationSettings: fontWeights.normal }}
                       initial={{ opacity: 0, ...slideOffset }}
                       // Both targets name x and y: an exit target without one
                       // starts a separate, instant animation back to 0 whose

@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@rig/ui/dialog'
+import { Input } from '@rig/ui/input'
 import { desktopApi } from '@/lib/ipc'
 import type { ProjectSpec, SpecConflict, SpecMergeResponse } from '@/lib/types'
 import { cn } from '@rig/ui/lib/utils'
@@ -102,7 +103,7 @@ export function ConflictResolverModal({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <AlertTriangle className="size-4 text-warn" />
+            <AlertTriangle className="size-4 text-warn-text" />
             Resolve rig.toml conflict
           </DialogTitle>
           <DialogDescription className="tabular-nums">
@@ -112,7 +113,7 @@ export function ConflictResolverModal({
         </DialogHeader>
 
         {conflict.conflicts.length > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-caption">
             <span className="text-muted-foreground tabular-nums">
               {conflict.conflicts.length} conflicting fields
             </span>
@@ -145,10 +146,10 @@ export function ConflictResolverModal({
           </div>
         )}
 
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+        <div className="divide-y divide-border/70 border-y border-border/70">
           {conflict.auto_merged.length > 0 && (
-            <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 text-[12.5px] text-muted-foreground">
-              <Check className="mr-1.5 inline size-3.5 text-ok" />
+            <div className="py-2.5 text-caption text-muted-foreground">
+              <Check className="mr-1.5 inline size-3.5 text-ok-text" />
               {conflict.auto_merged.length} non-overlapping field
               {conflict.auto_merged.length === 1 ? '' : 's'} merged automatically.
             </div>
@@ -159,10 +160,10 @@ export function ConflictResolverModal({
             return (
               <div
                 key={item.path}
-                className="rounded-lg border border-border/80 bg-card p-3 space-y-2.5"
+                className="space-y-2.5 py-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <code className="font-mono text-[13px] font-medium text-foreground">
+                  <code className="font-mono text-body font-medium text-foreground">
                     {item.path}
                   </code>
                   {item.remote_origin && (
@@ -174,11 +175,11 @@ export function ConflictResolverModal({
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <div className="flex flex-col items-start rounded-md border border-border/60 bg-surface/40 p-2.5 text-left text-muted-foreground">
-                    <span className="mb-1 text-[11.5px] font-medium tabular-nums">
-                      Base (rev {conflict.base_revision})
+                  <div className="flex flex-col items-start rounded-md border border-dashed border-border/60 bg-surface/25 p-2.5 text-left text-muted-foreground">
+                    <span className="mb-1 text-caption font-medium tabular-nums">
+                      Original base (rev {conflict.base_revision})
                     </span>
-                    <pre className="w-full overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11.5px]">
+                    <pre className="w-full overflow-x-auto whitespace-pre-wrap break-all font-mono text-caption">
                       {formatVal(item.base)}
                     </pre>
                   </div>
@@ -193,6 +194,7 @@ export function ConflictResolverModal({
                     ] as const
                   ).map((col) => {
                     const selected = pick === col.key
+                    const differs = formatVal(col.val) !== formatVal(item.base)
                     return (
                       <button
                         key={col.key}
@@ -201,16 +203,21 @@ export function ConflictResolverModal({
                         onClick={() => setChoices((prev) => ({ ...prev, [item.path]: col.key }))}
                         className={cn(
                           'flex flex-col items-start rounded-md border p-2.5 text-left transition-colors',
+                          differs && 'border-l-2 border-l-warn',
                           selected
                             ? 'border-primary bg-primary/10 text-foreground'
                             : 'border-border/70 bg-surface/50 text-muted-foreground hover:border-border hover:text-foreground',
                         )}
                       >
-                        <span className="mb-1 flex w-full items-center justify-between text-[11.5px] font-medium tabular-nums">
+                        <span className="mb-1 flex w-full items-center justify-between text-caption font-medium tabular-nums">
                           <span>{col.label}</span>
-                          {selected && <Check className="size-3.5 text-primary" />}
+                          {selected ? (
+                            <Check className="size-3.5 text-primary" />
+                          ) : (
+                            <span className="text-micro text-muted-foreground">Choose</span>
+                          )}
                         </span>
-                        <pre className="w-full overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11.5px]">
+                        <pre className="w-full overflow-x-auto whitespace-pre-wrap break-all font-mono text-caption">
                           {formatVal(col.val)}
                         </pre>
                       </button>
@@ -234,7 +241,8 @@ export function ConflictResolverModal({
                     Custom value
                   </Button>
                   {pick === 'custom' && (
-                    <input
+                    <Input
+                      size="compact"
                       type="text"
                       aria-label={`Custom value for ${item.path}`}
                       value={customValues[item.path] ?? ''}
@@ -242,7 +250,7 @@ export function ConflictResolverModal({
                         setCustomValues((prev) => ({ ...prev, [item.path]: e.target.value }))
                       }
                       placeholder='JSON or string value (leave blank to unset)'
-                      className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-[12px] text-foreground focus:border-primary focus:outline-none"
+                      className="min-w-0 flex-1 font-mono text-caption"
                     />
                   )}
                 </div>
@@ -252,7 +260,7 @@ export function ConflictResolverModal({
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="tertiary" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button

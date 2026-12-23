@@ -80,7 +80,10 @@ pub async fn run(api: &Client, args: AuditArgs, out: OutputOpts) -> CliResult<()
         .map(|e| {
             vec![
                 relative_time(&e.created_at),
-                e.actor.clone(),
+                match &e.token_name {
+                    Some(token) => format!("{} (via {token})", e.actor),
+                    None => e.actor.clone(),
+                },
                 e.action.clone(),
                 e.target.clone().unwrap_or_default(),
                 e.detail.clone().unwrap_or_default(),
@@ -136,6 +139,9 @@ mod tests {
                                 detail: Some(format!("step {i}")),
                                 ip: Some("127.0.0.1".into()),
                                 created_at: "2026-11-22T12:00:00.000Z".into(),
+                                token_id: None,
+                                token_name: None,
+                                token_kind: None,
                             })
                             .collect();
                         (list, true, Some("2026-11-22T12:00:00.000Z|aud-199"))
@@ -149,6 +155,9 @@ mod tests {
                                 detail: Some(format!("step {i}")),
                                 ip: Some("127.0.0.1".into()),
                                 created_at: "2026-11-21T12:00:00.000Z".into(),
+                                token_id: None,
+                                token_name: None,
+                                token_kind: None,
                             })
                             .collect();
                         (list, false, None)

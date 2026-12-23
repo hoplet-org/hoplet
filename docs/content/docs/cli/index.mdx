@@ -1,139 +1,88 @@
 ---
-title: CLI Overview & Global Flags
-description: Operate one or many Rig servers from your terminal or CI pipeline using the rig CLI.
+title: CLI reference
+description: Install rig, set global flags, read its output from scripts, and find every command.
 ---
 
-The `rig` command-line client (`crates/rig-cli`) gives you full terminal control over one or many Rig servers. It shares the same Rust wire types (`rig-api`) as the server and the same operations layer (`rig_cli::ops`) as `rig mcp`.
+## Install
 
-## Installing `rig`
+Run this in a checkout of the Rig repository:
 
-- **On a Rig server:** `install.sh` automatically installs `/usr/local/bin/rig` alongside `/usr/local/bin/rig-server`.
-- **From a release bundle:** Extract `rig-<version>-x86_64-linux.tar.gz` and copy the `rig` binary onto your `PATH` (for example `/usr/local/bin/rig` or `~/.local/bin/rig`).
-- **From source:**
-  ```sh
-  cargo install --path crates/rig-cli
-  ```
+```sh
+cargo install --path crates/rig-cli
+rig login https://rig.example.com --email you@example.com
+```
 
-## Command summary
+Your server already has it: the installer puts `rig` in `/usr/local/bin`.
 
-| Category | Commands | Description |
-| --- | --- | --- |
-| **Auth & Contexts** | [`rig setup`](/docs/cli/auth-and-contexts/#initialize-a-server-rig-setup), [`rig login`](/docs/cli/auth-and-contexts/#sign-in-rig-login), [`rig logout`](/docs/cli/auth-and-contexts/#sign-out-rig-logout), [`rig context`](/docs/cli/auth-and-contexts/#manage-server-contexts-rig-context), [`rig devices`](/docs/cli/admin-and-monitoring/#paired-devices-rig-devices) | Initialize fresh/headless servers, sign in via password+2FA, pairing code, or API token with TLS TOFU pinning, switch servers, and manage paired devices. |
-| **Declarative `rig.toml`** | [`rig init`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig plan`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig apply`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig pull`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig drift`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig config`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig export`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig cache`](/docs/cli/auth-and-contexts/#declarative-topology-rigtoml-v2), [`rig link`](/docs/cli/auth-and-contexts/#link-a-project-directory-rig-link-and-rigtoml), [`rig open`](/docs/cli/auth-and-contexts/#open-in-browser-rig-open) | Auto-detect frameworks, plan/apply/pull `rig.toml` v2 specs with RAM budgets and 3-way merges, detect runtime drift, export Quadlets, and bind directories. |
-| **Projects & Apps** | [`rig status`](/docs/cli/projects-and-apps/#server-status-rig-status), [`rig network`](/docs/cli/projects-and-apps/#server-network-rig-network), [`rig projects`](/docs/cli/projects-and-apps/#manage-projects-rig-projects), [`rig apps`](/docs/cli/projects-and-apps/#manage-applications-rig-apps), [`rig domains`](/docs/cli/projects-and-apps/#manage-custom-domains-rig-domains), [`rig previews`](/docs/cli/projects-and-apps/#ephemeral-previews-rig-previews) | Inspect server health, manage network access/domains, projects, apps, custom domains, and preview deployments. |
-| **Deploys & Logs** | [`rig deploy`](/docs/cli/deployments-and-logs/#deploy-an-application-rig-deploy), [`rig up`](/docs/cli/deployments-and-logs/#local-folder-and-binary-deploys-rig-up), [`rig adopt`](/docs/cli/deployments-and-logs/#adopt-existing-containers-rig-adopt), [`rig start`](/docs/cli/deployments-and-logs/#start-restart-and-stop), [`rig restart`](/docs/cli/deployments-and-logs/#start-restart-and-stop), [`rig rollback`](/docs/cli/deployments-and-logs/#roll-back-a-deployment-rig-rollback), [`rig stop`](/docs/cli/deployments-and-logs/#start-restart-and-stop), [`rig deployments`](/docs/cli/deployments-and-logs/#inspect-and-cancel-deployments-rig-deployments), [`rig logs`](/docs/cli/deployments-and-logs/#stream-runtime-container-logs-rig-logs), [`rig exec`](/docs/cli/deployments-and-logs/#interactive-container-shell-rig-exec) | Trigger Git/local/binary builds, adopt existing containers, stream resumable SSE logs, roll back images/SPAs, or open a raw-TTY container shell. |
-| **Env, Vault & Snapshots** | [`rig env`](/docs/cli/env-and-databases/#manage-environment-variables-rig-env), [`rig secrets`](/docs/cli/env-and-databases/#project-vault-secrets-rig-secrets), [`rig db`](/docs/cli/env-and-databases/#manage-databases-rig-db), [`rig backup`](/docs/cli/env-and-databases/#manage-database-backups-rig-backup), [`rig snapshot`](/docs/cli/env-and-databases/#portable-server-snapshots-rig-snapshot) | Manage encrypted app env vars and project `vault:` secrets, provision databases, restore dumps, and export/restore portable full-server snapshots. |
-| **Admin & Ops** | [`rig metrics`](/docs/cli/admin-and-monitoring/#resource-metrics-rig-metrics), [`rig top`](/docs/cli/admin-and-monitoring/#live-server-monitor-rig-top), [`rig tokens`](/docs/cli/admin-and-monitoring/#api-tokens-rig-tokens), [`rig devices`](/docs/cli/admin-and-monitoring/#paired-devices-rig-devices), [`rig members`](/docs/cli/admin-and-monitoring/#organization-members-rig-members), [`rig audit`](/docs/cli/admin-and-monitoring/#audit-log-rig-audit), [`rig alerts`](/docs/cli/admin-and-monitoring/#alert-channels-rig-alerts), [`rig webhook`](/docs/cli/admin-and-monitoring/#app-deploy-webhooks-rig-webhook), [`rig github`](/docs/cli/admin-and-monitoring/#github-app-inspection-rig-github) | View sparkline metrics, live `top`, manage paired devices, team members, tokens, alerts, webhooks, and GitHub repos. |
-| **AI & Shell** | [`rig mcp`](/docs/mcp/), [`rig completions`](#shell-completions) | Run the stdio Model Context Protocol server or generate shell completion scripts. |
+## Commands
 
-## Global flags
-
-Every `rig` subcommand accepts these global flags (`crates/rig-cli/src/lib.rs`):
-
-| Flag | Short | Environment variable | Default | Description |
-| --- | --- | --- | --- | --- |
-| `--context <NAME>` | — | `RIG_CONTEXT` | Current context in `config.toml` | Use a specific named context for this command. |
-| `--server <URL>` | — | `RIG_URL` | Unset | Target a server URL directly. Pair with `RIG_TOKEN` for stateless CI/CD runs without a config file. |
-| `--insecure` | — | `RIG_INSECURE` | `false` | Allow plain `http://` connections to non-loopback hosts. (`http://127.0.0.1`, `http://localhost`, and `http://[::1]` are always allowed.) |
-| `--json` | — | — | `false` | Print structured JSON output (or NDJSON for streaming `rig logs` and `rig deployments logs`). Shorthand for `-o json`. |
-| `--output <FMT>` | `-o` | — | `table` | Output format: `table`, `json`, `yaml`, or `name` (prints only resource names or IDs, one per line, for shell scripting). |
-| `--wide` | — | — | `false` | Disable table column truncation to terminal width. |
-| `--yes` | `-y` | — | `false` | Skip interactive confirmation prompts on destructive commands (`rm`, `stop`, `restore`, `revoke`, `rotate`). |
-| `--verbose` (`--debug`) | `-v` | — | `false` | Log each HTTP request method, path, status code, and latency in milliseconds to `stderr`. |
-
-## Environment variables
-
-| Variable | Purpose |
+| To | Use |
 | --- | --- |
-| `RIG_URL` | Target server base URL (same as `--server`). |
-| `RIG_TOKEN` | Bearer API/device token (`rig_...`). Overrides the token on the resolved context (even when `RIG_URL` is unset), and supports stateless `--server` / `RIG_URL` CI runs. |
-| `RIG_CONTEXT` | Named context to use from `config.toml` (same as `--context`). |
-| `RIG_CONFIG` | Custom path to the CLI configuration file (defaults to `~/.config/rig/config.toml` on Linux, `~/Library/Application Support/rig/config.toml` on macOS). |
-| `RIG_INSECURE` | Set to `1` or `true` to permit plain `http://` to remote hosts. |
-| `NO_COLOR` | When set, disables ANSI status colors in table and status output. |
+| Sign in and switch servers | [`rig setup`, `rig login`, `rig logout`, `rig context`](/docs/cli/auth-and-contexts/) |
+| Work from a file | [`rig link`, `rig init`, `rig plan`, `rig apply`, `rig pull`, `rig drift`, `rig plans`, `rig revisions`, `rig config`, `rig export`, `rig cache`](/docs/cli/auth-and-contexts/#work-with-rigtoml) |
+| Manage apps | [`rig projects`, `rig apps`, `rig catalog`, `rig domains`, `rig previews`, `rig open`](/docs/cli/projects-and-apps/) |
+| Deploy and debug | [`rig up`, `rig deploy`, `rig rollback`, `rig start`, `rig stop`, `rig restart`, `rig wake`, `rig adopt`, `rig deployments`, `rig logs`, `rig exec`](/docs/cli/deployments-and-logs/) |
+| Manage data | [`rig env`, `rig secrets`, `rig db`, `rig backup`, `rig snapshot`](/docs/cli/env-and-databases/) |
+| Run the server | [`rig status`, `rig network`, `rig top`, `rig metrics`, `rig alerts`, `rig members`, `rig tokens`, `rig devices`, `rig audit`, `rig webhook`, `rig github`](/docs/cli/admin-and-monitoring/) |
+| Connect a coding agent | [`rig mcp`](/docs/mcp/) |
 
-## Output formats (`-o table|json|yaml|name`)
+Add `--help` to any command for its full list of options.
 
-`rig` is designed for both interactive terminal sessions and automated shell pipelines:
+**Naming an app.** Use its name (`web`), or `production/web` when two projects have an app with the same name. Leave it out inside a [linked folder](/docs/cli/auth-and-contexts/#link-a-folder-to-an-app).
 
-<Tabs items={['Table (default)', 'JSON (--json / -o json)', 'YAML (-o yaml)', 'Name (-o name)']}>
-  <Tab value="Table (default)">
-    ```sh
-    rig apps --project production
-    ```
-    ```text
-    APP              STATUS    SOURCE                      URL
-    production/web   running   nginx:alpine                https://app.example.com
-    production/api   running   https://github.com/org/api  https://api.example.com
-    ```
-  </Tab>
-  <Tab value="JSON (--json / -o json)">
-    ```sh
-    rig apps --project production --json
-    ```
-    Emits valid JSON on `stdout` with zero prose or spinners. For streaming commands (`rig logs --json` and `rig deployments logs --json`), emits one JSON `LogLine` object per line (**NDJSON**).
-  </Tab>
-  <Tab value="YAML (-o yaml)">
-    ```sh
-    rig apps show production/web -o yaml
-    ```
-    Emits structured YAML representation of the resource.
-  </Tab>
-  <Tab value="Name (-o name)">
-    ```sh
-    # Print one identifier per line for xargs / shell loops
-    rig apps -o name
-    ```
-    ```text
-    production/web
-    production/api
-    ```
-  </Tab>
-</Tabs>
+## Flags that work everywhere
 
-## Process exit codes
-
-`rig` maps errors to distinct, stable exit codes (`crates/rig-cli/src/error.rs`) so CI pipelines and scripts can branch on failure cause:
-
-| Exit code | Error variant | Meaning |
+| Flag | Variable | What it does |
 | --- | --- | --- |
-| **`0`** | Success | Command completed and any followed deployment reached `running`. |
-| **`1`** | `Other` / `Conflict` | Generic server error, validation error (`422`), conflict (`409`), or declined confirmation prompt. |
-| **`2`** | Usage error | Invalid command-line arguments or missing required flags (emitted by `clap`). |
-| **`3`** | `CliError::Auth` | Not signed in, missing context, expired token (`401 Unauthorized`), or insufficient role permissions (`403 Forbidden`). |
-| **`4`** | `CliError::NotFound` | Resource not found (`404`), unknown app/project/database/deployment, or unlinked directory. |
-| **`5`** | `CliError::Network` | Server unreachable, connection timeout, or SSE log stream interrupted after 5 automatic reconnect retries. |
-| **`10`** | `CliError::DeployFailed` | Followed deployment finished with status `failed` or `cancelled`, or app entered `failed` state during `--wait-healthy`. |
-| **`130`** | `CliError::Detached` | User pressed `Ctrl-C` while following a deployment. The deployment continues running on the server. |
+| `--context <name>` | `RIG_CONTEXT` | Use another saved server for this command |
+| `--server <url>` | `RIG_URL` | Use a server by address |
+| `--json` | | Print JSON. Same as `-o json` |
+| `-o <format>` | | `table`, `json`, `yaml`, or `name` for one name per line |
+| `-y`, `--yes` | | Skip "are you sure?" questions |
+| `--wide` | | Don't shorten table columns |
+| `-v`, `--verbose` | | Print each request and how long it took |
+| `--insecure` | `RIG_INSECURE` | Allow plain `http://` to another machine |
 
-## Shell completions
+## Use it in scripts and CI
 
-Generate tab-completion scripts for `bash`, `zsh`, `fish`, `powershell`, or `elvish` using `rig completions`:
+Set `RIG_URL` and `RIG_TOKEN` and you don't need to sign in:
 
-<Tabs items={['Bash', 'Zsh', 'Fish', 'PowerShell']}>
-  <Tab value="Bash">
-    ```sh
-    rig completions bash > ~/.local/share/bash-completion/completions/rig
-    ```
-  </Tab>
-  <Tab value="Zsh">
-    ```sh
-    mkdir -p ~/.zsh/completions
-    rig completions zsh > ~/.zsh/completions/_rig
-    ```
-  </Tab>
-  <Tab value="Fish">
-    ```sh
-    rig completions fish > ~/.config/fish/completions/rig.fish
-    ```
-  </Tab>
-  <Tab value="PowerShell">
-    ```powershell
-    rig completions powershell >> $PROFILE
-    ```
-  </Tab>
-</Tabs>
+```sh
+export RIG_URL="https://rig.example.com"
+export RIG_TOKEN="rig_..."
+rig deploy production/web --wait-healthy --timeout 10m
+```
 
-## Version-skew warning
+`--json` prints only JSON. Log commands print one JSON object per line:
 
-Every response from `rig-server` includes the `x-rig-version` HTTP header. When running interactively (non-JSON output), `rig` compares its own compiled version against `x-rig-version` and prints a one-time notice to `stderr` if the CLI and server versions differ.
+```sh
+rig logs production/api --json --no-follow | jq -r 'select(.stream == "stderr") | .line'
+```
+
+`RIG_CONFIG` changes where the CLI keeps its settings. `NO_COLOR` turns colors off.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | It worked |
+| `1` | Something else went wrong, or you answered no |
+| `2` | The command was typed wrong |
+| `3` | Not signed in, or not allowed |
+| `4` | Not found |
+| `5` | Couldn't reach the server, or timed out |
+| `10` | The deployment failed or was cancelled |
+| `11` | `rig plan --detailed-exitcode` found changes |
+| `12` | `rig.toml` conflicts with a change on the server |
+| `13` | The memory limits in `rig.toml` don't fit on the server |
+| `130` | You pressed `Ctrl-C`. A deployment keeps going on the server |
+
+## Tab completion
+
+```sh
+rig completions bash > ~/.local/share/bash-completion/completions/rig
+rig completions zsh > ~/.zsh/completions/_rig
+rig completions fish > ~/.config/fish/completions/rig.fish
+```
+
+`powershell` and `elvish` work too.

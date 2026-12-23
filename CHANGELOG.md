@@ -19,11 +19,12 @@ First release (0.1.0). Not yet tagged.
 - Five build types: `auto`, `dockerfile`, `railpack`, `spa` (pre-compressed static files served directly by Caddy), and `compose` (multi-service stacks with service-targeted domain routing).
 - Git and GitHub App deploys, deploy webhooks, health-checked zero-downtime deployments with rollback, and scale-to-zero for idle apps.
 - Ephemeral preview environments.
-- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups and restore.
+- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups and restore. `backups = { schedule, keep }` in `rig.toml` takes backups on a schedule and prunes old ones.
 - Project vault secrets, per-app environment variables, domains, persistent volumes, CPU and RAM limits, alerts, and metrics history.
 - Local-folder and binary deploys (`rig up`) and one-click adoption of running containers (`rig adopt`) with Podman Quadlet export.
-- Portable server snapshots (export, inspect, restore) with optional passphrase encryption.
-- Users, roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP 2FA, API tokens, paired device tokens, and an audit log.
+- Data in paths an image declares with `VOLUME`, and in unnamed volumes of adopted containers, survives deploys, stops and restarts.
+- Portable server snapshots (export, inspect, restore) with passphrase encryption. `rig snapshot download` and the MCP export refuse to save without one unless told to (`--unencrypted`, `allow_unencrypted`).
+- Users, roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP 2FA, API tokens, paired device tokens, and an audit log that names the token or device behind each action.
 - Organization branding and per-user workspace preferences.
 
 #### Declarative config (`rig-config`)

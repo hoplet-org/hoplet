@@ -4,6 +4,7 @@ import { ExternalLink, GitBranch, Play, Plus, RotateCw, Trash2 } from 'lucide-re
 import { useState, type FormEvent } from 'react'
 import { api, unwrap } from '@/api/client'
 import { appPreviewsQuery, appQuery, githubQuery, meQuery, projectSpecQuery } from '@/api/queries'
+import { DeploymentsSubNav } from '@/components/app/deployments-sub-nav'
 import { Panel } from '@rig/ui/app/page'
 import { ErrorState, Status } from '@/components/app/state'
 import { Badge } from '@rig/ui/badge'
@@ -126,22 +127,7 @@ function PreviewsPage() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-card/70 p-1 text-[13px]">
-        <Link
-          to="/apps/$appId/deployments"
-          params={{ appId }}
-          className="rounded-md px-3 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
-        >
-          History
-        </Link>
-        <Link
-          to="/apps/$appId/previews"
-          params={{ appId }}
-          className="rounded-md bg-active px-3 py-1 font-medium text-foreground transition-colors"
-        >
-          Previews
-        </Link>
-      </div>
+      <DeploymentsSubNav appId={appId} active="previews" />
 
       {isChildPreview && app?.parent_app_id ? (
         <Banner status="info" contrast="low">
@@ -200,7 +186,7 @@ function PreviewsPage() {
             isLocal ? (
               <Panel title="Create preview from CLI">
                 <div className="max-w-lg space-y-2">
-                  <p className="text-[13px] text-muted-foreground">
+                  <p className="text-body text-muted-foreground">
                     Local-source apps build from your workstation. Run from the project directory:
                   </p>
                   <InputCopy value="rig up --preview pr-42" size="compact" />
@@ -230,8 +216,8 @@ function PreviewsPage() {
                       className="font-mono"
                     />
                   </Field>
-                  <Button type="submit" disabled={create.isPending || !name.trim()}>
-                    {create.isPending ? <Spinner data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
+                  <Button type="submit" loading={create.isPending} disabled={create.isPending || !name.trim()}>
+                    <Plus data-icon="inline-start" />
                     Create preview
                   </Button>
                 </form>
@@ -271,16 +257,14 @@ function PreviewsPage() {
             ) : (previews.data ?? []).length === 0 ? (
               <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
                 <GitBranch className="size-5 text-muted-foreground" aria-hidden="true" />
-                <p className="text-[14px] font-medium text-foreground">No active previews</p>
-                <p className="text-[13px] text-muted-foreground">
+                <p className="text-subtitle font-medium text-foreground">No active previews</p>
+                <p className="text-body text-muted-foreground">
                   {isLocal ? (
                     <>
                       Run <code className="font-mono text-foreground">rig up --preview pr-42</code> from your project directory.
                     </>
                   ) : (
-                    <>
-                      Create a preview above or run <code className="font-mono text-foreground">rig up --preview pr-42</code>.
-                    </>
+                    'Create a preview above or push a pull request branch.'
                   )}
                 </p>
               </div>
@@ -291,10 +275,10 @@ function PreviewsPage() {
                   const isRedeploying = redeploy.isPending && redeploy.variables === p.id
                   const isWaking = wake.isPending && wake.variables === p.id
                   return (
-                    <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 flex-1 space-y-1">
+                    <li key={p.id} className="relative flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-1 pr-9 sm:pr-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-mono text-[13.5px] font-medium">{p.preview_name}</span>
+                          <span className="truncate font-mono text-body font-medium">{p.preview_name}</span>
                           <Status tone={p.sleeping ? 'idle' : look.tone}>
                             {p.sleeping ? 'Sleeping' : look.label}
                           </Status>
@@ -309,7 +293,7 @@ function PreviewsPage() {
                             </Badge>
                           ) : null}
                         </div>
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                           {p.url ? (
                             <a
                               href={p.url}
@@ -324,7 +308,7 @@ function PreviewsPage() {
                           {p.expires_at ? <span className="shrink-0">Expires {timeAgo(p.expires_at)}</span> : null}
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -338,14 +322,11 @@ function PreviewsPage() {
                             type="button"
                             variant="outline"
                             size="sm"
+                            loading={isRedeploying}
                             disabled={isRedeploying}
                             onClick={() => redeploy.mutate(p.id)}
                           >
-                            {isRedeploying ? (
-                              <Spinner data-icon="inline-start" />
-                            ) : (
-                              <RotateCw data-icon="inline-start" />
-                            )}
+                            <RotateCw data-icon="inline-start" />
                             Redeploy
                           </Button>
                         ) : null}
@@ -354,14 +335,11 @@ function PreviewsPage() {
                             type="button"
                             variant="outline"
                             size="sm"
+                            loading={isWaking}
                             disabled={isWaking}
                             onClick={() => wake.mutate(p.id)}
                           >
-                            {isWaking ? (
-                              <Spinner data-icon="inline-start" />
-                            ) : (
-                              <Play data-icon="inline-start" />
-                            )}
+                            <Play data-icon="inline-start" />
                             Wake
                           </Button>
                         ) : null}
@@ -373,8 +351,9 @@ function PreviewsPage() {
                             disabled={remove.isPending}
                             onClick={() => setDeletingName(p.preview_name)}
                             aria-label={`Delete preview ${p.preview_name}`}
+                            className="absolute top-2.5 right-3 hover:text-fail sm:static"
                           >
-                            <Trash2 className="size-4 text-fail" />
+                            <Trash2 />
                           </Button>
                         ) : null}
                       </div>

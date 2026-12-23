@@ -14,9 +14,9 @@ import { api, unwrap, type Schemas } from '@/api/client'
 import { projectsQuery } from '@/api/queries'
 import { EmptyState } from '@/components/app/state'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@rig/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@rig/ui/banner'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Checkbox } from '@rig/ui/checkbox'
 import {
   Dialog,
@@ -44,7 +44,7 @@ export function AdoptContainerDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
+      <DialogContent size="lg" className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[620px]">
         {open ? (
           <AdoptContainerFlow
             defaultProjectId={defaultProjectId}
@@ -211,112 +211,114 @@ function AdoptContainerFlow({
     const containers = containersQuery.data ?? []
     return (
       <>
-        <DialogHeader>
+        <DialogHeader className="mb-0 shrink-0 border-b border-border/70 px-6 pt-6 pr-12 pb-4">
           <DialogTitle>Adopt existing container</DialogTitle>
           <DialogDescription>
             Bring running Docker, Podman, Compose, Coolify, or Dokploy containers under Rig with preserved mounts and encrypted secrets.
           </DialogDescription>
         </DialogHeader>
 
-        {containersQuery.isError ? (
-          <Banner role="alert" status="error" contrast="high" size="compact">
-            <BannerDescription>
-              {containersQuery.error instanceof Error
-                ? containersQuery.error.message
-                : 'Failed to discover containers.'}
-            </BannerDescription>
-          </Banner>
-        ) : null}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          {containersQuery.isError ? (
+            <Banner role="alert" status="error" contrast="high" size="compact">
+              <BannerDescription>
+                {containersQuery.error instanceof Error
+                  ? containersQuery.error.message
+                  : 'Failed to discover containers.'}
+              </BannerDescription>
+            </Banner>
+          ) : null}
 
-        {containersQuery.isPending ? (
-          <div className="divide-y divide-border/70 rounded-lg border border-border/80">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-3">
-                <div className="space-y-1.5">
-                  <div className="h-4 w-40 animate-pulse rounded bg-muted" />
-                  <div className="h-3 w-56 animate-pulse rounded bg-muted/70" />
-                </div>
-                <div className="h-7 w-20 animate-pulse rounded bg-muted" />
-              </div>
-            ))}
-          </div>
-        ) : containers.length === 0 ? (
-          <EmptyState
-            icon={Box}
-            title="No unmanaged containers found"
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void containersQuery.refetch()}
-              >
-                <RefreshCw className="size-3.5" />
-                Rescan
-              </Button>
-            }
-          >
-            All containers on this server are already managed by Rig.
-          </EmptyState>
-        ) : (
-          <div className="divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40">
-            {containers.map((c) => {
-              const secretCount = c.env.filter((e) => e.is_secret_guess).length
-              return (
-                <div
-                  key={c.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-medium text-[13.5px] text-foreground" title={c.name}>
-                        {c.name}
-                      </span>
-                      <Badge
-                        variant="solid"
-                        color={c.state === 'running' ? 'emerald' : 'gray'}
-                        size="compact"
-                      >
-                        {c.state}
-                      </Badge>
-                      <Badge variant="solid" color="gray" size="compact">
-                        {c.stack ? `${c.origin}:${c.stack}` : c.origin}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-                      <span className="max-w-xs truncate font-mono" title={c.image}>
-                        {c.image}
-                      </span>
-                      {c.detected_port ? (
-                        <span className="font-mono tabular-nums">:{c.detected_port}</span>
-                      ) : null}
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <HardDrive className="size-3" />
-                        {c.mounts.length} {c.mounts.length === 1 ? 'mount' : 'mounts'}
-                      </span>
-                      {secretCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <KeyRound className="size-3" />
-                          {secretCount} {secretCount === 1 ? 'secret' : 'secrets'}
-                        </span>
-                      ) : null}
-                    </div>
+          {containersQuery.isPending ? (
+            <div className="divide-y divide-border/70 rounded-lg border border-border/80">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-3">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+                    <div className="h-3 w-56 animate-pulse rounded bg-muted/70" />
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openPreviewFor(c)}
-                  >
-                    Preview
-                  </Button>
+                  <div className="h-7 w-20 animate-pulse rounded bg-muted" />
                 </div>
-              )
-            })}
-          </div>
-        )}
+              ))}
+            </div>
+          ) : containers.length === 0 ? (
+            <EmptyState
+              icon={Box}
+              title="No unmanaged containers found"
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void containersQuery.refetch()}
+                >
+                  <RefreshCw className="size-3.5" />
+                  Rescan
+                </Button>
+              }
+            >
+              All containers on this server are already managed by Rig.
+            </EmptyState>
+          ) : (
+            <div className="divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40">
+              {containers.map((c) => {
+                const secretCount = c.env.filter((e) => e.is_secret_guess).length
+                return (
+                  <div
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-medium text-body text-foreground" title={c.name}>
+                          {c.name}
+                        </span>
+                        <Badge
+                          variant="solid"
+                          color={c.state === 'running' ? 'emerald' : 'gray'}
+                          size="compact"
+                        >
+                          {c.state}
+                        </Badge>
+                        <Badge variant="solid" color="gray" size="compact">
+                          {c.stack ? `${c.origin}:${c.stack}` : c.origin}
+                        </Badge>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                        <span className="max-w-xs truncate font-mono" title={c.image}>
+                          {c.image}
+                        </span>
+                        {c.detected_port ? (
+                          <span className="font-mono tabular-nums">:{c.detected_port}</span>
+                        ) : null}
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <HardDrive className="size-3" />
+                          {c.mounts.length} {c.mounts.length === 1 ? 'mount' : 'mounts'}
+                        </span>
+                        {secretCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <KeyRound className="size-3" />
+                            {secretCount} {secretCount === 1 ? 'secret' : 'secrets'}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openPreviewFor(c)}
+                    >
+                      Preview
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="mt-0 shrink-0 border-t border-border/70 px-6 py-4">
           <Button
             type="button"
             variant="ghost"
@@ -337,38 +339,37 @@ function AdoptContainerFlow({
   // Step 2: Configure overrides, inspect dry-run preview, and execute cutover
   const hasWritableMounts = selected.mounts.some((m) => !m.read_only)
   return (
-    <form onSubmit={handleExecute} className="contents">
-      <DialogHeader>
+    <form onSubmit={handleExecute} className="flex min-h-0 flex-1 flex-col">
+      <DialogHeader className="mb-0 shrink-0 border-b border-border/70 px-6 pt-6 pr-12 pb-4">
         <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="-ml-2 h-7 px-2"
+            size="icon-sm"
+            aria-label="Back to containers"
+            className="-ml-1.5"
             onClick={() => {
               setSelected(null)
               setPreview(null)
               setError(null)
             }}
           >
-            <ArrowLeft className="size-3.5" />
-            Containers
+            <ArrowLeft />
           </Button>
+          <DialogTitle className="truncate">Adopt {selected.name}</DialogTitle>
         </div>
-        <DialogTitle>Adopt {selected.name}</DialogTitle>
         <DialogDescription>
           <span className="font-mono text-foreground">{selected.image}</span> ·{' '}
           {preview?.cutover_strategy ?? (hasWritableMounts ? 'stop-start-with-rollback' : 'zero-downtime')}
         </DialogDescription>
       </DialogHeader>
 
-      {error ? (
-        <Banner role="alert" status="error" contrast="high" size="compact">
-          <BannerDescription>{error}</BannerDescription>
-        </Banner>
-      ) : null}
-
-      <FieldGroup>
+      <FieldGroup className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {error ? (
+          <Banner role="alert" status="error" contrast="high" size="compact">
+            <BannerDescription>{error}</BannerDescription>
+          </Banner>
+        ) : null}
         <div className="grid gap-3.5 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="adopt-project">Project</FieldLabel>
@@ -474,12 +475,12 @@ function AdoptContainerFlow({
           <div className="min-w-0 flex-1">
             <label
               htmlFor="adopt-keep-old"
-              className="text-[13px] font-medium text-foreground"
+              className="text-body font-medium text-foreground"
             >
               Keep old container running after cutover
             </label>
             {hasWritableMounts ? (
-              <p className="text-[12px] text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 Unavailable when writable mounts are attached — Rig pauses the old container to prevent concurrent writes and restarts it automatically if health checks fail.
               </p>
             ) : null}
@@ -487,7 +488,7 @@ function AdoptContainerFlow({
         </div>
 
         <div className="flex items-center justify-between">
-          <span className="text-[12px] font-medium text-muted-foreground">Dry-run preview</span>
+          <span className="text-caption font-medium text-muted-foreground">Dry-run preview</span>
           <Button
             type="button"
             variant="ghost"
@@ -507,7 +508,7 @@ function AdoptContainerFlow({
             <div className="h-3 w-2/3 animate-pulse rounded bg-muted/70" />
           </div>
         ) : preview ? (
-          <div className="space-y-3 rounded-lg border border-border/80 bg-surface/50 p-3.5 text-[12.5px]">
+          <div className="space-y-3 rounded-lg border border-border/80 bg-surface/50 p-3.5 text-caption">
             {preview.warnings.length > 0 ? (
               <Banner status="warning" size="compact">
                 <BannerTitle className="flex items-center gap-1.5">
@@ -542,7 +543,7 @@ function AdoptContainerFlow({
                     <span className="text-muted-foreground">Stateless</span>
                   ) : (
                     preview.mounts.map((m) => (
-                      <div key={m.destination} className="truncate font-mono text-[11.5px]" title={`${m.source} -> ${m.destination}`}>
+                      <div key={m.destination} className="truncate font-mono text-micro" title={`${m.source} -> ${m.destination}`}>
                         [{m.kind}] {m.source} → {m.destination} ({m.read_only ? 'ro' : 'rw'})
                       </div>
                     ))
@@ -560,17 +561,18 @@ function AdoptContainerFlow({
             <div>
               <button
                 type="button"
-                className="text-[12px] font-medium text-primary hover:underline"
+                className="inline-flex items-center gap-1 text-caption font-medium text-muted-foreground hover:text-foreground"
                 onClick={() => setShowArtifacts((v) => !v)}
               >
+                {showArtifacts ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 {showArtifacts ? 'Hide rig.toml & Quadlet preview' : 'Show rig.toml & Quadlet preview'}
               </button>
               {showArtifacts ? (
                 <div className="mt-2 space-y-2">
-                  <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                  <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                     {preview.rig_toml}
                   </pre>
-                  <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                  <pre className="max-h-40 overflow-auto rounded-md border border-border/70 bg-background p-2.5 font-mono text-micro leading-relaxed text-foreground">
                     {preview.quadlet_container}
                   </pre>
                 </div>
@@ -580,15 +582,15 @@ function AdoptContainerFlow({
         ) : null}
       </FieldGroup>
 
-      <DialogFooter>
+      <DialogFooter className="mt-0 shrink-0 border-t border-border/70 px-6 py-4">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
         <Button
           type="submit"
+          loading={executeMutation.isPending}
           disabled={executeMutation.isPending || previewMutation.isPending || !appName.trim()}
         >
-          {executeMutation.isPending ? <Spinner /> : null}
           Adopt container
         </Button>
       </DialogFooter>

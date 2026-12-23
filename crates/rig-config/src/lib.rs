@@ -39,4 +39,4 @@ pub use secrets::{
     PUBLIC_BUILD_ENV_PREFIXES, classify_secret_env, is_public_build_env_key,
     is_pure_reference_value, is_reference_value,
 };
-pub use units::{format_bytes, format_bytes_matching_style, format_duration, parse_bytes, parse_duration};
+pub use units::{format_bytes, format_bytes_matching_style, format_duration, parse_backup_schedule, parse_bytes, parse_duration};

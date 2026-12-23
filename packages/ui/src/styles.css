@@ -7,9 +7,13 @@
   --font-sans: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
   --color-busy: var(--busy);
+  --color-busy-text: var(--busy-text);
   --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
   --color-fail: var(--fail);
+  --color-fail-text: var(--fail-text);
   --color-idle: var(--idle);
   --color-surface: var(--surface);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -170,40 +174,44 @@
 
 /* Rig tokens — "crisp warm graphite". Neutrals sit on a faint warm cast
    (hue 75/70) so the UI reads as tactile ink and paper rather than cold
-   blue-gray SaaS. High-contrast ink carries primary actions; emerald is the
-   single brand/focus accent; ok/busy/warn/fail/idle are reserved for
-   resource state. */
+   blue-gray SaaS. High-contrast ink carries primary actions; emerald (hue 166/164)
+   is the single brand/focus accent; ok (hue 140)/busy/warn/fail/idle are
+   reserved for resource state; chart-1..4 are graphite and teal only. */
 :root {
   color-scheme: light;
-  --background: oklch(0.978 0.0025 75);
-  --surface: oklch(0.956 0.0035 75);
+  --background: oklch(0.975 0.0025 75);
+  --surface: oklch(0.952 0.0035 75);
   --foreground: oklch(0.19 0.008 70);
   --card: oklch(0.999 0.001 75);
   --card-foreground: var(--foreground);
   --popover: oklch(0.999 0.001 75);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.5 0.115 158);
-  --primary-foreground: oklch(0.985 0.008 158);
+  --primary: oklch(0.49 0.095 166);
+  --primary-foreground: oklch(0.985 0.008 166);
   --secondary: oklch(0.948 0.004 75);
   --secondary-foreground: oklch(0.22 0.008 70);
   --muted: oklch(0.948 0.004 75);
-  --muted-foreground: oklch(0.45 0.009 70);
+  --muted-foreground: oklch(0.44 0.009 70);
   --accent: oklch(0.938 0.005 75);
   --accent-foreground: oklch(0.19 0.008 70);
-  --destructive: oklch(0.53 0.195 27);
-  --border: oklch(0.892 0.005 75);
-  --input: oklch(0.845 0.006 75);
-  --ring: oklch(0.5 0.115 158);
-  --ok: oklch(0.55 0.135 154);
-  --busy: oklch(0.56 0.125 245);
-  --warn: oklch(0.68 0.145 72);
-  --fail: oklch(0.55 0.195 27);
-  --idle: oklch(0.64 0.008 70);
-  --chart-1: oklch(0.52 0.125 158);
-  --chart-2: oklch(0.56 0.12 245);
-  --chart-3: oklch(0.68 0.145 72);
-  --chart-4: oklch(0.56 0.11 285);
-  --chart-5: oklch(0.52 0.015 70);
+  --destructive: oklch(0.53 0.19 27);
+  --border: oklch(0.875 0.005 75);
+  --input: oklch(0.76 0.006 75);
+  --ring: oklch(0.49 0.095 166);
+  --ok: oklch(0.5 0.135 140);
+  --ok-text: oklch(0.44 0.125 140);
+  --busy: oklch(0.52 0.13 245);
+  --busy-text: oklch(0.48 0.125 245);
+  --warn: oklch(0.57 0.12 64);
+  --warn-text: oklch(0.48 0.105 60);
+  --fail: oklch(0.53 0.19 27);
+  --fail-text: oklch(0.48 0.18 27);
+  --idle: oklch(0.56 0.008 70);
+  --chart-1: oklch(0.28 0.008 70);
+  --chart-2: oklch(0.49 0.082 192);
+  --chart-3: oklch(0.52 0.01 72);
+  --chart-4: oklch(0.6 0.08 192);
+  --chart-5: oklch(0.64 0.008 72);
   --radius: 0.5rem;
   --sidebar: oklch(0.958 0.0035 75);
   --sidebar-foreground: oklch(0.32 0.008 70);
@@ -220,8 +228,8 @@
   --selected: oklch(0.86 0.006 75);
   --destructive-light: oklch(0.965 0.022 27);
   --overlay: 20 18 16;
-  --fluid-accent: oklch(0.5 0.115 158);
-  --focus-ring: oklch(0.5 0.115 158);
+  --fluid-accent: var(--primary);
+  --focus-ring: var(--ring);
   --tint: oklch(0.22 0.01 70 / 0.085);
   --tint-hover: oklch(0.22 0.01 70 / 0.12);
   --z-sticky: 30;
@@ -229,29 +237,29 @@
   --z-modal: 50;
   --z-popover: 60;
   --z-tooltip: 70;
-  --surface-1: oklch(0.978 0.0025 75);
-  --surface-2: oklch(0.988 0.0018 75);
-  --surface-3: oklch(0.999 0.001 75);
-  --surface-4: oklch(0.999 0.001 75);
-  --surface-5: oklch(0.999 0.001 75);
-  --surface-6: oklch(0.999 0.001 75);
-  --surface-7: oklch(0.999 0.001 75);
-  --surface-8: oklch(0.999 0.001 75);
+  --surface-1: var(--surface);
+  --surface-2: var(--background);
+  --surface-3: var(--card);
+  --surface-4: var(--popover);
+  --surface-5: var(--popover);
+  --surface-6: var(--popover);
+  --surface-7: var(--popover);
+  --surface-8: var(--popover);
   --shadow-color: oklch(0.25 0.018 70 / 0.085);
   --shadow-1: 0 0 0 1px var(--shadow-color);
-  --shadow-2: 0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color);
-  --shadow-3: 0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color), 0 3px 3px -1.5px var(--shadow-color);
-  --shadow-4: 0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color), 0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color);
-  --shadow-5: 0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color), 0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color), 0 12px 12px -6px var(--shadow-color);
-  --shadow-6: 0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color), 0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color), 0 12px 12px -6px var(--shadow-color), 0 24px 24px -12px var(--shadow-color);
-  --shadow-7: var(--shadow-6), 0 48px 48px -24px var(--shadow-color);
-  --shadow-8: var(--shadow-7), 0 96px 96px -48px var(--shadow-color);
-  --fs-display: 28px; --lh-display: 34px; --fs-display-compact: 24px; --lh-display-compact: 30px;
-  --fs-title: 16px; --lh-title: 22px; --fs-title-compact: 15px; --lh-title-compact: 20px;
-  --fs-subtitle: 14px; --lh-subtitle: 20px; --fs-subtitle-compact: 13px; --lh-subtitle-compact: 18px;
-  --fs-body: 13px; --lh-body: 20px; --fs-body-compact: 12px; --lh-body-compact: 18px;
-  --fs-caption: 12px; --lh-caption: 16px; --fs-caption-compact: 11px; --lh-caption-compact: 14px;
-  --fs-micro: 11px; --lh-micro: 14px; --fs-micro-compact: 10px; --lh-micro-compact: 12px;
+  --shadow-2: 0 0 0 1px var(--shadow-color), 0 1px 2px -0.5px var(--shadow-color);
+  --shadow-3: 0 0 0 1px var(--shadow-color), 0 2px 6px -2px var(--shadow-color);
+  --shadow-4: 0 0 0 1px var(--shadow-color), 0 4px 12px -3px var(--shadow-color);
+  --shadow-5: 0 0 0 1px var(--shadow-color), 0 8px 20px -6px var(--shadow-color);
+  --shadow-6: 0 0 0 1px var(--shadow-color), 0 16px 36px -10px var(--shadow-color);
+  --shadow-7: var(--shadow-6);
+  --shadow-8: var(--shadow-6);
+  --fs-display: 1.75rem; --lh-display: 2.125rem; --fs-display-compact: 1.5rem; --lh-display-compact: 1.875rem;
+  --fs-title: 1.25rem; --lh-title: 1.75rem; --fs-title-compact: 1.0625rem; --lh-title-compact: 1.5rem;
+  --fs-subtitle: 0.9375rem; --lh-subtitle: 1.375rem; --fs-subtitle-compact: 0.875rem; --lh-subtitle-compact: 1.25rem;
+  --fs-body: 0.8125rem; --lh-body: 1.25rem; --fs-body-compact: 0.75rem; --lh-body-compact: 1.125rem;
+  --fs-caption: 0.75rem; --lh-caption: 1rem; --fs-caption-compact: 0.6875rem; --lh-caption-compact: 0.875rem;
+  --fs-micro: 0.6875rem; --lh-micro: 0.875rem; --fs-micro-compact: 0.625rem; --lh-micro-compact: 0.75rem;
   --info: var(--busy);
   --success: var(--ok);
   --warning: var(--warn);
@@ -259,96 +267,116 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.148 0.004 70);
-  --surface: oklch(0.128 0.004 70);
+  --background: oklch(0.145 0.004 70);
+  --surface: oklch(0.122 0.004 70);
   --foreground: oklch(0.945 0.004 75);
-  --card: oklch(0.186 0.0045 70);
+  --card: oklch(0.228 0.005 70);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.215 0.005 70);
+  --popover: oklch(0.268 0.0055 70);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.74 0.135 158);
-  --primary-foreground: oklch(0.18 0.03 158);
-  --secondary: oklch(0.24 0.005 70);
+  --primary: oklch(0.74 0.135 164);
+  --primary-foreground: oklch(0.18 0.03 164);
+  --secondary: oklch(0.27 0.005 70);
   --secondary-foreground: oklch(0.945 0.004 75);
-  --muted: oklch(0.228 0.005 70);
-  --muted-foreground: oklch(0.71 0.007 75);
-  --accent: oklch(0.255 0.005 70);
+  --muted: oklch(0.258 0.005 70);
+  --muted-foreground: oklch(0.74 0.007 75);
+  --accent: oklch(0.29 0.0055 70);
   --accent-foreground: oklch(0.96 0.004 75);
-  --destructive: oklch(0.68 0.175 25);
-  --border: oklch(0.295 0.006 70);
-  --input: oklch(0.345 0.007 70);
-  --ring: oklch(0.74 0.135 158);
-  --ok: oklch(0.74 0.14 154);
-  --busy: oklch(0.73 0.115 245);
+  --destructive: oklch(0.7 0.17 25);
+  --border: oklch(0.34 0.006 70);
+  --input: oklch(0.42 0.007 70);
+  --ring: oklch(0.74 0.135 164);
+  --ok: oklch(0.75 0.145 140);
+  --ok-text: oklch(0.8 0.135 140);
+  --busy: oklch(0.74 0.115 245);
+  --busy-text: oklch(0.78 0.11 245);
   --warn: oklch(0.8 0.135 76);
-  --fail: oklch(0.68 0.175 25);
-  --idle: oklch(0.6 0.008 70);
-  --chart-1: oklch(0.74 0.135 158);
-  --chart-2: oklch(0.73 0.115 245);
-  --chart-3: oklch(0.8 0.135 76);
-  --chart-4: oklch(0.73 0.115 285);
-  --chart-5: oklch(0.68 0.01 75);
-  --sidebar: oklch(0.128 0.004 70);
+  --warn-text: oklch(0.84 0.125 76);
+  --fail: oklch(0.7 0.17 25);
+  --fail-text: oklch(0.74 0.16 25);
+  --idle: oklch(0.66 0.008 70);
+  --chart-1: oklch(0.83 0.008 75);
+  --chart-2: oklch(0.73 0.105 192);
+  --chart-3: oklch(0.59 0.01 72);
+  --chart-4: oklch(0.59 0.085 192);
+  --chart-5: oklch(0.48 0.01 70);
+  --sidebar: oklch(0.122 0.004 70);
   --sidebar-foreground: oklch(0.82 0.006 75);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.22 0.005 70);
+  --sidebar-accent: oklch(0.24 0.005 70);
   --sidebar-accent-foreground: oklch(0.96 0.004 75);
-  --sidebar-border: oklch(0.25 0.005 70);
+  --sidebar-border: oklch(0.28 0.005 70);
   --sidebar-ring: var(--ring);
 
   --hover: oklch(1 0 0 / 0.06);
   --active: oklch(1 0 0 / 0.105);
-  --selected: oklch(0.34 0.006 70);
+  --selected: oklch(0.36 0.006 70);
   --destructive-light: oklch(0.26 0.06 25);
   --overlay: 255 252 248;
-  --fluid-accent: oklch(0.74 0.135 158);
-  --focus-ring: oklch(0.74 0.135 158);
+  --fluid-accent: var(--primary);
+  --focus-ring: var(--ring);
   --tint: oklch(1 0 0 / 0.14);
   --tint-hover: oklch(1 0 0 / 0.19);
-  --surface-1: oklch(0.148 0.004 70);
-  --surface-2: oklch(0.17 0.004 70);
-  --surface-3: oklch(0.192 0.0045 70);
-  --surface-4: oklch(0.218 0.005 70);
-  --surface-5: oklch(0.242 0.005 70);
-  --surface-6: oklch(0.266 0.005 70);
-  --surface-7: oklch(0.29 0.005 70);
-  --surface-8: oklch(0.314 0.005 70);
-  --dm-hi-base: rgba(255,255,255,0.025);
-  --dm-hi-mid: rgba(255,255,255,0.045);
-  --dm-hi-high: rgba(255,255,255,0.065);
-  --dm-hi-peak: rgba(255,255,255,0.09);
-  --dm-ring-base: rgba(255,255,255,0.065);
-  --dm-ring-mid: rgba(255,255,255,0.09);
-  --dm-ring-high: rgba(255,255,255,0.12);
-  --dm-drop: rgba(0,0,0,0.34);
-  --shadow-color: rgba(0,0,0,0.4);
+  --surface-1: var(--surface);
+  --surface-2: var(--background);
+  --surface-3: var(--card);
+  --surface-4: var(--popover);
+  --surface-5: var(--popover);
+  --surface-6: var(--popover);
+  --surface-7: var(--popover);
+  --surface-8: var(--popover);
+  --dm-hi-base: rgba(255,255,255,0.03);
+  --dm-hi-mid: rgba(255,255,255,0.05);
+  --dm-hi-high: rgba(255,255,255,0.075);
+  --dm-hi-peak: rgba(255,255,255,0.1);
+  --dm-ring-base: rgba(255,255,255,0.075);
+  --dm-ring-mid: rgba(255,255,255,0.1);
+  --dm-ring-high: rgba(255,255,255,0.13);
+  --dm-drop: rgba(0,0,0,0.38);
+  --shadow-color: rgba(0,0,0,0.42);
   --shadow-1: inset 0 0 0 1px var(--dm-ring-base);
-  --shadow-2: inset 0 1px 0 0 var(--dm-hi-base), inset 0 0 0 1px var(--dm-ring-base), 0 1px 1px -0.5px var(--dm-drop);
-  --shadow-3: inset 0 1px 0 0 var(--dm-hi-mid), inset 0 0 0 1px var(--dm-ring-base), 0 0 0 1px rgba(0,0,0,0.16), 0 1px 1px -0.5px var(--dm-drop), 0 3px 3px -1.5px var(--dm-drop);
-  --shadow-4: inset 0 1px 0 0 var(--dm-hi-mid), inset 0 0 0 1px var(--dm-ring-mid), 0 0 0 1px rgba(0,0,0,0.18), 0 1px 1px -0.5px var(--dm-drop), 0 3px 3px -1.5px var(--dm-drop), 0 6px 6px -3px var(--dm-drop);
-  --shadow-5: inset 0 1px 0 0 var(--dm-hi-high), inset 0 0 0 1px var(--dm-ring-mid), 0 0 0 1px rgba(0,0,0,0.2), 0 1px 1px -0.5px var(--dm-drop), 0 3px 3px -1.5px var(--dm-drop), 0 6px 6px -3px var(--dm-drop), 0 12px 12px -6px var(--dm-drop);
-  --shadow-6: inset 0 1px 0 0 var(--dm-hi-high), inset 0 0 0 1px var(--dm-ring-high), 0 0 0 1px rgba(0,0,0,0.22), 0 1px 1px -0.5px var(--dm-drop), 0 3px 3px -1.5px var(--dm-drop), 0 6px 6px -3px var(--dm-drop), 0 12px 12px -6px var(--dm-drop), 0 24px 24px -12px var(--dm-drop);
-  --shadow-7: var(--shadow-6), 0 48px 48px -24px var(--dm-drop);
-  --shadow-8: var(--shadow-7), 0 96px 96px -48px var(--dm-drop);
+  --shadow-2: inset 0 1px 0 0 var(--dm-hi-base), inset 0 0 0 1px var(--dm-ring-base), 0 1px 2px -0.5px var(--dm-drop);
+  --shadow-3: inset 0 1px 0 0 var(--dm-hi-mid), inset 0 0 0 1px var(--dm-ring-base), 0 2px 6px -2px var(--dm-drop);
+  --shadow-4: inset 0 1px 0 0 var(--dm-hi-mid), inset 0 0 0 1px var(--dm-ring-mid), 0 4px 12px -3px var(--dm-drop);
+  --shadow-5: inset 0 1px 0 0 var(--dm-hi-high), inset 0 0 0 1px var(--dm-ring-mid), 0 8px 20px -6px var(--dm-drop);
+  --shadow-6: inset 0 1px 0 0 var(--dm-hi-high), inset 0 0 0 1px var(--dm-ring-high), 0 16px 36px -10px var(--dm-drop);
+  --shadow-7: var(--shadow-6);
+  --shadow-8: var(--shadow-6);
 }
 
-/* Curated brand accent presets — contrast-verified OKLCH values for both light and dark modes. */
+/* Curated brand accent presets — contrast-verified OKLCH values for both light and dark modes.
+   Charts stay on the dedicated graphite + teal data palette regardless of accent preset. */
+:root[data-accent="cobalt"],
 :root[data-accent="indigo"] {
-  --primary: oklch(0.49 0.165 264);
-  --primary-foreground: oklch(0.985 0.006 264);
+  --primary: oklch(0.49 0.16 255);
+  --primary-foreground: oklch(0.985 0.006 255);
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
+.dark[data-accent="cobalt"],
 .dark[data-accent="indigo"] {
-  --primary: oklch(0.72 0.145 264);
-  --primary-foreground: oklch(0.16 0.03 264);
+  --primary: oklch(0.73 0.14 255);
+  --primary-foreground: oklch(0.16 0.03 255);
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
+}
+
+:root[data-accent="teal"] {
+  --primary: oklch(0.49 0.095 192);
+  --primary-foreground: oklch(0.985 0.006 192);
+  --ring: var(--primary);
+  --fluid-accent: var(--primary);
+  --focus-ring: var(--primary);
+}
+.dark[data-accent="teal"] {
+  --primary: oklch(0.74 0.11 192);
+  --primary-foreground: oklch(0.16 0.03 192);
+  --ring: var(--primary);
+  --fluid-accent: var(--primary);
+  --focus-ring: var(--primary);
 }
 
 :root[data-accent="sky"] {
@@ -357,7 +385,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 .dark[data-accent="sky"] {
   --primary: oklch(0.75 0.125 225);
@@ -365,33 +392,29 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 
 :root[data-accent="violet"] {
-  --primary: oklch(0.50 0.175 295);
-  --primary-foreground: oklch(0.985 0.006 295);
+  --primary: oklch(0.51 0.165 345);
+  --primary-foreground: oklch(0.985 0.006 345);
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 .dark[data-accent="violet"] {
-  --primary: oklch(0.74 0.155 295);
-  --primary-foreground: oklch(0.16 0.03 295);
+  --primary: oklch(0.73 0.15 345);
+  --primary-foreground: oklch(0.17 0.03 345);
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 
 :root[data-accent="amber"] {
-  --primary: oklch(0.56 0.145 62);
+  --primary: oklch(0.56 0.14 62);
   --primary-foreground: oklch(0.99 0.006 62);
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 .dark[data-accent="amber"] {
   --primary: oklch(0.79 0.14 70);
@@ -399,7 +422,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 
 :root[data-accent="rose"] {
@@ -408,7 +430,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 .dark[data-accent="rose"] {
   --primary: oklch(0.72 0.165 14);
@@ -416,7 +437,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 
 :root[data-accent="graphite"] {
@@ -425,7 +445,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 .dark[data-accent="graphite"] {
   --primary: oklch(0.91 0.006 75);
@@ -433,7 +452,6 @@
   --ring: var(--primary);
   --fluid-accent: var(--primary);
   --focus-ring: var(--primary);
-  --chart-1: var(--primary);
 }
 
 @layer base {
@@ -448,8 +466,8 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-size: 0.875rem;
-    line-height: 1.5;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
   }
   h1, h2, h3 {
     letter-spacing: -0.011em;
@@ -467,13 +485,13 @@
     color: var(--popover-foreground);
   }
   ::selection {
-    background-color: color-mix(in oklab, var(--fluid-accent, #6B97FF) 25%, transparent);
+    background-color: color-mix(in oklab, var(--fluid-accent) 25%, transparent);
   }
   .dark ::selection {
-    background-color: color-mix(in oklab, var(--fluid-accent, #6B97FF) 40%, transparent);
+    background-color: color-mix(in oklab, var(--fluid-accent) 40%, transparent);
   }
   :focus-visible {
-    outline: 1px solid var(--focus-ring, #6B97FF);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
   a:focus-visible {

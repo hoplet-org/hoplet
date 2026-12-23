@@ -35,6 +35,7 @@ import { SearchInput } from '../components/SearchInput'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { ServerSnapshotPanel } from '../panels/ServerSnapshotPanel'
 import { SkeletonRows } from '../components/SkeletonRows'
+import { TlsFingerprintCard } from '../modals/VerifyTlsPinModal'
 import { Page, Panel } from '@rig/ui/app/page'
 import { EmptyState } from '@rig/ui/app/state'
 import { Badge, type BadgeProps } from '@rig/ui/badge'
@@ -139,12 +140,11 @@ const ENV_COLORS: {
   dot: string
   badgeColor: NonNullable<BadgeProps['color']>
 }[] = [
-  { value: 'emerald', label: 'Emerald', dot: 'bg-emerald-500', badgeColor: 'emerald' },
-  { value: 'amber', label: 'Amber', dot: 'bg-amber-500', badgeColor: 'amber' },
-  { value: 'red', label: 'Red', dot: 'bg-rose-500', badgeColor: 'red' },
-  { value: 'blue', label: 'Blue', dot: 'bg-sky-500', badgeColor: 'blue' },
-  { value: 'purple', label: 'Purple', dot: 'bg-violet-500', badgeColor: 'purple' },
-  { value: 'gray', label: 'Neutral', dot: 'bg-zinc-400', badgeColor: 'gray' },
+  { value: 'emerald', label: 'Emerald', dot: 'bg-ok', badgeColor: 'emerald' },
+  { value: 'amber', label: 'Amber', dot: 'bg-warn', badgeColor: 'amber' },
+  { value: 'red', label: 'Red', dot: 'bg-fail', badgeColor: 'red' },
+  { value: 'blue', label: 'Blue', dot: 'bg-busy', badgeColor: 'blue' },
+  { value: 'gray', label: 'Neutral', dot: 'bg-idle', badgeColor: 'gray' },
 ]
 
 const ROLE_ORDER: Role[] = ['viewer', 'developer', 'admin', 'owner']
@@ -158,7 +158,7 @@ function CopyPill({ value, label, wrap = false }: { value: string; label?: strin
   return (
     <span
       className={cn(
-        'inline-flex max-w-full gap-1 rounded-md border border-border/80 bg-surface/70 py-0.5 pr-1 pl-2 font-mono text-[12px] text-foreground',
+        'inline-flex max-w-full gap-1 rounded-md border border-border/80 bg-surface/70 py-0.5 pr-1 pl-2 font-mono text-caption text-foreground',
         wrap ? 'items-start' : 'items-center',
       )}
     >
@@ -474,6 +474,7 @@ export function SettingsView({
     }
   }
 
+  const accessCount = (data?.members.length ?? 0) + (data?.devices.length ?? 0)
   const settingsTabs: {
     id: SettingsTab
     label: string
@@ -482,14 +483,9 @@ export function SettingsView({
     { id: 'general', label: 'General', icon: Globe },
     { id: 'github', label: 'GitHub', icon: GitBranch },
     {
-      id: 'team',
-      label: data?.members.length ? `Team (${data.members.length})` : 'Team',
+      id: tab === 'team' ? 'team' : 'devices',
+      label: accessCount ? `Access (${accessCount})` : 'Access',
       icon: Users,
-    },
-    {
-      id: 'devices',
-      label: data?.devices.length ? `Devices (${data.devices.length})` : 'Devices',
-      icon: Laptop,
     },
     ...(canEditAlerts
       ? [
@@ -505,7 +501,9 @@ export function SettingsView({
   ]
   const activeTabIndex = Math.max(
     0,
-    settingsTabs.findIndex((t) => t.id === tab),
+    settingsTabs.findIndex((t) =>
+      t.label.startsWith('Access') ? tab === 'team' || tab === 'devices' : t.id === tab,
+    ),
   )
 
   const webhookFullUrl =
@@ -518,7 +516,7 @@ export function SettingsView({
     <Page
       title="Settings"
       description={
-        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-caption">
           <span className="font-sans font-medium text-foreground">{server.name}</span>
           <span>·</span>
           <span>{server.url}</span>
@@ -559,6 +557,7 @@ export function SettingsView({
       {/* Full-width single-column settings with horizontal tab navigation */}
       <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
         <Tabs
+          variant="underline"
           size="compact"
           selectedIndex={activeTabIndex}
           onSelect={(idx) => {
@@ -568,7 +567,7 @@ export function SettingsView({
           aria-label="Settings sections"
         >
           {settingsTabs.map((item, idx) => (
-            <TabsItem key={item.id} index={idx} label={item.label} icon={item.icon} />
+            <TabsItem key={item.id} index={idx} label={item.label} />
           ))}
         </Tabs>
       </div>
@@ -599,14 +598,14 @@ export function SettingsView({
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[14.5px] font-semibold text-foreground">
+                      <span className="truncate text-subtitle font-semibold text-foreground">
                         {orgName.trim() || data?.me?.org.name || server.name}
                       </span>
                       {envLabel.trim() && (
                         <Badge
                           variant="solid"
                           color={
-                            ENV_COLORS.find((c) => c.value === envColor)?.badgeColor ?? 'emerald'
+                            ENV_COLORS.find((c) => c.value === envColor)?.badgeColor ?? 'gray'
                           }
                           size="compact"
                         >
@@ -614,7 +613,7 @@ export function SettingsView({
                         </Badge>
                       )}
                     </div>
-                    <div className="truncate font-mono text-[12px] text-muted-foreground">
+                    <div className="truncate font-mono text-caption text-muted-foreground">
                       {server.url}
                     </div>
                   </div>
@@ -723,7 +722,7 @@ export function SettingsView({
                             setOrgDirty(true)
                           }}
                           className={cn(
-                            'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
+                            'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption transition-colors',
                             active
                               ? 'border-primary bg-primary/12 font-medium text-foreground'
                               : 'border-border bg-surface text-muted-foreground hover:text-foreground',
@@ -754,7 +753,7 @@ export function SettingsView({
                           setOrgDirty(true)
                         }}
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[12.5px] font-medium transition-colors duration-80',
+                          'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors duration-80',
                           active
                             ? 'border-primary bg-primary/12 text-foreground'
                             : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
@@ -776,7 +775,7 @@ export function SettingsView({
               </Field>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3.5">
-                <span className="truncate text-[12.5px] text-muted-foreground">
+                <span className="truncate text-caption text-muted-foreground">
                   Signed in as{' '}
                   <span className="font-mono text-foreground">
                     {data?.me?.user.email ?? server.user_email ?? '—'}
@@ -789,21 +788,21 @@ export function SettingsView({
               </div>
             </form>
             ) : (
-              <dl className="divide-y divide-border/70 text-[13px]">
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-[12px] text-muted-foreground">Organization Name</dt>
+              <dl className="divide-y divide-border/70 text-body">
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-caption text-muted-foreground">Organization Name</dt>
                   <dd className="truncate font-medium text-foreground">
                     {data?.me?.org.name || server.name}
                   </dd>
                 </div>
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-[12px] text-muted-foreground">Environment Badge</dt>
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-caption text-muted-foreground">Environment Badge</dt>
                   <dd className="text-foreground">
                     {envLabel.trim() ? (
                       <Badge
                         variant="solid"
                         color={
-                          ENV_COLORS.find((c) => c.value === envColor)?.badgeColor ?? 'emerald'
+                          ENV_COLORS.find((c) => c.value === envColor)?.badgeColor ?? 'gray'
                         }
                         size="compact"
                       >
@@ -814,8 +813,8 @@ export function SettingsView({
                     )}
                   </dd>
                 </div>
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-[12px] text-muted-foreground">Accent Color</dt>
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-caption text-muted-foreground">Accent Color</dt>
                   <dd className="flex items-center gap-2 capitalize text-foreground">
                     <span
                       className="size-3 rounded-full"
@@ -830,7 +829,7 @@ export function SettingsView({
                     {accentColor}
                   </dd>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px] text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-caption text-muted-foreground">
                   <span>
                     Signed in as{' '}
                     <span className="font-mono text-foreground">
@@ -847,10 +846,10 @@ export function SettingsView({
           <Panel title="MCP Agent Config Policy" flush>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3.5">
               <div className="min-w-0">
-                <div className="text-[13.5px] font-medium text-foreground">
-                  Default policy for <code className="font-mono text-[12.5px]">rig_apply_config</code>
+                <div className="text-body font-medium text-foreground">
+                  Default policy for <code className="font-mono text-caption">rig_apply_config</code>
                 </div>
-                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                <div className="mt-0.5 text-caption text-muted-foreground">
                   {(mcpPolicyQuery.data?.mcp_apply ?? 'approval') === 'deny'
                     ? 'All MCP and non-interactive config changes are blocked.'
                     : 'Destructive rig.toml operations always require approval.'}
@@ -886,61 +885,61 @@ export function SettingsView({
           <Panel
             title={
               <>
-                <ShieldCheck className="size-4 text-primary" />
+                <ShieldCheck className="size-4 text-muted-foreground" />
                 Network &amp; Connection
               </>
             }
             flush
           >
-            <dl className="divide-y divide-border/70 text-[13px]">
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Connected Endpoint</dt>
+            <dl className="divide-y divide-border/70 text-body">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Connected Endpoint</dt>
                 <dd className="min-w-0">
                   <CopyPill value={server.url} label="Copy connected endpoint" />
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Server Version</dt>
-                <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Server Version</dt>
+                <dd className="font-mono text-caption text-foreground tabular-nums">
                   {server.meta
                     ? `v${server.meta.server_version} (API v${server.meta.api_version}) · ${server.meta.mode ?? 'full'} · ${server.meta.access ?? data?.network?.dashboard_access ?? '—'}`
                     : 'Unknown'}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Public IP</dt>
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Public IP</dt>
                 <dd className="min-w-0">
                   {data?.network?.public_ip ? (
                     <CopyPill value={data.network.public_ip} label="Copy server public IP" />
                   ) : (
-                    <span className="font-mono text-[12.5px] text-muted-foreground">
+                    <span className="font-mono text-caption text-muted-foreground">
                       {settingsQuery.isPending ? 'Detecting…' : 'Not detected'}
                     </span>
                   )}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Your Address</dt>
-                <dd className="font-mono text-[12.5px] text-foreground">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Your Address</dt>
+                <dd className="font-mono text-caption text-foreground">
                   {data?.network?.your_address ?? '—'}
                 </dd>
               </div>
 
               {data?.network && (
                 <>
-                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                    <dt className="text-[12px] text-muted-foreground">LAN Addresses</dt>
+                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                    <dt className="text-caption text-muted-foreground">LAN Addresses</dt>
                     <dd className="flex flex-wrap items-center gap-1.5">
                       {visibleLan.length > 0 ? (
                         visibleLan.map((ip) => <CopyPill key={ip} value={ip} />)
                       ) : (
-                        <span className="font-mono text-[12.5px] text-muted-foreground">—</span>
+                        <span className="font-mono text-caption text-muted-foreground">—</span>
                       )}
                       {primaryLan.length > 0 && bridgeLan.length > 0 && (
                         <button
                           type="button"
                           onClick={() => setShowBridges((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
                         >
                           {showBridges ? 'Hide bridges' : `+${bridgeLan.length} bridge`}
                           <ChevronDown
@@ -951,8 +950,8 @@ export function SettingsView({
                     </dd>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                    <dt className="text-[12px] text-muted-foreground">Tailscale</dt>
+                  <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                    <dt className="text-caption text-muted-foreground">Tailscale</dt>
                     <dd className="flex flex-wrap items-center gap-1.5">
                       {data.network.tailscale ? (
                         <>
@@ -964,7 +963,7 @@ export function SettingsView({
                           ))}
                         </>
                       ) : (
-                        <span className="font-mono text-[12.5px] text-muted-foreground">
+                        <span className="font-mono text-caption text-muted-foreground">
                           Not detected
                         </span>
                       )}
@@ -972,8 +971,8 @@ export function SettingsView({
                   </div>
 
                   {data.network.dashboard_domain && (
-                    <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                      <dt className="text-[12px] text-muted-foreground">Dashboard Domain</dt>
+                    <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                      <dt className="text-caption text-muted-foreground">Dashboard Domain</dt>
                       <dd className="flex flex-wrap items-center gap-2">
                         <CopyPill value={data.network.dashboard_domain.host} />
                         <Badge variant="solid" color="gray" size="compact" className="font-mono">
@@ -999,15 +998,12 @@ export function SettingsView({
               )}
 
               {server.pinned_tls_sha256 && (
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-[12px] text-muted-foreground">Pinned TLS Cert</dt>
-                  <dd className="min-w-0">
-                    <CopyPill
-                      value={server.pinned_tls_sha256}
-                      label="Copy TLS SHA-256 fingerprint"
-                      wrap
-                    />
-                  </dd>
+                <div className="px-4 py-3">
+                  <TlsFingerprintCard
+                    label="Pinned TLS certificate SHA-256"
+                    fingerprint={server.pinned_tls_sha256}
+                    tone="muted"
+                  />
                 </div>
               )}
             </dl>
@@ -1074,7 +1070,7 @@ export function SettingsView({
               </Panel>
             ) : (
               <Panel>
-                <div className="flex items-center gap-2.5 text-[13.5px] text-muted-foreground">
+                <div className="flex items-center gap-2.5 text-body text-muted-foreground">
                   <GitBranch className="size-4 shrink-0 text-muted-foreground/80" />
                   <span>No GitHub App connected. Ask an admin to connect one.</span>
                 </div>
@@ -1085,11 +1081,11 @@ export function SettingsView({
               <Panel flush>
                 <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-[14.5px] font-medium text-foreground">
-                      <GitBranch className="size-4 shrink-0 text-primary" />
+                    <div className="flex items-center gap-2 text-subtitle font-medium text-foreground">
+                      <GitBranch className="size-4 shrink-0 text-muted-foreground" />
                       <span className="truncate">{ghApp.name}</span>
                     </div>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                    <div className="mt-0.5 text-caption text-muted-foreground">
                       Owned by {ghApp.owner} · connected {relativeTime(ghApp.created_at)}
                     </div>
                   </div>
@@ -1185,7 +1181,7 @@ export function SettingsView({
                       </EmptyState>
                     </div>
                   ) : (
-                    <div className="divide-y divide-border/80 text-[13.5px]">
+                    <div className="divide-y divide-border/80 text-body">
                       {filteredGhRepos.map((repo) => (
                         <div
                           key={repo.full_name}
@@ -1246,8 +1242,8 @@ export function SettingsView({
             <Panel tone="danger" flush>
               <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-medium text-fail">Disconnect GitHub App</div>
-                  <div className="mt-0.5 text-[12px] text-muted-foreground">
+                  <div className="text-body font-medium text-fail">Disconnect GitHub App</div>
+                  <div className="mt-0.5 text-caption text-muted-foreground">
                     Removes App keys from this server and stops private clones and push webhooks.
                   </div>
                 </div>
@@ -1293,10 +1289,29 @@ export function SettingsView({
       {/* TEAM & MEMBERS */}
       {tab === 'team' && (
         <div className="space-y-4">
+          <div className="flex items-center">
+            <SegmentedControl<'team' | 'devices'>
+              aria-label="Access section"
+              value="team"
+              onChange={(next) => setTab(next)}
+              options={[
+                {
+                  value: 'team',
+                  label: data?.members.length ? `Team (${data.members.length})` : 'Team',
+                  icon: Users,
+                },
+                {
+                  value: 'devices',
+                  label: data?.devices.length ? `Devices (${data.devices.length})` : 'Devices',
+                  icon: Laptop,
+                },
+              ]}
+            />
+          </div>
           {tempCreds && (
             <Banner status="success" contrast="high">
               <BannerTitle>Temporary password for {tempCreds.member.email}</BannerTitle>
-              <BannerDescription className="font-mono text-[14px]">
+              <BannerDescription className="font-mono text-body">
                 {tempCreds.temporary_password}
               </BannerDescription>
               <BannerActions>
@@ -1340,7 +1355,7 @@ export function SettingsView({
             }
             flush
           >
-            <div className="divide-y divide-border/80 text-[13.5px]">
+            <div className="divide-y divide-border/80 text-body">
               {settingsQuery.isPending ? (
                 <div className="p-4">
                   <SkeletonRows rows={3} />
@@ -1383,7 +1398,7 @@ export function SettingsView({
                             </Badge>
                           )}
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
+                        <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground">
                           {m.email} · last login {relativeTime(m.last_login_at)}
                         </div>
                       </div>
@@ -1491,10 +1506,29 @@ export function SettingsView({
       {/* DEVICES & API TOKENS */}
       {tab === 'devices' && (
         <div className="space-y-4">
+          <div className="flex items-center">
+            <SegmentedControl<'team' | 'devices'>
+              aria-label="Access section"
+              value="devices"
+              onChange={(next) => setTab(next)}
+              options={[
+                {
+                  value: 'team',
+                  label: data?.members.length ? `Team (${data.members.length})` : 'Team',
+                  icon: Users,
+                },
+                {
+                  value: 'devices',
+                  label: data?.devices.length ? `Devices (${data.devices.length})` : 'Devices',
+                  icon: Laptop,
+                },
+              ]}
+            />
+          </div>
           <Panel
             title={
               <>
-                <Laptop className="size-4 text-primary" />
+                <Laptop className="size-4 text-muted-foreground" />
                 <span className="tabular-nums">Paired Devices ({data?.devices.length ?? 0})</span>
               </>
             }
@@ -1549,12 +1583,12 @@ export function SettingsView({
               <div className="border-b border-border/80 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-ok/35 bg-ok/8 p-3.5">
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-foreground">
+                    <div className="flex flex-wrap items-center gap-2 text-body font-medium text-foreground">
                       <span>One-time pairing code</span>
                       <Badge variant="solid" color="emerald" size="compact" className="capitalize">
                         {pairing.role}
                       </Badge>
-                      <span className="text-[12px] font-normal text-muted-foreground tabular-nums">
+                      <span className="text-caption font-normal text-muted-foreground tabular-nums">
                         Single use · expires {relativeTime(pairing.expires_at)}
                       </span>
                     </div>
@@ -1588,7 +1622,7 @@ export function SettingsView({
               </div>
             )}
 
-            <div className="divide-y divide-border/80 text-[13.5px]">
+            <div className="divide-y divide-border/80 text-body">
               {(data?.devices ?? []).length === 0 ? (
                 <div className="px-4 py-8 text-center text-muted-foreground">
                   No paired devices found.
@@ -1608,7 +1642,7 @@ export function SettingsView({
                           </Badge>
                         )}
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground tabular-nums">
+                      <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground tabular-nums">
                         {dev.prefix}… · {dev.role} · IP {dev.last_ip ?? '—'} · last seen{' '}
                         {relativeTime(dev.last_used_at)}
                       </div>
@@ -1688,7 +1722,7 @@ export function SettingsView({
             }
             flush
           >
-            <div className="divide-y divide-border/80 text-[13.5px]">
+            <div className="divide-y divide-border/80 text-body">
               {(data?.alerts ?? []).length === 0 ? (
                 <div className="px-4 py-8 text-center text-muted-foreground">
                   No alert channels configured yet.
@@ -1720,7 +1754,7 @@ export function SettingsView({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
                           <span className="truncate">{ch.name}</span>
-                          <span className="truncate font-mono text-[12px] text-muted-foreground">
+                          <span className="truncate font-mono text-caption text-muted-foreground">
                             {ch.url_host}
                           </span>
                           {!ch.enabled && (
@@ -1735,10 +1769,10 @@ export function SettingsView({
                               {ev}
                             </Badge>
                           ))}
-                          <span className="text-[12px] text-muted-foreground">· {deliverySummary}</span>
+                          <span className="text-caption text-muted-foreground">· {deliverySummary}</span>
                         </div>
                         {ch.last_error && (
-                          <div className="mt-1.5 text-[12.5px] text-fail">
+                          <div className="mt-1.5 text-caption text-fail">
                             Last attempt failed: {ch.last_error}
                           </div>
                         )}
@@ -1845,7 +1879,7 @@ export function SettingsView({
                   className="min-w-[220px] flex-1"
                 />
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                  <label className="flex items-center gap-1.5 text-caption text-muted-foreground">
                     <span>From</span>
                     <Input
                       type="date"
@@ -1853,10 +1887,10 @@ export function SettingsView({
                       aria-label="Audit from date"
                       value={auditSince}
                       onChange={(e) => setAuditSince(e.target.value)}
-                      className="w-[144px] font-mono text-[12px]"
+                      className="w-[144px] font-mono text-caption"
                     />
                   </label>
-                  <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                  <label className="flex items-center gap-1.5 text-caption text-muted-foreground">
                     <span>To</span>
                     <Input
                       type="date"
@@ -1864,7 +1898,7 @@ export function SettingsView({
                       aria-label="Audit to date"
                       value={auditUntil}
                       onChange={(e) => setAuditUntil(e.target.value)}
-                      className="w-[144px] font-mono text-[12px]"
+                      className="w-[144px] font-mono text-caption"
                     />
                   </label>
                   {hasAuditFilters && (
@@ -1899,7 +1933,7 @@ export function SettingsView({
                 </p>
               )}
               {!auditRangeInvalid && auditQuery.isSuccess && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
                   <span className="font-mono tabular-nums">
                     {auditEntries.length} {auditEntries.length === 1 ? 'entry' : 'entries'} loaded
                     {auditQuery.hasNextPage ? ' (more available)' : ''}
@@ -1911,7 +1945,7 @@ export function SettingsView({
               )}
 
               <Panel flush>
-                <div className="divide-y divide-border/80 text-[13.5px]">
+                <div className="divide-y divide-border/80 text-body">
                   {settingsQuery.isPending || (auditQuery.isPending && !auditRangeInvalid) ? (
                     <div className="p-4">
                       <SkeletonRows rows={6} />
@@ -1970,19 +2004,24 @@ export function SettingsView({
                               {entry.action}
                             </span>
                             <span className="truncate text-foreground">{entry.actor}</span>
+                            {entry.token_name && (
+                              <span className="truncate text-caption text-muted-foreground">
+                                via {entry.token_name}
+                              </span>
+                            )}
                             {entry.target && (
-                              <span className="truncate font-mono text-[12px] text-muted-foreground">
+                              <span className="truncate font-mono text-caption text-muted-foreground">
                                 {entry.target}
                               </span>
                             )}
                           </div>
                           {entry.detail && (
-                            <div className="mt-0.5 line-clamp-2 break-words text-[12.5px] text-muted-foreground">
+                            <div className="mt-0.5 line-clamp-2 break-words text-caption text-muted-foreground">
                               {entry.detail}
                             </div>
                           )}
                         </div>
-                        <div className="flex shrink-0 items-center gap-2 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                        <div className="flex shrink-0 items-center gap-2 font-mono text-caption text-muted-foreground tabular-nums">
                           <span>
                             {entry.ip ? `${entry.ip} · ` : ''}
                             <time
@@ -2001,11 +2040,11 @@ export function SettingsView({
                 {auditQuery.hasNextPage && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 px-4 py-2.5">
                     {auditQuery.isFetchNextPageError ? (
-                      <span className="text-[12.5px] text-fail">
+                      <span className="text-caption text-fail">
                         {String(auditQuery.error)}
                       </span>
                     ) : (
-                      <span className="text-[12px] text-muted-foreground">
+                      <span className="text-caption text-muted-foreground">
                         Older matching events exist in server history.
                       </span>
                     )}
@@ -2035,7 +2074,7 @@ export function SettingsView({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="font-mono text-[15px]">
+            <DialogTitle className="font-mono text-subtitle">
               {selectedAuditEntry?.action}
             </DialogTitle>
             <DialogDescription>
@@ -2043,13 +2082,13 @@ export function SettingsView({
             </DialogDescription>
           </DialogHeader>
           {selectedAuditEntry && (
-            <dl className="space-y-3 text-[13px]">
+            <dl className="space-y-3 text-body">
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Exact timestamp</dt>
+                <dt className="text-caption font-medium text-muted-foreground">Exact timestamp</dt>
                 <dd className="flex flex-wrap items-center gap-2">
                   <time
                     dateTime={selectedAuditEntry.created_at}
-                    className="font-mono text-[12.5px] text-foreground tabular-nums"
+                    className="font-mono text-caption text-foreground tabular-nums"
                   >
                     {formatFullTimestamp(selectedAuditEntry.created_at)}
                   </time>
@@ -2060,14 +2099,24 @@ export function SettingsView({
                 </dd>
               </div>
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Actor</dt>
+                <dt className="text-caption font-medium text-muted-foreground">Actor</dt>
                 <dd className="flex flex-wrap items-center gap-2 break-all text-foreground">
                   <CopyPill value={selectedAuditEntry.actor} label="Copy actor" />
                 </dd>
               </div>
+              {selectedAuditEntry.token_name && (
+                <div className="space-y-1">
+                  <dt className="text-caption font-medium text-muted-foreground">
+                    {selectedAuditEntry.token_kind === 'device' ? 'Paired device' : 'API token'}
+                  </dt>
+                  <dd className="flex flex-wrap items-center gap-2 break-all text-foreground">
+                    <CopyPill value={selectedAuditEntry.token_name} label="Copy token name" />
+                  </dd>
+                </div>
+              )}
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Target</dt>
-                <dd className="break-all font-mono text-[12.5px] text-foreground">
+                <dt className="text-caption font-medium text-muted-foreground">Target</dt>
+                <dd className="break-all font-mono text-caption text-foreground">
                   {selectedAuditEntry.target ? (
                     <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-2">
                       <span className="min-w-0 flex-1 break-all">{selectedAuditEntry.target}</span>
@@ -2091,7 +2140,7 @@ export function SettingsView({
                 </dd>
               </div>
               <div className="space-y-1">
-                <dt className="text-[11.5px] font-medium text-muted-foreground">Detail</dt>
+                <dt className="text-caption font-medium text-muted-foreground">Detail</dt>
                 <dd className="break-words text-foreground">
                   {selectedAuditEntry.detail ? (
                     <div className="flex items-start justify-between gap-2 rounded-md border border-border/80 bg-surface/60 px-2.5 py-2">
@@ -2119,14 +2168,14 @@ export function SettingsView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <dt className="text-[11.5px] font-medium text-muted-foreground">Source IP</dt>
-                  <dd className="font-mono text-[12.5px] text-foreground tabular-nums">
+                  <dt className="text-caption font-medium text-muted-foreground">Source IP</dt>
+                  <dd className="font-mono text-caption text-foreground tabular-nums">
                     {selectedAuditEntry.ip ?? '—'}
                   </dd>
                 </div>
                 <div className="space-y-1">
-                  <dt className="text-[11.5px] font-medium text-muted-foreground">Event ID</dt>
-                  <dd className="break-all font-mono text-[12px] text-muted-foreground">
+                  <dt className="text-caption font-medium text-muted-foreground">Event ID</dt>
+                  <dd className="break-all font-mono text-caption text-muted-foreground">
                     {selectedAuditEntry.id}
                   </dd>
                 </div>
@@ -2248,7 +2297,7 @@ export function SettingsView({
                   return (
                     <label
                       key={ev.id}
-                      className="inline-flex cursor-pointer items-center gap-2 text-[13.5px] text-muted-foreground hover:text-foreground"
+                      className="inline-flex cursor-pointer items-center gap-2 text-body text-muted-foreground hover:text-foreground"
                     >
                       <Checkbox
                         checked={checked}
@@ -2309,7 +2358,7 @@ export function SettingsView({
             </Field>
             <Field>
               <FieldLabel>Destination</FieldLabel>
-              <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 font-mono text-[12.5px] text-muted-foreground">
+              <div className="rounded-lg border border-border/80 bg-surface/60 px-3 py-2 font-mono text-caption text-muted-foreground">
                 {editingAlert?.url_host}
               </div>
               <FieldDescription>
@@ -2325,7 +2374,7 @@ export function SettingsView({
                   return (
                     <label
                       key={ev.id}
-                      className="inline-flex cursor-pointer items-center gap-2 text-[13.5px] text-muted-foreground hover:text-foreground"
+                      className="inline-flex cursor-pointer items-center gap-2 text-body text-muted-foreground hover:text-foreground"
                     >
                       <Checkbox
                         checked={checked}
@@ -2539,7 +2588,7 @@ function DesktopDashboardDomainPanel({
               </Button>
             </>
           ) : (
-            <span className="text-[12px] text-muted-foreground">Owner only</span>
+            <span className="text-caption text-muted-foreground">Owner only</span>
           )}
         </div>
       </form>
@@ -2610,7 +2659,7 @@ function DesktopDashboardAccessPanel({
                 selected ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
               )}
             >
-              <span className="flex w-full items-center gap-2 text-[13px] font-medium text-foreground">
+              <span className="flex w-full items-center gap-2 text-body font-medium text-foreground">
                 <Icon className="size-4 text-muted-foreground" aria-hidden />
                 {m.title}
                 {current === m.value && (
@@ -2619,7 +2668,7 @@ function DesktopDashboardAccessPanel({
                   </Badge>
                 )}
               </span>
-              <span className="text-[12px] leading-snug text-muted-foreground">
+              <span className="text-caption leading-snug text-muted-foreground">
                 {unavailable ? 'Tailscale is not running.' : m.hint}
               </span>
             </button>
@@ -2627,12 +2676,12 @@ function DesktopDashboardAccessPanel({
         })}
       </div>
       {error && (
-        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[12.5px] text-fail">
+        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-caption text-fail">
           {error}
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
           <span>Locked out? Run on host:</span>
           <CopyPill value={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" wrap />
         </div>
@@ -2650,7 +2699,7 @@ function DesktopDashboardAccessPanel({
             Save Access
           </Button>
         ) : (
-          <span className="ml-auto text-[12px] text-muted-foreground">Owner only</span>
+          <span className="ml-auto text-caption text-muted-foreground">Owner only</span>
         )}
       </div>
     </Panel>

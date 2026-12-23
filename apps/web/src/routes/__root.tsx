@@ -9,6 +9,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   notFoundComponent: () => (
     <div className="mx-auto max-w-xl p-8">
       <EmptyState
+        bordered
         icon={Compass}
         title="Page not found"
         action={

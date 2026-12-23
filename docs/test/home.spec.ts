@@ -30,14 +30,21 @@ test('explore the server, product screenshots and deploy sources', async ({ page
   await expect(page.getByRole('button', { name: 'Expand screenshot' })).toBeFocused();
   await expect(page.getByRole('dialog')).toBeHidden();
 
-  const sources = page.getByRole('combobox', { name: /Deployment source/ });
-  if (await sources.isVisible()) {
-    await expect(sources.locator('option')).toHaveCount(7);
-    await sources.selectOption({ label: 'Running containers' });
-  } else {
-    await page.getByRole('tab', { name: 'Git repository' }).press('End');
-  }
-  await expect(page.getByRole('tabpanel', { name: 'Running containers' })).toContainText('rig adopt --dry-run');
+  await expect(page.locator('.source-list li')).toHaveCount(7);
+  await page.getByRole('link', { name: 'Containers already running' }).click();
+  await expect(page).toHaveURL(/\/docs\/platform\/adopt-containers\/$/);
+});
+
+test('the example agent change waits for a decision', async ({ page }) => {
+  await page.goto('/');
+  const plan = page.locator('.agent-plan');
+  await plan.getByRole('button', { name: 'Approve change' }).click();
+  await expect(plan.locator('.agent-result')).toBeFocused();
+  await expect(plan).toContainText('Approved.');
+  await plan.getByRole('button', { name: 'Start over' }).click();
+  await expect(plan.getByRole('button', { name: 'Approve change' })).toBeFocused();
+  await plan.getByRole('button', { name: 'Reject' }).click();
+  await expect(plan).toContainText('Nothing changed on your server');
 });
 
 test('homepage fits narrow screens and honors reduced motion', async ({ page }) => {
@@ -47,7 +54,8 @@ test('homepage fits narrow screens and honors reduced motion', async ({ page }) 
   await page.evaluate(() => document.fonts.ready.then(() => true));
   for (const width of [320, 390, 768, 901, 960, 1440]) {
     await page.setViewportSize({ width, height: 850 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
+    // Chromium can report the old layout for one frame after a resize.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: String(width) }).toBeLessThanOrEqual(width);
     const lines = await page.locator('#hero-title').evaluate((heading) =>
       Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)),
     );
@@ -108,9 +116,8 @@ test('workflow commands match the clipboard and report denied access', async ({ 
   await page.getByRole('button', { name: 'Copy logs command' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', 'rig logs acme/web --since 15m --grep error');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await page.getByRole('tab', { name: 'MCP', exact: true }).click();
   await page.getByRole('button', { name: 'Copy MCP command' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'MCP' }).locator('p').filter({ hasText: 'Copy failed.' })).toBeVisible();
+  await expect(page.locator('#agents p').filter({ hasText: 'Copy failed.' })).toBeVisible();
   await page.getByRole('tab', { name: 'rig.toml', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'rig.toml' })).toContainText('${databases.db.url}');
 });

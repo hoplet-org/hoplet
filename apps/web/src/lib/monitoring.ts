@@ -52,6 +52,20 @@ export interface OverviewIncident {
   at?: string
 }
 
+/** Attention-first sort rank shared by Overview and Project app lists. */
+const APP_SORT_ORDER: Record<string, number> = {
+  failed: 0,
+  deploying: 1,
+  running: 2,
+  stopped: 3,
+  idle: 4,
+}
+
+export function appSortRank(app: { status: string; sleeping?: boolean; last_crash?: unknown }): number {
+  if (app.status === 'running' && !app.sleeping && app.last_crash) return 1.5
+  return APP_SORT_ORDER[app.status] ?? 5
+}
+
 /** Count primary apps with sleeping, deploying, stopped, failed, and idle kept distinct. */
 export function summarizeApps(apps: readonly AppCountInput[]): AppStatusCounts {
   const counts: AppStatusCounts = {

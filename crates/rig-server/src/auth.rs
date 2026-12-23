@@ -83,6 +83,8 @@ pub struct Auth<R: MinRole = Viewer> {
     pub token_id: Option<String>,
     /// Set for API tokens only (`Api` vs `Device`).
     pub token_kind: Option<TokenKind>,
+    /// Set for API tokens only. Recorded in the audit log.
+    pub token_name: Option<String>,
     /// True when the account must change its temporary password before using Rig.
     pub must_change_password: bool,
     _min: PhantomData<R>,
@@ -177,6 +179,7 @@ impl<R: MinRole> FromRequestParts<AppState> for Auth<R> {
             credential_hash: auth.credential_hash,
             token_id: auth.token_id,
             token_kind: auth.token_kind,
+            token_name: auth.token_name,
             must_change_password: auth.must_change_password,
             _min: PhantomData,
         })
@@ -230,7 +233,7 @@ async fn from_api_token(
     let hash = crypto::hash_token(token);
     let current_now = now();
     let row = sqlx::query(
-        "SELECT t.id, t.user_id, t.org_id, t.role AS token_role, t.kind AS token_kind, t.last_used_at,
+        "SELECT t.id, t.name AS token_name, t.user_id, t.org_id, t.role AS token_role, t.kind AS token_kind, t.last_used_at,
                 m.role AS member_role, u.email, u.must_change_password
          FROM api_tokens t
          JOIN users u ON u.id = t.user_id AND u.disabled = 0
@@ -276,6 +279,7 @@ async fn from_api_token(
         credential_hash: hash,
         token_id: Some(id),
         token_kind: Some(token_kind),
+        token_name: Some(row.get("token_name")),
         must_change_password: row.get::<i64, _>("must_change_password") != 0,
         _min: PhantomData,
     })
@@ -342,6 +346,7 @@ async fn from_session(state: &AppState, parts: &Parts) -> ApiResult<Auth<Viewer>
         credential_hash: hash,
         token_id: None,
         token_kind: None,
+        token_name: None,
         must_change_password: row.get::<i64, _>("must_change_password") != 0,
         _min: PhantomData,
     })
@@ -673,6 +678,13 @@ pub async fn prune_expired(db: &sqlx::SqlitePool) {
 
 // ------------------------------------------------------------------- audit
 
+/// The API or device token behind an audited action.
+pub struct AuditToken<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub kind: TokenKind,
+}
+
 pub struct AuditEvent<'a> {
     pub org_id: Option<&'a str>,
     pub user_id: Option<&'a str>,
@@ -684,9 +696,18 @@ pub struct AuditEvent<'a> {
 }
 
 pub async fn audit(state: &AppState, e: AuditEvent<'_>) -> ApiResult<()> {
+    audit_with_token(state, e, None).await
+}
+
+async fn audit_with_token(
+    state: &AppState,
+    e: AuditEvent<'_>,
+    token: Option<AuditToken<'_>>,
+) -> ApiResult<()> {
     sqlx::query(
-        "INSERT INTO audit_log (id, org_id, user_id, actor, action, target, detail, ip)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO audit_log (id, org_id, user_id, actor, action, target, detail, ip,
+                                token_id, token_name, token_kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(new_id())
     .bind(e.org_id)
@@ -696,6 +717,9 @@ pub async fn audit(state: &AppState, e: AuditEvent<'_>) -> ApiResult<()> {
     .bind(e.target)
     .bind(e.detail)
     .bind(e.ip)
+    .bind(token.as_ref().map(|t| t.id))
+    .bind(token.as_ref().map(|t| t.name))
+    .bind(token.as_ref().map(|t| t.kind.as_str()))
     .execute(&state.db)
     .await?;
     Ok(())
@@ -710,7 +734,11 @@ impl<R: MinRole> Auth<R> {
         target: Option<&str>,
         detail: Option<&str>,
     ) -> ApiResult<()> {
-        audit(
+        let token = match (&self.token_id, &self.token_name, self.token_kind) {
+            (Some(id), Some(name), Some(kind)) => Some(AuditToken { id, name, kind }),
+            _ => None,
+        };
+        audit_with_token(
             state,
             AuditEvent {
                 org_id: Some(&self.org_id),
@@ -721,6 +749,7 @@ impl<R: MinRole> Auth<R> {
                 detail,
                 ip: self.ip.as_deref(),
             },
+            token,
         )
         .await
     }

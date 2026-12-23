@@ -403,8 +403,8 @@ const DropdownSearch = forwardRef<HTMLInputElement, DropdownSearchProps>(
         />
         <SearchIcon
           size={sizeClasses.icon}
-          strokeWidth={1.5}
-          className="shrink-0 text-muted-foreground transition-[color,stroke-width] duration-80 group-hover/search:text-foreground group-focus-within/search:text-foreground group-focus-within/search:stroke-[2]"
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground transition-colors duration-80 group-hover/search:text-foreground group-focus-within/search:text-foreground"
         />
         <input
           ref={(node) => {

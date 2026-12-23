@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, networkQuery } from '@/api/queries'
+import { CommandPill } from '@/components/app/command-pill'
 import { CopyButton } from '@/components/app/copy-button'
 import { Page, Panel } from '@rig/ui/app/page'
 import { ErrorState } from '@/components/app/state'
@@ -73,7 +74,7 @@ function NetworkPage() {
   const visibleLan = primaryLan.length > 0 ? (showBridges ? lan : primaryLan) : lan
 
   return (
-    <Page title="Network">
+    <Page title="Network" className="max-w-3xl">
       {network.isPending ? (
         <Panel>
           <div className="space-y-2">
@@ -86,7 +87,7 @@ function NetworkPage() {
       ) : (
         <>
           <Panel title="Addresses">
-            <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-[11rem_1fr]">
+            <dl className="grid gap-x-6 gap-y-3 text-body sm:grid-cols-[11rem_1fr]">
               <dt className="pt-1 text-muted-foreground">Public IP</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 {network.data.public_ip ? (
@@ -106,7 +107,7 @@ function NetworkPage() {
                   <button
                     type="button"
                     onClick={() => setShowBridges((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {showBridges ? 'Hide bridges' : `+${bridgeLan.length} bridge`}
                     <ChevronDown className={cn('size-3 transition-transform', showBridges && 'rotate-180')} />
@@ -127,7 +128,7 @@ function NetworkPage() {
                 )}
               </dd>
               <dt className="text-muted-foreground">You are connecting from</dt>
-              <dd className="font-mono text-xs text-foreground tabular-nums">{network.data.your_address ?? 'unknown'}</dd>
+              <dd className="font-mono text-caption text-foreground tabular-nums">{network.data.your_address ?? 'unknown'}</dd>
             </dl>
           </Panel>
           <DashboardDomainPanel
@@ -148,21 +149,10 @@ function NetworkPage() {
 
 function Address({ value }: { value: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-xs text-foreground tabular-nums">
-      <span className="min-w-0 truncate">{value}</span>
+    <span className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/80 bg-surface/60 py-0.5 pr-0.5 pl-2 font-mono text-caption text-foreground tabular-nums">
+      <span className="min-w-0 select-text truncate">{value}</span>
       <span className="shrink-0">
         <CopyButton value={value} label={`Copy ${value}`} />
-      </span>
-    </span>
-  )
-}
-
-function CommandPill({ command, label }: { command: string; label: string }) {
-  return (
-    <span className="inline-flex w-full min-w-0 max-w-full items-start gap-1.5 rounded-md border border-border/80 bg-surface/60 py-1 pr-1 pl-2 font-mono text-[11.5px] leading-snug text-foreground sm:w-auto sm:items-center sm:py-0.5 sm:pr-0.5">
-      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{command}</span>
-      <span className="shrink-0">
-        <CopyButton value={command} label={label} />
       </span>
     </span>
   )
@@ -225,7 +215,7 @@ function DashboardAccessPanel({
                   selected ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
                 )}
               >
-                <span className="flex w-full items-center gap-2 text-[13px] font-medium text-foreground">
+                <span className="flex w-full items-center gap-2 text-body font-medium text-foreground">
                   <m.icon className="size-4 text-muted-foreground" aria-hidden />
                   {m.title}
                   {current === m.value ? (
@@ -234,7 +224,7 @@ function DashboardAccessPanel({
                     </Badge>
                   ) : null}
                 </span>
-                <span className="text-[12px] leading-snug text-muted-foreground">
+                <span className="text-caption leading-snug text-muted-foreground">
                   {unavailable ? 'Tailscale is not running.' : m.hint}
                 </span>
               </button>
@@ -242,7 +232,7 @@ function DashboardAccessPanel({
           })}
         </div>
       ) : (
-        <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[11rem_1fr]">
+        <dl className="grid gap-x-6 gap-y-2 text-body sm:grid-cols-[11rem_1fr]">
           <dt className="text-muted-foreground">Current mode</dt>
           <dd className="flex flex-wrap items-center gap-2 text-foreground">
             <activeMode.icon className="size-4 text-muted-foreground" aria-hidden />
@@ -256,12 +246,12 @@ function DashboardAccessPanel({
         </dl>
       )}
       {error ? (
-        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-[12.5px] text-fail">
+        <div role="alert" className="mt-3 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail">
           {error}
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
           <span>Locked out? Run on host:</span>
           <CommandPill command={RECOVERY_ACCESS_CMD} label="Copy dashboard-access recovery command" />
         </div>
@@ -275,7 +265,7 @@ function DashboardAccessPanel({
             Save
           </Button>
         ) : (
-          <span className="ml-auto text-[12px] text-muted-foreground">Owner role required to change</span>
+          <span className="ml-auto text-caption text-muted-foreground">Owner role required to change</span>
         )}
       </div>
     </Panel>
@@ -352,7 +342,7 @@ function DashboardDomainPanel({
           <>
             Served at{' '}
             <a
-              className="font-mono text-xs text-foreground underline underline-offset-2"
+              className="font-mono text-caption text-foreground underline underline-offset-2"
               href={`${current.tls_mode === 'off' ? 'http' : 'https'}://${current.host}/`}
             >
               {current.host}
@@ -364,7 +354,7 @@ function DashboardDomainPanel({
     >
       {canEdit ? (
         <form onSubmit={submit}>
-          <FieldGroup className="max-w-2xl">
+          <FieldGroup>
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
               <Field data-invalid={fieldError || ipWithAuto ? true : undefined}>
                 <FieldLabel htmlFor="dashboard-host">Domain</FieldLabel>
@@ -430,14 +420,14 @@ function DashboardDomainPanel({
           {savedUrl ? (
             <div
               role="status"
-              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-tint px-3.5 py-2.5 text-[12.5px] text-foreground"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-tint px-3.5 py-2.5 text-caption text-foreground"
             >
               <span>
                 Address saved. If using Let&apos;s Encrypt, certificate issuance can take 5–15 seconds before the new URL is ready.
               </span>
               <a
                 href={savedUrl}
-                className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-primary underline underline-offset-2"
+                className="inline-flex items-center gap-1.5 font-mono text-caption font-medium text-primary underline underline-offset-2"
               >
                 Open {savedUrl}
                 <ExternalLink className="size-3.5" aria-hidden />
@@ -467,20 +457,20 @@ function DashboardDomainPanel({
         </form>
       ) : (
         <div className="space-y-4">
-          <dl className="grid gap-x-6 gap-y-2.5 text-[13px] sm:grid-cols-[11rem_1fr]">
+          <dl className="grid gap-x-6 gap-y-2.5 text-body sm:grid-cols-[11rem_1fr]">
             <dt className="text-muted-foreground">Domain</dt>
-            <dd className="min-w-0 break-all font-mono text-xs text-foreground">
-              {current?.host ?? <span className="font-sans text-[13px] text-muted-foreground">Not configured</span>}
+            <dd className="min-w-0 break-all font-mono text-caption text-foreground">
+              {current?.host ?? <span className="font-sans text-body text-muted-foreground">Not configured</span>}
             </dd>
             <dt className="text-muted-foreground">HTTPS</dt>
             <dd className="text-foreground">{current ? currentTlsLabel : '—'}</dd>
           </dl>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
               <span>Clear from SSH:</span>
               <CommandPill command={RECOVERY_DOMAIN_CMD} label="Copy dashboard-domain recovery command" />
             </div>
-            <span className="ml-auto text-[12px] text-muted-foreground">Owner role required to change</span>
+            <span className="ml-auto text-caption text-muted-foreground">Owner role required to change</span>
           </div>
         </div>
       )}

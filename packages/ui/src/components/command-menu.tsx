@@ -854,8 +854,8 @@ const CommandMenuInput = forwardRef<HTMLInputElement, CommandMenuInputProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={1.5}
-            className="shrink-0 text-muted-foreground transition-[color,stroke-width] duration-80 group-focus-within/command-input:text-foreground group-focus-within/command-input:stroke-[2]"
+            strokeWidth={1.75}
+            className="shrink-0 text-muted-foreground transition-colors duration-80 group-focus-within/command-input:text-foreground"
           />
         )}
         <input
@@ -883,7 +883,7 @@ const CommandMenuInput = forwardRef<HTMLInputElement, CommandMenuInputProps>(
             "min-w-0 flex-1 rounded-none bg-transparent text-foreground placeholder:text-muted-foreground outline-none font-[inherit]",
             // One notch above the rows' body size: the field is the palette's
             // title line. The line box keeps the caret in proportion.
-            compact ? "text-[length:var(--fs-subtitle-compact,13px)] leading-5" : "text-[length:var(--fs-subtitle,14px)] leading-6",
+            compact ? "text-[length:var(--fs-subtitle-compact,0.875rem)] leading-[var(--lh-subtitle-compact,1.25rem)]" : "text-[length:var(--fs-subtitle,0.9375rem)] leading-[var(--lh-subtitle,1.375rem)]",
             fieldTouchClass,
             className
           )}
@@ -1335,22 +1335,20 @@ const CommandMenuItem = memo(forwardRef<HTMLDivElement, CommandMenuItemProps>(
         {Icon && (
           <Icon
             size={sizeClasses.icon}
-            strokeWidth={isActive ? 2 : 1.5}
-            className="shrink-0 transition-[color,stroke-width] duration-80"
+            strokeWidth={1.75}
+            className="shrink-0 transition-colors duration-80"
           />
         )}
         {children ?? (
-          // py-1/-my-1 keeps truncate's overflow:hidden from clipping
-          // ascenders and descenders outside the trimmed box.
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="truncate [text-box:trim-both_cap_alphabetic] py-1 -my-1">
+            <span className="truncate">
               {item.label}
             </span>
             {/* The description shares the label's size, muted on both
                 states of the row. */}
             {item.description && (
               <span
-                className="min-w-0 truncate [text-box:trim-both_cap_alphabetic] py-1 -my-1 text-muted-foreground"
+                className="min-w-0 truncate text-muted-foreground"
               >
                 {item.description}
               </span>

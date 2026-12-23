@@ -2481,11 +2481,15 @@ fn filter_legacy_audit(entries: &mut Vec<AuditEntry>, query: &AuditQuery) {
     let text = pattern(&query.q);
     entries.retain(|e| {
         e.action.to_lowercase().contains(&action)
-            && e.actor.to_lowercase().contains(&actor)
+            && (e.actor.to_lowercase().contains(&actor)
+                || e.token_name
+                    .as_ref()
+                    .is_some_and(|name| name.to_lowercase().contains(&actor)))
             && (text.is_empty()
                 || [
                     Some(&e.action),
                     Some(&e.actor),
+                    e.token_name.as_ref(),
                     e.target.as_ref(),
                     e.detail.as_ref(),
                     e.ip.as_ref(),

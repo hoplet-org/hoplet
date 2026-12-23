@@ -18,6 +18,7 @@ import { Banner, BannerDescription } from '@rig/ui/banner'
 import { Button } from '@rig/ui/button'
 import { formatDurationMs } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { usePreferences } from '@/lib/preferences'
 import {
   cancelLocalBuildJob,
   dismissLocalBuildJob,
@@ -39,6 +40,7 @@ export function LocalBuildLogPanel({
   onOpenDeployment,
   onOpenPreview,
 }: LocalBuildLogPanelProps) {
+  const { prefs } = usePreferences()
   const panelRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
@@ -68,7 +70,7 @@ export function LocalBuildLogPanel({
 
   const statusColor =
     job.status === 'running'
-      ? 'purple'
+      ? 'blue'
       : job.status === 'succeeded'
         ? 'emerald'
         : job.status === 'cancelled'
@@ -86,15 +88,15 @@ export function LocalBuildLogPanel({
     <div ref={panelRef} className="rounded-xl border border-border bg-surface/85 p-3.5">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div
-          className="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px]"
+          className="flex min-w-0 flex-wrap items-center gap-2 text-caption"
           aria-live="polite"
         >
           {job.status === 'running' ? (
             <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
           ) : job.status === 'succeeded' ? (
-            <CheckCircle2 className="size-3.5 shrink-0 text-ok" />
+            <CheckCircle2 className="size-3.5 shrink-0 text-ok-text" />
           ) : job.status === 'cancelled' ? (
-            <Ban className="size-3.5 shrink-0 text-amber-400" />
+            <Ban className="size-3.5 shrink-0 text-warn-text" />
           ) : (
             <XCircle className="size-3.5 shrink-0 text-fail" />
           )}
@@ -111,7 +113,7 @@ export function LocalBuildLogPanel({
           <Badge variant="solid" color={statusColor} size="compact" className="font-mono">
             {job.status === 'running' ? stageLabel(job.stage, job.mode) : job.stage}
           </Badge>
-          <span className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
+          <span className="font-mono text-caption text-muted-foreground tabular-nums">
             {formatDurationMs(elapsedMs)}
           </span>
         </div>
@@ -198,12 +200,12 @@ export function LocalBuildLogPanel({
       </div>
 
       {job.summary && job.status === 'succeeded' && (
-        <div className="mb-2 text-[12px] text-muted-foreground">{job.summary}</div>
+        <div className="mb-2 text-caption text-muted-foreground">{job.summary}</div>
       )}
 
       {job.error && job.status === 'failed' && (
         <Banner status="error" contrast="high" size="compact" className="mb-2.5">
-          <BannerDescription className="whitespace-pre-wrap break-words font-mono text-[11.5px]">
+          <BannerDescription className="whitespace-pre-wrap break-words font-mono text-caption">
             {job.error}
           </BannerDescription>
         </Banner>
@@ -217,8 +219,9 @@ export function LocalBuildLogPanel({
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 24
             setFollow(nearBottom)
           }}
+          style={{ fontSize: `${prefs.logFontSize}px` }}
           className={cn(
-            'overflow-y-auto rounded-lg bg-terminal p-3 font-mono text-[11.5px] leading-relaxed text-terminal-foreground',
+            'overflow-y-auto rounded-lg bg-terminal p-3 font-mono leading-relaxed text-terminal-foreground',
             compact ? 'max-h-44' : 'max-h-64',
           )}
         >
@@ -228,39 +231,39 @@ export function LocalBuildLogPanel({
                 className={cn(
                   'mr-2',
                   entry.stage === 'error'
-                    ? 'text-rose-400'
-                    : entry.stage === 'cancelled'
-                      ? 'text-amber-400'
-                      : entry.stage === 'clone'
-                        ? 'text-amber-300'
-                        : entry.stage === 'upload'
-                          ? 'text-sky-400'
-                          : entry.stage === 'deploy'
-                            ? 'text-emerald-400'
-                            : 'text-primary',
+                    ? 'text-fail'
+                    : entry.stage === 'cancelled' || entry.stage === 'clone'
+                      ? 'text-warn-text'
+                      : entry.stage === 'upload'
+                        ? 'text-busy'
+                        : entry.stage === 'deploy'
+                          ? 'text-ok-text'
+                          : 'text-primary',
                 )}
               >
                 [{entry.stage}]
               </span>
-              <span className={entry.stage === 'error' ? 'text-rose-300' : 'text-zinc-200/95'}>
+              <span className={entry.stage === 'error' ? 'text-fail' : 'text-terminal-foreground'}>
                 {entry.line}
               </span>
             </div>
           ))}
         </div>
         {!follow && (
-          <button
+          <Button
             type="button"
+            variant="primary"
+            size="compact"
+            leadingIcon={ArrowDown}
             onClick={() => {
               setFollow(true)
               const el = scrollRef.current
               if (el) el.scrollTop = el.scrollHeight
             }}
-            className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11.5px] font-medium text-foreground shadow-sm hover:bg-hover"
+            className="absolute right-3 bottom-3 shadow-[var(--shadow-4)]"
           >
-            <ArrowDown className="size-3" />
             Follow
-          </button>
+          </Button>
         )}
       </div>
     </div>

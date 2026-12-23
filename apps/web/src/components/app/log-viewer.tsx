@@ -16,9 +16,16 @@ import { Tooltip } from '@rig/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { DisplayLogLine } from '@/hooks/use-log-stream'
-import { ANSI_BG_CLASSES, ANSI_FG_CLASSES, parseAnsiLine, type ParsedAnsiLine } from '@/lib/ansi'
+import {
+  ANSI_BG_CLASSES,
+  ANSI_FG_CLASSES,
+  clampAnsiForeground,
+  parseAnsiLine,
+  type ParsedAnsiLine,
+} from '@/lib/ansi'
 import { logTime } from '@/lib/format'
 import { usePreferences, type HourCycleMode, type TimeZoneMode } from '@/lib/preferences'
+import { useTheme } from '@/lib/theme'
 import { cn } from '@rig/ui/lib/utils'
 
 /** How close to the bottom still counts as "following". */
@@ -40,13 +47,14 @@ function lineKey(line: DisplayLogLine, index: number): string {
   return line._key ?? `seq:${line.seq}:${index}`
 }
 
-function renderAnsiContent(parsed: ParsedAnsiLine) {
+function renderAnsiContent(parsed: ParsedAnsiLine, isDark: boolean) {
   if (parsed.spans.length === 0) return parsed.plain
   return parsed.spans.map((span, idx) => {
+    const fgCss = span.fgCss ? clampAnsiForeground(span.fgCss, isDark) : undefined
     const style: CSSProperties | undefined =
-      span.fgCss || span.bgCss
+      fgCss || span.bgCss
         ? {
-            color: span.fgCss,
+            color: fgCss,
             backgroundColor: span.bgCss,
           }
         : undefined
@@ -72,6 +80,7 @@ function renderAnsiContent(parsed: ParsedAnsiLine) {
 const LogRow = memo(function LogRow({
   line,
   parsed,
+  isDark,
   wrap,
   timeZone,
   hourCycle,
@@ -82,6 +91,7 @@ const LogRow = memo(function LogRow({
 }: {
   line: DisplayLogLine
   parsed: ParsedAnsiLine
+  isDark: boolean
   wrap: boolean
   timeZone: TimeZoneMode
   hourCycle: HourCycleMode
@@ -117,10 +127,10 @@ const LogRow = memo(function LogRow({
         wrap ? 'w-full' : 'w-max',
         line.stream === 'stderr' && 'border-l-fail/55 bg-fail/[0.035]',
         line.stream === 'deploy' && 'border-l-busy/55',
-        isSystem && 'border-l-amber-500/70 bg-amber-500/[0.06] font-sans text-[12px] text-muted-foreground italic',
+        isSystem && 'border-l-warn/70 bg-warn/[0.07] font-sans text-caption text-muted-foreground italic',
       )}
     >
-      <time className="shrink-0 font-mono text-muted-foreground/75 select-none">
+      <time className="shrink-0 font-mono text-muted-foreground select-none">
         {logTime(line.ts, timeZone, hourCycle)}
       </time>
       <span
@@ -132,7 +142,7 @@ const LogRow = memo(function LogRow({
           isSystem && 'text-foreground/85 not-italic',
         )}
       >
-        {isSystem ? parsed.plain : renderAnsiContent(parsed)}
+        {isSystem ? parsed.plain : renderAnsiContent(parsed, isDark)}
       </span>
     </div>
   )
@@ -204,6 +214,8 @@ export function LogViewer({
   const pane = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const { prefs, updatePrefs } = usePreferences()
+  const { resolved } = useTheme()
+  const isDark = resolved === 'dark'
   const [atBottom, setAtBottom] = useState(true)
   const [filter, setFilter] = useState('')
   const [scrollTop, setScrollTop] = useState(0)
@@ -215,7 +227,7 @@ export function LogViewer({
 
   const wrap = prefs.logWrap
   const fontSize = prefs.logFontSize
-  const rowHeight = fontSize + 8
+  const rowHeight = Math.round(fontSize * 1.45)
   const measureScope = `${fontSize}:${wrap}`
 
   const handleMeasure = useCallback(
@@ -428,12 +440,12 @@ export function LogViewer({
   return (
     <div
       className={cn(
-        'relative flex min-h-0 flex-col overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-2)]',
+        'relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-surface',
         className,
       )}
     >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/80 bg-card px-3 py-1.5">
-        <div className="min-w-0 flex-1 shrink-0 text-[13px] text-muted-foreground">{status}</div>
+        <div className="mr-auto shrink-0 whitespace-nowrap text-body text-muted-foreground">{status}</div>
         <div className="relative order-last w-full sm:order-none sm:w-56">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -454,7 +466,7 @@ export function LogViewer({
             }}
             placeholder={hasEarlier && onSearchAll ? 'Filter logs (Enter: full log)' : 'Filter logs'}
             aria-label="Filter log output"
-            className="pl-7 pr-7 text-xs"
+            className="pl-7 pr-7 text-caption"
           />
           {filter ? (
             <button
@@ -472,7 +484,7 @@ export function LogViewer({
           ) : null}
         </div>
         <span
-          className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums"
+          className="hidden shrink-0 whitespace-nowrap text-caption text-muted-foreground tabular-nums sm:inline"
           title={rangeDetail ? `Retained ${rangeDetail}` : undefined}
         >
           {serverSearch ? (
@@ -521,7 +533,7 @@ export function LogViewer({
       {serverSearch ? (
         <div
           role="status"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-3 py-1.5 text-xs text-foreground"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-3 py-1 text-caption text-foreground"
         >
           <span className="tabular-nums">
             Full-log search for <code className="rounded bg-surface px-1 py-0.5 font-mono">{serverSearch.query}</code>:{' '}
@@ -537,11 +549,11 @@ export function LogViewer({
       ) : hasEarlier ? (
         <div
           role="status"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-card/70 px-3 py-1.5 text-xs text-muted-foreground"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-card/70 px-3 py-1 text-caption text-muted-foreground"
         >
           <span className="tabular-nums">
             {effectiveEarlier.toLocaleString()} earlier {effectiveEarlier === 1 ? 'line' : 'lines'} not loaded
-            {rangeDetail ? ` (retained ${rangeDetail})` : ''}. Local filter &amp; copy apply to loaded lines.
+            {rangeDetail ? ` (retained ${rangeDetail})` : ''}.
           </span>
           <div className="flex items-center gap-1.5">
             {onSearchAll && trimmedQuery ? (
@@ -581,7 +593,7 @@ export function LogViewer({
         className="min-h-0 flex-1 overflow-auto py-2 font-mono outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         {visible.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-3 px-3 font-sans text-[13px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3 px-3 font-sans text-body text-muted-foreground">
             <span>
               {serverSearch
                 ? `No lines matched "${serverSearch.query}" across ${serverSearch.totalLines.toLocaleString()} lines.`
@@ -607,6 +619,7 @@ export function LogViewer({
                 rowId={key}
                 line={line}
                 parsed={getParsedAnsi(line)}
+                isDark={isDark}
                 wrap={wrap}
                 timeZone={prefs.timeZone}
                 hourCycle={prefs.hourCycle}

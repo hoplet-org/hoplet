@@ -48,13 +48,6 @@ export const CATALOG_CATEGORIES: readonly CatalogCategory[] = [
   'Media',
 ]
 
-/** Two-character monogram using word initials when multi-word (e.g. "UK", "AB", "SP"). */
-export function catalogMonogram(name: string): string {
-  const words = name.split(/[\s-]+/).filter(Boolean)
-  if (words.length >= 2) return `${words[0]![0]}${words[1]![0]}`.toUpperCase()
-  return name.slice(0, 2).toUpperCase()
-}
-
 /**
  * Cryptographically strong URL-safe secret using `crypto.getRandomValues` rejection sampling.
  * Never falls back to `Math.random()`.

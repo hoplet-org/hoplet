@@ -3,7 +3,7 @@ import { Activity, LineChart, Table2 } from 'lucide-react'
 import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Panel } from '@rig/ui/app/page'
 import { Button } from '@rig/ui/button'
-import { Tabs, TabsItem } from '@rig/ui/tabs'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { formatBytes } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import { getTimePreferences } from '@/lib/preferences'
@@ -179,14 +179,14 @@ function MetricChart({
   return (
     <figure className="flex min-w-0 flex-col gap-1.5">
       <figcaption className="flex items-baseline justify-between gap-3">
-        <span className="text-[12.5px] font-medium text-muted-foreground">{label}</span>
+        <span className="text-caption font-medium text-muted-foreground">{label}</span>
         <span className="flex items-baseline gap-2 tabular-nums">
           {activeIdx !== null && shown ? (
-            <time className="font-mono text-[11.5px] text-muted-foreground">
+            <time className="font-mono text-caption text-muted-foreground">
               {formatMetricTimestampWithSeconds(shown.ts, includeDate)}
             </time>
           ) : null}
-          <span className="font-mono text-[13px] font-semibold text-foreground">
+          <span className="font-mono text-body font-semibold text-foreground">
             {shown ? format(value(shown)) : '–'}
           </span>
         </span>
@@ -256,7 +256,7 @@ function MetricChart({
         ) : null}
       </svg>
       {shape ? (
-        <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground/80 tabular-nums">
+        <div className="flex items-center justify-between font-mono text-caption text-muted-foreground tabular-nums">
           <span>{formatMetricTime(shape.start, includeDate)}</span>
           <span>
             peak {format(shape.peak)}
@@ -304,16 +304,12 @@ export function UsagePanel({
   )
   const reversedPoints = useMemo(() => (data?.points ? [...data.points].reverse() : []), [data])
   const includeDate = range === '24h'
-  const rangeIndex = Math.max(
-    0,
-    RANGES.findIndex((r) => r.value === range),
-  )
 
   return (
     <Panel
       title={
         <>
-          <Activity className="size-4 text-primary" />
+          <Activity className="size-4 text-muted-foreground" />
           {title}
         </>
       }
@@ -333,22 +329,12 @@ export function UsagePanel({
               {showTable ? <LineChart /> : <Table2 />}
             </Button>
           )}
-          <Tabs
-            size="compact"
-            selectedIndex={rangeIndex}
-            onSelect={(i) => setRange(RANGES[i]?.value ?? '1h')}
+          <SegmentedControl<MetricRange>
             aria-label="Time range"
-          >
-            {RANGES.map((r, i) => (
-              <TabsItem
-                key={r.value}
-                index={i}
-                label={r.label}
-                aria-label={r.name}
-                className="tabular-nums"
-              />
-            ))}
-          </Tabs>
+            value={range}
+            onChange={setRange}
+            options={RANGES.map((r) => ({ value: r.value, label: r.label }))}
+          />
         </div>
       }
     >
@@ -358,11 +344,11 @@ export function UsagePanel({
           <div className="h-32 animate-pulse rounded-lg bg-muted/60" />
         </div>
       ) : isError ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-body text-muted-foreground">
           Metrics could not be loaded right now. Retrying automatically every 30s.
         </p>
       ) : empty ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-body text-muted-foreground">
           {host
             ? 'No samples yet. The first host sample arrives within 30 seconds.'
             : 'No samples recorded in this time range yet.'}
@@ -373,8 +359,8 @@ export function UsagePanel({
           aria-label="Historical usage samples"
           className="max-h-72 overflow-auto rounded-lg border border-border/80 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
-          <table className="w-full border-collapse text-left text-[12.5px] tabular-nums">
-            <thead className="sticky top-0 bg-card text-[11.5px] text-muted-foreground">
+          <table className="w-full border-collapse text-left text-caption tabular-nums">
+            <thead className="sticky top-0 bg-card text-caption text-muted-foreground">
               <tr className="border-b border-border/80">
                 <th className="px-3 py-2 font-medium">Time</th>
                 <th className="px-3 py-2 text-right font-medium">CPU (%)</th>

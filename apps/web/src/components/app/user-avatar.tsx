@@ -189,7 +189,7 @@ export function UserAvatar({
       ) : null}
       <AvatarFallback
         className={cn(
-          'rounded-[inherit] bg-accent text-[11px] font-medium text-foreground',
+          'rounded-[inherit] bg-accent text-micro font-medium text-foreground',
           fallbackClassName,
         )}
       >

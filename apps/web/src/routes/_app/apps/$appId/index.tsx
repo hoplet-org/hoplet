@@ -32,7 +32,6 @@ import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } f
 import { Tooltip } from '@rig/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { bytes, duration, fullDate, timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import { DEPLOYMENT_STATUS, triggerLabel } from '@/lib/status'
@@ -42,13 +41,54 @@ export const Route = createFileRoute('/_app/apps/$appId/')({
   component: AppOverview,
 })
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function RecentDeploymentRow({ appId, d }: { appId: string; d: Schemas['Deployment'] }) {
+  const s = DEPLOYMENT_STATUS[d.status]
   return (
-    <div className="min-w-0 space-y-0.5 text-[13px]">
-      <dt className="text-[12px] text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate font-medium text-foreground">{children}</dd>
-    </div>
+    <li>
+      <Link
+        to="/apps/$appId/deployments"
+        params={{ appId }}
+        search={{ d: d.id }}
+        className="flex items-center gap-3 px-4 py-2.5 text-body transition-colors hover:bg-hover"
+      >
+        <Status tone={s.tone} className="w-24 shrink-0">
+          {s.label}
+        </Status>
+        <span className="min-w-0 flex-1 truncate">
+          <span
+            className={
+              !d.commit_msg && d.image_ref
+                ? 'font-mono text-caption text-foreground'
+                : 'font-medium text-foreground'
+            }
+          >
+            {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
+          </span>
+          <span className="ml-2 hidden text-caption text-muted-foreground sm:inline">
+            {triggerLabel(d.trigger)}
+            {d.commit_sha ? ` · ${d.commit_sha.slice(0, 7)}` : ''}
+          </span>
+        </span>
+        <span className="hidden shrink-0 text-caption text-muted-foreground tabular-nums sm:inline">
+          {d.started_at ? duration(d.started_at, d.finished_at) : ''}
+        </span>
+        <time
+          dateTime={d.created_at}
+          title={fullDate(d.created_at)}
+          className="w-28 shrink-0 whitespace-nowrap text-right text-caption text-muted-foreground tabular-nums"
+        >
+          {timeAgo(d.created_at)}
+        </time>
+      </Link>
+    </li>
   )
+}
+
+function formatCrashReason(reason: string): string {
+  const trimmed = reason.trim()
+  if (!trimmed) return ''
+  const capped = trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
+  return capped.endsWith('.') ? capped : `${capped}.`
 }
 
 function AppOverview() {
@@ -143,6 +183,144 @@ function AppOverview() {
     },
   ]
 
+  const hasEndpoints = domainList.length > 0 || app.domains.length > 0 || local !== null
+  const prioritizeDiagnostics = Boolean(app.last_crash || app.status === 'failed')
+
+  const endpointsPanel = (
+    <Panel
+      title="Endpoints"
+      actions={
+        hasEndpoints ? (
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/apps/$appId/domains" params={{ appId }} />}
+          >
+            Manage domains
+          </Button>
+        ) : undefined
+      }
+      flush={hasEndpoints}
+    >
+      {!hasEndpoints ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2 text-body text-muted-foreground">
+            <Globe className="size-4 shrink-0" aria-hidden="true" />
+            No public address yet
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/apps/$appId/domains" params={{ appId }} />}
+          >
+            Manage domains
+          </Button>
+        </div>
+      ) : (
+        <ul className="divide-y divide-border/80">
+          {domainList.length > 0
+            ? domainList.map((d) => {
+                const pathSuffix = d.path && d.path !== '/' ? d.path : ''
+                const href = `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}${pathSuffix}`
+                return (
+                  <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="truncate font-mono text-caption underline-offset-4 hover:underline"
+                    >
+                      {d.host}
+                      {d.port ? `:${d.port}` : ''}
+                      {pathSuffix}
+                    </a>
+                    <CopyButton value={href} label="Copy URL" />
+                  </li>
+                )
+              })
+            : app.domains.map((host) => (
+                <li key={host} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <a
+                    href={`https://${host}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="truncate font-mono text-caption underline-offset-4 hover:underline"
+                  >
+                    {host}
+                  </a>
+                  <CopyButton value={`https://${host}`} label="Copy URL" />
+                </li>
+              ))}
+          {local ? (
+            <li className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate font-mono text-caption">{local}</span>
+                <span className="shrink-0 text-caption text-muted-foreground">localhost only</span>
+              </span>
+              <CopyButton value={local} label="Copy URL" />
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </Panel>
+  )
+
+  const usagePanel =
+    app.current_deployment_id && !isSpa ? <UsagePanel target={{ kind: 'app', id: appId }} /> : null
+
+  const recentPanel = (
+    <Panel
+      title="Recent deployments"
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link to="/apps/$appId/deployments" params={{ appId }} />}
+        >
+          View all
+        </Button>
+      }
+      flush={deployments.isPending || recent.length > 0}
+    >
+      {deployments.isPending ? (
+        <div className="flex flex-col gap-2 p-4">
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-5 w-4/5" />
+        </div>
+      ) : recent.length === 0 ? (
+        app.source_kind === 'local' ? (
+          <EmptyState icon={Play} title="Not deployed yet">
+            <div className="flex flex-col items-center gap-2">
+              <span>
+                Run this from your project folder, or deploy via Rig Desktop → Local Repos.
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-caption text-foreground">
+                <span>rig up --app {app.project_name}/{app.slug}</span>
+                <CopyButton
+                  value={`rig up --app ${app.project_name}/${app.slug}`}
+                  label="Copy rig up command"
+                />
+              </span>
+            </div>
+          </EmptyState>
+        ) : (
+          <EmptyState icon={Play} title="Not deployed yet">
+            Use Deploy above to build and start this app.
+          </EmptyState>
+        )
+      ) : (
+        <ul className="divide-y divide-border/80">
+          {recent.map((d) => (
+            <RecentDeploymentRow key={d.id} appId={appId} d={d} />
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+
   return (
     <div className="flex flex-col gap-6">
       {app.last_crash ? (
@@ -153,166 +331,24 @@ function AppOverview() {
           deploymentId={app.current_deployment_id ?? deployments.data?.[0]?.id}
         />
       ) : null}
-      <Panel
-        title="Endpoints"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<Link to="/apps/$appId/domains" params={{ appId }} />}
-          >
-            Manage domains
-          </Button>
-        }
-        flush={domainList.length > 0 || app.domains.length > 0 || local !== null}
-      >
-        {domainList.length === 0 && app.domains.length === 0 && !local ? (
-          <EmptyState icon={Globe} title="No address yet">
-            Deploy the app, then attach a domain to expose it over HTTPS.
-          </EmptyState>
-        ) : (
-          <ul className="divide-y divide-border/80">
-            {domainList.length > 0
-              ? domainList.map((d) => {
-                  const pathSuffix = d.path && d.path !== '/' ? d.path : ''
-                  const href = `${d.tls_mode === 'off' ? 'http' : 'https'}://${d.host}${d.port ? `:${d.port}` : ''}${pathSuffix}`
-                  return (
-                    <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="truncate font-mono text-xs underline-offset-4 hover:underline"
-                      >
-                        {d.host}
-                        {d.port ? `:${d.port}` : ''}
-                        {pathSuffix}
-                      </a>
-                      <CopyButton value={href} label="Copy URL" />
-                    </li>
-                  )
-                })
-              : app.domains.map((host) => (
-                  <li key={host} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                    <a
-                      href={`https://${host}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truncate font-mono text-xs underline-offset-4 hover:underline"
-                    >
-                      {host}
-                    </a>
-                    <CopyButton value={`https://${host}`} label="Copy URL" />
-                  </li>
-                ))}
-            {local ? (
-              <li className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="truncate font-mono text-xs">{local}</span>
-                  <span className="shrink-0 text-[12px] text-muted-foreground">localhost only</span>
-                </span>
-                <CopyButton value={local} label="Copy URL" />
-              </li>
-            ) : null}
-          </ul>
-        )}
-      </Panel>
-
-      {app.current_deployment_id && !isSpa ? <UsagePanel target={{ kind: 'app', id: appId }} /> : null}
-
-      <Panel
-        title="Recent deployments"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<Link to="/apps/$appId/deployments" params={{ appId }} />}
-          >
-            View all
-          </Button>
-        }
-        flush={deployments.isPending || recent.length > 0}
-      >
-        {deployments.isPending ? (
-          <div className="flex flex-col gap-2 p-4">
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-5 w-4/5" />
-          </div>
-        ) : recent.length === 0 ? (
-          app.source_kind === 'local' ? (
-            <EmptyState icon={Play} title="Not deployed yet">
-              <div className="flex flex-col items-center gap-2">
-                <span>
-                  Run this from your project folder, or deploy via Rig Desktop → Local Repos.
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-card py-1 pr-1 pl-2.5 font-mono text-xs text-foreground">
-                  <span>rig up --app {app.project_name}/{app.slug}</span>
-                  <CopyButton
-                    value={`rig up --app ${app.project_name}/${app.slug}`}
-                    label="Copy rig up command"
-                  />
-                </span>
-              </div>
-            </EmptyState>
-          ) : (
-            <EmptyState icon={Play} title="Not deployed yet">
-              Use Deploy above to build and start this app.
-            </EmptyState>
-          )
-        ) : (
-          <ul className="divide-y divide-border/80">
-            {recent.map((d) => {
-              const s = DEPLOYMENT_STATUS[d.status]
-              return (
-                <li key={d.id}>
-                  <Link
-                    to="/apps/$appId/deployments"
-                    params={{ appId }}
-                    search={{ d: d.id }}
-                    className="flex items-center gap-3 px-4 py-2.5 text-[13px] transition-colors hover:bg-hover"
-                  >
-                    <Status tone={s.tone} className="w-24 shrink-0">
-                      {s.label}
-                    </Status>
-                    <span className="min-w-0 flex-1 truncate">
-                      <span
-                        className={
-                          !d.commit_msg && d.image_ref
-                            ? 'font-mono text-xs text-foreground'
-                            : 'font-medium text-foreground'
-                        }
-                      >
-                        {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
-                      </span>
-                      <span className="ml-2 hidden text-[12px] text-muted-foreground sm:inline">
-                        {triggerLabel(d.trigger)}
-                        {d.commit_sha ? ` · ${d.commit_sha.slice(0, 7)}` : ''}
-                      </span>
-                    </span>
-                    <span className="hidden shrink-0 text-[12px] text-muted-foreground tabular-nums sm:inline">
-                      {d.started_at ? duration(d.started_at, d.finished_at) : ''}
-                    </span>
-                    <time
-                      dateTime={d.created_at}
-                      title={fullDate(d.created_at)}
-                      className="w-28 shrink-0 whitespace-nowrap text-right text-[12.5px] text-muted-foreground tabular-nums"
-                    >
-                      {timeAgo(d.created_at)}
-                    </time>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Panel>
+      {prioritizeDiagnostics ? (
+        <>
+          {usagePanel}
+          {recentPanel}
+          {endpointsPanel}
+        </>
+      ) : (
+        <>
+          {endpointsPanel}
+          {usagePanel}
+          {recentPanel}
+        </>
+      )}
 
       <Panel title="Configuration" flush>
         <dl className="divide-y divide-border/70">
           {configRows.map((row) => (
-            <div key={row.label} className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]">
+            <div key={row.label} className="flex items-center justify-between gap-4 px-4 py-2.5 text-body">
               <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
               <dd className="min-w-0 truncate text-right font-medium text-foreground">{row.value}</dd>
             </div>
@@ -366,8 +402,44 @@ function ComposeStackOverview({
 
   const serviceList = services.data ?? []
   const runningCount = serviceList.filter((s) => s.status === 'running').length
+  const ratioColor =
+    runningCount === serviceList.length
+      ? 'emerald'
+      : runningCount > 0
+        ? 'amber'
+        : app.status === 'stopped' || app.status === 'idle'
+          ? 'gray'
+          : 'red'
   const domainList = domains.data ?? []
   const recent = deployments.data?.slice(0, 4) ?? []
+
+  const stackConfigRows: { label: string; value: ReactNode }[] = [
+    { label: 'Project', value: app.project_name },
+    { label: 'Source', value: app.source_kind === 'git' ? 'Git repository' : 'Local upload (rig up)' },
+    { label: 'Build type', value: 'Docker Compose' },
+    ...(app.source_kind === 'git' ? [{ label: 'Branch', value: app.git_branch ?? 'Default branch' }] : []),
+    {
+      label: 'Compose file',
+      value: <span className="font-mono text-caption">{app.compose_path || 'docker-compose.yml'}</span>,
+    },
+    {
+      label: 'Default ingress',
+      value: <span className="font-mono text-caption">{app.compose_service ?? 'Auto-detect'}</span>,
+    },
+    { label: 'Default port', value: <span className="tabular-nums">{app.port}</span> },
+    {
+      label: 'Health check',
+      value: app.health_path ? <span className="font-mono text-caption">{app.health_path}</span> : 'Port check',
+    },
+    {
+      label: 'Created',
+      value: (
+        <time dateTime={app.created_at} title={fullDate(app.created_at)}>
+          {timeAgo(app.created_at)}
+        </time>
+      ),
+    },
+  ]
 
   return (
     <div className="flex flex-col gap-6">
@@ -386,7 +458,7 @@ function ComposeStackOverview({
             <Layers className="size-4 text-muted-foreground" aria-hidden />
             <span>Services</span>
             {serviceList.length > 0 ? (
-              <Badge variant="solid" color={runningCount === serviceList.length ? 'emerald' : 'gray'} size="compact">
+              <Badge variant="solid" color={ratioColor} size="compact">
                 {runningCount}/{serviceList.length} running
               </Badge>
             ) : null}
@@ -431,9 +503,9 @@ function ComposeStackOverview({
                   <li key={svc.name} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[14px] font-semibold text-foreground">{svc.name}</span>
+                        <span className="font-mono text-body font-semibold text-foreground">{svc.name}</span>
                         {svc.is_primary ? (
-                          <Badge variant="solid" color="blue" size="compact">
+                          <Badge variant="solid" color="gray" size="compact">
                             Default ingress
                           </Badge>
                         ) : null}
@@ -463,7 +535,7 @@ function ComposeStackOverview({
                           {svcPorts.map((p) => (
                             <span
                               key={p}
-                              className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                              className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
                             >
                               :{p}
                             </span>
@@ -473,7 +545,7 @@ function ComposeStackOverview({
                             return (
                               <span
                                 key={d.id}
-                                className="inline-flex items-center gap-1 rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
+                                className="inline-flex items-center gap-1 rounded bg-ok/12 px-1.5 py-0.5 font-mono text-micro text-ok-text"
                               >
                                 <Globe className="size-2.5" aria-hidden />
                                 {d.host}
@@ -492,27 +564,21 @@ function ComposeStackOverview({
                             <Button
                               variant="outline"
                               size="sm"
+                              loading={busyKey === `${svc.name}:restart`}
                               disabled={busyKey !== null}
                               onClick={() => serviceAction.mutate({ service: svc.name, action: 'restart' })}
                             >
-                              {busyKey === `${svc.name}:restart` ? (
-                                <Spinner data-icon="inline-start" />
-                              ) : (
-                                <RotateCw data-icon="inline-start" />
-                              )}
+                              <RotateCw data-icon="inline-start" />
                               Restart
                             </Button>
                             <Button
                               variant="ghost"
                               size="sm"
+                              loading={busyKey === `${svc.name}:stop`}
                               disabled={busyKey !== null}
                               onClick={() => serviceAction.mutate({ service: svc.name, action: 'stop' })}
                             >
-                              {busyKey === `${svc.name}:stop` ? (
-                                <Spinner data-icon="inline-start" />
-                              ) : (
-                                <Square data-icon="inline-start" />
-                              )}
+                              <Square data-icon="inline-start" />
                               Stop
                             </Button>
                           </>
@@ -520,17 +586,17 @@ function ComposeStackOverview({
                           <Button
                             variant="outline"
                             size="sm"
+                            loading={busyKey === `${svc.name}:start`}
                             disabled={busyKey !== null}
                             onClick={() => serviceAction.mutate({ service: svc.name, action: 'start' })}
                           >
-                            {busyKey === `${svc.name}:start` ? (
-                              <Spinner data-icon="inline-start" />
-                            ) : (
-                              <Play data-icon="inline-start" />
-                            )}
+                            <Play data-icon="inline-start" />
                             Start
                           </Button>
                         )
+                      ) : null}
+                      {canDeploy ? (
+                        <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-border/80 sm:inline-block" />
                       ) : null}
                       <Button
                         variant="ghost"
@@ -602,7 +668,7 @@ function ComposeStackOverview({
             {composeFile.isPending ? (
               <Skeleton className="h-32 w-full" />
             ) : composeFile.isError ? (
-              <p className="text-[13px] text-muted-foreground">
+              <p className="text-body text-muted-foreground">
                 The compose file becomes visible here after the first deployment.
               </p>
             ) : (
@@ -645,17 +711,17 @@ function ComposeStackOverview({
                         href={href}
                         target="_blank"
                         rel="noreferrer"
-                        className="truncate font-mono text-xs font-medium underline-offset-4 hover:underline"
+                        className="truncate font-mono text-caption font-medium underline-offset-4 hover:underline"
                       >
                         {d.host}
                         {d.port ? `:${d.port}` : ''}
                         {pathSuffix ? <span className="text-primary">{pathSuffix}</span> : null}
                       </a>
-                      <Badge variant="solid" color="blue" size="compact">
+                      <Badge variant="solid" color="gray" size="compact" className="font-mono tabular-nums">
                         → {targetSvc ? `${targetSvc}:${targetPort}` : `:${targetPort}`}
                       </Badge>
                       {d.strip_path ? (
-                        <Badge variant="solid" color="purple" size="compact">
+                        <Badge variant="solid" color="gray" size="compact">
                           Strip path{d.internal_path ? ` → ${d.internal_path}` : ''}
                         </Badge>
                       ) : null}
@@ -693,64 +759,21 @@ function ComposeStackOverview({
             </EmptyState>
           ) : (
             <ul className="divide-y divide-border/80">
-              {recent.map((d) => {
-                const s = DEPLOYMENT_STATUS[d.status]
-                return (
-                  <li key={d.id}>
-                    <Link
-                      to="/apps/$appId/deployments"
-                      params={{ appId }}
-                      search={{ d: d.id }}
-                      className="flex items-center gap-3 px-4 py-2.5 text-[13px] transition-colors hover:bg-hover"
-                    >
-                      <Status tone={s.tone} className="w-24 shrink-0">
-                        {s.label}
-                      </Status>
-                      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                        {d.commit_msg ?? d.image_ref ?? triggerLabel(d.trigger)}
-                      </span>
-                      <time
-                        dateTime={d.created_at}
-                        title={fullDate(d.created_at)}
-                        className="w-28 shrink-0 whitespace-nowrap text-right text-[12.5px] text-muted-foreground tabular-nums"
-                      >
-                        {timeAgo(d.created_at)}
-                      </time>
-                    </Link>
-                  </li>
-                )
-              })}
+              {recent.map((d) => (
+                <RecentDeploymentRow key={d.id} appId={appId} d={d} />
+              ))}
             </ul>
           )}
         </Panel>
 
-        <Panel title="Stack Configuration">
-          <dl className={app.source_kind === 'git' ? 'grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3' : 'grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4'}>
-            <Fact label="Project">{app.project_name}</Fact>
-            <Fact label="Source">
-              {app.source_kind === 'git' ? 'Git repository' : 'Local upload (rig up)'}
-            </Fact>
-            <Fact label="Build type">Docker Compose</Fact>
-            {app.source_kind === 'git' ? (
-              <Fact label="Branch">{app.git_branch ?? 'Default branch'}</Fact>
-            ) : null}
-            <Fact label="Compose file">
-              <span className="font-mono text-xs">{app.compose_path || 'docker-compose.yml'}</span>
-            </Fact>
-            <Fact label="Default ingress">
-              <span className="font-mono text-xs">{app.compose_service ?? 'Auto-detect'}</span>
-            </Fact>
-            <Fact label="Default port">
-              <span className="tabular-nums">{app.port}</span>
-            </Fact>
-            <Fact label="Health check">
-              {app.health_path ? <span className="font-mono text-xs">{app.health_path}</span> : 'Port check'}
-            </Fact>
-            <Fact label="Created">
-              <time dateTime={app.created_at} title={fullDate(app.created_at)}>
-                {timeAgo(app.created_at)}
-              </time>
-            </Fact>
+        <Panel title="Stack Configuration" flush>
+          <dl className="divide-y divide-border/70">
+            {stackConfigRows.map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-4 px-4 py-2.5 text-body">
+                <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
+                <dd className="min-w-0 truncate text-right font-medium text-foreground">{row.value}</dd>
+              </div>
+            ))}
           </dl>
         </Panel>
     </div>
@@ -780,7 +803,7 @@ function CrashNotice({
           {crash.restarts > 0 ? ` · ${crash.restarts} restart${crash.restarts === 1 ? '' : 's'}` : null}
         </span>
       </BannerTitle>
-      <BannerDescription>It {crash.reason}.</BannerDescription>
+      <BannerDescription>{formatCrashReason(crash.reason)}</BannerDescription>
       <BannerActions>
         <BannerAction onClick={() => void navigate({ to: '/apps/$appId/logs', params: { appId } })}>
           Open logs

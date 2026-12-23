@@ -1,4 +1,4 @@
-import { Link2, Sparkles, Trash2, Upload } from 'lucide-react'
+import { ImageOff, Link2, Sparkles, Trash2, Upload } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { AVATAR_PRESETS } from '@/components/app/user-avatar'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@rig/ui/field'
@@ -209,7 +209,7 @@ export function ImagePicker({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
         <Tabs
           size="compact"
           selectedIndex={tabIndex}
@@ -218,23 +218,16 @@ export function ImagePicker({
             setTabIndex(i)
           }}
           aria-label="Image source"
-          className="border border-border/80 bg-surface/60"
+          className="w-fit border border-border/80 bg-surface/60"
         >
           {modes.map((m, i) => (
             <TabsItem key={m.id} index={i} icon={m.icon} label={m.label} />
           ))}
         </Tabs>
-
-        {currentUrl && onRemove ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onRemove}>
-            <Trash2 data-icon="inline-start" />
-            {removeLabel}
-          </Button>
-        ) : null}
       </div>
 
       {activeMode === 'presets' && showPresets ? (
-        <div className="grid grid-cols-6 gap-2 pt-0.5 sm:grid-cols-6">
+        <div className="grid grid-cols-4 gap-2 pt-0.5 sm:grid-cols-6">
           {AVATAR_PRESETS.map((preset) => {
             const selected = currentUrl === preset.id
             return (
@@ -287,7 +280,7 @@ export function ImagePicker({
             {busy ? <Spinner /> : <Upload className="size-4" />}
           </div>
           <div className="space-y-0.5">
-            <p className="text-[13px] font-medium text-foreground">
+            <p className="text-body font-medium text-foreground">
               Drop an image here, or{' '}
               <button
                 type="button"
@@ -298,7 +291,7 @@ export function ImagePicker({
                 browse files
               </button>
             </p>
-            <p className="text-[12px] text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               PNG, JPEG, WebP, or GIF. Large images are automatically resized.
             </p>
           </div>
@@ -329,8 +322,7 @@ export function ImagePicker({
                 spellCheck={false}
                 className="flex-1"
               />
-              <Button type="button" size="sm" disabled={busy || !urlValue.trim()} onClick={applyLink}>
-                {busy ? <Spinner data-icon="inline-start" /> : null}
+              <Button type="button" size="sm" loading={busy} disabled={busy || !urlValue.trim()} onClick={applyLink}>
                 Use link
               </Button>
             </div>
@@ -341,7 +333,7 @@ export function ImagePicker({
             <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-surface/50 px-3 py-2">
               <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/70 bg-card">
                 {urlBroken ? (
-                  <span className="text-[10px] text-muted-foreground">Error</span>
+                  <ImageOff className="size-4 text-muted-foreground" aria-label="Image failed to load" />
                 ) : (
                   <img
                     src={urlValue.trim()}
@@ -354,7 +346,7 @@ export function ImagePicker({
                   />
                 )}
               </div>
-              <div className="min-w-0 flex-1 text-[12px]">
+              <div className="min-w-0 flex-1 text-caption">
                 {urlBroken ? (
                   <p className="text-fail">Could not load a preview from this URL. Check the link.</p>
                 ) : (
@@ -367,6 +359,15 @@ export function ImagePicker({
       ) : null}
 
       {localError ? <FieldError>{localError}</FieldError> : null}
+
+      {currentUrl && onRemove ? (
+        <div className="flex justify-end">
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onRemove}>
+            <Trash2 data-icon="inline-start" />
+            {removeLabel}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

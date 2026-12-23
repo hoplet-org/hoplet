@@ -1,3 +1,5 @@
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useState, type FormEvent, type ReactNode } from 'react'
@@ -253,49 +255,56 @@ function DeleteProjectBody({
 
       {dbs ? (
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-[13px] font-medium">
+          <legend className="mb-2 text-body font-medium">
             {plural(dbs, 'database')}: {databases.map((d) => d.name).join(', ')}
           </legend>
-          <FateOption
-            checked={fate === 'move'}
-            disabled={others.length === 0}
-            onSelect={() => setFate('move')}
-            title="Move to another project"
-            hint={
-              others.length
-                ? 'Data and backups move along. Running databases restart on the new network.'
-                : 'No other project exists. Create one first to move them.'
-            }
+          <RadioGroup
+            name="database-fate"
+            value={fate}
+            onValueChange={(v) => setFate(v as 'move' | 'delete')}
+            className="grid gap-2"
           >
-            {fate === 'move' && others.length ? (
-              <div className="mt-2">
-                <Select value={target} onValueChange={(v) => setTarget(v)}>
-                  <SelectTrigger className="w-full" aria-label="Move databases to" />
-                  <SelectContent>
-                    {others.map((p, i) => (
-                      <SelectItem key={p.id} index={i} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-          </FateOption>
-          <FateOption
-            checked={fate === 'delete'}
-            onSelect={() => setFate('delete')}
-            title="Delete them too"
-            hint="All data and backups are destroyed."
-            danger
-          />
+            <FateOption
+              value="move"
+              checked={fate === 'move'}
+              disabled={others.length === 0}
+              title="Move to another project"
+              hint={
+                others.length
+                  ? 'Data and backups move along. Running databases restart on the new network.'
+                  : 'No other project exists. Create one first to move them.'
+              }
+            >
+              {fate === 'move' && others.length ? (
+                <div className="mt-2">
+                  <Select value={target} onValueChange={(v) => setTarget(v)}>
+                    <SelectTrigger className="w-full" aria-label="Move databases to" />
+                    <SelectContent>
+                      {others.map((p, i) => (
+                        <SelectItem key={p.id} index={i} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </FateOption>
+            <FateOption
+              value="delete"
+              checked={fate === 'delete'}
+              title="Delete them too"
+              hint="All data and backups are destroyed."
+              danger
+            />
+          </RadioGroup>
         </fieldset>
       ) : null}
 
       {requiresNameConfirm ? (
         <Field>
-          <FieldLabel htmlFor="confirm-project-name" className="text-[12.5px] font-normal text-muted-foreground">
-            Type <span className="font-medium text-foreground">{project.name}</span> to confirm
+          <FieldLabel htmlFor="confirm-project-name" className="text-caption font-medium text-foreground">
+            Type {project.name} to confirm
           </FieldLabel>
           <Input
             id="confirm-project-name"
@@ -325,17 +334,17 @@ function DeleteProjectBody({
 }
 
 function FateOption({
+  value,
   checked,
   disabled,
-  onSelect,
   title,
   hint,
   danger,
   children,
 }: {
+  value: 'move' | 'delete'
   checked: boolean
   disabled?: boolean
-  onSelect: () => void
   title: string
   hint: string
   danger?: boolean
@@ -350,17 +359,24 @@ function FateOption({
       )}
     >
       <label className={cn('flex items-start gap-2.5', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
-        <input
-          type="radio"
-          name="database-fate"
-          checked={checked}
+        <Radio.Root
+          value={value}
           disabled={disabled}
-          onChange={onSelect}
-          className={cn('mt-0.5 size-4', danger ? 'accent-[var(--fail)]' : 'accent-[var(--primary)]')}
-        />
-        <span className="grid gap-0.5 text-[13px]">
+          className={cn(
+            'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] border-input bg-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-1',
+            danger ? 'data-checked:border-fail' : 'data-checked:border-primary',
+          )}
+        >
+          <Radio.Indicator
+            className={cn(
+              'size-2 rounded-full',
+              danger ? 'bg-fail' : 'bg-primary',
+            )}
+          />
+        </Radio.Root>
+        <span className="grid gap-0.5 text-body">
           <span className="font-medium">{title}</span>
-          <span className="leading-snug text-muted-foreground">{hint}</span>
+          <span className="text-caption leading-snug text-muted-foreground">{hint}</span>
         </span>
       </label>
       {children ? <div className="pl-[26px]">{children}</div> : null}

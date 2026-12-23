@@ -16,7 +16,6 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { cn } from "../lib/utils";
 import { spring } from "../lib/springs";
-import { fontWeights } from "../lib/font-weight";
 import { useFluidHover, useRegisterFluidHoverItem } from "../hooks/use-fluid-hover";
 import { useShape } from "../lib/shape-context";
 import { SizeProvider, useSize, type SizeVariant } from "../lib/size-context";
@@ -225,7 +224,7 @@ const RadioGroup = forwardRef<HTMLDivElement, RadioGroupProps>(
         <AnimatePresence>
           {focusRect && (
             <motion.div
-              className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+              className={`absolute ${shape.focusRing} pointer-events-none z-20 border-2 border-[color:var(--focus-ring)]`}
               initial={false}
               animate={{
                 left: focusRect.left - 2,
@@ -446,30 +445,20 @@ const RadioItem = forwardRef<HTMLDivElement, RadioItemProps>(
         {/* Both stacked spans carry the text-box trim so the invisible bold
             sizer and the visible label keep identical boxes. */}
         <span className={cn("inline-grid min-w-0 [overflow-wrap:anywhere]", sizeClasses.text)}>
-          {/* Always semibold, so the grid cell is sized for the heaviest
-              weight and the row never shifts when the label gains weight. */}
           <span
-            className="col-start-1 row-start-1 invisible [text-box:trim-both_cap_alphabetic]"
-            style={{ fontVariationSettings: fontWeights.semibold }}
+            className="col-start-1 row-start-1 invisible font-medium"
             aria-hidden="true"
           >
             {label}
           </span>
-          {/* Weight changes only when selected ('wght' 400 → 550), so weight
-              marks state; color goes muted → foreground when selected, hovered
-              or focused. Both transition over 80ms. */}
           <span
             className={cn(
-              "col-start-1 row-start-1 transition-[color,font-variation-settings] duration-80 [text-box:trim-both_cap_alphabetic]",
+              "col-start-1 row-start-1 transition-colors duration-80",
+              isSelected ? "font-medium" : "font-normal",
               isSelected || isActive
                 ? "text-foreground"
                 : "text-muted-foreground"
             )}
-            style={{
-              fontVariationSettings: isSelected
-                ? fontWeights.semibold
-                : fontWeights.normal,
-            }}
           >
             {label}
           </span>

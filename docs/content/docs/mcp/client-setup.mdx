@@ -1,70 +1,64 @@
 ---
-title: Client Configuration
-description: Configure Claude Code, Claude Desktop, Cursor, Windsurf, or VS Code to connect to your Rig server via rig mcp.
+title: Set up your client
+description: Copy the configuration for Claude Code, Claude Desktop, Cursor, Windsurf or VS Code.
 ---
 
-Because `rig mcp` speaks standard MCP over `stdio` and shares `~/.config/rig/config.toml` (as well as `--context`, `--server`, `RIG_URL`, and `RIG_TOKEN`), you can connect any MCP-compatible AI client in seconds.
+You need the [`rig` CLI](/docs/cli/#install) on the same computer as the agent.
 
-## Prerequisites
+Every client runs the same command, `rig mcp`. There are two ways to tell it which server to use:
 
-1. Ensure the `rig` binary is installed on your machine and available on your `PATH` (for example `/usr/local/bin/rig`).
-2. Either sign in once with `rig login https://rig.example.com` **or** create a scoped API token in the dashboard (**Access tokens** in the user menu) to pass via `RIG_URL` and `RIG_TOKEN`.
-
-<Callout type="info" title="Recommended: use a dedicated API token for AI agents">
-  Create a dedicated `Developer` (or read-only `Viewer`) API token with an expiration date in the dashboard under **Access tokens** (user menu → `/settings/tokens`) rather than sharing an `Owner` token. That keeps every agent action identifiable in `rig audit` and prevents the agent from deleting databases or changing organization settings.
-</Callout>
+- **A token in the config** (`RIG_URL` and `RIG_TOKEN`). The agent gets its own identity and limits. Recommended.
+- **Your own sign-in.** Leave both out, and the agent uses the server you're signed in to, **with your permissions**.
 
 ## Claude Code
 
-Register `rig mcp` using the `claude mcp add` CLI command:
+```sh
+claude mcp add rig \
+  -e RIG_URL=https://rig.example.com \
+  -e RIG_TOKEN=rig_your_token \
+  -- rig mcp
+```
 
-<Tabs items={['Using Saved Context', 'Using Dedicated Token (Stateless)']}>
-  <Tab value="Using Saved Context">
-    ```sh
-    # Uses your active context from ~/.config/rig/config.toml (or rig.toml in the current repo)
-    claude mcp add rig -- rig mcp
+## Cursor, Windsurf and Claude Desktop
 
-    # Or pin a specific named context:
-    claude mcp add rig-prod -- rig --context prod mcp
-    ```
-  </Tab>
-  <Tab value="Using Dedicated Token (Stateless)">
-    ```sh
-    claude mcp add rig \
-      -e RIG_URL=https://rig.example.com \
-      -e RIG_TOKEN=rig_your_scoped_developer_token \
-      -- rig mcp
-    ```
-  </Tab>
-</Tabs>
-
-## Claude Desktop
-
-Add `rig` to your `claude_desktop_config.json` (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS or `~/.config/Claude/claude_desktop_config.json` on Linux):
+Add this to the client's config file:
 
 ```json
 {
   "mcpServers": {
     "rig": {
-      "command": "/usr/local/bin/rig",
+      "command": "rig",
       "args": ["mcp"],
       "env": {
         "RIG_URL": "https://rig.example.com",
-        "RIG_TOKEN": "rig_your_scoped_developer_token"
+        "RIG_TOKEN": "rig_your_token"
       }
     }
   }
 }
 ```
 
-## Cursor
+| Client | File |
+| --- | --- |
+| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
-Add `rig` to `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json` globally):
+If the client can't find `rig`, use its full path. `which rig` prints it.
+
+<Callout type="warn" title="Don't commit the token">
+  If the config file is inside a project, keep it out of Git.
+</Callout>
+
+## VS Code
+
+Add this to `.vscode/mcp.json`. VS Code uses `servers` instead of `mcpServers`:
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "rig": {
+      "type": "stdio",
       "command": "rig",
       "args": ["mcp"]
     }
@@ -72,62 +66,24 @@ Add `rig` to `.cursor/mcp.json` in your project root (or `~/.cursor/mcp.json` gl
 }
 ```
 
-When you open a repository that has a [`rig.toml`](/docs/cli/auth-and-contexts/#link-a-project-directory-rig-link-and-rigtoml) file created by `rig link`, `rig mcp` automatically picks up the `context` or `server` defined in `rig.toml`.
+This uses your own sign-in.
 
-## Windsurf & VS Code (GitHub Copilot)
+## More than one server
 
-<Tabs items={['Windsurf (mcp_config.json)', 'VS Code (.vscode/mcp.json)']}>
-  <Tab value="Windsurf (mcp_config.json)">
-    Add to `~/.codeium/windsurf/mcp_config.json`:
-    ```json
-    {
-      "mcpServers": {
-        "rig": {
-          "command": "rig",
-          "args": ["mcp"]
-        }
-      }
-    }
-    ```
-  </Tab>
-  <Tab value="VS Code (.vscode/mcp.json)">
-    Add to `.vscode/mcp.json` in your workspace:
-    ```json
-    {
-      "servers": {
-        "rig": {
-          "type": "stdio",
-          "command": "rig",
-          "args": ["mcp"]
-        }
-      }
-    }
-    ```
-  </Tab>
-</Tabs>
-
-## Connecting to multiple Rig servers simultaneously
-
-If you operate multiple Rig servers (for example `production` and `staging`), register a separate MCP server entry for each context:
+Add one entry for each saved server. `rig context` lists the names.
 
 ```json
 {
   "mcpServers": {
-    "rig-prod": {
-      "command": "rig",
-      "args": ["--context", "prod", "mcp"]
-    },
-    "rig-staging": {
-      "command": "rig",
-      "args": ["--context", "staging", "mcp"]
-    }
+    "rig-prod": { "command": "rig", "args": ["--context", "prod", "mcp"] },
+    "rig-staging": { "command": "rig", "args": ["--context", "staging", "mcp"] }
   }
 }
 ```
 
-## Verifying the MCP server from your terminal
+## Check that it works
 
-You can smoke-test `rig mcp` directly from a shell by piping a JSON-RPC `initialize` and `tools/list` request into `rig mcp`:
+This prints the server's name and tool list without involving an agent:
 
 ```sh
 printf '%s\n%s\n' \
@@ -135,3 +91,5 @@ printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
   | rig mcp
 ```
+
+Tools show up even when you aren't signed in. If calling one fails with "not signed in", check `RIG_URL` and `RIG_TOKEN`.

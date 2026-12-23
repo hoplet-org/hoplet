@@ -110,9 +110,9 @@ function SettingRow({
       )}
     >
       <div className="min-w-0">
-        <div className="text-[13.5px] font-medium text-foreground">{title}</div>
+        <div className="text-body font-medium text-foreground">{title}</div>
         {description ? (
-          <div className="mt-0.5 text-[12px] text-muted-foreground">{description}</div>
+          <div className="mt-0.5 text-caption text-muted-foreground">{description}</div>
         ) : null}
       </div>
       <div className={cn(!stacked && 'shrink-0')}>{children}</div>
@@ -124,8 +124,8 @@ function CopyableCodeRow({ label, command }: { label: string; command: string })
   return (
     <div className="flex items-start justify-between gap-3 rounded-lg border border-border/80 bg-surface/70 px-3.5 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[11.5px] font-medium text-muted-foreground">{label}</div>
-        <code className="mt-0.5 block whitespace-pre-wrap break-all font-mono text-[12.5px] text-foreground">
+        <div className="text-caption font-medium text-muted-foreground">{label}</div>
+        <code className="mt-0.5 block whitespace-pre-wrap break-all font-mono text-caption text-foreground">
           {command}
         </code>
       </div>
@@ -378,7 +378,7 @@ export function DesktopSettingsView({
     <Page
       title="App Settings"
       description={
-        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-caption">
           <span className="font-sans">Saved locally on this machine</span>
           {appInfo && (
             <>
@@ -409,6 +409,7 @@ export function DesktopSettingsView({
 
       <div className="scroll-fade-x overflow-x-auto border-b border-border/80 pb-2.5 scrollbar-hide">
         <Tabs
+          variant="underline"
           size="compact"
           selectedIndex={activeTabIndex}
           onSelect={(idx) => {
@@ -418,7 +419,7 @@ export function DesktopSettingsView({
           aria-label="App settings sections"
         >
           {tabs.map((item, idx) => (
-            <TabsItem key={item.id} index={idx} label={item.label} icon={item.icon} />
+            <TabsItem key={item.id} index={idx} label={item.label} />
           ))}
         </Tabs>
       </div>
@@ -544,12 +545,12 @@ export function DesktopSettingsView({
           <Panel
             title={
               <>
-                <Keyboard className="size-4 text-primary" />
+                <Keyboard className="size-4 text-muted-foreground" />
                 Keyboard Shortcuts
               </>
             }
           >
-            <div className="grid grid-cols-1 gap-x-8 text-[13px] sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-8 text-body sm:grid-cols-2">
               {[
                 { label: 'Command menu', keys: [MOD_KEY, 'K'] },
                 { label: 'Switch server (1–9)', keys: [MOD_KEY, '1-9'] },
@@ -576,8 +577,8 @@ export function DesktopSettingsView({
           <Panel flush>
             <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
               <div className="min-w-0">
-                <div className="text-[13.5px] font-medium text-foreground">Reset Preferences</div>
-                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                <div className="text-body font-medium text-foreground">Reset Preferences</div>
+                <div className="mt-0.5 text-caption text-muted-foreground">
                   Restores theme, zoom, sidebar, log, and notification defaults. Paired servers stay
                   intact.
                 </div>
@@ -618,7 +619,7 @@ export function DesktopSettingsView({
                     >
                       <Minus />
                     </Button>
-                    <span className="min-w-[54px] text-center font-mono text-[13px] font-medium text-foreground tabular-nums">
+                    <span className="min-w-[54px] text-center font-mono text-body font-medium text-foreground tabular-nums">
                       {zoomPercent}%
                     </span>
                     <Button
@@ -688,7 +689,7 @@ export function DesktopSettingsView({
                           aria-pressed={active}
                           onClick={() => updatePrefs({ surface: preset.value })}
                           className={cn(
-                            'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-[13px] transition-colors duration-80',
+                            'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-body transition-colors duration-80',
                             active
                               ? 'border-primary bg-primary/10 font-medium text-foreground'
                               : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
@@ -724,7 +725,7 @@ export function DesktopSettingsView({
                         aria-pressed={active}
                         onClick={() => updatePrefs({ accent: preset.value })}
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors duration-80',
+                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-body font-medium transition-colors duration-80',
                           active
                             ? 'border-primary bg-primary/12 text-foreground'
                             : 'border-border bg-surface text-muted-foreground hover:bg-hover hover:text-foreground',
@@ -889,14 +890,14 @@ export function DesktopSettingsView({
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         <div
-                          className="flex size-10 shrink-0 items-center justify-center rounded-xl text-[12.5px] font-semibold text-white shadow-[var(--shadow-2)]"
+                          className="flex size-10 shrink-0 items-center justify-center rounded-xl text-caption font-semibold text-white shadow-[var(--shadow-2)]"
                           style={{ backgroundColor: color }}
                         >
                           {initials(srv.name)}
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate text-[14px] font-semibold text-foreground">
+                            <span className="truncate text-body font-semibold text-foreground">
                               {srv.name}
                             </span>
                             <Status tone={statusTone(srv.health)} size="compact" variant="dot">
@@ -913,7 +914,7 @@ export function DesktopSettingsView({
                               </Badge>
                             )}
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
+                          <div className="mt-0.5 truncate font-mono text-caption text-muted-foreground">
                             {srv.url}
                             {srv.user_email ? ` · ${srv.user_email}` : ''}
                             {srv.meta ? ` · v${srv.meta.server_version}` : ''}
@@ -1019,28 +1020,28 @@ export function DesktopSettingsView({
           <Panel
             title={
               <>
-                <ShieldCheck className="size-4 text-primary" />
+                <ShieldCheck className="size-4 text-muted-foreground" />
                 Local Storage &amp; Keychain
               </>
             }
             flush
           >
-            <dl className="divide-y divide-border/70 text-[13px]">
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Server Registry File</dt>
-                <dd className="break-all font-mono text-[12px] text-foreground">
+            <dl className="divide-y divide-border/70 text-body">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Server Registry File</dt>
+                <dd className="break-all font-mono text-caption text-foreground">
                   {appInfo?.registry_path ?? '—'}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[164px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Device Token Storage</dt>
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Device Token Storage</dt>
                 <dd className="flex flex-wrap items-center gap-2 text-foreground">
                   {appInfo?.token_storage_backend === 'file_fallback' ? (
                     <>
                       <Badge variant="solid" color="amber" size="compact">
                         Local file fallback (0600)
                       </Badge>
-                      <span className="break-all font-mono text-[12px] text-muted-foreground">
+                      <span className="break-all font-mono text-caption text-muted-foreground">
                         {appInfo.token_fallback_path ?? 'tokens.fallback.json'}
                       </span>
                     </>
@@ -1060,7 +1061,7 @@ export function DesktopSettingsView({
           <Panel
             title={
               <>
-                <Terminal className="size-4 text-primary" />
+                <Terminal className="size-4 text-muted-foreground" />
                 Rig CLI Status
               </>
             }
@@ -1078,36 +1079,36 @@ export function DesktopSettingsView({
             }
             flush
           >
-            <dl className="divide-y divide-border/70 text-[13px]">
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[156px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Binary Status</dt>
+            <dl className="divide-y divide-border/70 text-body">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Binary Status</dt>
                 <dd className="flex flex-wrap items-center gap-2">
                   <Status tone={appInfo?.cli.installed ? 'ok' : 'idle'} size="compact" variant="dot">
                     {appInfo?.cli.installed ? 'Installed' : 'Not found on PATH'}
                   </Status>
                   {appInfo?.cli.version && (
-                    <span className="font-mono text-[12px] text-foreground tabular-nums">
+                    <span className="font-mono text-caption text-foreground tabular-nums">
                       {appInfo.cli.version.replace(/^v?/, 'v')}
                     </span>
                   )}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[156px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Binary Path</dt>
-                <dd className="break-all font-mono text-[12px] text-foreground">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Binary Path</dt>
+                <dd className="break-all font-mono text-caption text-foreground">
                   {appInfo?.cli.binary_path ?? '—'}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[156px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">CLI Config File</dt>
-                <dd className="break-all font-mono text-[12px] text-foreground">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">CLI Config File</dt>
+                <dd className="break-all font-mono text-caption text-foreground">
                   {appInfo?.cli.config_path ?? '~/.config/rig/config.toml'}
                   {appInfo?.cli.config_exists ? '' : ' (not created yet)'}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[156px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Saved CLI Contexts</dt>
-                <dd className="font-mono text-[12px] text-foreground tabular-nums">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Saved CLI Contexts</dt>
+                <dd className="font-mono text-caption text-foreground tabular-nums">
                   {appInfo?.cli.contexts_count ?? 0} context
                   {appInfo?.cli.contexts_count === 1 ? '' : 's'}
                   {appInfo?.cli.active_context ? ` · active: ${appInfo.cli.active_context}` : ''}
@@ -1144,7 +1145,7 @@ export function DesktopSettingsView({
           <Panel
             title={
               <>
-                <Bot className="size-4 text-primary" />
+                <Bot className="size-4 text-muted-foreground" />
                 AI Agent &amp; MCP Server Setup
               </>
             }
@@ -1170,7 +1171,7 @@ export function DesktopSettingsView({
             }
           >
             <div className="space-y-4">
-              <p className="text-[12.5px] text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 Configure server-side MCP approval policy in each server&apos;s Settings → General.
               </p>
 
@@ -1185,7 +1186,7 @@ export function DesktopSettingsView({
                 ]}
               />
 
-              <pre className="overflow-x-auto rounded-lg border border-border/80 bg-terminal p-3.5 font-mono text-[12.5px] leading-relaxed text-terminal-foreground">
+              <pre className="overflow-x-auto rounded-lg border border-border/80 bg-terminal p-3.5 font-mono text-caption leading-relaxed text-terminal-foreground">
                 {mcpClientTab === 'claude-code'
                   ? claudeCodeCmd
                   : mcpClientTab === 'codex'
@@ -1230,27 +1231,27 @@ export function DesktopSettingsView({
               </div>
             }
           >
-            <dl className="grid grid-cols-2 gap-4 text-[13px] sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-4 text-body sm:grid-cols-4">
               <div>
-                <dt className="text-[11.5px] text-muted-foreground">Rig Desktop</dt>
+                <dt className="text-caption text-muted-foreground">Rig Desktop</dt>
                 <dd className="mt-1 font-mono font-semibold text-foreground tabular-nums">
                   v{appInfo?.app_version ?? perfQuery.data?.client_version ?? '0.1.0'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11.5px] text-muted-foreground">Platform</dt>
+                <dt className="text-caption text-muted-foreground">Platform</dt>
                 <dd className="mt-1 font-mono text-foreground">
                   {appInfo ? `${appInfo.os}/${appInfo.arch}` : '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11.5px] text-muted-foreground">Session Uptime</dt>
+                <dt className="text-caption text-muted-foreground">Session Uptime</dt>
                 <dd className="mt-1 font-mono text-foreground tabular-nums">
                   {perfQuery.data ? formatDurationMs(perfQuery.data.uptime_ms) : '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11.5px] text-muted-foreground">Active Streams</dt>
+                <dt className="text-caption text-muted-foreground">Active Streams</dt>
                 <dd className="mt-1 font-mono text-foreground tabular-nums">
                   {perfQuery.data
                     ? `${perfQuery.data.server_count} srv · ${perfQuery.data.log_buffers.length} ${perfQuery.data.log_buffers.length === 1 ? 'log' : 'logs'}`
@@ -1294,7 +1295,7 @@ export function DesktopSettingsView({
           <Panel
             title={
               <>
-                <Activity className="size-4 text-primary" />
+                <Activity className="size-4 text-muted-foreground" />
                 Desktop Performance Diagnostics
               </>
             }
@@ -1312,10 +1313,10 @@ export function DesktopSettingsView({
             }
             flush
           >
-            <dl className="divide-y divide-border/70 text-[13px]">
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Last Server Switch</dt>
-                <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
+            <dl className="divide-y divide-border/70 text-body">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Last Server Switch</dt>
+                <dd className="flex flex-wrap items-center gap-2 font-mono text-caption text-foreground tabular-nums">
                   <span className={lastSwitchMs === null ? 'font-sans' : undefined}>{lastSwitchMs !== null ? `${lastSwitchMs.toFixed(1)} ms` : 'Switch servers to measure'}</span>
                   {lastSwitchMs !== null && (
                     <Badge
@@ -1328,9 +1329,9 @@ export function DesktopSettingsView({
                   )}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-[12px] text-muted-foreground">Log Engine Generator</dt>
-                <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                <dt className="text-caption text-muted-foreground">Log Engine Generator</dt>
+                <dd className="flex flex-wrap items-center gap-2 font-mono text-caption text-foreground tabular-nums">
                   {benchRunning ? (
                     <span className="text-muted-foreground">
                       Pacing 5,000 lines/s for 3s (15,000 scheduled)…
@@ -1373,9 +1374,9 @@ export function DesktopSettingsView({
                 </dd>
               </div>
               {benchResult && (
-                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                  <dt className="text-[12px] text-muted-foreground">UI Frame Pacing</dt>
-                  <dd className="flex flex-wrap items-center gap-2 font-mono text-[12.5px] text-foreground tabular-nums">
+                <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
+                  <dt className="text-caption text-muted-foreground">UI Frame Pacing</dt>
+                  <dd className="flex flex-wrap items-center gap-2 font-mono text-caption text-foreground tabular-nums">
                     <span>{Math.round(benchResult.avg_ui_fps)} fps avg</span>
                     <span className="text-muted-foreground">
                       (max frame {Math.round(benchResult.max_frame_gap_ms)} ms ·{' '}
@@ -1397,11 +1398,11 @@ export function DesktopSettingsView({
           </Panel>
 
           <Panel title="Version Matrix" flush>
-            <div className="divide-y divide-border/80 text-[13.5px]">
+            <div className="divide-y divide-border/80 text-body">
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div>
                   <div className="font-medium text-foreground">Rig Desktop</div>
-                  <div className="text-[12px] text-muted-foreground">This app</div>
+                  <div className="text-caption text-muted-foreground">This app</div>
                 </div>
                 <Badge variant="solid" color="emerald" size="compact" className="font-mono tabular-nums">
                   v{appInfo?.app_version ?? '0.1.0'}
@@ -1411,7 +1412,7 @@ export function DesktopSettingsView({
               <div className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
                   <div className="font-medium text-foreground">Rig CLI</div>
-                  <div className="truncate font-mono text-[12px] text-muted-foreground">
+                  <div className="truncate font-mono text-caption text-muted-foreground">
                     {appInfo?.cli.binary_path ?? 'Not found on PATH'}
                   </div>
                 </div>
@@ -1432,7 +1433,7 @@ export function DesktopSettingsView({
                   <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                     <div className="min-w-0">
                       <div className="truncate font-medium text-foreground">{s.name}</div>
-                      <div className="truncate font-mono text-[12px] text-muted-foreground">
+                      <div className="truncate font-mono text-caption text-muted-foreground">
                         {s.url}
                         {s.meta?.mode ? ` · ${s.meta.mode}` : ''}
                         {s.meta?.api_version ? ` · API v${s.meta.api_version}` : ''}

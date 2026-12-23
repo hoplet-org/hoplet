@@ -2353,6 +2353,11 @@ export interface components {
             id: string;
             ip?: string | null;
             target?: string | null;
+            /** @description The API token or paired device that acted. Absent for browser sessions. */
+            token_id?: string | null;
+            token_kind?: components["schemas"]["TokenKind"] | null;
+            /** @description Its name at the time. */
+            token_name?: string | null;
         };
         AutoMergedField: {
             change: string;
@@ -2370,6 +2375,8 @@ export interface components {
             id: string;
             /** @description Whether this backup can be restored in place. Redis dumps cannot yet. */
             restorable: boolean;
+            /** @description Taken by the schedule in `rig.toml`. `keep` only removes these. */
+            scheduled?: boolean;
             /** Format: int64 */
             size_bytes?: number | null;
             status: components["schemas"]["BackupStatus"];
@@ -3816,7 +3823,7 @@ export interface components {
             memory_high_mb?: number | null;
             /**
              * Format: int32
-             * @description 0 removes the limit.
+             * @description 0 goes back to the 512 MB default.
              */
             memory_mb?: number | null;
             name?: string | null;
@@ -5722,11 +5729,11 @@ export interface operations {
                 limit?: number;
                 /** @description Cursor from `X-Rig-Next-Cursor` (`<created_at>|<id>`) or an audit entry ID. */
                 before?: string;
-                /** @description Case-insensitive substring match across action, actor, target, detail, and IP. */
+                /** @description Case-insensitive substring match across action, actor, token name, target, detail, and IP. */
                 q?: string;
                 /** @description Case-insensitive substring match on action. */
                 action?: string;
-                /** @description Case-insensitive substring match on actor. */
+                /** @description Case-insensitive substring match on actor or token name. */
                 actor?: string;
                 /** @description Lower time bound (inclusive): RFC 3339, `YYYY-MM-DD`, or relative like `24h`, `7d`. */
                 since?: string;

@@ -308,7 +308,7 @@ async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
     let started = state.runtime.run(&container).await?;
 
     if let Err(e) = wait_ready(state, &started.id, started.host_port).await {
-        let _ = state.runtime.remove(&started.id).await;
+        let _ = state.runtime.remove_with_unnamed_volumes(&started.id).await;
         return Err(e);
     }
     Ok((started.id, started.host_port))
@@ -368,7 +368,7 @@ async fn last_output(state: &AppState, container_id: &str) -> String {
 pub async fn remove_containers(state: &AppState, id: &str) -> Result<()> {
     for container in state.runtime.list_by_label(LABEL_DATABASE, id).await? {
         state.runtime.stop(&container, STOP_GRACE_SECS).await?;
-        state.runtime.remove(&container).await?;
+        state.runtime.remove_with_unnamed_volumes(&container).await?;
     }
     Ok(())
 }
@@ -415,7 +415,7 @@ pub async fn recover(state: &AppState) -> Result<()> {
                     adopted = Some((cid, port));
                     break;
                 }
-                let _ = state.runtime.remove(&cid).await;
+                let _ = state.runtime.remove_with_unnamed_volumes(&cid).await;
             }
         }
         if let Some((cid, port)) = adopted {

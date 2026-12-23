@@ -31,7 +31,7 @@ export function CopyButton({
 
   return (
     <Button type="button" variant="ghost" size="icon-sm" onClick={copy} aria-label={copied ? 'Copied' : label}>
-      {copied ? <Check className="text-ok" /> : <Copy />}
+      {copied ? <Check className="text-ok-text" /> : <Copy />}
     </Button>
   )
 }

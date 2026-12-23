@@ -1,0 +1,42 @@
+---
+title: Previews and sleeping apps
+description: Share a temporary copy of an app, and stop idle apps until someone visits.
+---
+
+## Share a preview
+
+A preview is a temporary copy of an app. It doesn't touch the live version.
+
+First, give previews a domain in [`rig.toml`](/docs/platform/rig-toml/), and point the wildcard DNS record `*.preview.example.com` at your server. Without this, previews run but have no address to share.
+
+```toml
+[previews]
+domain = "preview.example.com"
+```
+
+Then deploy one:
+
+```sh
+rig up --preview fix-login        # from your folder
+rig deploy --preview fix-login    # from Git
+rig previews open fix-login
+```
+
+A preview sleeps after 10 idle minutes and is deleted 7 days after its last deploy. Change that with `ttl` and `sleep_after` under `[previews]`. To remove one early:
+
+```sh
+rig previews ls
+rig previews rm fix-login
+```
+
+## Let an idle app sleep
+
+Staging sites and side projects don't need to use memory all day. Set an idle time:
+
+```sh
+rig apps set production/staging --sleep-after 30m
+```
+
+In [`rig.toml`](/docs/platform/rig-toml/), that's `sleep_after = "30m"` on the service.
+
+After 30 minutes without a request, Rig stops the container. The next visit starts it again. The visitor waits while it starts, so don't use this for anything that has to answer quickly.

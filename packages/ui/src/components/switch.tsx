@@ -294,22 +294,20 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(
             "transition-colors duration-80",
             // Only on :focus-visible, so a click leaves no ring. The 2px
             // offset is filled with the background to part it from the track.
-            "focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring,#6B97FF)] focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           )}
           style={{
             width: m.trackWidth,
             height: m.trackHeight,
-            // On: the accent (--fluid-accent, #6B97FF without the token),
-            // mixing in 8% black on hover. Off: --accent, mixing in 10% of the
-            // overlay color on hover (darker in light mode, lighter in dark),
-            // crossfaded by transition-colors over 80ms.
+            // On: the brand accent (--fluid-accent). Off: --input so the track
+            // reads clearly off cards in both themes.
             backgroundColor: checked
               ? hovered
-                ? "color-mix(in oklab, var(--fluid-accent, #6B97FF), black 8%)"
-                : "var(--fluid-accent, #6B97FF)"
+                ? "color-mix(in oklab, var(--fluid-accent), black 8%)"
+                : "var(--fluid-accent)"
               : hovered
-                ? "color-mix(in oklab, var(--accent), rgb(var(--overlay)) 10%)"
-                : "var(--accent)",
+                ? "color-mix(in oklab, var(--input), rgb(var(--overlay)) 12%)"
+                : "var(--input)",
           }}
           // The primitive toggles through onCheckedChange; stopping the click
           // here keeps the row's onClick from toggling a second time.
@@ -336,7 +334,13 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(
                   {...rest}
                   // Pinned to the top-left and placed only by the x and y transforms;
                   // width and height carry the hover and press shapes.
-                  className={cn("absolute top-0 left-0 block bg-white shadow-sm", sharp ? "rounded-none" : "rounded-full")}
+                  className={cn(
+                    "absolute top-0 left-0 block shadow-sm transition-colors duration-80",
+                    checked
+                      ? "bg-primary-foreground"
+                      : "bg-background ring-1 ring-border",
+                    sharp ? "rounded-none" : "rounded-full"
+                  )}
                   initial={false}
                   style={{
                     ...(baseStyle as React.CSSProperties | undefined),
@@ -361,9 +365,7 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(
           <span
             id={labelId}
             className={cn(
-              // text-box trim recenters the letterforms against the track; the
-              // track is taller than the label, so layout doesn't change.
-              "[text-box:trim-both_cap_alphabetic] transition-[color] duration-80",
+              "transition-[color] duration-80",
               sizeClasses.text,
               // Brightens when on (muted → foreground over 80ms), so
               // on/off reads in the label as well as the track color.

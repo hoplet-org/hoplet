@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Database,
   FolderGit2,
+  Keyboard,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -13,7 +14,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  Rocket,
   Search,
   Server,
   Settings,
@@ -41,12 +41,20 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { UserAvatar } from './components/MediaImage'
 import { OverviewView } from './views/OverviewView'
 import { ServerRail } from './components/ServerRail'
+import { SkeletonRows } from './components/SkeletonRows'
 import type { SettingsTab } from './views/SettingsView'
 import type { TopologyTab } from './views/TopologyView'
 import { VerifyTlsPinModal } from './modals/VerifyTlsPinModal'
 import { Logo } from '@rig/ui/app/logo'
-import { Page } from '@rig/ui/app/page'
+import { Page, Panel } from '@rig/ui/app/page'
 import { Button } from '@rig/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@rig/ui/dialog'
 import { FluidHoverHighlight } from '@rig/ui/fluid-hover-highlight'
 import { Tooltip, TooltipGroup } from '@rig/ui/tooltip'
 import { useFluidHover, useRegisterFluidHoverItem } from '@rig/ui/hooks/use-fluid-hover'
@@ -124,7 +132,7 @@ function SidebarNavItem({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'relative z-10 flex items-center text-[13.5px] transition-colors duration-80 outline-none select-none',
+        'relative z-10 flex items-center text-body transition-colors duration-80 outline-none select-none',
         'focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
         shape.item,
         compact ? 'size-10 justify-center' : 'h-9 w-full gap-2.5 px-3',
@@ -134,13 +142,13 @@ function SidebarNavItem({
       )}
     >
       <Icon
-        size={17}
-        strokeWidth={active ? 2 : 1.65}
+        size={16}
+        strokeWidth={1.75}
         className={cn('shrink-0 transition-colors', active ? 'text-primary' : 'text-muted-foreground')}
       />
       {!compact && <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>}
       {!compact && item.badge !== undefined && (
-        <span className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
+        <span className="text-micro text-muted-foreground tabular-nums">
           {item.badge}
         </span>
       )}
@@ -177,6 +185,11 @@ export default function App() {
   const [verifyTlsServer, setVerifyTlsServer] = useState<ServerView | null>(null)
   const [lastSwitchMs, setLastSwitchMs] = useState<number | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [narrowViewport, setNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 1080px)').matches : false,
+  )
+  const [sidebarNarrowOverride, setSidebarNarrowOverride] = useState<boolean | null>(null)
   const [autoOpenCreateDb, setAutoOpenCreateDb] = useState(false)
   const [deployModal, setDeployModal] = useState<{
     open: boolean
@@ -233,6 +246,19 @@ export default function App() {
       }
     },
   })
+
+  // Auto-collapse sidebar below 1080px so narrow windows (960px min) keep room for content.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 1080px)')
+    const onChange = (e: MediaQueryListEvent) => {
+      setNarrowViewport(e.matches)
+      setSidebarNarrowOverride(null)
+    }
+    setNarrowViewport(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   // Subscribe to Rust ConnectionManager push events (health dots + real-time server events + backup reminders).
   useEffect(() => {
@@ -498,6 +524,12 @@ export default function App() {
       if (key === 'k') {
         e.preventDefault()
         setPaletteOpen((v) => !v)
+      } else if (
+        e.key === '?' &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        e.preventDefault()
+        setShortcutsOpen((v) => !v)
       } else if (key === ',') {
         e.preventDefault()
         setAppSettingsOpen((v) => !v)
@@ -619,7 +651,18 @@ export default function App() {
     },
   ]
 
-  const compactNav = prefs.sidebarLayout === 'compact'
+  const compactNav =
+    sidebarNarrowOverride !== null
+      ? sidebarNarrowOverride
+      : narrowViewport || prefs.sidebarLayout === 'compact'
+  const toggleSidebar = () => {
+    if (narrowViewport) {
+      setSidebarNarrowOverride(!compactNav)
+    } else {
+      setSidebarNarrowOverride(null)
+      updatePrefs({ sidebarLayout: compactNav ? 'expanded' : 'compact' })
+    }
+  }
   const selectedAppName = useMemo(
     () => snapshotQuery.data?.apps.find((a) => a.id === selectedAppId)?.name ?? null,
     [selectedAppId, snapshotQuery.data?.apps],
@@ -667,77 +710,47 @@ export default function App() {
             compactNav ? 'w-[56px] items-center' : 'w-56',
           )}
         >
-          <div className={cn('border-b border-sidebar-border/80', compactNav ? 'flex flex-col items-center gap-1.5 p-2' : 'px-3 py-3')}>
+          <div className={cn('border-b border-sidebar-border/80', compactNav ? 'flex flex-col items-center p-2' : 'px-3 py-2.5')}>
             {compactNav ? (
-              <>
-                <Tooltip side="right" content="Expand sidebar">
+              <Tooltip side="right" content="Expand sidebar">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleSidebar}
+                  aria-label="Expand sidebar"
+                  className="size-9 text-muted-foreground hover:text-foreground"
+                >
+                  <PanelLeftOpen className="size-4" strokeWidth={1.75} />
+                </Button>
+              </Tooltip>
+            ) : (
+              <div className="flex items-center justify-between gap-2 pl-0.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-2 shrink-0 rounded-full',
+                      healthDotClass(activeServer.health),
+                    )}
+                  />
+                  <span className="truncate text-body font-semibold tracking-tight text-foreground">
+                    {activeServer.name}
+                  </span>
+                </div>
+                <Tooltip side="right" content="Collapse sidebar">
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    onClick={() => updatePrefs({ sidebarLayout: 'expanded' })}
-                    aria-label="Expand sidebar"
-                    className="size-9 text-muted-foreground hover:text-foreground"
+                    size="icon-compact"
+                    onClick={toggleSidebar}
+                    aria-label="Collapse sidebar"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
                   >
-                    <PanelLeftOpen className="size-4" />
+                    <PanelLeftClose className="size-4" strokeWidth={1.75} />
                   </Button>
                 </Tooltip>
-                {canDeploy && section !== 'overview' && (section !== 'apps' || selectedAppId) && (
-                  <Tooltip side="right" content="Deploy app">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="icon"
-                      onClick={() => openDeployModal()}
-                      aria-label="Deploy app"
-                      className="size-9"
-                    >
-                      <Rocket className="size-4" />
-                    </Button>
-                  </Tooltip>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="mb-2.5 flex items-center justify-between gap-2 pl-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'size-2 shrink-0 rounded-full',
-                        healthDotClass(activeServer.health),
-                      )}
-                    />
-                    <span className="truncate text-[14px] font-semibold tracking-tight text-foreground">
-                      {activeServer.name}
-                    </span>
-                  </div>
-                  <Tooltip side="right" content="Collapse sidebar">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-compact"
-                      onClick={() => updatePrefs({ sidebarLayout: 'compact' })}
-                      aria-label="Collapse sidebar"
-                      className="shrink-0 text-muted-foreground hover:text-foreground"
-                    >
-                      <PanelLeftClose />
-                    </Button>
-                  </Tooltip>
-                </div>
-                {canDeploy && section !== 'overview' && (section !== 'apps' || selectedAppId) && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="compact"
-                    leadingIcon={Rocket}
-                    onClick={() => openDeployModal()}
-                    className="w-full justify-center"
-                  >
-                    Deploy App
-                  </Button>
-                )}
-              </>
+              </div>
             )}
           </div>
 
@@ -824,10 +837,10 @@ export default function App() {
                       serverId={activeServer.id}
                       name={activeMe.user.name}
                       avatarUrl={activeMe.user.avatar_url}
-                      className="size-6 rounded-md text-[10px]"
+                      className="size-6 rounded-md text-micro"
                     />
                   ) : (
-                    <UserIcon size={17} strokeWidth={section === 'account' ? 2 : 1.65} />
+                    <UserIcon size={16} strokeWidth={1.75} />
                   )}
                 </button>
               </Tooltip>
@@ -840,7 +853,7 @@ export default function App() {
                 }}
                 aria-current={section === 'account' ? 'page' : undefined}
                 className={cn(
-                  'flex h-9 w-full items-center gap-2.5 px-2.5 text-[13px] transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
+                  'flex h-9 w-full items-center gap-2.5 px-2.5 text-body transition-colors duration-80 outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--focus-ring)]',
                   shape.item,
                   section === 'account'
                     ? 'bg-active font-medium text-foreground'
@@ -852,12 +865,12 @@ export default function App() {
                     serverId={activeServer.id}
                     name={activeMe.user.name}
                     avatarUrl={activeMe.user.avatar_url}
-                    className="size-6 rounded-md text-[10px]"
+                    className="size-6 rounded-md text-micro"
                   />
                 ) : (
                   <UserIcon
                     size={16}
-                    strokeWidth={section === 'account' ? 2 : 1.65}
+                    strokeWidth={1.75}
                     className={cn('shrink-0', section === 'account' ? 'text-primary' : 'text-muted-foreground')}
                   />
                 )}
@@ -867,37 +880,14 @@ export default function App() {
               </button>
             )}
           </div>
-
-          {!compactNav && prefs.showShortcutHints && (
-            <div className="border-t border-sidebar-border/80 px-3.5 py-2.5">
-              <div className="space-y-1.5 text-[11.5px] text-muted-foreground">
-                <div className="flex items-center justify-between">
-                  <span>Command menu</span>
-                  <KeyCaps keys={[MOD_KEY, 'K']} />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Switch server</span>
-                  <KeyCaps keys={[MOD_KEY, '1-9']} />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>App settings</span>
-                  <KeyCaps keys={[MOD_KEY, ',']} />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Zoom UI</span>
-                  <KeyCaps keys={[MOD_KEY, '+/-']} />
-                </div>
-              </div>
-            </div>
-          )}
         </nav>
       )}
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-surface/70 px-5">
+        <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-background px-5">
           {/* Interactive Breadcrumb */}
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-body text-muted-foreground">
             {appSettingsOpen ? (
               <>
                 <button
@@ -967,17 +957,17 @@ export default function App() {
                   }}
                   title="View live local build & upload logs"
                   className={cn(
-                    'inline-flex h-7 items-center gap-1.5 border border-primary/40 bg-primary/12 px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-primary/20',
+                    'inline-flex h-7 items-center gap-1.5 border border-primary/40 bg-primary/12 px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-primary/20',
                     shape.button,
                   )}
                 >
                   <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
                   <span className="max-w-[140px] truncate">{job.appName}</span>
-                  <span className="font-mono text-[11px] text-primary">
+                  <span className="font-mono text-micro text-primary">
                     {stageLabel(job.stage, job.mode)}
                   </span>
                   {activeLocalJobs.length > 1 && (
-                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <span className="text-micro text-muted-foreground tabular-nums">
                       +{activeLocalJobs.length - 1}
                     </span>
                   )}
@@ -992,7 +982,7 @@ export default function App() {
                 onClick={resetZoom}
                 title={`Reset zoom to 100% (${MOD_KEY}+0)`}
                 className={cn(
-                  'inline-flex h-7 items-center border border-border bg-card/70 px-2 font-mono text-[11.5px] font-medium text-primary tabular-nums transition-colors hover:bg-hover',
+                  'inline-flex h-7 items-center border border-border bg-card/70 px-2 text-micro font-medium text-primary tabular-nums transition-colors hover:bg-hover',
                   shape.button,
                 )}
               >
@@ -1000,16 +990,33 @@ export default function App() {
               </button>
             )}
 
-            <Button
+            <button
               type="button"
-              variant="tertiary"
-              size="compact"
-              leadingIcon={Search}
-              shortcut={[MOD_KEY, 'K']}
               onClick={() => setPaletteOpen(true)}
+              className={cn(
+                'inline-flex h-7 min-w-40 items-center justify-between gap-3 border border-border/80 bg-card px-2.5 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]',
+                shape.button,
+              )}
             >
-              Jump to…
-            </Button>
+              <span className="inline-flex items-center gap-1.5">
+                <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Jump to…</span>
+              </span>
+              <KeyCaps keys={[MOD_KEY, 'K']} />
+            </button>
+
+            <Tooltip side="bottom" content="Keyboard shortcuts">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-compact"
+                aria-label="Keyboard shortcuts"
+                onClick={() => setShortcutsOpen(true)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Keyboard className="size-4" strokeWidth={1.75} />
+              </Button>
+            </Tooltip>
           </div>
         </header>
 
@@ -1023,7 +1030,7 @@ export default function App() {
               <div
                 role="alert"
                 className={cn(
-                  'flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2 text-[12.5px]',
+                  'flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2 text-caption',
                   activeServer.health === 'degraded'
                     ? 'border-warn/30 bg-warn/10 text-foreground'
                     : 'border-fail/30 bg-fail/10 text-foreground',
@@ -1039,7 +1046,7 @@ export default function App() {
                       aria-hidden="true"
                       className={cn(
                         'size-3.5 shrink-0',
-                        activeServer.health === 'degraded' ? 'text-warn' : 'text-fail',
+                        activeServer.health === 'degraded' ? 'text-warn-text' : 'text-fail',
                       )}
                     />
                   )}
@@ -1053,7 +1060,7 @@ export default function App() {
                           : `${activeServer.name} reported an issue`}
                   </span>
                   {activeServer.health_error && (
-                    <span className="truncate font-mono text-[12px] text-muted-foreground">
+                    <span className="truncate font-mono text-caption text-muted-foreground">
                       — {activeServer.health_error}
                     </span>
                   )}
@@ -1099,10 +1106,11 @@ export default function App() {
           >
           <Suspense
             fallback={
-              <div className="flex flex-1 items-center justify-center gap-2 p-8 text-[13px] text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                Loading…
-              </div>
+              <Page title="Loading…">
+                <Panel flush>
+                  <SkeletonRows rows={5} />
+                </Panel>
+              </Page>
             }
           >
           {appSettingsOpen ? (
@@ -1125,10 +1133,10 @@ export default function App() {
               <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-card shadow-[var(--shadow-2)]">
                 <Logo className="size-8" />
               </div>
-              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              <h1 className="text-title font-semibold tracking-tight text-foreground">
                 No Rig servers paired
               </h1>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 text-body leading-relaxed text-muted-foreground">
                 Connect over HTTPS, LAN, or Tailscale to manage apps, databases, and logs.
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -1195,6 +1203,7 @@ export default function App() {
                   role={activeMe?.role}
                   projects={snapshotQuery.data?.projects ?? []}
                   apps={snapshotQuery.data?.apps ?? []}
+                  databases={snapshotQuery.data?.databases ?? []}
                   initialTab={topologyTab}
                   focusProjectId={focusProjectId}
                   onConsumeFocusProject={() => setFocusProjectId(null)}
@@ -1203,6 +1212,11 @@ export default function App() {
                     setSelectedAppId(appId)
                     setAppTab(targetApp?.build_type === 'compose' ? 'services' : 'deployments')
                     setSection('apps')
+                  }}
+                  onOpenDatabase={(dbId) => {
+                    setSelectedAppId(null)
+                    setFocusDbId(dbId)
+                    setSection('databases')
                   }}
                   onRefreshServer={() => void snapshotQuery.refetch()}
                 />
@@ -1390,6 +1404,30 @@ export default function App() {
         onCreateDatabase={openCreateDatabase}
         onOpenAppSettings={openAppSettings}
       />
+
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Keyboard Shortcuts</DialogTitle>
+            <DialogDescription>Navigate servers, views, and UI zoom.</DialogDescription>
+          </DialogHeader>
+          <div className="divide-y divide-border/70 text-body">
+            {[
+              ['Command menu', [MOD_KEY, 'K']],
+              ['Switch server', [MOD_KEY, '1–9']],
+              ['Add server', [MOD_KEY, 'N']],
+              ['App settings', [MOD_KEY, ',']],
+              ['Zoom in / out', [MOD_KEY, '+/-']],
+              ['Reset zoom', [MOD_KEY, '0']],
+            ].map(([label, keys]) => (
+              <div key={label as string} className="flex items-center justify-between py-2.5">
+                <span className="text-foreground">{label as string}</span>
+                <KeyCaps keys={keys as string[]} />
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -1404,7 +1442,7 @@ function DesktopAccountView({ server }: { server: ServerView }) {
     <Page
       title="Account"
       description={
-        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
+        <span className="inline-flex flex-wrap items-center gap-2 font-mono text-caption">
           <span className="font-sans font-medium text-foreground">{server.name}</span>
           <span>·</span>
           <span>{settingsQuery.data?.me?.user.email ?? server.user_email ?? server.url}</span>

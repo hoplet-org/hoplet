@@ -139,8 +139,8 @@ export function PreviewsPanel({
         (sourceKind === 'local' ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4">
             <div className="min-w-0 space-y-0.5">
-              <div className="text-[13.5px] font-medium text-foreground">Local folder preview</div>
-              <div className="text-[12.5px] text-muted-foreground">
+              <div className="text-body font-medium text-foreground">Local folder preview</div>
+              <div className="text-caption text-muted-foreground">
                 Isolated preview with auto-sleep and automatic TTL cleanup.
               </div>
             </div>
@@ -186,7 +186,7 @@ export function PreviewsPanel({
               </Button>
             </div>
             {onOpenLocalPreview && (
-              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-[12px] text-muted-foreground">
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-caption text-muted-foreground">
                 <span>Test uncommitted local changes without pushing a branch.</span>
                 <Button
                   type="button"
@@ -218,15 +218,13 @@ export function PreviewsPanel({
         {previewsQuery.isLoading ? (
           <SkeletonRows rows={3} />
         ) : previews.length === 0 ? (
-          <div className="p-6">
-            <EmptyState icon={GitBranch} title="No active previews">
-              {!canDeploy
-                ? 'No preview environments are running for this app.'
-                : sourceKind === 'local'
-                  ? 'Deploy a local folder preview to test changes before pushing.'
-                  : 'Create a preview from a branch or local folder.'}
-            </EmptyState>
-          </div>
+          <EmptyState icon={GitBranch} title="No active previews">
+            {!canDeploy
+              ? 'No preview environments are running for this app.'
+              : sourceKind === 'local'
+                ? 'Deploy a local folder preview to test changes before pushing.'
+                : 'Create a preview from a branch or local folder.'}
+          </EmptyState>
         ) : (
           <div className="divide-y divide-border/70">
             {previews.map((p) => {
@@ -238,7 +236,7 @@ export function PreviewsPanel({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-mono text-[13.5px] font-medium text-foreground">
+                      <span className="truncate font-mono text-body font-medium text-foreground">
                         {p.preview_name}
                       </span>
                       <Status tone={p.sleeping ? 'idle' : statusTone(p.status)}>
@@ -266,7 +264,7 @@ export function PreviewsPanel({
                         </Badge>
                       )}
                     </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+                    <div className="flex min-w-0 flex-wrap items-center gap-3 text-caption text-muted-foreground">
                       {p.url && (
                         <button
                           type="button"
@@ -358,9 +356,10 @@ export function PreviewsPanel({
                         loading={busyAction === `${p.id}:delete`}
                         disabled={rowBusy}
                         aria-label={`Delete preview ${p.preview_name}`}
+                        className="text-muted-foreground hover:text-fail"
                         onClick={() => setConfirmDelete({ id: p.id, name: p.preview_name })}
                       >
-                        <Trash2 className="size-3.5 text-fail" />
+                        <Trash2 className="size-3.5" />
                       </Button>
                     )}
                   </div>

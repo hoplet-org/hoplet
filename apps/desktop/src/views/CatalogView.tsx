@@ -1,11 +1,11 @@
+import { CatalogCard } from '@rig/ui/catalog-card'
+import { CatalogMark } from '@rig/ui/marks'
 import {
   Box,
-  ExternalLink,
   HardDrive,
   KeyRound,
   LayoutGrid,
   Rocket,
-  Sparkles,
 } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
@@ -34,7 +34,6 @@ import {
   CATALOG,
   CATALOG_CATEGORIES,
   catalogGridColsClass,
-  catalogMonogram,
   generateSecret,
   type CatalogCategory,
   type CatalogTemplate,
@@ -151,85 +150,27 @@ export function CatalogView({
           Try another search term or switch back to all categories.
         </EmptyState>
       ) : (
-        <div className={`grid gap-3.5 ${catalogGridColsClass(filtered.length)}`}>
-          {filtered.map((tpl) => {
-            const generatedCount = tpl.variables.filter((v) => v.generate === 'password').length
-            return (
-              <article
-                key={tpl.id}
-                className="flex flex-col rounded-xl bg-card shadow-[var(--shadow-2)] transition-colors duration-100 hover:bg-surface-2"
-              >
-                <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-2.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface font-mono text-[12px] font-semibold text-foreground">
-                      {catalogMonogram(tpl.name)}
-                    </span>
-                    <div className="min-w-0">
-                      <h2 className="truncate text-[14.5px] font-semibold text-foreground">
-                        {tpl.name}
-                      </h2>
-                      <div className="text-[12px] text-muted-foreground">{tpl.category}</div>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-compact"
-                    aria-label={`Open ${tpl.name} website`}
-                    title={tpl.website}
-                    onClick={() => void desktopApi.openExternalUrl(tpl.website)}
-                  >
-                    <ExternalLink />
-                  </Button>
-                </div>
-
-                <div className="flex-1 space-y-3 px-4 pb-3.5">
-                  <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
-                    {tpl.description}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="solid" color="gray" size="compact" className="font-mono tabular-nums">
-                      {tpl.memoryMb} MB
-                    </Badge>
-                    {tpl.volumes.length > 0 ? (
-                      <Badge variant="solid" color="emerald" size="compact" icon={HardDrive}>
-                        {tpl.volumes.length} {tpl.volumes.length === 1 ? 'volume' : 'volumes'}
-                      </Badge>
-                    ) : (
-                      <Badge variant="solid" color="gray" size="compact">
-                        Stateless
-                      </Badge>
-                    )}
-                    {generatedCount > 0 ? (
-                      <Badge variant="solid" color="amber" size="compact" icon={Sparkles}>
-                        Auto-secrets
-                      </Badge>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/70 px-4 py-2.5">
-                  <span
-                    className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground"
-                    title={tpl.image}
-                  >
-                    {tpl.image}
-                  </span>
-                  {canDeploy ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="compact"
-                      leadingIcon={Rocket}
-                      onClick={() => setSelected(tpl)}
-                    >
-                      Deploy
-                    </Button>
-                  ) : null}
-                </div>
-              </article>
-            )
-          })}
+        <div className={`grid gap-4 ${catalogGridColsClass(filtered.length)}`}>
+          {filtered.map((t) => (
+            <CatalogCard
+              key={t.id}
+              template={t}
+              website={
+                <button type="button" onClick={() => void desktopApi.openExternalUrl(t.website)}
+                  className="cursor-pointer rounded-sm text-left underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Open ${t.name} website`}
+                  title={t.website}
+                >
+                  {t.name}
+                </button>
+              }
+              action={canDeploy && (
+                <Button size="compact" variant="secondary" onClick={() => setSelected(t)} aria-label={`Deploy ${t.name}`}>
+                  Deploy
+                </Button>
+              )}
+            />
+          ))}
         </div>
       )}
 
@@ -389,7 +330,7 @@ function DeployTemplateDialog({
         }
       }}
     >
-      <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
+      <DialogContent size="lg">
         {createdResult ? (
           confirmDismissCredentials ? (
             <>
@@ -452,7 +393,7 @@ function DeployTemplateDialog({
                   <div key={s.key} className="space-y-1">
                     <InputCopy label={s.key} value={s.value} variant="button" />
                     {s.description ? (
-                      <p className="text-[12px] text-muted-foreground">{s.description}</p>
+                      <p className="text-caption text-muted-foreground">{s.description}</p>
                     ) : null}
                   </div>
                 ))}
@@ -485,9 +426,7 @@ function DeployTemplateDialog({
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2.5">
-                <span className="flex size-7 items-center justify-center rounded-md border border-border/80 bg-surface font-mono text-[11px] font-semibold">
-                  {catalogMonogram(template.name)}
-                </span>
+                <CatalogMark id={template.id} />
                 Deploy {template.name}
               </DialogTitle>
               <DialogDescription>{template.description}</DialogDescription>
@@ -571,12 +510,12 @@ function DeployTemplateDialog({
               </div>
 
               {template.volumes.length > 0 ? (
-                <div className="rounded-lg border border-border/80 bg-surface/60 px-3.5 py-2.5 text-[12.5px]">
+                <div className="rounded-lg border border-border/80 bg-surface/60 px-3.5 py-2.5 text-caption">
                   <div className="flex items-center gap-1.5 font-medium text-foreground">
                     <HardDrive className="size-3.5 text-primary" />
                     Persistent storage attached automatically
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[11.5px]">
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-caption">
                     {template.volumes.map((vol) => (
                       <Badge key={vol} variant="solid" color="gray" size="compact">
                         {vol}
@@ -588,7 +527,7 @@ function DeployTemplateDialog({
 
               {editableVars.length > 0 ? (
                 <div className="space-y-3 rounded-lg border border-border/80 bg-surface/60 p-3.5">
-                  <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+                  <div className="flex items-center gap-1.5 text-caption font-medium text-foreground">
                     <KeyRound className="size-3.5 text-primary" />
                     Environment &amp; Generated Secrets
                   </div>
@@ -596,10 +535,10 @@ function DeployTemplateDialog({
                     const isSecret = Boolean(v.secret || v.generate)
                     return (
                       <Field key={v.key}>
-                        <FieldLabel htmlFor={`cat-var-${v.key}`} className="font-mono text-[12px]">
+                        <FieldLabel htmlFor={`cat-var-${v.key}`} className="font-mono text-caption">
                           {v.key}
                           {v.generate === 'password' ? (
-                            <span className="ml-2 font-sans text-[11px] font-normal text-muted-foreground">
+                            <span className="ml-2 font-sans text-caption font-normal text-muted-foreground">
                               (leave blank to auto-generate)
                             </span>
                           ) : null}

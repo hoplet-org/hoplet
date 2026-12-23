@@ -67,24 +67,25 @@ export function ConfirmDialog({
   return (
     <Dialog
       open={open}
+      dismissible={!busy}
       onOpenChange={(next) => {
         if (!busy) onOpenChange(next);
       }}
     >
       <DialogContent size="sm" className="p-6">
-        <div className="flex items-start gap-3.5 pr-6">
+        <div className="flex items-start gap-3.5">
           <div
             className={cn(
               "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg",
               isDanger
-                ? "bg-destructive-light text-fail"
-                : "bg-warn/15 text-warn",
+                ? "bg-destructive-light text-fail-text"
+                : "bg-warn/15 text-warn-text",
             )}
           >
             {isDanger ? (
-              <Trash2 className="size-4.5" strokeWidth={1.75} />
+              <Trash2 className="size-4" strokeWidth={1.75} />
             ) : (
-              <AlertTriangle className="size-4.5" strokeWidth={1.75} />
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
             )}
           </div>
           <DialogHeader className="mb-0 min-w-0 flex-1">
@@ -96,7 +97,7 @@ export function ConfirmDialog({
         </div>
 
         {target ? (
-          <div className="mt-4 rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-[13px] font-medium text-foreground">
+          <div className="mt-4 rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
             {target}
           </div>
         ) : null}
@@ -105,7 +106,7 @@ export function ConfirmDialog({
           <div className="mt-4 space-y-1.5">
             <label
               htmlFor="confirm-dialog-typed-target"
-              className="block text-[12.5px] text-muted-foreground"
+              className="block text-caption font-medium text-foreground"
             >
               Type <code className="font-mono font-medium text-foreground">{target}</code> to confirm
             </label>

@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { KeyCaps } from '@rig/ui/lib/key-cap'
 import { navFor } from '@/lib/nav'
+import { APP_STATUS } from '@/lib/status'
 import { useTheme } from '@/lib/theme'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -58,10 +59,13 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
     const appItems: CommandMenuItemData[] = (apps.data ?? []).map((app) => {
       const project = projectById.get(app.project_id)
       const projectName = project?.name ?? app.project_name
+      const statusLabel = app.sleeping
+        ? 'Sleeping'
+        : (APP_STATUS[app.status]?.label ?? app.status)
       return {
         value: `app:${app.id}`,
         label: app.name,
-        description: projectName ? `${projectName} · ${app.status}` : app.status,
+        description: projectName ? `${projectName} · ${statusLabel}` : statusLabel,
         group: 'Apps',
         icon: Rocket,
         keywords: [
@@ -69,6 +73,7 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
           app.slug,
           app.name,
           app.status,
+          statusLabel,
           projectName,
           project?.slug,
         ].filter((v): v is string => Boolean(v)),
@@ -109,14 +114,14 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
     <>
       <Button
         variant="outline"
-        size="sm"
+        size="default"
         onClick={() => setOpen(true)}
-        className="w-8 justify-center px-0 text-muted-foreground sm:w-52 sm:justify-between sm:px-2.5"
+        className="w-9 justify-center px-0 text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 sm:w-52 sm:justify-between sm:px-2.5"
         aria-label="Search and jump to"
       >
         <span className="inline-flex items-center gap-1.5">
-          <Search className="size-3.5" />
-          <span className="hidden text-[12.5px] sm:inline">Jump to…</span>
+          <Search className="size-4" strokeWidth={1.75} />
+          <span className="hidden text-caption sm:inline">Jump to…</span>
         </span>
         <KeyCaps keys={IS_MAC ? '⌘K' : ['Ctrl', 'K']} className="hidden sm:inline-flex" />
       </Button>

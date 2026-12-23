@@ -120,6 +120,7 @@ export function AppSidebar({
                             </SidebarMenuButton>
                             <SidebarMenuAction
                               showOnHover
+                              className="pointer-coarse:opacity-100"
                               aria-label={`Unpin ${project.name}`}
                               title="Unpin project"
                               onClick={() => togglePinnedProject(project.id)}
@@ -199,15 +200,15 @@ function UserMenu({ me, onNavigate }: { me: Schemas['Me']; onNavigate: () => voi
               className="size-7 rounded-md"
             />
             <span className="grid min-w-0 flex-1 text-left leading-tight">
-              <span className="truncate text-[13px] font-medium text-foreground">{me.user.name}</span>
-              <span className="truncate text-[11px] text-muted-foreground capitalize">{me.role}</span>
+              <span className="truncate text-body font-medium text-foreground">{me.user.name}</span>
+              <span className="truncate text-micro text-muted-foreground capitalize">{me.role}</span>
             </span>
             <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
           </DropdownTrigger>
           <DropdownContent side="top" align="start" className="w-60">
             <DropdownLabel className="py-1.5">
-              <span className="block truncate text-[13px] font-medium text-foreground">{me.user.name}</span>
-              <span className="block truncate text-[11.5px] font-normal text-muted-foreground">{me.user.email}</span>
+              <span className="block truncate text-body font-medium text-foreground">{me.user.name}</span>
+              <span className="block truncate text-caption font-normal text-muted-foreground">{me.user.email}</span>
             </DropdownLabel>
             <DropdownSeparator />
             {PERSONAL_NAV.items.map((item, idx) => (

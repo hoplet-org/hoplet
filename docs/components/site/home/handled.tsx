@@ -16,70 +16,69 @@ const operationalPillars = [
   {
     title: 'Find out why an app stopped',
     detail:
-      'Inspect memory usage around a crash and receive a webhook when Linux kills a container for hitting its memory cap.',
-    label: 'Example crash event',
+      'See the reason for the last crash and memory use before it. Get a Slack or Discord message when it happens.',
+    label: 'Example alert',
     evidence: [
-      'acme/web · exit 137 · oom_killed=true',
+      'web crashed and was restarted',
       'ran out of memory (limit 512 MB)',
-      'alert webhook delivered (app_crashed)',
+      'event: app.crashed',
     ],
-    href: '/docs/operations/troubleshooting/#app-crashes-with-ran-out-of-memory-limit-512-mb',
-    linkLabel: 'Memory & crash troubleshooting',
+    href: '/docs/operations/troubleshooting/#the-app-ran-out-of-memory',
+    linkLabel: 'Fix a crashing app',
     icon: Activity,
   },
   {
-    title: 'Databases and encrypted backups',
+    title: 'Run a database and back it up',
     detail:
-      'Run Postgres, MySQL, MariaDB, Redis, or MongoDB on your project’s private network. Scheduled backups are encrypted on disk and ready to download.',
-    label: 'Managed database',
+      'Add Postgres, MySQL, MariaDB, Redis or MongoDB to a project’s private network. Back it up on a schedule or whenever you like. Rig encrypts every backup on disk.',
+    label: 'Terminal and rig.toml',
     evidence: [
-      'postgres:16 · reachable as db:5432',
-      'pg_dump · encrypted at rest on disk',
+      'rig db create db --project acme --engine postgres',
       'rig backup create acme/db --wait',
+      'backups = { schedule = "daily", keep = 7 }',
     ],
     href: '/docs/platform/databases-and-backups/',
-    linkLabel: 'Databases & backups',
+    linkLabel: 'Databases and backups',
     icon: Database,
   },
   {
-    title: 'HTTPS on public and private networks',
+    title: 'Serve it on the internet or just at home',
     detail:
-      'Caddy renews Let’s Encrypt certificates for public domains. On a LAN or homelab, use an internal certificate authority or Tailscale TLS.',
-    label: 'Reverse proxy (Caddy)',
+      'Rig gets and renews certificates for public domains. Keep other apps on your LAN or tailnet, with HTTPS there too.',
+    label: 'Terminal',
     evidence: [
-      'public: automatic ACME certificates',
-      'lan: local CA · tailscale: MagicDNS TLS',
-      'routes stay active across control-plane restarts',
+      'rig domains add acme/web app.example.com',
+      'rig domains add acme/admin nas.lan --tls internal --access lan',
     ],
     href: '/docs/platform/domains-and-networking/',
-    linkLabel: 'Domains & HTTPS',
+    linkLabel: 'Domains and HTTPS',
     icon: LockKeyhole,
   },
 ];
 
 const otherCapabilities = [
   {
-    title: 'Preview environments',
+    title: 'Previews',
     detail:
-      'Give a teammate a URL for a branch or local build. Set an expiry so the preview cleans itself up.',
+      'Give previews a domain, then share a link to a branch or a local build. Each one deletes itself 7 days after its last deploy.',
     icon: GitBranch,
   },
   {
-    title: 'Project vault secrets',
+    title: 'Secrets',
     detail:
-      'Keep API keys in the project vault. Only vault:KEY references go into rig.toml.',
+      'Keep API keys encrypted on the server. rig.toml only holds their names.',
     icon: KeyRound,
   },
   {
     title: 'Idle apps',
     detail:
-      'Let staging or low-traffic apps sleep when idle. The next HTTP request wakes the container.',
+      'Let staging sites sleep when nobody’s using them. The next visit wakes them.',
     icon: Zap,
   },
   {
-    title: 'Team access & audit log',
+    title: 'Team access',
     detail:
-      'Grant read-only Viewer access to investigate an outage, or Developer access to deploy. Every change is recorded.',
+      'Let someone look without letting them deploy. The audit log shows who changed what.',
     icon: Users,
   },
 ];

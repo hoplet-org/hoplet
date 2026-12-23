@@ -19,11 +19,11 @@ export function DiskBanner() {
   return (
     <Banner
       role="status"
-      variant="fixed"
+      variant="inline"
       status={blocked ? 'error' : 'warning'}
       contrast="high"
       icon={HardDrive}
-      className="border-b border-border/70"
+      className="rounded-none border-x-0 border-t-0 border-b border-border/70"
     >
       <BannerTitle>Only {bytes(free)} free on the data disk.</BannerTitle>
       <BannerDescription>

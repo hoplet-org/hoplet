@@ -1,121 +1,35 @@
 ---
-title: Introduction
-description: Deploy applications and managed databases on your own Linux server with one Rust binary, an embedded dashboard, a CLI, and an MCP server.
+title: Rig documentation
+description: Rig deploys apps and databases on your own Linux server.
 ---
 
-Rig is a self-hosted deployment platform for running container applications, catalog templates, and managed databases on your own server. It ships as a single Rust binary (`rig-server`) with an embedded React dashboard, a companion terminal client (`rig`), and a built-in Model Context Protocol (MCP) server, paired with Caddy for automatic HTTPS and domain routing.
+You install Rig on one Linux server. After that you deploy from Git, from a folder on your laptop, or from a container image. Rig builds the app, checks that it's healthy, and gives it an HTTPS address.
 
-You can run Rig on either **rootless Podman (4.9+)** or **Docker Engine** on any supported `x86_64` Linux VPS, dedicated server, or homelab machine running `systemd` (Debian 12+, Ubuntu 24.04+, or Fedora 40+ / RHEL 9+).
+You can work from whichever place suits you: the browser dashboard, the `rig` command line, the desktop app, or a coding agent.
 
-<StatGrid
-  items={[
-    {
-      label: 'Host RAM',
-      value: '1 GB recommended',
-      detail: '16.9 MiB measured for rig-server at idle (excludes Caddy, container runtime, and apps)',
-    },
-    {
-      label: 'Container Engines',
-      value: 'Podman & Docker',
-      detail: 'Rootless Podman 4.9+ or Docker Engine via one Runtime trait',
-    },
-    {
-      label: 'Managed Databases',
-      value: '5 Engines',
-      detail: 'PostgreSQL, MySQL, MariaDB, Redis, and MongoDB with dumps',
-    },
-    {
-      label: 'Interfaces',
-      value: 'Web, Desktop, CLI, MCP',
-      detail: 'Embedded React UI, Tauri 2 Desktop, rig CLI, and 48-tool MCP server',
-    },
-  ]}
-/>
-
-<Callout type="info" title="Build from source (first release not yet tagged)">
-  Prebuilt GitHub release archives are not published yet. Package a Linux release bundle from a checkout on your laptop, copy it to your `x86_64` Linux server, and run `install.sh` over SSH. See the [Build and install from source](/docs/installation/#build-and-install-from-source) guide for prerequisites and flags.
+<Callout type="info" title="Rig is available from source only">
+  There's no published release yet. You build a server bundle on your laptop and copy it over. The [install guide](/docs/installation/) walks you through it.
 </Callout>
 
-```sh
-# On your laptop (requires git, Node.js + pnpm, and Docker or Podman)
-git clone https://github.com/ksaurav24/rig.git && cd rig && scripts/package.sh
-scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
-```
+## Start here
 
-Connect with `ssh you@your-server`, then run these commands on the server.
+1. [Install Rig](/docs/installation/) on an x86_64 Linux server.
+2. [Deploy your first app](/docs/quickstart/) and give it a domain.
+3. [Connect your coding agent](/docs/mcp/) if you use one.
 
-```sh
-sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
-  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
-  cd rig-0.1.0-x86_64-linux &&
-  sudo ./install.sh
-```
+## Find what you need
 
-After `install.sh` finishes, open the printed dashboard URL and [claim your server](/docs/quickstart/#claim-the-server-and-create-the-owner-account) using the one-time setup token within **30 minutes**.
-
-## What Rig provides
-
-- **One-binary control plane:** `rig-server` supports `--mode full` (API + pre-compressed embedded React dashboard) and `--mode headless` (API only for Rig Desktop and `rig` CLI). It bundles an OpenAPI 3.1 HTTP API, a deployment queue, declarative `rig.toml` v2 revision management (`SpecService`), a 10-second system poller, a 30-second resource metrics sampler, a 15-second crash and OOM watcher, an idle scale-to-zero activator, a GitHub branch poller, and a Caddy configuration supervisor — all backed by SQLite (`WAL` mode).
-- **Zero-downtime application deploys across 5 build strategies:** Deploy from prebuilt registry images, Git repositories (`auto`, `Dockerfile`, pinned [Railpack](https://railpack.com), **Static / SPA** served directly by Caddy at 0 MB idle RAM with ~50 ms symlink rollbacks, or multi-service **Docker Compose** stacks), or directly from a local folder or pre-compiled Linux ELF binary without Git via `rig up`. Stateless apps start the new container alongside the live container, verify health checks, switch the proxy route atomically, and drain the old container.
-- **Declarative `rig.toml` v2 & portable snapshots:** Model projects, services, databases, RAM budgets, sleep rules, ephemeral previews, and `vault:` project secrets in `rig.toml` (`rig init|plan|apply|pull|drift`). Export and restore full portable server snapshots (`rig snapshot` / Desktop / MCP) with optional Argon2id + XChaCha20-Poly1305 passphrase encryption across any Rig server.
-- **One-click adoption of existing containers:** Migrate running Docker/Podman containers, Docker Compose stacks, or Coolify/Dokploy workloads into Rig via `rig adopt` with dry-run `rig.toml` and Podman Quadlet previews, in-place volume/bind-mount preservation, automatic vault secret classification, and rollback-protected cutover.
-- **First-class rootless Podman and Docker:** Run apps under a dedicated `rig` OS user with rootless Podman in a private subordinate UID/GID namespace, or on an existing Docker Engine installation.
-- **Automatic HTTPS and network access scopes:** Route public domains with Let's Encrypt (`auto`), internal LAN domains or bare IPs with Rig's local certificate authority (`internal`), or tailnet hostnames (`*.ts.net`) with Tailscale certificates (`tailscale`). Restrict individual domains to `public`, `lan`, or `tailscale`, and restrict the dashboard/API to `public`, `lan`, `tailscale`, or `local` (loopback only).
-- **Managed databases and backups:** Provision isolated PostgreSQL, MySQL, MariaDB, Redis, and MongoDB instances attached to per-project bridge networks. Stream native container backups (`pg_dump`, `mysqldump`, `mariadb-dump`, `mongodump`, `redis-cli --rdb`) encrypted at rest (`XChaCha20-Poly1305`) to disk, download decrypted dump files, or restore in place.
-- **Encrypted secrets and RBAC:** Encrypt environment variables, project `vault:` secrets, database passwords, GitHub App private keys, app webhook secrets, alert webhook URLs and signing secrets, and database backups at rest using XChaCha20-Poly1305 (`Vault`) keyed by a `0600` master key. Control team access with four ordered roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP two-factor authentication, paired Desktop/CLI devices, interactive-auth boundaries, scoped API tokens, and an organization audit log.
-- **Rig Desktop, terminal-first CLI, and AI-native MCP server:** Manage multiple paired servers in Rig Desktop (`apps/desktop`), operate servers from your terminal or CI with `rig`, deploy local directories/binaries with `rig up`, adopt existing containers with `rig adopt`, or expose **48 schema-validated tools** (with configurable human approval policy for `rig.toml` plans) to Claude Code, Cursor, and other AI coding agents via `rig mcp`.
-
-## When to use Rig
-
-| Scenario | How Rig fits |
+| I want to… | Read |
 | --- | --- |
-| **Small VPS ($5–$20/mo) with 1–4 GB RAM** | `rig-server` was measured at `16.9 MiB` idle RSS in the [performance benchmark](https://github.com/ksaurav24/rig/blob/main/docs/performance-optimization-2026-11-24.md) (excluding Caddy, container runtime, and apps), leaving most of a 1 GB+ host available for workloads. |
-| **Rootless Podman servers** | The installer provisions a rootless `rig` user, enables systemd lingering, configures the user Podman socket, and runs BuildKit on demand. |
-| **Homelabs and private tailnets** | Serve apps and the dashboard exclusively over LAN RFC1918 subnets or Tailscale (`100.64.0.0/10`) with Tailscale TLS or internal CA certificates. |
-| **Agencies and small teams** | Group client workloads into isolated projects with separate container networks, role-based access control, custom workspace branding, and audit logs. |
-| **AI-assisted operations** | Connect `rig mcp` to an AI assistant with a scoped API token to inspect status, stream untrusted-framed logs, deploy, or roll back safely. |
+| Deploy the folder I'm working in | [Deploy from your laptop](/docs/platform/local-deploys/) |
+| Deploy every time I push | [Deploy on push](/docs/platform/git-and-webhooks/) |
+| Bring over containers I already run | [Adopt running containers](/docs/platform/adopt-containers/) |
+| Keep my setup in a file | [Configure with rig.toml](/docs/platform/rig-toml/) |
+| Add a database and back it up | [Databases and backups](/docs/platform/databases-and-backups/) |
+| Use a domain, my LAN, or Tailscale | [Domains and HTTPS](/docs/platform/domains-and-networking/) |
+| Get back in after a lockout | [Troubleshooting](/docs/operations/troubleshooting/) |
+| Look up a command | [CLI reference](/docs/cli/) |
 
-## Documentation map
+## Reading this as an agent
 
-<Cards>
-  <Card
-    href="/docs/installation/#build-and-install-from-source"
-    title="Build and install from source"
-    description="System requirements, packaging from a checkout, interactive TUI installer wizard, unattended CLI flags, and upgrades."
-  />
-  <Card
-    href="/docs/quickstart/"
-    title="Quickstart"
-    description="After installation: claim your server within 30 minutes, deploy your first app with HTTPS, and connect the CLI."
-  />
-  <Card
-    href="/docs/architecture/"
-    title="Architecture & concepts"
-    description="How rig-server, Caddy, SQLite, Vault encryption, and the container runtime work together."
-  />
-  <Card
-    href="/docs/platform/"
-    title="Platform guide"
-    description="Apps, zero-downtime deployments, managed databases, domains, TLS modes, secrets, and monitoring."
-  />
-  <Card
-    href="/docs/cli/"
-    title="CLI reference (rig)"
-    description="Every command, flag, exit code, output mode, and repo-local rig.toml workflow."
-  />
-  <Card
-    href="/docs/mcp/"
-    title="MCP server (rig mcp)"
-    description="Connect Claude Code, Cursor, or custom AI agents to all 48 Rig MCP tools with safety guardrails and approval gates."
-  />
-  <Card
-    href="/docs/operations/server-cli-and-config/"
-    title="Server & operations"
-    description="rig-server flags, /etc/rig/rig.env settings, systemd hardening, and emergency recovery commands."
-  />
-  <Card
-    href="/docs/api/"
-    title="REST API reference"
-    description="OpenAPI 3.1 contract, session and Bearer token authentication, and all HTTP endpoints."
-  />
-</Cards>
+Every page has a plain Markdown copy: add `.md` to its address, as in `/docs/quickstart.md`. Start from [`/llms.txt`](/llms.txt) for the index, or [`/llms-full.txt`](/llms-full.txt) for all the guides in one file.

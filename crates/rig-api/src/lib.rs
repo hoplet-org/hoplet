@@ -477,6 +477,14 @@ pub struct AuditEntry {
     pub detail: Option<String>,
     pub ip: Option<String>,
     pub created_at: String,
+    /// The API token or paired device that acted. Absent for browser sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_id: Option<String>,
+    /// Its name at the time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_kind: Option<TokenKind>,
 }
 
 /// Filter and pagination parameters for `GET /api/v1/audit`.
@@ -819,7 +827,7 @@ pub struct UpdateAppRequest {
     #[serde(default)]
     pub compose_service: Option<String>,
     pub port: Option<u16>,
-    /// 0 removes the limit.
+    /// 0 goes back to the 512 MB default.
     pub memory_mb: Option<u32>,
     /// 0 removes the limit.
     pub cpu_millis: Option<u32>,
@@ -1419,6 +1427,9 @@ pub struct Backup {
     pub error: Option<String>,
     /// Whether this backup can be restored in place. Redis dumps cannot yet.
     pub restorable: bool,
+    /// Taken by the schedule in `rig.toml`. `keep` only removes these.
+    #[serde(default)]
+    pub scheduled: bool,
     pub created_at: String,
     pub finished_at: Option<String>,
 }

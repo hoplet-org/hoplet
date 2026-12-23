@@ -97,7 +97,7 @@ pub enum AppsCommand {
         /// Container port the app listens on.
         #[arg(long, default_value_t = 80)]
         port: u16,
-        /// Memory limit in MB.
+        /// Memory limit in MB (default 512).
         #[arg(long)]
         memory: Option<u32>,
         /// CPU limit in millicores (e.g. 500 = 0.5 CPU).
@@ -162,7 +162,7 @@ pub enum AppsCommand {
         /// Change container port.
         #[arg(long)]
         port: Option<u16>,
-        /// Change memory limit in MB (0 removes limit).
+        /// Change memory limit in MB (0 goes back to the 512 MB default).
         #[arg(long)]
         memory: Option<u32>,
         /// Change CPU limit in millicores (0 removes limit).
@@ -601,8 +601,10 @@ async fn show(api: &Client, wanted: Option<&str>, out: OutputOpts) -> CliResult<
     if let Some(hp) = app.host_port {
         println!("Loopback    http://127.0.0.1:{hp}");
     }
-    if let Some(mem) = app.memory_mb {
-        println!("Memory      {mem} MB");
+    match app.memory_mb {
+        Some(mem) => println!("Memory      {mem} MB"),
+        None if app.build_type == rig_api::BuildType::Spa => {}
+        None => println!("Memory      512 MB (default)"),
     }
     if let Some(cpu) = app.cpu_millis {
         println!("CPU         {cpu}m");

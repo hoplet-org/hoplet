@@ -20,24 +20,24 @@ export interface ParsedAnsiLine {
 
 /**
  * Theme-aware Tailwind foreground classes for ANSI 0..15 so logs stay readable
- * in both light and dark Web themes.
+ * (>= 4.5:1 AA) on both light (`--surface` ~#f1f0ee) and dark (`--surface` ~#141312) surfaces.
  */
 export const ANSI_FG_CLASSES: Record<number, string> = {
-  0: 'text-zinc-600 dark:text-zinc-400',
-  1: 'text-red-600 dark:text-red-400',
-  2: 'text-emerald-700 dark:text-emerald-400',
-  3: 'text-amber-700 dark:text-amber-300',
-  4: 'text-blue-600 dark:text-blue-400',
-  5: 'text-purple-600 dark:text-purple-400',
-  6: 'text-cyan-700 dark:text-cyan-400',
+  0: 'text-zinc-700 dark:text-zinc-400',
+  1: 'text-red-700 dark:text-red-400',
+  2: 'text-emerald-800 dark:text-emerald-400',
+  3: 'text-amber-800 dark:text-amber-300',
+  4: 'text-blue-700 dark:text-blue-400',
+  5: 'text-purple-700 dark:text-purple-400',
+  6: 'text-cyan-800 dark:text-cyan-400',
   7: 'text-zinc-800 dark:text-zinc-200',
-  8: 'text-zinc-500 dark:text-zinc-400',
-  9: 'text-red-500 dark:text-red-300',
-  10: 'text-emerald-600 dark:text-emerald-300',
-  11: 'text-amber-600 dark:text-amber-200',
-  12: 'text-blue-500 dark:text-blue-300',
-  13: 'text-purple-500 dark:text-purple-300',
-  14: 'text-cyan-600 dark:text-cyan-300',
+  8: 'text-zinc-600 dark:text-zinc-400',
+  9: 'text-red-800 dark:text-red-300',
+  10: 'text-emerald-700 dark:text-emerald-300',
+  11: 'text-amber-900 dark:text-amber-200',
+  12: 'text-blue-800 dark:text-blue-300',
+  13: 'text-purple-800 dark:text-purple-300',
+  14: 'text-cyan-700 dark:text-cyan-300',
   15: 'text-zinc-950 dark:text-white',
 }
 
@@ -341,4 +341,55 @@ export function parseAnsiLine(raw: string): ParsedAnsiLine {
 
 export function stripAnsi(raw: string): string {
   return parseAnsiLine(raw).plain
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  const ch = (v: number) => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+}
+
+function contrastRatio(l1: number, l2: number): number {
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+
+const LIGHT_SURFACE_LUM = relativeLuminance(0xf1, 0xf0, 0xee)
+const DARK_SURFACE_LUM = relativeLuminance(0x14, 0x13, 0x12)
+const MIN_ANSI_CONTRAST = 4.5
+
+/**
+ * Adjusts an extended 256/24-bit ANSI `rgb(r, g, b)` foreground color so it
+ * meets at least 4.5:1 contrast against the active log pane surface.
+ */
+export function clampAnsiForeground(css: string, isDark: boolean): string {
+  const match = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(css)
+  if (!match) return css
+  let r = Number(match[1])
+  let g = Number(match[2])
+  let b = Number(match[3])
+  const bgLum = isDark ? DARK_SURFACE_LUM : LIGHT_SURFACE_LUM
+  if (contrastRatio(relativeLuminance(r, g, b), bgLum) >= MIN_ANSI_CONTRAST) {
+    return css
+  }
+  // Step toward white (dark mode) or black (light mode) using binary search.
+  let lo = 0
+  let hi = 1
+  const target = isDark ? 255 : 0
+  for (let i = 0; i < 8; i++) {
+    const mid = (lo + hi) * 0.5
+    const nr = Math.round(r + (target - r) * mid)
+    const ng = Math.round(g + (target - g) * mid)
+    const nb = Math.round(b + (target - b) * mid)
+    if (contrastRatio(relativeLuminance(nr, ng, nb), bgLum) >= MIN_ANSI_CONTRAST) {
+      hi = mid
+    } else {
+      lo = mid
+    }
+  }
+  r = Math.round(r + (target - r) * hi)
+  g = Math.round(g + (target - g) * hi)
+  b = Math.round(b + (target - b) * hi)
+  return `rgb(${r}, ${g}, ${b})`
 }
