@@ -1,6 +1,8 @@
 // The main UI flow against a running Rig: project → app → deploy → secret →
 // forced error → delete, asserting the toast after each step.
 import { createHmac } from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
 import { base, email, launch, password, signIn } from './browser.mjs'
 
 /** RFC 6238 code for a base32 secret, `offset` seconds from now. */
@@ -172,7 +174,7 @@ for (const [free, text, what] of [
   } catch {
     fail(what)
     console.log('    url:', page.url(), 'pending:', [...inflight].map((r) => r.url()))
-    await page.screenshot({ path: '/tmp/claude-1000/-home-xlr8-code-rig/8189ff77-b91a-4c7e-82f8-8cbef5b76290/scratchpad/banner-fail.png' })
+    await page.screenshot({ path: path.join(os.tmpdir(), 'hoplet-e2e-banner-fail.png') })
   }
   await page.unroute('**/api/v1/system')
 }

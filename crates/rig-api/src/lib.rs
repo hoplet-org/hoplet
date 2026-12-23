@@ -361,7 +361,7 @@ pub struct PairingCode {
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct ExchangePairingRequest {
     pub code: String,
-    /// Human-readable device label, e.g. `"xlr8-thinkpad · Hoplet Desktop"`.
+    /// Human-readable device label, e.g. `"my-laptop · Hoplet Desktop"`.
     pub device_name: String,
 }
 

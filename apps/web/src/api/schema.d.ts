@@ -175,7 +175,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Inspect unmanaged Docker/Podman containers on this server that can be adopted into Rig.
+         * Inspect unmanaged Docker/Podman containers on this server that can be adopted into Hoplet.
          *     Requires Admin role; suspected secret environment variables are never returned unmasked.
          */
         get: operations["list_adoptable_containers"];
@@ -197,7 +197,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Adopt an external container into Rig with preserved mounts, vault-encrypted secrets,
+         * Adopt an external container into Hoplet with preserved mounts, vault-encrypted secrets,
          *     health-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.
          */
         post: operations["execute_adopt"];
@@ -217,7 +217,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Generate a dry-run preview (including `rig.toml` and Podman Quadlet `.container`/`.network` units)
+         * Generate a dry-run preview (including `hoplet.toml` and Podman Quadlet `.container`/`.network` units)
          *     before modifying anything on disk, in SQLite, or in the container engine.
          */
         post: operations["preview_adopt"];
@@ -943,7 +943,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Engines and versions Rig can run. */
+        /** Engines and versions Hoplet can run. */
         get: operations["list_engines"];
         put?: never;
         post?: never;
@@ -1207,7 +1207,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign in with email, password (and optional TOTP) from Rig Desktop, directly
+         * Sign in with email, password (and optional TOTP) from Hoplet Desktop, directly
          *     issuing a revocable device token stored in the OS keychain.
          */
         post: operations["device_login"];
@@ -1226,7 +1226,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a short-lived one-time pairing code for Rig Desktop or mobile. */
+        /** Create a short-lived one-time pairing code for Hoplet Desktop or mobile. */
         post: operations["create_pairing"];
         delete?: never;
         options?: never;
@@ -1281,7 +1281,7 @@ export interface paths {
         /**
          * Start creating a GitHub App. The browser posts `manifest` to `post_url`;
          *     GitHub then redirects back to `/settings/github/callback` (or the validated
-         *     loopback `redirect_url` for Rig Desktop).
+         *     loopback `redirect_url` for Hoplet Desktop).
          */
         post: operations["manifest"];
         delete?: never;
@@ -1352,7 +1352,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a short-lived read-only GitHub App installation token scoped to a single repository
-         *     so interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.
+         *     so interactive paired devices (Hoplet Desktop) can shallow-clone a private repo for a local build.
          */
         post: operations["clone_token"];
         delete?: never;
@@ -1834,7 +1834,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health of the server Rig runs on: engine, proxy and resource usage. */
+        /** Health of the server Hoplet runs on: engine, proxy and resource usage. */
         get: operations["system_info"];
         put?: never;
         post?: never;
@@ -1971,7 +1971,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Export a full portable snapshot of this Rig server's organization, projects,
+         * Export a full portable snapshot of this Hoplet server's organization, projects,
          *     apps, decrypted-for-portability secrets, domains, volumes, managed databases
          *     (with live dumps), media, and alert channels.
          */
@@ -2053,7 +2053,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke one of your API tokens. An API token may only revoke itself
-         *     (`rig logout --revoke`); revoking other tokens requires a browser session.
+         *     (`hoplet logout --revoke`); revoking other tokens requires a browser session.
          */
         delete: operations["delete_token"];
         options?: never;
@@ -2119,7 +2119,7 @@ export interface components {
             key: string;
             secret_reason?: string | null;
         };
-        /** @description Execute adoption of an external container into Rig with safe cutover and automatic rollback. */
+        /** @description Execute adoption of an external container into Hoplet with safe cutover and automatic rollback. */
         AdoptExecuteRequest: {
             app_name?: string | null;
             container_id: string;
@@ -2156,7 +2156,7 @@ export interface components {
             /** @description Non-fatal post-cutover warnings (e.g., unreachable proxy or old container stop error). */
             warnings?: string[];
         };
-        /** @description Dry-run preview of adopting an external container into Rig. */
+        /** @description Dry-run preview of adopting an external container into Hoplet. */
         AdoptPreview: {
             app_name: string;
             container: components["schemas"]["DiscoveredContainer"];
@@ -2181,7 +2181,7 @@ export interface components {
             quadlet_files?: components["schemas"]["AdoptQuadletFile"][];
             /** @description Preview of the generated Podman Quadlet `.network` unit. */
             quadlet_network: string;
-            /** @description Preview of the generated `rig.toml`. */
+            /** @description Preview of the generated `hoplet.toml`. */
             rig_toml: string;
             warnings: string[];
         };
@@ -2199,7 +2199,7 @@ export interface components {
             /** Format: int32 */
             port?: number | null;
             project_id?: string | null;
-            /** @description Force these env keys to be encrypted as secrets in Rig's vault. */
+            /** @description Force these env keys to be encrypted as secrets in Hoplet's vault. */
             secret_keys?: string[] | null;
             /** @description Whether the caller intends to stop the old container (default true; false checks `--keep-old` compatibility). */
             stop_old?: boolean;
@@ -2209,7 +2209,7 @@ export interface components {
             content: string;
             filename: string;
         };
-        /** @description A URL Rig posts alerts to. The URL itself is never returned, only its host. */
+        /** @description A URL Hoplet posts alerts to. The URL itself is never returned, only its host. */
         AlertChannel: {
             created_at: string;
             enabled: boolean;
@@ -2225,7 +2225,7 @@ export interface components {
             url_host: string;
         };
         /**
-         * @description Something Rig can alert about.
+         * @description Something Hoplet can alert about.
          * @enum {string}
          */
         AlertEvent: "deploy_failed" | "app_crashed" | "app_down" | "disk_low" | "backup_failed";
@@ -2375,7 +2375,7 @@ export interface components {
             id: string;
             /** @description Whether this backup can be restored in place. Redis dumps cannot yet. */
             restorable: boolean;
-            /** @description Taken by the schedule in `rig.toml`. `keep` only removes these. */
+            /** @description Taken by the schedule in `hoplet.toml`. `keep` only removes these. */
             scheduled?: boolean;
             /** Format: int64 */
             size_bytes?: number | null;
@@ -2793,7 +2793,7 @@ export interface components {
             /** @description Detected compose file name when `has_compose` is true. */
             compose_file?: string | null;
             confidence: components["schemas"]["DetectConfidence"];
-            /** @description Stable framework identifier written into `rig.toml`, e.g. `"nextjs"`, `"vite"`, `"django"`. */
+            /** @description Stable framework identifier written into `hoplet.toml`, e.g. `"nextjs"`, `"vite"`, `"django"`. */
             framework_id: string;
             /** @description Human-readable framework label, e.g. `"Next.js 15"`, `"Vite"`, `"FastAPI"`. */
             framework_label: string;
@@ -2970,7 +2970,7 @@ export interface components {
         };
         ExchangePairingRequest: {
             code: string;
-            /** @description Human-readable device label, e.g. `"xlr8-thinkpad · Rig Desktop"`. */
+            /** @description Human-readable device label, e.g. `"my-laptop · Hoplet Desktop"`. */
             device_name: string;
         };
         FieldConflict: {
@@ -3187,7 +3187,7 @@ export interface components {
             /** @description Public IP address of this server, when detected. */
             public_ip?: string | null;
             tailscale?: components["schemas"]["TailscaleInfo"] | null;
-            /** @description The address this request came from, as Rig sees it. */
+            /** @description The address this request came from, as Hoplet sees it. */
             your_address?: string | null;
         };
         Organization: {
@@ -3293,7 +3293,7 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Canonical `rig.toml` v2 project topology specification. */
+        /** @description Canonical `hoplet.toml` v2 project topology specification. */
         ProjectSpec: {
             databases?: {
                 [key: string]: components["schemas"]["DatabaseSpec"];
@@ -3381,7 +3381,7 @@ export interface components {
             access?: components["schemas"]["Access"] | null;
             /** Format: int32 */
             api_version: number;
-            /** @description OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers. */
+            /** @description OCI CPU architecture of the Hoplet server (e.g. `amd64`, `arm64`). Populated for authenticated callers. */
             arch?: string | null;
             /** @description Feature flags supported by this server build. */
             capabilities?: string[];

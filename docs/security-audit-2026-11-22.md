@@ -1,5 +1,7 @@
 # Rig Pre-Release Security Audit Report
 
+> **Remediation Status:** All 17 findings (`RIG-SEC-01` through `RIG-SEC-17`) were addressed in commit `45badbb` (*Harden security across auth, SSRF, Git builds, proxy, containers, and backups*). The original audit findings below are preserved for historical reference.
+
 | Field | Value |
 |---|---|
 | **Target** | Rig (`crates/rig-server`, `crates/rig-api`, `crates/rig-cli`, `web/`, `packaging/`) |
@@ -379,24 +381,24 @@ Multiple state transitions rely on implicit checks or non-atomic multi-step sequ
 ## 6. Pre-Release Remediation Checklist
 
 ### Phase 0 — Must-Fix Before Release (High)
-- [ ] **RIG-SEC-06:** Authenticate `/api/docs` & `/api/openapi.json` (or gate behind `--enable-api-docs`) and eliminate unpinned `cdn.jsdelivr.net` script loading on Rig's origin.
-- [ ] **RIG-SEC-01:** Add connect-time IP validation (custom DNS resolver) to `alerts.rs` blocking loopback, link-local, private, and CGNAT ranges; sanitize `test_channel` errors.
-- [ ] **RIG-SEC-02 & RIG-SEC-12:** Harden `git clone` / `git ls-remote` with `-c protocol.allow=never -c protocol.https.allow=always -c protocol.ssh.allow=always -c http.followRedirects=false -c core.symlinks=false`, validate resolved Git hosts, and reject symlinks escaping `checkout` before `railpack prepare`.
-- [ ] **RIG-SEC-03:** Enforce `Via::Session` on token creation/deletion, member management, dashboard access/domain changes, GitHub app setup, and alert channels; cap tokens per user; revoke `api_tokens` on admin and console password resets.
-- [ ] **RIG-SEC-04:** Rate-limit and audit `routes/account.rs::verify_password()`.
-- [ ] **RIG-SEC-05:** Encrypt `apps.webhook_secret` and `alert_channels.signing_secret` with `Vault`; upgrade TOTP recovery codes to ≥ 128-bit entropy or Argon2id / Vault-keyed HMAC-SHA256.
-- [ ] **RIG-SEC-07:** Exclude Docker/Podman bridge subnets from `LAN_RANGES` / Caddy `remote_ip` allowlists and isolate host Caddy/Rig ports from container bridges.
+- [x] **RIG-SEC-06:** Authenticate `/api/docs` & `/api/openapi.json` (or gate behind `--enable-api-docs`) and eliminate unpinned `cdn.jsdelivr.net` script loading on Rig's origin. — addressed in `45badbb`
+- [x] **RIG-SEC-01:** Add connect-time IP validation (custom DNS resolver) to `alerts.rs` blocking loopback, link-local, private, and CGNAT ranges; sanitize `test_channel` errors. — addressed in `45badbb`
+- [x] **RIG-SEC-02 & RIG-SEC-12:** Harden `git clone` / `git ls-remote` with `-c protocol.allow=never -c protocol.https.allow=always -c protocol.ssh.allow=always -c http.followRedirects=false -c core.symlinks=false`, validate resolved Git hosts, and reject symlinks escaping `checkout` before `railpack prepare`. — addressed in `45badbb`
+- [x] **RIG-SEC-03:** Enforce `Via::Session` on token creation/deletion, member management, dashboard access/domain changes, GitHub app setup, and alert channels; cap tokens per user; revoke `api_tokens` on admin and console password resets. — addressed in `45badbb`
+- [x] **RIG-SEC-04:** Rate-limit and audit `routes/account.rs::verify_password()`. — addressed in `45badbb`
+- [x] **RIG-SEC-05:** Encrypt `apps.webhook_secret` and `alert_channels.signing_secret` with `Vault`; upgrade TOTP recovery codes to ≥ 128-bit entropy or Argon2id / Vault-keyed HMAC-SHA256. — addressed in `45badbb`
+- [x] **RIG-SEC-07:** Exclude Docker/Podman bridge subnets from `LAN_RANGES` / Caddy `remote_ip` allowlists and isolate host Caddy/Rig ports from container bridges. — addressed in `45badbb`
 
 ### Phase 1 — Strong Pre-Release Hardening (Medium)
-- [ ] **RIG-SEC-08:** Move Redis `--requirepass` off container argv.
-- [ ] **RIG-SEC-09d/e:** Fix `delete_project` check ordering; add partial unique index for active deployments; move member role checks inside write transactions; add atomic state locks for `delete_database` and `restore_backup`.
-- [ ] **RIG-SEC-10:** Periodically re-verify session/token and role inside active terminal WebSockets and SSE log streams; add concurrent terminal caps.
-- [ ] **RIG-SEC-11:** Enforce scheme matching in `check_origin`; trust `X-Forwarded-*` only from loopback/trusted proxies; read all `X-Forwarded-For` headers.
-- [ ] **RIG-SEC-13:** Prune expired `login_attempts` and `sessions` periodically; replace global 8-attempt email lockout with `(email, ip)` throttling / backoff.
-- [ ] **RIG-SEC-14:** Set default container `pids_limit` and drop `NET_RAW`; verify rootless Podman before privileged BuildKit; consider encrypting DB backups at rest.
+- [x] **RIG-SEC-08:** Move Redis `--requirepass` off container argv. — addressed in `45badbb`
+- [x] **RIG-SEC-09d/e:** Fix `delete_project` check ordering; add partial unique index for active deployments; move member role checks inside write transactions; add atomic state locks for `delete_database` and `restore_backup`. — addressed in `45badbb`
+- [x] **RIG-SEC-10:** Periodically re-verify session/token and role inside active terminal WebSockets and SSE log streams; add concurrent terminal caps. — addressed in `45badbb`
+- [x] **RIG-SEC-11:** Enforce scheme matching in `check_origin`; trust `X-Forwarded-*` only from loopback/trusted proxies; read all `X-Forwarded-For` headers. — addressed in `45badbb`
+- [x] **RIG-SEC-13:** Prune expired `login_attempts` and `sessions` periodically; replace global 8-attempt email lockout with `(email, ip)` throttling / backoff. — addressed in `45badbb`
+- [x] **RIG-SEC-14:** Set default container `pids_limit` and drop `NET_RAW`; verify rootless Podman before privileged BuildKit; consider encrypting DB backups at rest. — addressed in `45badbb`
 
 ### Phase 2 — Auth Flow & Defense-in-Depth Polish (Medium/Low)
-- [ ] **RIG-SEC-09a:** Implement short-lived server-side 2FA challenge token for step-2 login and audit step-1 password verification.
-- [ ] **RIG-SEC-09b:** Add `must_change_password` and expiry for admin-issued temporary passwords.
-- [ ] **RIG-SEC-09c:** Rotate session/CSRF token on password and 2FA changes; revoke sessions on console `reset2fa`; add `totp_pending` TTL; expose active session list/revoke API.
-- [ ] **RIG-SEC-15/16/17:** Add HSTS on HTTPS, `Cache-Control: private` on private media, harden/remove SVG upload & external avatar URLs, keep setup token out of `journald`, cap `github::STATES`, tighten GitHub webhook verification, and scope `/run/tailscale` mount.
+- [x] **RIG-SEC-09a:** Implement short-lived server-side 2FA challenge token for step-2 login and audit step-1 password verification. — addressed in `45badbb`
+- [x] **RIG-SEC-09b:** Add `must_change_password` and expiry for admin-issued temporary passwords. — addressed in `45badbb`
+- [x] **RIG-SEC-09c:** Rotate session/CSRF token on password and 2FA changes; revoke sessions on console `reset2fa`; add `totp_pending` TTL; expose active session list/revoke API. — addressed in `45badbb`
+- [x] **RIG-SEC-15/16/17:** Add HSTS on HTTPS, `Cache-Control: private` on private media, harden/remove SVG upload & external avatar URLs, keep setup token out of `journald`, cap `github::STATES`, tighten GitHub webhook verification, and scope `/run/tailscale` mount. — addressed in `45badbb`

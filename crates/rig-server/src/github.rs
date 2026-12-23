@@ -739,8 +739,26 @@ mod tests {
     use serde_json::{Value, json};
     use std::sync::Arc;
 
-    // A throwaway 1024-bit key, used only by these tests.
-    const TEST_KEY: &str = include_str!("../tests/github-test-key.pem");
+    // Generate a throwaway 2048-bit key in memory so no private key fixture is committed.
+    fn test_key() -> &'static str {
+        static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| {
+            use aws_lc_rs::{
+                encoding::{AsDer, Pkcs8V1Der},
+                rsa::{KeyPair, KeySize},
+            };
+            let pair = KeyPair::generate(KeySize::Rsa2048).expect("generate test RSA key");
+            let der: Pkcs8V1Der<'static> = pair.as_der().expect("encode test RSA key");
+            let b64 = STANDARD.encode(der.as_ref());
+            let mut pem = String::from("-----BEGIN PRIVATE KEY-----\n");
+            for chunk in b64.as_bytes().chunks(64) {
+                pem.push_str(std::str::from_utf8(chunk).unwrap());
+                pem.push('\n');
+            }
+            pem.push_str("-----END PRIVATE KEY-----\n");
+            pem
+        })
+    }
 
     #[tokio::test]
     async fn failed_deployment_keeps_queued_sha_and_deduplicates_same_head() {
@@ -812,7 +830,7 @@ mod tests {
              VALUES ('org', 1, 'rig', 'Hoplet', 'https://github.com/apps/rig', 'acme', 'client', '', ?, ?)",
         )
         .bind(state.vault.encrypt("hook").unwrap())
-        .bind(state.vault.encrypt(TEST_KEY).unwrap())
+        .bind(state.vault.encrypt(test_key()).unwrap())
         .execute(&state.db).await.unwrap();
 
         let mock = Router::new()
@@ -913,7 +931,7 @@ mod tests {
 
     #[test]
     fn jwt_is_signed_rs256() {
-        let jwt = app_jwt(42, TEST_KEY, 1_700_000_000).unwrap();
+        let jwt = app_jwt(42, test_key(), 1_700_000_000).unwrap();
         let parts: Vec<&str> = jwt.split('.').collect();
         assert_eq!(parts.len(), 3);
         let claims: serde_json::Value =
@@ -921,7 +939,7 @@ mod tests {
         assert_eq!(claims["iss"], "42");
         assert_eq!(claims["exp"], 1_700_000_540);
         // Verify the signature against the key's public half.
-        let key = parse_private_key(TEST_KEY).unwrap();
+        let key = parse_private_key(test_key()).unwrap();
         let public = aws_lc_rs::signature::UnparsedPublicKey::new(
             &aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256,
             aws_lc_rs::signature::KeyPair::public_key(&key)

@@ -1,12 +1,13 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Rig API",
+    "title": "Hoplet API",
     "description": "Self-hosted deployment platform. Authenticate with the session cookie (plus `x-rig-csrf` on writes) or `Authorization: Bearer rig_...`.",
     "license": {
-      "name": ""
+      "name": "FSL-1.1-ALv2",
+      "identifier": "FSL-1.1-ALv2"
     },
-    "version": "0.1.0"
+    "version": "0.0.1"
   },
   "paths": {
     "/api/v1/account/avatar": {
@@ -422,7 +423,7 @@
         "tags": [
           "adopt"
         ],
-        "summary": "Inspect unmanaged Docker/Podman containers on this server that can be adopted into Rig.\nRequires Admin role; suspected secret environment variables are never returned unmasked.",
+        "summary": "Inspect unmanaged Docker/Podman containers on this server that can be adopted into Hoplet.\nRequires Admin role; suspected secret environment variables are never returned unmasked.",
         "operationId": "list_adoptable_containers",
         "responses": {
           "200": {
@@ -454,7 +455,7 @@
         "tags": [
           "adopt"
         ],
-        "summary": "Adopt an external container into Rig with preserved mounts, vault-encrypted secrets,\nhealth-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.",
+        "summary": "Adopt an external container into Hoplet with preserved mounts, vault-encrypted secrets,\nhealth-checked zero-downtime (or rollback-protected) cutover, and Caddy proxy routing.",
         "operationId": "execute_adopt",
         "requestBody": {
           "content": {
@@ -520,7 +521,7 @@
         "tags": [
           "adopt"
         ],
-        "summary": "Generate a dry-run preview (including `rig.toml` and Podman Quadlet `.container`/`.network` units)\nbefore modifying anything on disk, in SQLite, or in the container engine.",
+        "summary": "Generate a dry-run preview (including `hoplet.toml` and Podman Quadlet `.container`/`.network` units)\nbefore modifying anything on disk, in SQLite, or in the container engine.",
         "operationId": "preview_adopt",
         "requestBody": {
           "content": {
@@ -2910,7 +2911,7 @@
         "tags": [
           "databases"
         ],
-        "summary": "Engines and versions Rig can run.",
+        "summary": "Engines and versions Hoplet can run.",
         "operationId": "list_engines",
         "responses": {
           "200": {
@@ -3647,7 +3648,7 @@
         "tags": [
           "devices"
         ],
-        "summary": "Sign in with email, password (and optional TOTP) from Rig Desktop, directly\nissuing a revocable device token stored in the OS keychain.",
+        "summary": "Sign in with email, password (and optional TOTP) from Hoplet Desktop, directly\nissuing a revocable device token stored in the OS keychain.",
         "operationId": "device_login",
         "requestBody": {
           "content": {
@@ -3695,7 +3696,7 @@
         "tags": [
           "devices"
         ],
-        "summary": "Create a short-lived one-time pairing code for Rig Desktop or mobile.",
+        "summary": "Create a short-lived one-time pairing code for Hoplet Desktop or mobile.",
         "operationId": "create_pairing",
         "requestBody": {
           "content": {
@@ -3813,7 +3814,7 @@
         "tags": [
           "github"
         ],
-        "summary": "Start creating a GitHub App. The browser posts `manifest` to `post_url`;\nGitHub then redirects back to `/settings/github/callback` (or the validated\nloopback `redirect_url` for Rig Desktop).",
+        "summary": "Start creating a GitHub App. The browser posts `manifest` to `post_url`;\nGitHub then redirects back to `/settings/github/callback` (or the validated\nloopback `redirect_url` for Hoplet Desktop).",
         "operationId": "manifest",
         "requestBody": {
           "content": {
@@ -4009,7 +4010,7 @@
         "tags": [
           "github"
         ],
-        "summary": "Issue a short-lived read-only GitHub App installation token scoped to a single repository\nso interactive paired devices (Rig Desktop) can shallow-clone a private repo for a local build.",
+        "summary": "Issue a short-lived read-only GitHub App installation token scoped to a single repository\nso interactive paired devices (Hoplet Desktop) can shallow-clone a private repo for a local build.",
         "operationId": "clone_token",
         "parameters": [
           {
@@ -5654,7 +5655,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Health of the server Rig runs on: engine, proxy and resource usage.",
+        "summary": "Health of the server Hoplet runs on: engine, proxy and resource usage.",
         "operationId": "system_info",
         "responses": {
           "200": {
@@ -5880,7 +5881,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Export a full portable snapshot of this Rig server's organization, projects,\napps, decrypted-for-portability secrets, domains, volumes, managed databases\n(with live dumps), media, and alert channels.",
+        "summary": "Export a full portable snapshot of this Hoplet server's organization, projects,\napps, decrypted-for-portability secrets, domains, volumes, managed databases\n(with live dumps), media, and alert channels.",
         "operationId": "export_snapshot",
         "requestBody": {
           "content": {
@@ -6061,7 +6062,7 @@
         "tags": [
           "tokens"
         ],
-        "summary": "Revoke one of your API tokens. An API token may only revoke itself\n(`rig logout --revoke`); revoking other tokens requires a browser session.",
+        "summary": "Revoke one of your API tokens. An API token may only revoke itself\n(`hoplet logout --revoke`); revoking other tokens requires a browser session.",
         "operationId": "delete_token",
         "parameters": [
           {
@@ -6251,7 +6252,7 @@
       },
       "AdoptExecuteRequest": {
         "type": "object",
-        "description": "Execute adoption of an external container into Rig with safe cutover and automatic rollback.",
+        "description": "Execute adoption of an external container into Hoplet with safe cutover and automatic rollback.",
         "required": [
           "container_id",
           "project_id"
@@ -6406,7 +6407,7 @@
       },
       "AdoptPreview": {
         "type": "object",
-        "description": "Dry-run preview of adopting an external container into Rig.",
+        "description": "Dry-run preview of adopting an external container into Hoplet.",
         "required": [
           "container",
           "app_name",
@@ -6509,7 +6510,7 @@
           },
           "rig_toml": {
             "type": "string",
-            "description": "Preview of the generated `rig.toml`."
+            "description": "Preview of the generated `hoplet.toml`."
           },
           "warnings": {
             "type": "array",
@@ -6591,7 +6592,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Force these env keys to be encrypted as secrets in Rig's vault."
+            "description": "Force these env keys to be encrypted as secrets in Hoplet's vault."
           },
           "stop_old": {
             "type": "boolean",
@@ -6617,7 +6618,7 @@
       },
       "AlertChannel": {
         "type": "object",
-        "description": "A URL Rig posts alerts to. The URL itself is never returned, only its host.",
+        "description": "A URL Hoplet posts alerts to. The URL itself is never returned, only its host.",
         "required": [
           "id",
           "name",
@@ -6673,7 +6674,7 @@
       },
       "AlertEvent": {
         "type": "string",
-        "description": "Something Rig can alert about.",
+        "description": "Something Hoplet can alert about.",
         "enum": [
           "deploy_failed",
           "app_crashed",
@@ -7207,7 +7208,7 @@
           },
           "scheduled": {
             "type": "boolean",
-            "description": "Taken by the schedule in `rig.toml`. `keep` only removes these."
+            "description": "Taken by the schedule in `hoplet.toml`. `keep` only removes these."
           },
           "size_bytes": {
             "type": [
@@ -8644,7 +8645,7 @@
           },
           "framework_id": {
             "type": "string",
-            "description": "Stable framework identifier written into `rig.toml`, e.g. `\"nextjs\"`, `\"vite\"`, `\"django\"`."
+            "description": "Stable framework identifier written into `hoplet.toml`, e.g. `\"nextjs\"`, `\"vite\"`, `\"django\"`."
           },
           "framework_label": {
             "type": "string",
@@ -9247,7 +9248,7 @@
           },
           "device_name": {
             "type": "string",
-            "description": "Human-readable device label, e.g. `\"xlr8-thinkpad · Rig Desktop\"`."
+            "description": "Human-readable device label, e.g. `\"my-laptop · Hoplet Desktop\"`."
           }
         }
       },
@@ -9886,7 +9887,7 @@
               "string",
               "null"
             ],
-            "description": "The address this request came from, as Rig sees it."
+            "description": "The address this request came from, as Hoplet sees it."
           }
         }
       },
@@ -10318,7 +10319,7 @@
       },
       "ProjectSpec": {
         "type": "object",
-        "description": "Canonical `rig.toml` v2 project topology specification.",
+        "description": "Canonical `hoplet.toml` v2 project topology specification.",
         "required": [
           "project"
         ],
@@ -10664,7 +10665,7 @@
               "string",
               "null"
             ],
-            "description": "OCI CPU architecture of the Rig server (e.g. `amd64`, `arm64`). Populated for authenticated callers."
+            "description": "OCI CPU architecture of the Hoplet server (e.g. `amd64`, `arm64`). Populated for authenticated callers."
           },
           "capabilities": {
             "type": "array",
