@@ -1,19 +1,32 @@
 ---
 title: Set up your client
-description: Copy the configuration for Claude Code, Claude Desktop, Cursor, Windsurf or VS Code.
+description: Add Hoplet with one click, or copy the configuration for Claude Code, Claude Desktop, Cursor, Windsurf or VS Code.
 ---
 
-There are two ways to connect a client to Hoplet:
+Hosted MCP (`https://your-server/mcp`) connects over HTTPS with OAuth sign-in, so there is nothing to install on your computer. Local MCP (`hoplet mcp`) runs on your computer over stdio so coding agents can also read local files and `hoplet.toml`.
 
-- **Remote URL** (`https://your-server/mcp`) — for ChatGPT, Gemini, Claude, and HTTP clients. See [Connect ChatGPT, Gemini and Claude](/docs/mcp/remote/).
-- **Local stdio** (`hoplet mcp`) — for coding agents on your computer that need local files, configured below.
+## Add with one click
 
-For local stdio, you need the [`hoplet` CLI](/docs/cli/#install) on the same computer as the agent. Every client runs `hoplet mcp`. There are two ways to tell it which server to use:
+Enter your server address to generate links for Cursor, VS Code, VS Code Insiders, LM Studio, and Claude, plus CLI commands. Install links never contain tokens; sign in with OAuth or keep tokens in your client's local config file.
+
+<McpInstall />
+
+## Manual local stdio config
+
+For local stdio, install the [`hoplet` CLI](/docs/cli/#install) on the same computer as the agent:
+
+```sh
+curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh
+```
+
+On Windows (PowerShell), run `irm https://hoplet.sauravcodes.in/install-cli.ps1 | iex`.
+
+Every client runs `hoplet mcp`. There are two ways to tell it which server to use:
 
 - **A token in the config** (`HOPLET_URL` and `HOPLET_TOKEN`). The agent gets its own identity and limits. Recommended.
 - **Your own sign-in.** Leave both out, and the agent uses the server you're signed in to, **with your permissions**.
 
-## Claude Code
+### Claude Code
 
 ```sh
 claude mcp add hoplet \
@@ -22,7 +35,7 @@ claude mcp add hoplet \
   -- hoplet mcp
 ```
 
-## Cursor, Windsurf and Claude Desktop
+### Cursor, Windsurf and Claude Desktop
 
 Add this to the client's config file:
 
@@ -47,13 +60,13 @@ Add this to the client's config file:
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
-If the client can't find `hoplet`, use its full path. `which hoplet` prints it.
+If the client can't find `hoplet`, use its full path. `which hoplet` prints it on macOS/Linux; `where.exe hoplet` prints it on Windows.
 
 <Callout type="warn" title="Don't commit the token">
   If the config file is inside a project, keep it out of Git.
 </Callout>
 
-## VS Code
+### VS Code
 
 Add this to `.vscode/mcp.json`. VS Code uses `servers` instead of `mcpServers`:
 
@@ -71,7 +84,7 @@ Add this to `.vscode/mcp.json`. VS Code uses `servers` instead of `mcpServers`:
 
 This uses your own sign-in.
 
-## More than one server
+### More than one server
 
 Add one entry for each saved server. `hoplet context` lists the names.
 

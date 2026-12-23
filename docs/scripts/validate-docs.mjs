@@ -124,6 +124,72 @@ for (const page of loadSections().flatMap((section) => section.pages)) {
 }
 console.log(`✓ Catalog (${catalog.length} apps) and Markdown copies are clean.`);
 
+// 5b. Verify docs/lib/mcp-install.ts is byte-identical to packages/ui/src/lib/mcp-install.ts
+const uiMcpInstallPath = path.join(repoRoot, 'packages', 'ui', 'src', 'lib', 'mcp-install.ts');
+const docsMcpInstallPath = path.join(docsRoot, 'lib', 'mcp-install.ts');
+if (!fs.existsSync(uiMcpInstallPath)) {
+  throw new Error(`Missing ${path.relative(repoRoot, uiMcpInstallPath)}.`);
+}
+if (!fs.existsSync(docsMcpInstallPath)) {
+  throw new Error(`Missing ${path.relative(repoRoot, docsMcpInstallPath)}.`);
+}
+if (!fs.readFileSync(uiMcpInstallPath).equals(fs.readFileSync(docsMcpInstallPath))) {
+  throw new Error(
+    'docs/lib/mcp-install.ts is not byte-identical to packages/ui/src/lib/mcp-install.ts. ' +
+      'Copy packages/ui/src/lib/mcp-install.ts to docs/lib/mcp-install.ts.',
+  );
+}
+console.log('✓ docs/lib/mcp-install.ts matches packages/ui/src/lib/mcp-install.ts byte-for-byte.');
+
+// 5c. Verify every release asset name in docs/lib/downloads.ts appears in .github/workflows/release.yml or a script it calls
+const downloadsPath = path.join(docsRoot, 'lib', 'downloads.ts');
+if (!fs.existsSync(downloadsPath)) {
+  throw new Error(
+    `Missing ${path.relative(repoRoot, downloadsPath)}; cannot verify release asset names.`,
+  );
+}
+const releaseWorkflowPath = path.join(repoRoot, '.github', 'workflows', 'release.yml');
+if (!fs.existsSync(releaseWorkflowPath)) {
+  throw new Error(
+    `Missing ${path.relative(repoRoot, releaseWorkflowPath)}; cannot verify release asset names from docs/lib/downloads.ts.`,
+  );
+}
+const releaseWorkflowText = fs.readFileSync(releaseWorkflowPath, 'utf8');
+const calledScriptRefs = new Set(
+  [...releaseWorkflowText.matchAll(/\b((?:scripts|packaging)\/[A-Za-z0-9._/-]+\.(?:sh|ps1|mjs|js|py))\b/g)].map(
+    (m) => m[1],
+  ),
+);
+let releaseCorpus = releaseWorkflowText;
+for (const relScript of calledScriptRefs) {
+  const absScript = path.join(repoRoot, relScript);
+  if (fs.existsSync(absScript)) {
+    releaseCorpus += `\n${fs.readFileSync(absScript, 'utf8')}`;
+  }
+}
+const downloadsText = fs.readFileSync(downloadsPath, 'utf8');
+const declaredAssets = new Set();
+const shaConst = downloadsText.match(/SHA256SUMS_ASSET\s*=\s*['"]([^'"]+)['"]/);
+if (shaConst) declaredAssets.add(shaConst[1]);
+for (const m of downloadsText.matchAll(/\bname:\s*['"](hoplet-[^'"]+)['"]/g)) {
+  declaredAssets.add(m[1]);
+}
+for (const m of downloadsText.matchAll(/`hoplet-\$\{[^}]+\}-((?:x86_64|aarch64)-linux\.tar\.gz)`/g)) {
+  declaredAssets.add(m[1]);
+}
+if (declaredAssets.size === 0) {
+  throw new Error(`No release asset names found in ${path.relative(repoRoot, downloadsPath)}.`);
+}
+const missingAssets = [...declaredAssets].filter((asset) => !releaseCorpus.includes(asset));
+if (missingAssets.length > 0) {
+  throw new Error(
+    `Release asset name(s) from docs/lib/downloads.ts not found in .github/workflows/release.yml or scripts it calls: ${missingAssets.join(', ')}`,
+  );
+}
+console.log(
+  `✓ All ${declaredAssets.size} release asset names from docs/lib/downloads.ts appear in .github/workflows/release.yml (or scripts it calls).`,
+);
+
 if (sourceOnly) {
   console.log('✓ Source-only validation checks passed.');
   process.exit(0);

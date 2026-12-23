@@ -4,6 +4,8 @@ import {
   MCP_ROLE_OPTIONS,
   REMOTE_MCP_ISSUES,
   formatMcpClientCommand,
+  isHttpMcpInstallUrl,
+  isMcpClientBlockedByIssue,
   type McpClientGuide,
   type McpClientId,
   type McpConnectionRole,
@@ -11,19 +13,35 @@ import {
   type RemoteMcpIssue,
   type RemoteMcpIssueCopy,
 } from '../../../../packages/ui/src/lib/mcp-clients.ts'
+import {
+  LOCAL_MCP_TARGET,
+  mcpInstallLinks,
+  normalizeMcpUrl,
+  type McpInstallClientId,
+  type McpInstallLink,
+  type McpTarget,
+} from '../../../../packages/ui/src/lib/mcp-install.ts'
 import { hasRole } from './team.ts'
 import type { Role, TokenKind } from './types.ts'
 
 export {
+  LOCAL_MCP_TARGET,
   MCP_CLIENTS,
   MCP_ROLE_LABELS,
   MCP_ROLE_OPTIONS,
   REMOTE_MCP_ISSUES,
   formatMcpClientCommand,
+  isHttpMcpInstallUrl,
+  isMcpClientBlockedByIssue,
+  mcpInstallLinks,
+  normalizeMcpUrl,
   type McpClientGuide,
   type McpClientId,
   type McpConnectionRole,
+  type McpInstallClientId,
+  type McpInstallLink,
   type McpRoleOption,
+  type McpTarget,
   type RemoteMcpIssue,
   type RemoteMcpIssueCopy,
 }

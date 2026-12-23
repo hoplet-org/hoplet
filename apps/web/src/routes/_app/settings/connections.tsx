@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { Plug, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
 import { mcpConnectionsQuery, mcpPolicyQuery, meQuery, remoteMcpQuery } from '@/api/queries'
 import { SegmentedControl } from '@/components/app/segmented-control'
 import { EmptyState, ErrorState } from '@/components/app/state'
+import { McpClientSetup } from '@hoplet/ui/app/mcp-client-setup'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { Badge } from '@hoplet/ui/badge'
 import { Banner, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
@@ -19,10 +20,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { fullDateWithSeconds, timeAgo } from '@/lib/format'
 import { hasRole } from '@/lib/nav'
 import {
-  MCP_CLIENTS,
   MCP_ROLE_OPTIONS,
   REMOTE_MCP_ISSUES,
-  formatMcpClientCommand,
   type McpClientId,
   type McpConnectionRole,
   type RemoteMcpIssue,
@@ -65,7 +64,8 @@ function ConnectionsPage() {
   const connectionsQuery = useQuery(mcpConnectionsQuery)
   const policyQuery = useQuery(mcpPolicyQuery)
 
-  const [selectedClientId, setSelectedClientId] = useState<McpClientId>('chatgpt')
+  const issueBannerId = useId()
+  const [selectedClientId, setSelectedClientId] = useState<McpClientId>('cursor')
   const [confirmDisable, setConfirmDisable] = useState(false)
   const [disconnecting, setDisconnecting] = useState<McpConnection | null>(null)
 
@@ -113,11 +113,8 @@ function ConnectionsPage() {
   const status = statusQuery.data
   const connections = connectionsQuery.data ?? []
   const allowedRoles = MCP_ROLE_OPTIONS.filter((opt) => me && hasRole(me.role, opt.value))
-  const selectedClient =
-    MCP_CLIENTS.find((c) => c.id === selectedClientId) ?? MCP_CLIENTS[0]
   const issueCopy = status?.issue ? REMOTE_MCP_ISSUES[status.issue] : null
   const issueActionLabel = status?.issue ? ISSUE_ACTION_LABEL[status.issue] : undefined
-  const command = formatMcpClientCommand(selectedClient, status?.url ?? '<server-url>')
   const currentPolicy = (
     policyQuery.data?.mcp_apply === 'allow' ||
     policyQuery.data?.mcp_apply === 'approval' ||
@@ -182,7 +179,7 @@ function ConnectionsPage() {
             {status.enabled ? (
               <div className="space-y-4 px-4 py-4">
                 {issueCopy ? (
-                  <Banner status="warning" contrast="high" size="compact">
+                  <Banner id={issueBannerId} status="warning" contrast="high" size="compact">
                     <BannerTitle>{issueCopy.problem}</BannerTitle>
                     <BannerDescription>{issueCopy.fix}</BannerDescription>
                     {issueActionLabel ? (
@@ -202,28 +199,13 @@ function ConnectionsPage() {
                   <InputCopy label="Server URL" value={status.url} />
                 ) : null}
 
-                <div className="space-y-3">
-                  <SegmentedControl
-                    value={selectedClient.id}
-                    options={MCP_CLIENTS.map((c) => ({ value: c.id, label: c.label }))}
-                    onChange={setSelectedClientId}
-                    aria-label="Client setup instructions"
-                  />
-
-                  <ol className="list-decimal space-y-1.5 pl-5 text-body text-foreground">
-                    {selectedClient.steps.map((step) => (
-                      <li key={step}>{step}</li>
-                    ))}
-                  </ol>
-
-                  {command ? (
-                    <InputCopy label="Command" value={command} />
-                  ) : null}
-
-                  {selectedClient.note ? (
-                    <p className="text-caption text-muted-foreground">{selectedClient.note}</p>
-                  ) : null}
-                </div>
+                <McpClientSetup
+                  url={status.url}
+                  issue={status.issue}
+                  issueDescriptionId={issueCopy ? issueBannerId : undefined}
+                  selectedClientId={selectedClientId}
+                  onSelectedClientChange={setSelectedClientId}
+                />
               </div>
             ) : null}
           </div>

@@ -8,6 +8,7 @@
 #   scripts/package.sh && scripts/vm-test.sh [dist/hoplet-*.tar.gz]
 #   VM_ENGINE=podman scripts/vm-test.sh   rootless Podman on Ubuntu 24.04
 #                                         (VM_BASE=debian:trixie for Podman 5)
+#   VM_NAME=b VM_HTTP_PORT=18580 VM_HTTPS_PORT=18543 scripts/vm-test.sh   run a second VM alongside
 #   KEEP=1 scripts/vm-test.sh     leave the VM running (docker exec -it hoplet-vm bash)
 #   ENGINE=podman scripts/vm-test.sh      host the VM on Podman instead of Docker
 #
@@ -15,7 +16,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-BUNDLE=${1:-$(ls -t dist/hoplet-*-x86_64-linux.tar.gz 2>/dev/null | head -1)}
+host_arch=$(uname -m)
+case "$host_arch" in
+  x86_64 | amd64) host_arch=x86_64 ;;
+  aarch64 | arm64) host_arch=aarch64 ;;
+  *) echo "unsupported host architecture: $host_arch" >&2; exit 2 ;;
+esac
+BUNDLE=${1:-$(ls -t dist/hoplet-*-"${host_arch}"-linux.tar.gz 2>/dev/null | head -1)}
 [ -f "$BUNDLE" ] || { echo "no bundle; run scripts/package.sh first" >&2; exit 2; }
 ENGINE=${ENGINE:-docker}
 [ "$ENGINE" = podman ] && docker() { command podman "$@"; }
@@ -25,7 +32,7 @@ case "$VM_ENGINE" in
   podman) VM_BASE=${VM_BASE:-docker.io/library/ubuntu:24.04} ;;
   *) echo "VM_ENGINE must be docker or podman" >&2; exit 2 ;;
 esac
-VM=hoplet-vm
+VM=${VM_NAME:-hoplet-vm}
 IMAGE=hoplet-vm-base-$VM_ENGINE
 HTTP_PORT=${VM_HTTP_PORT:-18480}
 HTTPS_PORT=${VM_HTTPS_PORT:-18443}
@@ -50,7 +57,7 @@ wait_for() { # seconds, label, command...
 
 cleanup() {
   docker rm -f "$VM" >/dev/null 2>&1
-  docker volume rm -f hoplet-vm-docker hoplet-vm-hoplet >/dev/null 2>&1
+  docker volume rm -f $VM-docker $VM-hoplet >/dev/null 2>&1
 }
 cleanup
 [ -n "${KEEP:-}" ] || trap cleanup EXIT
@@ -69,7 +76,7 @@ pass "image built"
 
 docker run -d --name "$VM" --hostname hoplet-vm --privileged --cgroupns=private \
   --tmpfs /run --tmpfs /run/lock \
-  -v hoplet-vm-docker:/var/lib/docker -v hoplet-vm-hoplet:/var/lib/hoplet \
+  -v $VM-docker:/var/lib/docker -v $VM-hoplet:/var/lib/hoplet \
   -p "127.0.0.1:$HTTP_PORT:80" \
   -p "127.0.0.1:$HTTPS_PORT:443" \
   "$IMAGE" >/dev/null
@@ -78,19 +85,19 @@ wait_for 30 "systemd booted" sh -c "docker exec $VM systemctl is-system-running 
 echo "== install"
 docker cp "$BUNDLE" "$VM:/root/hoplet.tar.gz"
 vm sh -c 'cd /root && tar xzf hoplet.tar.gz'
-DIR=$(vm sh -c 'ls -d /root/hoplet-*-x86_64-linux')
+DIR="/root/$(basename "$BUNDLE" .tar.gz)"
 check "no other engine in the VM" "$(vm sh -c 'command -v docker podman' | wc -l)" 0
 check "--help works" "$(vm sh -c "cd $DIR && ./install.sh --help >/dev/null && echo ok")" ok
 check "--mode rejects invalid value" "$(vm sh -c "cd $DIR && ./install.sh --mode bogus 2>&1 | grep -qi 'invalid mode' && echo ok")" ok
 check "conflicting engine flags rejected" "$(vm sh -c "cd $DIR && ./install.sh --podman --docker 2>&1 | grep -qi 'conflicting' && echo ok")" ok
 check "--tls auto rejects bare IPv4" "$(vm sh -c "cd $DIR && ./install.sh --yes --domain 203.0.113.10 --tls auto 2>&1 | grep -qi 'domain name' && echo ok")" ok
 check "--tls auto rejects bare IPv6" "$(vm sh -c "cd $DIR && ./install.sh --yes --domain 2001:db8::1 --tls auto 2>&1 | grep -qi 'domain name' && echo ok")" ok
-if vm sh -c "cd $DIR && HOPLET_PUBLIC_ADDRESS=localhost:$HTTP_PORT ./install.sh" > /tmp/hoplet-vm-install.log 2>&1; then
+if vm sh -c "cd $DIR && HOPLET_PUBLIC_ADDRESS=localhost:$HTTP_PORT ./install.sh" > /tmp/$VM-install.log 2>&1; then
   pass "install.sh succeeded"
 else
-  fail "install.sh failed"; tail -30 /tmp/hoplet-vm-install.log; exit 1
+  fail "install.sh failed"; tail -30 /tmp/$VM-install.log; exit 1
 fi
-TOKEN=$(grep -A2 'one-time setup token' /tmp/hoplet-vm-install.log | awk 'NF == 1 { print $1; exit }')
+TOKEN=$(grep -A2 'one-time setup token' /tmp/$VM-install.log | awk 'NF == 1 { print $1; exit }')
 check "setup token printed" "$([ -n "$TOKEN" ] && echo yes)" yes
 check "hoplet service active" "$(vm systemctl is-active hoplet)" active
 check "runs as the hoplet user" "$(vm ps -o user= -C hoplet-server | head -1 | tr -d ' ')" hoplet
@@ -107,11 +114,11 @@ BASE=http://localhost:$HTTP_PORT
 JAR=$(mktemp)
 wait_for 30 "dashboard served on port 80" sh -c "curl -fsS $BASE/ | grep -q '<div id=\"root\"'"
 check "setup is pending" "$(curl -s "$BASE/api/v1/setup" | jq -r .setup_complete)" false
-code=$(curl -s -o /tmp/hoplet-vm-setup.json -w '%{http_code}' -c "$JAR" -H 'content-type: application/json' \
+code=$(curl -s -o /tmp/$VM-setup.json -w '%{http_code}' -c "$JAR" -H 'content-type: application/json' \
   -H "origin: $BASE" -X POST "$BASE/api/v1/setup" \
   -d "{\"token\":\"$TOKEN\",\"email\":\"owner@example.com\",\"name\":\"Owner\",\"password\":\"correct horse battery staple\",\"org_name\":\"VM\"}")
-check "owner created" "$code" 200 || cat /tmp/hoplet-vm-setup.json
-CSRF=$(jq -r .csrf_token /tmp/hoplet-vm-setup.json)
+check "owner created" "$code" 200 || cat /tmp/$VM-setup.json
+CSRF=$(jq -r .csrf_token /tmp/$VM-setup.json)
 call() { # method path [body]
   curl -s -b "$JAR" -H 'content-type: application/json' -H "origin: $BASE" -H "x-hoplet-csrf: $CSRF" \
     -X "$1" "$BASE$2" ${3:+-d "$3"}
@@ -158,15 +165,15 @@ NEW_PW=$(vm runuser -u hoplet -- hoplet-server --data-dir /var/lib/hoplet reset-
 check "new random password generated" "$([ "${#NEW_PW}" -ge 10 ] && echo yes)" yes
 check "old session invalidated after password reset" "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/api/v1/auth/me")" 401
 check "old password rejected" "$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: $BASE" -X POST "$BASE/api/v1/auth/login" -d '{"email":"owner@example.com","password":"correct horse battery staple"}')" 401
-code=$(curl -s -o /tmp/hoplet-vm-login.json -w '%{http_code}' -c "$JAR" -H 'content-type: application/json' \
+code=$(curl -s -o /tmp/$VM-login.json -w '%{http_code}' -c "$JAR" -H 'content-type: application/json' \
   -H "origin: $BASE" -X POST "$BASE/api/v1/auth/login" \
   -d "{\"email\":\"owner@example.com\",\"password\":\"$NEW_PW\"}")
-check "signed in with new random password" "$code" 200 || cat /tmp/hoplet-vm-login.json
-CSRF=$(jq -r .csrf_token /tmp/hoplet-vm-login.json)
+check "signed in with new random password" "$code" 200 || cat /tmp/$VM-login.json
+CSRF=$(jq -r .csrf_token /tmp/$VM-login.json)
 
 echo "== upgrade in place"
 check "upgrade rejects --domain flag" "$(vm sh -c "cd $DIR && ./install.sh --domain other.vm.test 2>&1 | grep -qi 'dashboard-domain' && echo ok")" ok
-if vm sh -c "cd $DIR && ./install.sh" > /tmp/hoplet-vm-upgrade.log 2>&1; then pass "re-running install.sh upgrades"; else fail "upgrade failed"; tail -20 /tmp/hoplet-vm-upgrade.log; fi
+if vm sh -c "cd $DIR && ./install.sh" > /tmp/$VM-upgrade.log 2>&1; then pass "re-running install.sh upgrades"; else fail "upgrade failed"; tail -20 /tmp/$VM-upgrade.log; fi
 check "database backed up" "$(vm sh -c 'ls /var/lib/hoplet/hoplet.db.pre-upgrade-* 2>/dev/null | wc -l')" 1
 wait_for 30 "still signed in after upgrade" sh -c "curl -s -b $JAR $BASE/api/v1/auth/me | jq -e '.user.email == \"owner@example.com\"'"
 wait_for 30 "app still served after upgrade" sh -c "curl -fsS -H 'host: hello.vm.test' $BASE/ | grep -q 'Welcome to nginx'"
@@ -179,24 +186,24 @@ check "app still served with zero downtime after uninstall" "$(curl -fsS -H 'hos
 
 echo "== fresh HTTPS install via CLI flags"
 vm rm -rf /etc/hoplet /var/lib/hoplet/hoplet.db /var/lib/hoplet/hoplet.db-wal /var/lib/hoplet/hoplet.db-shm /var/lib/hoplet/master.key
-if vm sh -c "cd $DIR && ./install.sh --$VM_ENGINE --domain hoplet.vm.test --tls internal --access public --yes" > /tmp/hoplet-vm-https-install.log 2>&1; then
+if vm sh -c "cd $DIR && ./install.sh --$VM_ENGINE --domain hoplet.vm.test --tls internal --access public --yes" > /tmp/$VM-https-install.log 2>&1; then
   pass "HTTPS flag install succeeded"
 else
-  fail "HTTPS flag install failed"; tail -30 /tmp/hoplet-vm-https-install.log; exit 1
+  fail "HTTPS flag install failed"; tail -30 /tmp/$VM-https-install.log; exit 1
 fi
-HTTPS_TOKEN=$(grep -A2 'one-time setup token' /tmp/hoplet-vm-https-install.log | awk 'NF == 1 { print $1; exit }')
+HTTPS_TOKEN=$(grep -A2 'one-time setup token' /tmp/$VM-https-install.log | awk 'NF == 1 { print $1; exit }')
 check "HTTPS setup token printed" "$([ -n "$HTTPS_TOKEN" ] && echo yes)" yes
 check "HOPLET_PUBLIC_URL is https" "$(vm sed -n 's/^HOPLET_PUBLIC_URL=//p' /etc/hoplet/hoplet.env)" "https://hoplet.vm.test"
 check "HOPLET_SECURE_COOKIES enabled" "$(vm sed -n 's/^HOPLET_SECURE_COOKIES=//p' /etc/hoplet/hoplet.env)" "true"
 HTTPS_BASE="https://hoplet.vm.test:$HTTPS_PORT"
 HTTPS_JAR=$(mktemp)
 wait_for 30 "dashboard served over HTTPS (internal CA)" sh -c "curl -kfsS --resolve hoplet.vm.test:$HTTPS_PORT:127.0.0.1 $HTTPS_BASE/api/v1/setup | jq -e '.setup_complete == false'"
-code=$(curl -ks -o /tmp/hoplet-vm-https-setup.json -w '%{http_code}' -c "$HTTPS_JAR" \
+code=$(curl -ks -o /tmp/$VM-https-setup.json -w '%{http_code}' -c "$HTTPS_JAR" \
   --resolve "hoplet.vm.test:$HTTPS_PORT:127.0.0.1" \
   -H 'content-type: application/json' -H "origin: $HTTPS_BASE" \
   -X POST "$HTTPS_BASE/api/v1/setup" \
   -d "{\"token\":\"$HTTPS_TOKEN\",\"email\":\"https@example.com\",\"name\":\"HTTPS Owner\",\"password\":\"correct horse battery staple\",\"org_name\":\"TLS VM\"}")
-check "owner created over HTTPS" "$code" 200 || cat /tmp/hoplet-vm-https-setup.json
+check "owner created over HTTPS" "$code" 200 || cat /tmp/$VM-https-setup.json
 check "session cookie marked Secure over HTTPS" "$(grep -c '#HttpOnly_.*TRUE.*hoplet_session' "$HTTPS_JAR")" 1
 rm -f "$HTTPS_JAR"
 

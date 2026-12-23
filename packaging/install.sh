@@ -8,7 +8,9 @@
 #   sudo ./install.sh --uninstall          stop and remove Hoplet (keeps /var/lib/hoplet)
 #   ./install.sh --help                    show all flags and environment variables
 #
-# Supported: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64).
+# Supported: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64, aarch64).
+# Wrapped in main() so nothing runs if a piped download is truncated.
+main() {
 set -euo pipefail
 
 BIN_DIR=/usr/local/bin
@@ -60,6 +62,8 @@ Options:
   --no-telemetry                   Never send anonymous usage reports (env: HOPLET_TELEMETRY=off
                                    or DO_NOT_TRACK=1)
   -h, --help                       Show this help and exit
+
+Supported platforms: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64, aarch64).
 
 Recovery commands (after install):
   sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
@@ -282,7 +286,12 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
 fi
 
 if [ -z "$HERE" ]; then
-  [ "$(uname -m)" = x86_64 ] || die "GitHub release bundles are currently built for x86_64, not $(uname -m) (run from a locally built bundle for $(uname -m))"
+  machine=$(uname -m)
+  case "$machine" in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=aarch64 ;;
+    *) die "GitHub release bundles are built for x86_64 and aarch64, not $machine (run from a locally built bundle for $machine)" ;;
+  esac
   for tool in curl tar; do
     command -v "$tool" >/dev/null || { say "installing $tool"; install_pkgs "$tool" ca-certificates; }
   done
@@ -291,14 +300,20 @@ if [ -z "$HERE" ]; then
     tag="v$ver"
   else
     say "finding latest Hoplet release from github.com/$OPT_REPO"
-    effective=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$OPT_REPO/releases/latest") \
+    meta=$(curl -sSL -o /dev/null -w '%{http_code} %{url_effective}' "https://github.com/$OPT_REPO/releases/latest") \
       || die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest"
+    http_code=${meta%% *}
+    effective=${meta#* }
     tag=${effective##*/}
-    [ -n "$tag" ] && [ "$tag" != "latest" ] && [ "$tag" != "releases" ] \
-      || die "no published releases found in $OPT_REPO (pass --version <ver> or run from an unpacked release bundle)"
+    if [ "$http_code" = 404 ] || [ -z "$tag" ] || [ "$tag" = "latest" ] || [ "$tag" = "releases" ]; then
+      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://hoplet.sauravcodes.in/docs/installation/"
+    fi
+    if [ "$http_code" != 200 ]; then
+      die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest (HTTP $http_code)"
+    fi
     ver=${tag#v}
   fi
-  tarball="hoplet-${ver}-x86_64-linux.tar.gz"
+  tarball="hoplet-${ver}-${arch}-linux.tar.gz"
   base_url="https://github.com/$OPT_REPO/releases/download/$tag"
   dl_dir=$(mktemp -d)
   TMP_CLEANUP+=("$dl_dir")
@@ -310,7 +325,7 @@ if [ -z "$HERE" ]; then
   (cd "$dl_dir" && sha256sum -c "$tarball.sha256" >/dev/null) \
     || die "SHA-256 verification failed for $tarball"
   tar -xzf "$dl_dir/$tarball" -C "$dl_dir"
-  HERE="$dl_dir/hoplet-${ver}-x86_64-linux"
+  HERE="$dl_dir/hoplet-${ver}-${arch}-linux"
 fi
 
 for f in hoplet-server hoplet hoplet.service; do
@@ -877,3 +892,6 @@ EOF
     if [ "$NON_INTERACTIVE" = 0 ] && [ -t 1 ]; then telemetry notice-shown || true; fi
     ;;
 esac
+}
+
+main "$@"

@@ -7,6 +7,7 @@ import { File, Files, Folder } from 'fumadocs-ui/components/files';
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 import type { MDXComponents } from 'mdx/types';
 import { Endpoint, RoleBadge, StatGrid } from '@/components/doc-primitives';
+import { McpInstall } from '@/components/site/mcp-install';
 
 export function getMDXComponents(components?: MDXComponents): MDXComponents {
   return {
@@ -26,6 +27,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     Endpoint,
     RoleBadge,
     StatGrid,
+    McpInstall,
     ...components,
   };
 }

@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import SpotlightCard from '@/components/ui/spotlight-card';
-import { site } from '@/lib/site';
 import { Section, SectionTitle } from './section';
 
 export function Closing() {
@@ -11,12 +10,12 @@ export function Closing() {
           Set up Hoplet on your server
         </SectionTitle>
         <p className="mt-5 max-w-[50ch] text-[17px] leading-relaxed text-ash-300">
-          Build it on your laptop, copy it to a Linux server and run the installer over SSH.
-          Then create your account within 30 minutes, before the setup token expires.
+          Install Hoplet on a Linux server, then create your account within 30 minutes before the
+          setup token expires.
         </p>
         <div className="launch-actions mt-7">
           <Link href="/download/">Get Hoplet</Link>
-          <Link href={site.sourceInstallHref}>Read the install guide</Link>
+          <Link href="/docs/installation/">Read the install guide</Link>
         </div>
       </SpotlightCard>
     </Section>

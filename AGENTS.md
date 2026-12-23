@@ -13,8 +13,8 @@
 - `crates/hoplet-cli` — `hoplet` CLI (`src/commands/`, `src/ops/`), `hoplet mcp` stdio MCP server (`src/mcp/`), and `hoplet mcp remote` management commands, thin adapter over `hoplet-client`, `hoplet-config`, and `hoplet-mcp`.
 - `crates/hoplet-telemetry` — Anonymous usage and error reports shared by server, CLI and Desktop: the public field list (`src/schema.rs`), on/off and notice rules, local store, sender. The Cloudflare Worker that receives reports is in the private `hoplet-org/telemetry` repository and copies the generated `schema.json`, so deploy it before releasing new fields.
 - `docs` — Standalone Next.js + Fumadocs public website and documentation (`app/`, `components/`, `content/docs/`, `scripts/validate-docs.mjs`, own `pnpm-lock.yaml`). Also houses long-lived public engineering docs (`deploy-on-a-server.md`, `security-audit-2026-11-22.md`, `performance-optimization-2026-11-24.md`).
-- `packaging` — Linux server installer (`install.sh`) and hardened systemd unit (`hoplet.service`).
-- `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
+- `packaging` — Linux server installer (`install.sh`), CLI installers (`install-cli.sh`, `install-cli.ps1`), and hardened systemd unit (`hoplet.service`).
+- `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`, `test-install-cli.sh`), release asset checks and notes (`scripts/release/`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
 - Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
 
 ## Where to Look (Agent Navigation)
@@ -31,8 +31,8 @@
 | Edit embedded web dashboard screens/routes | `apps/web/src/routes/`, `apps/web/src/components/app/`, `apps/web/src/api/` |
 | Edit Hoplet Desktop UI or native Rust IPC | `apps/desktop/src/{views,panels,modals,components,lib}/`, `apps/desktop/src-tauri/src/` |
 | Edit shared UI primitives or App Catalog templates | `packages/ui/src/components/`, `packages/ui/src/app/`, `packages/ui/src/lib/catalog.json` |
-| Change Desktop self-update or its manifest | `apps/desktop/src-tauri/src/updater.rs`, `apps/desktop/src/lib/{updates,updateStatus}.ts`, `scripts/release/updater-manifest.mjs`, `.github/workflows/release-desktop.yml` |
-| Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/hoplet.service`, `scripts/package.sh` |
+| Change Desktop self-update or its manifest | `apps/desktop/src-tauri/src/updater.rs`, `apps/desktop/src/lib/{updates,updateStatus}.ts`, `scripts/release/updater-manifest.mjs`, `.github/workflows/release.yml` |
+| Edit installers, systemd unit, or release workflow | `packaging/install.sh`, `packaging/install-cli.{sh,ps1}`, `packaging/hoplet.service`, `.github/workflows/release.yml`, `scripts/package.sh` |
 | Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` (sidebar order in `meta.json`). `api/endpoints.mdx` and `mcp/tools-reference.mdx` are generated: run `node docs/scripts/sync-api-reference.mjs` or `sync-mcp-reference.mjs` after changing routes or tools. `docs/scripts/agent-docs.mjs` writes `llms.txt` and the Markdown copy of each page at build time |
 
 ## Key Invariants
@@ -107,5 +107,5 @@ pnpm dev:desktop
 pnpm validate:docs && pnpm typecheck:docs
 
 # Installer & shell scripts syntax check
-(for script in packaging/install.sh scripts/*.sh; do bash -n "$script" || exit 1; done)
+(for script in packaging/install.sh scripts/*.sh scripts/release/*.sh; do bash -n "$script" || exit 1; done)
 ```

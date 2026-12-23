@@ -35,34 +35,33 @@ Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to s
 
 ## Install Hoplet
 
-Build the server bundle from source until the first prebuilt release is available.
-
-**On your laptop**, install Git, Node.js, pnpm, and Docker or Podman. Replace `you@your-server` with your SSH destination. For Podman, run `ENGINE=podman scripts/package.sh` in the build step.
+**Server** (`x86_64` or ARM64 Linux with systemd, Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+):
 
 ```sh
-git clone https://github.com/ksaurav24/hoplet.git
-cd hoplet
-scripts/package.sh
-bundle=hoplet-0.0.1-x86_64-linux.tar.gz
-scp "dist/$bundle" "dist/$bundle.sha256" you@your-server:
-ssh you@your-server
+curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
 ```
 
-**On the server**, use x86_64 Linux with systemd, internet access, and sudo. Allow 1 GB of RAM and 10 GB of free disk space, plus room for your apps. For public HTTPS, point a domain at the server and open ports 80 and 443.
+**CLI** (macOS, Linux, or Windows; no root needed):
 
 ```sh
-bundle=hoplet-0.0.1-x86_64-linux
-sha256sum -c "$bundle.tar.gz.sha256" &&
-  tar xzf "$bundle.tar.gz" &&
-  cd "$bundle" &&
-  sudo ./install.sh
+# macOS and Linux
+curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh
 ```
+
+```powershell
+# Windows (PowerShell)
+irm https://hoplet.sauravcodes.in/install-cli.ps1 | iex
+```
+
+**Hoplet Desktop** installers for macOS, Windows, and Linux are on the [download page](https://hoplet.sauravcodes.in/download/#desktop) (see [first-launch steps](docs/content/docs/desktop.mdx)).
+
+Until the first GitHub Release is published, the installers print a message and stop. [Build and install from source](docs/content/docs/installation.mdx#build-and-install-from-source) instead.
 
 **Claim your server within 30 minutes.** Open the address the installer prints and enter the one-time setup token to create your owner account. For a headless install, run `hoplet setup <url>` with the CLI.
 
 For local-only access, open an SSH tunnel from your laptop with `ssh -L 7460:127.0.0.1:7460 you@your-server` and use `http://127.0.0.1:7460`.
 
-[Installation options](docs/content/docs/installation.mdx) · [First deployment](docs/content/docs/quickstart.mdx) · [Troubleshooting](docs/content/docs/operations/troubleshooting.mdx)
+[Installation options](docs/content/docs/installation.mdx) · [Desktop install](docs/content/docs/desktop.mdx) · [First deployment](docs/content/docs/quickstart.mdx) · [Troubleshooting](docs/content/docs/operations/troubleshooting.mdx)
 
 ## Review changes in Git
 
