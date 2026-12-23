@@ -2,6 +2,7 @@
 
 import { forwardRef, useState, useCallback, useRef, useEffect, useId, type HTMLAttributes } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { copyText } from "../lib/clipboard";
 import { cn } from "../lib/utils";
 import { useIcons } from "../lib/icon-context";
 import { useShape } from "../lib/shape-context";
@@ -70,41 +71,9 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
       tooltipWasVisibleRef.current = tooltipVisibleRef.current;
     }, []);
 
-    // execCommand fallback for when the async Clipboard API is unavailable or
-    // denied (insecure context, permissions policy) — copies via a temporary
-    // off-screen textarea.
-    const copyViaExecCommand = useCallback(() => {
-      const textarea = document.createElement("textarea");
-      textarea.value = value;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      // 16px: iOS Safari zooms the page into a focused field set smaller,
-      // and select() can focus this one.
-      textarea.style.fontSize = "16px";
-      document.body.appendChild(textarea);
-      textarea.select();
-      // iOS Safari's select() only moves the caret to the end; the explicit
-      // range is what selects the text there, so the copy isn't empty.
-      textarea.setSelectionRange(0, textarea.value.length);
-      let ok = false;
-      try {
-        ok = document.execCommand("copy");
-      } catch {
-        ok = false;
-      }
-      document.body.removeChild(textarea);
-      return ok;
-    }, [value]);
-
     const handleCopy = useCallback(async () => {
       if (disabled) return;
-      let ok = true;
-      try {
-        await navigator.clipboard.writeText(value);
-      } catch {
-        ok = copyViaExecCommand();
-      }
+      const ok = await copyText(value);
       setStatus(ok ? "copied" : "error");
       setCopyCount((c) => c + 1);
       // The tooltip says "Copied" only if it was already showing when the
@@ -120,7 +89,7 @@ const InputCopy = forwardRef<HTMLDivElement, InputCopyProps>(
         setStatus("idle");
         setTooltipState("suppressed");
       }, 2000);
-    }, [value, disabled, onCopy, copyViaExecCommand]);
+    }, [value, disabled, onCopy]);
 
     const handleTooltipOpenChange = useCallback((open: boolean) => {
       tooltipVisibleRef.current = open;

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '../lib/utils'
 
-/** Standard page frame shared across Rig Web and Rig Desktop. */
+/** Standard page frame shared across Hoplet Web and Hoplet Desktop. */
 export function Page({
   title,
   description,

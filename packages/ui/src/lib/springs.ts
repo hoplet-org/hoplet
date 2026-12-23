@@ -20,6 +20,14 @@ export const spring = {
     bounce: 0,
     exit: { duration: 0.16 },
   },
+  // Dialogs growing out of the control that opened them: long travel, so it
+  // needs slightly more time than `slow` to read as one continuous move.
+  morph: {
+    type: "spring" as const,
+    duration: 0.3,
+    bounce: 0,
+    exit: { duration: 0.18 },
+  },
 } as const;
 
 // Fallback delay (ms) for deferred-unmount timers that guard an exit tween:

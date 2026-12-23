@@ -1,7 +1,7 @@
 "use client";
 
-import { AlertTriangle, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { AlertTriangle, Trash2, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./dialog";
+import { HoldButton } from "./hold-button";
 import { Input } from "./input";
 import { cn } from "../lib/utils";
 
@@ -26,47 +27,78 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "danger" | "warning";
+  /** Overrides the tone's icon. */
+  icon?: LucideIcon;
+  /** Extra fields or notes shown between the description and the actions. */
+  children?: ReactNode;
+  /** Blocks confirming until the caller's own fields in `children` are valid. */
+  confirmDisabled?: boolean;
+  /**
+   * Runs once the hold completes. Return the promise: the dialog stays busy
+   * until it settles, closes on success, and on rejection stays open and shows
+   * the error. Do not close the dialog or toast the error yourself.
+   */
   onConfirm: () => void | Promise<void>;
 }
 
-export function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  target,
-  requireTypedTarget = false,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
-  tone = "danger",
-  onConfirm,
-}: ConfirmDialogProps) {
+/**
+ * The one way to confirm a consequential action. The confirm control is always
+ * press-and-hold, so no confirmation in either app can be clicked through.
+ */
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  const { open, onOpenChange, onConfirm } = props;
+  // Callers usually clear the item being confirmed to close the dialog. Keep
+  // showing what was there, so the text does not blank out during the exit.
+  const [lastOpen, setLastOpen] = useState(props);
+  if (open && lastOpen !== props) setLastOpen(props);
+  const {
+    title,
+    description,
+    target,
+    requireTypedTarget = false,
+    confirmLabel = "Confirm",
+    cancelLabel = "Cancel",
+    tone = "danger",
+    icon,
+    children,
+    confirmDisabled = false,
+  } = open ? props : lastOpen;
+
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const typedId = useId();
 
   useEffect(() => {
-    if (!open) setTyped("");
-  }, [open, target]);
+    if (open) return;
+    setTyped("");
+    setError(null);
+  }, [open, props.target]);
 
   const needsTyped = Boolean(requireTypedTarget && target);
-  const canConfirm = !needsTyped || typed.trim() === target;
+  const canConfirm = !confirmDisabled && (!needsTyped || typed.trim() === target);
 
   async function handleConfirm() {
-    if (!canConfirm) return;
+    if (!open || !canConfirm || busy) return;
     setBusy(true);
+    setError(null);
     try {
       await onConfirm();
       onOpenChange(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
   }
 
   const isDanger = tone === "danger";
+  const Icon = icon ?? (isDanger ? Trash2 : AlertTriangle);
 
   return (
     <Dialog
       open={open}
+      role="alertdialog"
       dismissible={!busy}
       onOpenChange={(next) => {
         if (!busy) onOpenChange(next);
@@ -82,11 +114,7 @@ export function ConfirmDialog({
                 : "bg-warn/15 text-warn-text",
             )}
           >
-            {isDanger ? (
-              <Trash2 className="size-4" strokeWidth={1.75} />
-            ) : (
-              <AlertTriangle className="size-4" strokeWidth={1.75} />
-            )}
+            <Icon className="size-4" strokeWidth={1.75} aria-hidden />
           </div>
           <DialogHeader className="mb-0 min-w-0 flex-1">
             <DialogTitle>{title}</DialogTitle>
@@ -96,7 +124,7 @@ export function ConfirmDialog({
           </DialogHeader>
         </div>
 
-        {target ? (
+        {target && !needsTyped ? (
           <div className="mt-4 rounded-lg border border-border/80 bg-surface px-3.5 py-2 font-mono text-body font-medium text-foreground">
             {target}
           </div>
@@ -105,13 +133,13 @@ export function ConfirmDialog({
         {needsTyped && target ? (
           <div className="mt-4 space-y-1.5">
             <label
-              htmlFor="confirm-dialog-typed-target"
+              htmlFor={typedId}
               className="block text-caption font-medium text-foreground"
             >
               Type <code className="font-mono font-medium text-foreground">{target}</code> to confirm
             </label>
             <Input
-              id="confirm-dialog-typed-target"
+              id={typedId}
               type="text"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
@@ -120,6 +148,17 @@ export function ConfirmDialog({
               spellCheck={false}
               className="font-mono"
             />
+          </div>
+        ) : null}
+
+        {children ? <div className="mt-4">{children}</div> : null}
+
+        {error ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-lg border border-fail/30 bg-destructive-light px-3 py-2 text-body text-fail-text"
+          >
+            {error}
           </div>
         ) : null}
 
@@ -132,15 +171,14 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </Button>
-          <Button
-            type="button"
-            variant={isDanger ? "destructive" : "primary"}
+          <HoldButton
+            tone={tone}
             loading={busy}
             disabled={!canConfirm}
-            onClick={() => void handleConfirm()}
+            onHold={() => void handleConfirm()}
           >
             {confirmLabel}
-          </Button>
+          </HoldButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

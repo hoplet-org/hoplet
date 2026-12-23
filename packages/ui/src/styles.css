@@ -1,5 +1,5 @@
-/* Shared Fluid Functionalism + Rig warm-graphite design system.
-   Imported by both `web` and `apps/desktop` as `@rig/ui/styles.css`. */
+/* Shared Fluid Functionalism + Hoplet warm-graphite design system.
+   Imported by both `web` and `apps/desktop` as `@hoplet/ui/styles.css`. */
 @source "./";
 
 @theme inline {

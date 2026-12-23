@@ -1647,7 +1647,7 @@ const SidebarGroupAction = forwardRef<HTMLButtonElement, SidebarGroupActionProps
               : "absolute right-3.5 top-3 flex size-6 items-center justify-center text-muted-foreground outline-none",
             "hover:bg-hover hover:text-foreground transition-colors duration-80",
             "focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)]",
-            // Normalize bare icons to Rig's uniform 1.75 stroke.
+            // Normalize bare icons to Hoplet's uniform 1.75 stroke.
             "[&_svg]:size-[var(--icon-size)] [&_svg]:shrink-0 [&_svg]:stroke-[1.75]",
             shape.item,
             className

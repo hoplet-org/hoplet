@@ -53,7 +53,7 @@ export function formatSleepDuration(secs: number): string {
 
 /**
  * Returns preset sleep options plus a formatted custom entry when `currentSecs`
- * is a non-zero duration outside the preset list (e.g. from `rig.toml`).
+ * is a non-zero duration outside the preset list (e.g. from `hoplet.toml`).
  */
 export function sleepOptionsFor(currentSecs: string | number | null | undefined): SleepOption[] {
   const num = typeof currentSecs === 'string' ? Number(currentSecs) : (currentSecs ?? 0)

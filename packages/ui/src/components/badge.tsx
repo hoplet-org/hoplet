@@ -18,7 +18,7 @@ import { useSizeVariant } from "../lib/size-context";
 // background at render time, so the same hex works in light and dark themes.
 // ---------------------------------------------------------------------------
 
-// Semantic token mapping keeps badges aligned with Rig's warm-graphite palette
+// Semantic token mapping keeps badges aligned with Hoplet's warm-graphite palette
 // across light and dark themes (no raw Tailwind hexes or violet/lavender hues).
 // Legacy color keys remain typed and accepted for API compatibility.
 const badgeColors = {

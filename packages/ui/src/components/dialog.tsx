@@ -16,7 +16,7 @@ import {
   type HTMLAttributes,
 } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { cn } from "../lib/utils";
 import { useIcons } from "../lib/icon-context";
 import { spring, exitFallbackMs } from "../lib/springs";
@@ -24,6 +24,7 @@ import { omit } from "../lib/omit";
 import { useShape } from "../lib/shape-context";
 import { useSize, useSizeVariant, typeClass } from "../lib/size-context";
 import { SurfaceProvider } from "../lib/surface-context";
+import { originTransform, readDialogOrigin } from "../lib/dialog-origin";
 import { Button } from "./button";
 
 interface DialogProps {
@@ -31,6 +32,8 @@ interface DialogProps {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   modal?: boolean;
+  /** "alertdialog" for confirmations; "dialog" for everything else. @default "dialog" */
+  role?: "dialog" | "alertdialog";
   /** When false, backdrop clicks, Escape, and Close triggers will not dismiss the dialog. @default true */
   dismissible?: boolean;
   children?: ReactNode;
@@ -63,7 +66,9 @@ function usePopupExit(
     next: boolean,
     details: { preventUnmountOnClose: () => void; cancel?: () => void }
   ) => {
-    if (!next && !dismissible) {
+    // Only the user is blocked. With `open` already false this is the caller's
+    // own close being replayed, and refusing it would leave the dialog stuck.
+    if (!next && !dismissible && open) {
       details.cancel?.();
       return;
     }
@@ -82,6 +87,7 @@ function usePopupExit(
 const DialogExitContext = createContext<{
   open: boolean;
   dismissible: boolean;
+  role: "dialog" | "alertdialog";
   actionsRef: React.RefObject<DialogActions | null>;
 } | null>(null);
 
@@ -91,6 +97,7 @@ function Dialog({
   defaultOpen = false,
   onOpenChange,
   modal,
+  role = "dialog",
   dismissible = true,
 }: DialogProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -104,7 +111,7 @@ function Dialog({
     setOpen,
     dismissible
   );
-  const exit = useMemo(() => ({ open, dismissible, actionsRef }), [open, dismissible, actionsRef]);
+  const exit = useMemo(() => ({ open, dismissible, role, actionsRef }), [open, dismissible, role, actionsRef]);
 
   return (
     <DialogExitContext.Provider value={exit}>
@@ -210,14 +217,33 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     const exitOpen = exit?.open ?? true;
     const isDismissible = exit?.dismissible ?? true;
     const exitActionsRef = exit?.actionsRef;
+    const role = exit?.role ?? "dialog";
+    const reducedMotion = useReducedMotion();
     useEffect(() => {
       if (exitOpen) return;
       const id = setTimeout(
         () => exitActionsRef?.current?.unmount(),
-        exitFallbackMs(spring.slow)
+        exitFallbackMs(spring.morph)
       );
       return () => clearTimeout(id);
     }, [exitOpen, exitActionsRef]);
+
+    // The panel grows out of the control that opened it and shrinks back into
+    // it on close. Every dialog gets this without wiring: the last activated
+    // control is tracked globally (see lib/dialog-origin). With no such control
+    // (a keyboard shortcut, a server event) it scales from its own center.
+    const [origin, setOrigin] = useState(() => (exitOpen ? readDialogOrigin() : null));
+    const [wasOpen, setWasOpen] = useState(exitOpen);
+    if (exitOpen !== wasOpen) {
+      setWasOpen(exitOpen);
+      if (exitOpen) setOrigin(readDialogOrigin());
+    }
+    const restY = position === "top" ? "0%" : "-50%";
+    const rest = { opacity: 1, scale: 1, x: "-50%", y: restY };
+    const collapsed =
+      reducedMotion || container
+        ? { ...rest, opacity: 0, scale: reducedMotion ? 1 : 0.97 }
+        : { opacity: 0, ...originTransform(origin, position) };
 
     return (
       <DialogPrimitive.Portal container={container ?? undefined}>
@@ -256,7 +282,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
             const exiting = state.transitionStatus === "ending";
             const { style: baseStyle, ...baseProps } =
               popupProps as React.HTMLAttributes<HTMLDivElement>;
-            const rest = omit(baseProps, [
+            const popupRest = omit(baseProps, [
               "onDrag",
               "onDragStart",
               "onDragEnd",
@@ -267,7 +293,8 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
             return (
               <motion.div
                 // Base UI's props first (data attrs, refs, role, etc.)…
-                {...rest}
+                {...popupRest}
+                role={role}
                 // …then the consumer's `<DialogContent>` props (className,
                 // event handlers, data-*, etc.) land on the visible motion.div.
                 {...(props as Omit<
@@ -295,14 +322,9 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
                   ...(baseStyle as React.CSSProperties | undefined),
                   ...(props.style as React.CSSProperties | undefined),
                 }}
-                initial={{ opacity: 0, scale: 0.97, x: "-50%", y: position === "top" ? 0 : "-50%" }}
-                animate={{
-                  opacity: exiting ? 0 : 1,
-                  scale: exiting ? 0.97 : 1,
-                  x: "-50%",
-                  y: position === "top" ? 0 : "-50%",
-                }}
-                transition={exiting ? spring.slow.exit : spring.slow}
+                initial={collapsed}
+                animate={exiting ? collapsed : rest}
+                transition={exiting ? spring.morph.exit : spring.morph}
                 onAnimationComplete={() => {
                   if (exiting) exitActionsRef?.current?.unmount();
                 }}
