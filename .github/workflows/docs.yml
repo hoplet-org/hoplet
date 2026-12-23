@@ -1,0 +1,72 @@
+name: Docs
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - docs/**
+      - crates/rig-cli/src/mcp/**
+      - crates/rig-server/src/routes/**
+      - packages/ui/src/lib/catalog.json
+      - CHANGELOG.md
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - docs/**
+      - crates/rig-cli/src/mcp/**
+      - crates/rig-server/src/routes/**
+      - packages/ui/src/lib/catalog.json
+      - CHANGELOG.md
+      - .github/workflows/docs.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docs:
+    name: Build, Validate, and Test Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+
+      - name: Install docs dependencies
+        run: pnpm --dir docs install --frozen-lockfile
+
+      - name: Check MCP tools reference sync
+        run: node docs/scripts/sync-mcp-reference.mjs --check
+
+      - name: Check API endpoints reference sync
+        run: node docs/scripts/sync-api-reference.mjs --check
+
+      - name: Test search sanitization
+        run: node docs/scripts/test-search-sanitize.mjs
+
+      - name: Typecheck docs
+        run: pnpm typecheck:docs
+
+      - name: Build docs
+        run: pnpm build:docs
+
+      - name: Validate docs
+        run: pnpm validate:docs
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir docs exec playwright install --with-deps chromium
+
+      - name: Run docs browser tests
+        run: pnpm test:docs

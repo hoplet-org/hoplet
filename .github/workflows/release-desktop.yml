@@ -1,0 +1,126 @@
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create the GitHub Release as a draft
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify version metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches tauri.conf.json
+        id: meta
+        run: |
+          desktop_ver=$(jq -r '.version' apps/desktop/src-tauri/tauri.conf.json)
+          if [ -z "$desktop_ver" ] || [ "$desktop_ver" = "null" ]; then
+            echo "::error::Could not read version from apps/desktop/src-tauri/tauri.conf.json"
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="${{ github.ref_name }}"
+            expected="v${desktop_ver}"
+            if [ "$tag" != "$expected" ]; then
+              echo "::error::Git tag '$tag' does not match apps/desktop/src-tauri/tauri.conf.json version '$expected'"
+              exit 1
+            fi
+            draft=false
+          else
+            tag="v${desktop_ver}"
+            draft="${{ inputs.draft }}"
+          fi
+
+          prerelease=false
+          case "$tag" in
+            *-*) prerelease=true ;;
+          esac
+
+          {
+            echo "version=$desktop_ver"
+            echo "tag=$tag"
+            echo "draft=$draft"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - macos-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libsecret-1-dev \
+            libxdo-dev \
+            libssl-dev \
+            pkg-config
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-release-${{ matrix.os }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and upload desktop bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ needs.verify.outputs.tag }}
+          releaseName: Hoplet Desktop ${{ needs.verify.outputs.tag }}
+          releaseBody: See the Hoplet server release notes for details and checksums.
+          releaseDraft: ${{ needs.verify.outputs.draft == 'true' }}
+          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+          includeUpdaterJson: false
