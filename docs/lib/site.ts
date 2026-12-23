@@ -1,4 +1,4 @@
-const version = '0.1.0';
+const version = '0.0.1';
 const bundle = `rig-${version}-x86_64-linux`;
 
 export const site = {
@@ -8,7 +8,7 @@ export const site = {
   sourceInstallHref: '/docs/installation/#build-and-install-from-source',
   claimServerHref: '/docs/quickstart/#claim-the-server-and-create-the-owner-account',
   cloneAndPackageCommand:
-    'git clone https://github.com/ksaurav24/rig.git && cd rig && scripts/package.sh',
+    'git clone https://github.com/ksaurav24/hoplet.git && cd hoplet && scripts/package.sh',
   uploadBundleCommand:
     `scp dist/${bundle}.tar.gz dist/${bundle}.tar.gz.sha256 you@your-server:`,
   serverInstallCommand:
@@ -18,6 +18,6 @@ export const site = {
   description:
     'Hoplet is a small deploy platform for your own Linux server. Push to Git or run hoplet up, and it builds your app, sets up HTTPS and keeps it running.',
   url: 'https://rig.sh',
-  repo: 'ksaurav24/rig',
-  repository: 'https://github.com/ksaurav24/rig',
+  repo: 'ksaurav24/hoplet',
+  repository: 'https://github.com/ksaurav24/hoplet',
 };

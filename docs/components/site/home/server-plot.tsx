@@ -51,7 +51,7 @@ export function ServerPlot() {
       <p className="plot-note" aria-live="polite">
         About {Math.round(left / 10) * 10} MB is left after Hoplet and these three example apps. Linux, Caddy and your
         container engine share it.{' '}
-        <a href="https://github.com/ksaurav24/rig/blob/main/docs/performance-optimization-2026-11-24.md">
+        <a href="https://github.com/ksaurav24/hoplet/blob/main/docs/performance-optimization-2026-11-24.md">
           rig-server measured {HOPLET_MB} MiB after startup
         </a>
         , and it uses more while it works.

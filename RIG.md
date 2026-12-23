@@ -1,5 +1,7 @@
 # Hoplet
 
+> **Historical note:** This is the original planning specification from November 2026, written under the working name "Rig." For current behavior, architecture, and setup instructions, see [README.md](README.md), [AGENTS.md](AGENTS.md), and [docs/](docs/).
+
 > A lightweight, self-hosted deployment platform built in Rust, running on Podman or Docker. A Dokploy and Coolify alternative for small VPSes and homelabs, with a fraction of the RAM and a faster, friendlier developer experience.
 
 Status: planning · Last updated: 2026-11-15 · "Rig" is a working name.

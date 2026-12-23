@@ -19,18 +19,18 @@ Prebuilt GitHub release archives are not published yet. Build a release bundle f
 **On your laptop** (requires `git`, Node.js with `pnpm`, and Docker or Podman with `ENGINE=podman`):
 
 ```sh
-git clone https://github.com/ksaurav24/rig.git
-cd rig
-scripts/package.sh                      # -> dist/rig-0.1.0-x86_64-linux.tar.gz
-scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
+git clone https://github.com/ksaurav24/hoplet.git
+cd hoplet
+scripts/package.sh                      # -> dist/rig-0.0.1-x86_64-linux.tar.gz
+scp dist/rig-0.0.1-x86_64-linux.tar.gz dist/rig-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
 ```
 
 Connect with `ssh you@your-server`, then run these commands on the server.
 
 ```sh
-sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
-  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
-  cd rig-0.1.0-x86_64-linux &&
+sha256sum -c rig-0.0.1-x86_64-linux.tar.gz.sha256 &&
+  tar xzf rig-0.0.1-x86_64-linux.tar.gz &&
+  cd rig-0.0.1-x86_64-linux &&
   sudo ./install.sh
 ```
 
@@ -52,7 +52,7 @@ A native Tauri 2 multi-server desktop application (Linux, macOS, Windows) backed
 
 - **Multi-server switcher & live health rail:** Switch between paired servers in `< 100 ms` via cached read-only snapshots, live SSE event feeds, inline re-authentication if a device token is revoked, and native OS notifications.
 - **Declarative Topology, Vault Secrets, Previews & MCP Approval Inbox:** Inspect and reconcile local `hoplet.toml` files against server revisions with 3-way conflict resolution, manage project-scoped `vault:` secrets, manage ephemeral preview environments, and approve or reject AI agent `hoplet.toml` plans.
-- **App Catalog, Local Repos & full app lifecycle:** One-click deployment for 17 self-hosted Docker templates (auto-generated secrets & persistent volumes), GitHub App connect + repo/branch deploy, local folder discovery & cancellable local/remote builds, `.env` secret diffing, interactive xterm.js container shell, deploy webhook reveal/rotate, CPU core limits (`cpu_millis`), persistent volumes, role-aware RBAC controls, and project edit/delete dialogs (with safe database migration).
+- **App Catalog, Local Repos & full app lifecycle:** One-click deployment for 18 self-hosted Docker templates (auto-generated secrets & persistent volumes), GitHub App connect + repo/branch deploy, local folder discovery & cancellable local/remote builds, `.env` secret diffing, interactive xterm.js container shell, deploy webhook reveal/rotate, CPU core limits (`cpu_millis`), persistent volumes, role-aware RBAC controls, and project edit/delete dialogs (with safe database migration).
 - **Historical metrics charts (`1h` / `6h` / `24h`):** Lightweight SVG area charts for CPU, memory, and network throughput across the host, individual apps, and managed databases.
 - **Managed databases & local backup downloads:** Provision PostgreSQL, MySQL, MariaDB, Redis, and MongoDB, inspect usage metrics, and stream database backups directly to local disk via native save dialogs.
 - **Server Snapshot Backup, Periodic Reminders & Cross-Server Restore (`Settings → Backup & Restore`):** Download encrypted or plaintext full-server snapshots, configure per-server periodic backup reminders (daily/weekly/biweekly/monthly/custom with 24h snooze, overview banner, and native OS notifications), dry-run inspect archives with conflict detection, and restore onto any paired Hoplet server.
@@ -79,3 +79,10 @@ A native Tauri 2 multi-server desktop application (Linux, macOS, Windows) backed
 Requirements: Rust (stable), Node with pnpm, Docker or Podman (4.9+), `curl` and `jq`.
 Build the dashboard (`pnpm build:web`) before `cargo build`, because
 the server embeds and pre-compresses `apps/web/dist` at build time.
+
+## Project docs
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, tests, and pull request guidelines
+- [SECURITY.md](SECURITY.md) — vulnerability reporting and security properties
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community expectations
+- [CHANGELOG.md](CHANGELOG.md) — release notes and unreleased changes

@@ -9,15 +9,15 @@ Build a new bundle on your laptop and copy it over:
 
 ```sh
 git pull && scripts/package.sh
-scp dist/rig-0.1.0-x86_64-linux.tar.gz dist/rig-0.1.0-x86_64-linux.tar.gz.sha256 you@your-server:
+scp dist/rig-0.0.1-x86_64-linux.tar.gz dist/rig-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
 ```
 
 Then run the installer on the server, the same way as the first time:
 
 ```sh
-sha256sum -c rig-0.1.0-x86_64-linux.tar.gz.sha256 &&
-  tar xzf rig-0.1.0-x86_64-linux.tar.gz &&
-  cd rig-0.1.0-x86_64-linux &&
+sha256sum -c rig-0.0.1-x86_64-linux.tar.gz.sha256 &&
+  tar xzf rig-0.0.1-x86_64-linux.tar.gz &&
+  cd rig-0.0.1-x86_64-linux &&
   sudo ./install.sh
 ```
 

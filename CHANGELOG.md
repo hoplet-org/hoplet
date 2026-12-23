@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-First release (0.1.0). Not yet tagged.
+First release (0.0.1). Not yet tagged.
 
 ### Changed
 
@@ -24,26 +24,26 @@ First release (0.1.0). Not yet tagged.
 - Five build types: `auto`, `dockerfile`, `railpack`, `spa` (pre-compressed static files served directly by Caddy), and `compose` (multi-service stacks with service-targeted domain routing).
 - Git and GitHub App deploys, deploy webhooks, health-checked zero-downtime deployments with rollback, and scale-to-zero for idle apps.
 - Ephemeral preview environments.
-- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups and restore. `backups = { schedule, keep }` in `rig.toml` takes backups on a schedule and prunes old ones.
+- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups and restore. `backups = { schedule, keep }` in `hoplet.toml` takes backups on a schedule and prunes old ones.
 - Project vault secrets, per-app environment variables, domains, persistent volumes, CPU and RAM limits, alerts, and metrics history.
-- Local-folder and binary deploys (`rig up`) and one-click adoption of running containers (`rig adopt`) with Podman Quadlet export.
+- Local-folder and binary deploys (`hoplet up`) and one-click adoption of running containers (`hoplet adopt`) with Podman Quadlet export.
 - Data in paths an image declares with `VOLUME`, and in unnamed volumes of adopted containers, survives deploys, stops and restarts.
-- Portable server snapshots (export, inspect, restore) with passphrase encryption. `rig snapshot download` and the MCP export refuse to save without one unless told to (`--unencrypted`, `allow_unencrypted`).
+- Portable server snapshots (export, inspect, restore) with passphrase encryption. `hoplet snapshot download` and the MCP export refuse to save without one unless told to (`--unencrypted`, `allow_unencrypted`).
 - Users, roles (`Viewer`, `Developer`, `Admin`, `Owner`), TOTP 2FA, API tokens, paired device tokens, and an audit log that names the token or device behind each action.
 - Organization branding and per-user workspace preferences.
 
 #### Declarative config (`rig-config`)
 
-- `rig.toml` v2 for projects, services, databases, RAM budgets, scale-to-zero rules, previews, and `vault:` secret references.
+- `hoplet.toml` v2 for projects, services, databases, RAM budgets, scale-to-zero rules, previews, and `vault:` secret references.
 - Format-preserving parser, framework auto-detection, 3-way merge, diff, and drift detection.
 - Plan and apply through a single server write path with numbered revisions and optional human approval of MCP plans.
 
 #### CLI and MCP (`rig-cli`)
 
-- `rig` CLI covering setup, apps, databases, deployments, domains, env, backups, snapshots, and network and GitHub settings, plus `rig init|plan|apply|pull|drift|secrets|previews|config|export`.
-- `rig mcp` stdio MCP server with 39 tools and a configurable apply-approval policy.
+- `hoplet` CLI covering setup, apps, databases, deployments, domains, env, backups, snapshots, and network and GitHub settings, plus `hoplet init|plan|apply|pull|drift|secrets|previews|config|export`.
+- `hoplet mcp` stdio MCP server with 48 tools and a configurable apply-approval policy.
 
-#### Rig Desktop (`apps/desktop`)
+#### Hoplet Desktop (`apps/desktop`)
 
 - Tauri 2 multi-server desktop app for Linux, macOS, and Windows.
 - OS keychain token storage, native Rust networking (no direct HTTP from the webview), and pinned TLS certificates with in-place re-pinning.

@@ -1,7 +1,9 @@
 {
   "name": "rig-docs",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.1",
+  "repository": "https://github.com/ksaurav24/hoplet",
+  "homepage": "https://github.com/ksaurav24/hoplet",
   "type": "module",
   "scripts": {
     "agent-docs": "node scripts/agent-docs.mjs",
@@ -11,6 +13,7 @@
     "typecheck": "fumadocs-mdx && next typegen && tsc --noEmit",
     "postinstall": "fumadocs-mdx",
     "validate": "node scripts/validate-docs.mjs",
+    "test:unit": "node scripts/test-search-sanitize.mjs",
     "test:browser": "playwright test"
   },
   "dependencies": {

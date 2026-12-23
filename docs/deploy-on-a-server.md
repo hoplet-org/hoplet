@@ -13,30 +13,38 @@ first app. It takes about five minutes.
   through its proxy.
 - Optional: a domain whose DNS you control, for HTTPS.
 
-## 1. Install on your server (recommended)
+## 1. Install on your server
 
-Run the interactive installer directly from GitHub Releases:
+Prebuilt GitHub Releases are not published yet. Until `v0.0.1` is tagged, build
+a bundle from source and copy the tarball to your server:
+
+### Build a bundle from source (recommended until `v0.0.1` is tagged)
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh | sudo bash
+git clone https://github.com/ksaurav24/hoplet.git
+cd hoplet
+scripts/package.sh
+# -> dist/rig-0.0.1-x86_64-linux.tar.gz and dist/install.sh
+scp dist/rig-0.0.1-x86_64-linux.tar.gz you@your-vm:
+ssh you@your-vm
+tar xzf rig-0.0.1-x86_64-linux.tar.gz && cd rig-0.0.1-x86_64-linux
+sudo ./install.sh
+```
+
+### One-liner installer (once `v0.0.1` is published on GitHub Releases)
+
+Once prebuilt releases are published, you will be able to run the interactive
+installer directly from GitHub Releases:
+
+```sh
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 Or pass flags directly (for scripted installs or to skip prompts):
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/rig/releases/latest/download/install.sh \
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
-```
-
-### Or build a bundle yourself (from source)
-
-```sh
-scripts/package.sh
-# -> dist/rig-0.1.0-x86_64-linux.tar.gz and dist/install.sh
-scp dist/rig-0.1.0-x86_64-linux.tar.gz you@your-vm:
-ssh you@your-vm
-tar xzf rig-0.1.0-x86_64-linux.tar.gz && cd rig-0.1.0-x86_64-linux
-sudo ./install.sh
 ```
 
 The interactive wizard clears the terminal and walks you through:

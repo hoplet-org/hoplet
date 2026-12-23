@@ -32,7 +32,7 @@ export const TOOL_METADATA = {
       '  "organization": { "id": "...", "name": "Acme", "slug": "acme", "accent_color": "emerald" },',
       '  "role": "owner",',
       '  "system": {',
-      '    "version": "0.1.0",',
+      '    "version": "0.0.1",',
       '    "engine": "podman",',
       '    "engine_version": "5.2.2",',
       '    "proxy_ready": true,',

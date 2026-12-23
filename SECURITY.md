@@ -4,17 +4,17 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 0.0.x | Yes |
 | Anything older or unreleased branches | No |
 
-Hoplet is pre-1.0. Fixes land on the latest 0.1.x release.
+Hoplet is pre-1.0. Fixes land on the latest 0.0.x release.
 
 ## Reporting a vulnerability
 
 Please report vulnerabilities **privately** through GitHub Private Vulnerability
 Reporting:
 
-1. Open <https://github.com/ksaurav24/rig>.
+1. Open <https://github.com/ksaurav24/hoplet>.
 2. Go to the **Security** tab.
 3. Choose **Report a vulnerability** and fill in the form.
 
