@@ -249,7 +249,7 @@ pub fn visible_tools(profile: Profile) -> impl Iterator<Item = &'static Tool> {
     TOOLS.iter().filter(move |t| t.visible_in(profile))
 }
 
-pub static TOOLS: [Tool; 48] = [
+pub static TOOLS: [Tool; 52] = [
     read(
         "system_status",
         Role::Viewer,
@@ -489,7 +489,7 @@ pub static TOOLS: [Tool; 48] = [
     write(
         "delete_database",
         Role::Admin,
-        "Permanently delete a managed database and all of its data and backups.",
+        "Permanently delete a managed database, its data and the backups on the server. Copies in backup storage stay until deleted there.",
         &[
             DATABASE,
         ],
@@ -498,7 +498,7 @@ pub static TOOLS: [Tool; 48] = [
     read(
         "list_backups",
         Role::Viewer,
-        "List backups for a managed database, newest first.",
+        "List backups for a managed database, newest first. `offsite` says whether each one is also in backup storage: pending, uploading, stored or failed.",
         &[
             DATABASE,
         ],
@@ -515,7 +515,7 @@ pub static TOOLS: [Tool; 48] = [
     write(
         "restore_backup",
         Role::Admin,
-        "Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain.",
+        "Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. If the file on the server is missing or damaged, the off-site copy is used.",
         &[
             param("backup_id", Kind::Str, true, "Backup id from list_backups or create_backup."),
         ],
@@ -524,11 +524,40 @@ pub static TOOLS: [Tool; 48] = [
     write(
         "delete_backup",
         Role::Admin,
-        "Delete a backup and its dump file.",
+        "Delete a backup, its dump file and its off-site copy.",
         &[
             param("backup_id", Kind::Str, true, "Backup id from list_backups."),
         ],
         true,
+    ),
+    read(
+        "get_backup_storage",
+        Role::Viewer,
+        "Show whether backups are copied off-site to an S3-compatible bucket, how many are stored or waiting, and why copying fails if it does. Connecting a bucket involves secrets, so a person does it: in the dashboard under Settings > Backup storage, or with `hoplet storage connect`.",
+        &[],
+    ),
+    write(
+        "check_backup_storage",
+        Role::Admin,
+        "Test access to the backup bucket now and retry copies that were waiting or failed. Use it after a storage problem is fixed.",
+        &[],
+        false,
+    ),
+    read(
+        "list_offsite_backups",
+        Role::Admin,
+        "List database backups in the bucket, newest first, including those of deleted databases and other servers. `known` is true when this server already lists the backup.",
+        &[],
+    ),
+    write(
+        "import_offsite_backup",
+        Role::Admin,
+        "Download an off-site backup onto this server as a backup of a running database with the same engine. It changes no data. Poll list_backups until it is ok, then use restore_backup.",
+        &[
+            DATABASE,
+            param("key", Kind::Str, true, "Object key from list_offsite_backups."),
+        ],
+        false,
     ),
     write(
         "deploy_local",
@@ -1358,6 +1387,16 @@ pub async fn run(
             let id = text(args, "backup_id").unwrap_or_default();
             api.delete_backup(id).await?;
             json!({ "deleted": id })
+        }
+        "get_backup_storage" => serde_json::to_value(api.backup_storage().await?)?,
+        "check_backup_storage" => serde_json::to_value(api.check_backup_storage().await?)?,
+        "list_offsite_backups" => serde_json::to_value(api.list_offsite_copies().await?)?,
+        "import_offsite_backup" => {
+            let db =
+                ops::databases::resolve_database(api, text(args, "database").unwrap_or_default())
+                    .await?;
+            let key = text(args, "key").unwrap_or_default();
+            serde_json::to_value(api.import_backup(&db.id, key).await?)?
         }
         "deploy_local"
         | "export_server_snapshot"
@@ -2205,6 +2244,10 @@ mod tests {
             ("create_backup", Role::Developer, false),
             ("restore_backup", Role::Admin, false),
             ("delete_backup", Role::Admin, false),
+            ("get_backup_storage", Role::Viewer, false),
+            ("check_backup_storage", Role::Admin, false),
+            ("list_offsite_backups", Role::Admin, false),
+            ("import_offsite_backup", Role::Admin, false),
             ("deploy_local", Role::Developer, true),
             ("list_catalog", Role::Viewer, false),
             ("discover_containers", Role::Admin, false),

@@ -30,6 +30,55 @@ pub const BACKUP_MAGIC: &[u8; 8] = b"HOPBK1\0\0";
 const STREAM_BASE_LEN: usize = 16;
 pub const BACKUP_CHUNK_SIZE: usize = 64 * 1024;
 
+const RECOVERY_KEY_PREFIX: &str = "hoplet_rk_";
+
+/// The key off-site backups are encrypted under. Independent of `master.key`, so a
+/// person holding it can read the copies after the server that made them is gone.
+#[derive(Clone)]
+pub struct RecoveryKey([u8; KEY_LEN]);
+
+impl RecoveryKey {
+    pub fn generate() -> Self {
+        let mut key = [0u8; KEY_LEN];
+        rand::fill(&mut key[..]);
+        Self(key)
+    }
+
+    pub fn parse(raw: &str) -> Result<Self> {
+        let encoded = raw
+            .trim()
+            .strip_prefix(RECOVERY_KEY_PREFIX)
+            .with_context(|| format!("a recovery key starts with {RECOVERY_KEY_PREFIX}"))?;
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .context("that recovery key is incomplete or mistyped")?;
+        Ok(Self(bytes))
+    }
+
+    pub fn reveal(&self) -> String {
+        format!("{RECOVERY_KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(self.0))
+    }
+
+    /// Identifies the key without revealing it. Safe to store in the bucket.
+    pub fn fingerprint(&self) -> String {
+        let mut h = Sha256::new();
+        h.update(b"hoplet-recovery-key-id-v1:");
+        h.update(self.0);
+        hex::encode(&h.finalize()[..16])
+    }
+
+    /// A key of its own for each backup, so one object cannot stand in for another.
+    pub fn vault_for(&self, backup_id: &str) -> Vault {
+        let mut h = Sha256::new();
+        h.update(b"hoplet-offsite-backup-v1:");
+        h.update(self.0);
+        h.update(backup_id.as_bytes());
+        Vault::from_key(&h.finalize().into())
+    }
+}
+
 /// Encrypts values with XChaCha20-Poly1305 under the instance master key.
 #[derive(Clone)]
 pub struct Vault {
@@ -96,29 +145,25 @@ impl Vault {
             tracing::info!(path = %path.display(), "generated master key; back it up with your data");
             key
         };
-        let cipher =
-            XChaCha20Poly1305::new_from_slice(&key).map_err(|_| anyhow!("bad key length"))?;
-        let hmac_key = derive_hmac_key(&key);
-        let (seal_seed, seal_pub) = derive_seal_keypair(&key);
-        Ok(Self {
-            cipher,
-            hmac_key,
+        let key: [u8; KEY_LEN] = key.try_into().map_err(|_| anyhow!("bad key length"))?;
+        Ok(Self::from_key(&key))
+    }
+
+    fn from_key(key: &[u8; KEY_LEN]) -> Self {
+        let (seal_seed, seal_pub) = derive_seal_keypair(key);
+        Self {
+            cipher: XChaCha20Poly1305::new_from_slice(key).expect("KEY_LEN is the cipher's"),
+            hmac_key: derive_hmac_key(key),
             seal_seed,
             seal_pub,
-        })
+        }
     }
 
     #[cfg(test)]
     pub fn ephemeral() -> Self {
         let mut key = [0u8; KEY_LEN];
         rand::fill(&mut key[..]);
-        let (seal_seed, seal_pub) = derive_seal_keypair(&key);
-        Self {
-            cipher: XChaCha20Poly1305::new_from_slice(&key).unwrap(),
-            hmac_key: derive_hmac_key(&key),
-            seal_seed,
-            seal_pub,
-        }
+        Self::from_key(&key)
     }
 
     /// Base64-encoded 32-byte X25519 public key advertised on `GET /api/v1/meta`.

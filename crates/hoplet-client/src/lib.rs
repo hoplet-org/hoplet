@@ -22,16 +22,18 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use hoplet_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    AuditPage, AuditQuery, Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate,
-    ChangePasswordRequest, CheckBlobsRequest, CheckBlobsResponse, ComposeFileView,
-    ComposeServiceStatus, CreateAlertChannelRequest, CreateApiTokenRequest, CreateAppRequest,
-    CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel,
-    CreatedApiToken, DashboardAccessRequest, DashboardDomainRequest, Database, DatabaseCredentials,
-    DatabaseEngineInfo, Deployment, DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar,
-    ErrorBody, ExchangePairingRequest, GithubBranch, GithubCloneToken, GithubManifest,
-    GithubManifestComplete, GithubManifestRequest, GithubRepo, GithubStatus,
-    LocalImageDeployRequest, LocalSourceDeployRequest, Me, Member, MemberWithPassword, MetricRange,
-    MetricSeries, NetworkInfo, Organization, PairedDevice, PairingCode, PasswordConfirm, Project,
+    AuditPage, AuditQuery, Backup, BackupRecoveryKey, BackupStorageCheck, BackupStorageStatus,
+    BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, ChangePasswordRequest,
+    CheckBlobsRequest, CheckBlobsResponse, ComposeFileView, ComposeServiceStatus,
+    ConnectBackupStorageRequest, ConnectedBackupStorage, CreateAlertChannelRequest,
+    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
+    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
+    DashboardDomainRequest, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
+    DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar, ErrorBody, ExchangePairingRequest,
+    GithubBranch, GithubCloneToken, GithubManifest, GithubManifestComplete, GithubManifestRequest,
+    GithubRepo, GithubStatus, ImportBackupRequest, LocalImageDeployRequest,
+    LocalSourceDeployRequest, Me, Member, MemberWithPassword, MetricRange, MetricSeries,
+    NetworkInfo, OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project,
     RecoveryCodes, RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest,
     SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
     SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo,
@@ -52,6 +54,16 @@ pub use tls::{TlsProbe, probe_tls};
 
 const SSE_BACKOFF_MS: [u64; 5] = [200, 500, 1000, 2000, 4000];
 pub const MIN_API_VERSION: u32 = 1;
+
+/// Most calls answer at once. A restore answers when the data is back, which for a large
+/// dump, or one fetched from backup storage first, takes a while.
+fn request_timeout(path: &str) -> Duration {
+    if path.starts_with("/api/v1/backups/") && path.ends_with("/restore") {
+        Duration::from_secs(2 * 60 * 60)
+    } else {
+        Duration::from_secs(60)
+    }
+}
 
 /// Query options for `GET /api/v1/apps/{id}/logs`.
 #[derive(Debug, Clone, Default)]
@@ -233,7 +245,7 @@ impl Client {
                 req = req.header("Last-Event-ID", id);
             }
         } else {
-            req = req.timeout(Duration::from_secs(60));
+            req = req.timeout(request_timeout(path));
         }
         if let Some(body) = body {
             req = req.json(body);
@@ -1766,6 +1778,54 @@ impl Client {
         self.download(
             &format!("/api/v1/backups/{}/download", segment(backup_id)),
             dest,
+        )
+        .await
+    }
+
+    // -------------------------------------------------------- backup storage
+
+    pub async fn backup_storage(&self) -> ClientResult<BackupStorageStatus> {
+        self.get("/api/v1/backup-storage").await
+    }
+
+    pub async fn connect_backup_storage(
+        &self,
+        req: &ConnectBackupStorageRequest,
+    ) -> ClientResult<ConnectedBackupStorage> {
+        self.put("/api/v1/backup-storage", req).await
+    }
+
+    pub async fn disconnect_backup_storage(&self) -> ClientResult<()> {
+        self.delete("/api/v1/backup-storage").await
+    }
+
+    pub async fn check_backup_storage(&self) -> ClientResult<BackupStorageCheck> {
+        self.post("/api/v1/backup-storage/check", None::<&()>).await
+    }
+
+    pub async fn reveal_backup_recovery_key(&self) -> ClientResult<BackupRecoveryKey> {
+        self.post("/api/v1/backup-storage/recovery-key", None::<&()>)
+            .await
+    }
+
+    pub async fn list_offsite_copies(&self) -> ClientResult<Vec<OffsiteCopy>> {
+        self.get("/api/v1/backup-storage/copies").await
+    }
+
+    pub async fn delete_offsite_copy(&self, key: &str) -> ClientResult<()> {
+        self.delete(&format!(
+            "/api/v1/backup-storage/copies?key={}",
+            segment(key)
+        ))
+        .await
+    }
+
+    pub async fn import_backup(&self, db_id: &str, key: &str) -> ClientResult<Backup> {
+        self.post(
+            &format!("/api/v1/databases/{}/backups/import", segment(db_id)),
+            Some(&ImportBackupRequest {
+                key: key.to_owned(),
+            }),
         )
         .await
     }

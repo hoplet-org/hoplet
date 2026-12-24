@@ -1527,6 +1527,167 @@ pub struct Backup {
     pub scheduled: bool,
     pub created_at: String,
     pub finished_at: Option<String>,
+    /// The copy in backup storage. Empty when no storage is connected and none was ever made.
+    #[serde(default)]
+    pub offsite: Option<BackupOffsite>,
+    /// Set when this backup was imported from storage: when the dump was originally taken.
+    #[serde(default)]
+    pub original_created_at: Option<String>,
+}
+
+/// Where the off-site copy of a backup stands. It never affects `Backup::status`:
+/// a backup is good as soon as it is on the server's disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum OffsiteStatus {
+    /// Waiting for its turn, or for storage to be reachable again.
+    Pending,
+    Uploading,
+    Stored,
+    /// The file on the server is missing or damaged, so there is nothing to copy.
+    Failed,
+}
+
+impl OffsiteStatus {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "pending" => Self::Pending,
+            "uploading" => Self::Uploading,
+            "stored" => Self::Stored,
+            "failed" => Self::Failed,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct BackupOffsite {
+    pub status: OffsiteStatus,
+    pub error: Option<String>,
+    pub stored_at: Option<String>,
+}
+
+// ---------------------------------------------------------- backup storage
+
+/// Whether an S3-compatible bucket is connected, and how copying to it is going.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct BackupStorageStatus {
+    pub connected: bool,
+    pub storage: Option<BackupStorage>,
+}
+
+/// The connected bucket. Credentials and the recovery key are never part of this.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct BackupStorage {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    /// Empty, or a folder ending in `/`.
+    pub prefix: String,
+    /// The last characters of the access key id, to tell credentials apart.
+    pub access_key_hint: String,
+    /// `false` when the bucket refuses deletes. Old copies then stay until the bucket expires them.
+    pub can_delete: bool,
+    /// Backups with a copy in the bucket.
+    pub stored: i64,
+    /// Backups still waiting to be copied, including one uploading now.
+    pub pending: i64,
+    /// Backups that cannot be copied because their file is missing or damaged.
+    pub failed: i64,
+    /// Why the last attempt to reach storage failed. Empty while it works.
+    pub last_error: Option<String>,
+    pub failing_since: Option<String>,
+    /// When Hoplet tries again, while failing.
+    pub next_attempt_at: Option<String>,
+    /// The last time storage was reached successfully.
+    pub last_ok_at: Option<String>,
+    pub created_at: String,
+}
+
+/// Connect a bucket, or change its credentials. Hoplet checks access before saving.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ConnectBackupStorageRequest {
+    /// The S3 API address, such as `https://s3.eu-west-1.amazonaws.com`, without the bucket.
+    pub endpoint: String,
+    pub bucket: String,
+    /// Worked out from the endpoint when left out.
+    #[serde(default)]
+    pub region: Option<String>,
+    /// Folder inside the bucket.
+    #[serde(default)]
+    pub prefix: Option<String>,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    /// Needed when the bucket already holds Hoplet backups made with another recovery key.
+    #[serde(default)]
+    pub recovery_key: Option<String>,
+}
+
+impl std::fmt::Debug for ConnectBackupStorageRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectBackupStorageRequest")
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The connected bucket with the key that decrypts its copies.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ConnectedBackupStorage {
+    pub storage: BackupStorage,
+    /// Keep this somewhere other than the server. Without it the copies cannot be read
+    /// once the server is gone.
+    pub recovery_key: String,
+    /// `false` when the key was already in use, so there is nothing new to save.
+    pub recovery_key_is_new: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct BackupRecoveryKey {
+    pub recovery_key: String,
+}
+
+/// Outcome of checking access to the bucket right now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct BackupStorageCheck {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub can_delete: bool,
+}
+
+/// One database backup found in the bucket, from this server or another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct OffsiteCopy {
+    /// Object key. Pass it back to import or delete the copy.
+    pub key: String,
+    pub backup_id: String,
+    /// Project slug at the time of the backup.
+    pub project: String,
+    /// Database slug at the time of the backup.
+    pub database: String,
+    pub engine: DatabaseEngine,
+    pub size_bytes: i64,
+    pub created_at: String,
+    /// This server still lists the backup. Delete it there, not here.
+    pub known: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ImportBackupRequest {
+    /// `key` of an off-site copy.
+    pub key: String,
 }
 
 // ----------------------------------------------------------------- members

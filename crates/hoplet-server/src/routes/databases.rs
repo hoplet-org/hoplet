@@ -6,8 +6,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use hoplet_api::{
-    Backup, BackupStatus, CreateDatabaseRequest, Database, DatabaseCredentials, DatabaseEngine,
-    DatabaseEngineInfo, DatabaseStatus, ErrorBody,
+    Backup, BackupOffsite, BackupStatus, CreateDatabaseRequest, Database, DatabaseCredentials,
+    DatabaseEngine, DatabaseEngineInfo, DatabaseStatus, ErrorBody, OffsiteStatus,
 };
 use serde::Deserialize;
 use sqlx::{Row, sqlite::SqliteRow};
@@ -20,6 +20,7 @@ use crate::{
     backups,
     databases::{self, ENGINES, engine_spec},
     error::{ApiError, ApiResult},
+    offsite,
     routes::auth::{slugify, validate_name},
     state::{AppState, new_id, now},
 };
@@ -79,7 +80,7 @@ fn to_database(r: &SqliteRow) -> ApiResult<Database> {
     })
 }
 
-async fn load(state: &AppState, org_id: &str, id: &str) -> ApiResult<Database> {
+pub(super) async fn load(state: &AppState, org_id: &str, id: &str) -> ApiResult<Database> {
     let row = sqlx::query(select!("WHERE d.id = ? AND d.org_id = ?"))
         .bind(id)
         .bind(org_id)
@@ -423,7 +424,9 @@ macro_rules! select_backups {
     ($tail:literal) => {
         concat!(
             "SELECT b.id, b.database_id, b.status, b.size_bytes, b.error, b.created_at, b.scheduled,
-                    b.finished_at, b.path, d.engine, d.busy_op, d.name AS database_name
+                    b.finished_at, b.path, b.original_created_at, b.offsite_status, b.offsite_error,
+                    b.offsite_at, EXISTS (SELECT 1 FROM backup_storage s WHERE s.org_id = b.org_id)
+                        AS has_storage, d.engine, d.busy_op, d.name AS database_name
                FROM backups b JOIN databases d ON d.id = b.database_id ",
             $tail
         )
@@ -436,6 +439,12 @@ fn to_backup(r: &SqliteRow) -> ApiResult<Backup> {
     let engine = DatabaseEngine::parse(raw_engine).ok_or_else(|| {
         ApiError::Internal(anyhow::anyhow!("unexpected stored engine {raw_engine:?}"))
     })?;
+    let offsite_status = match r.get::<Option<&str>, _>("offsite_status") {
+        Some(s) => OffsiteStatus::parse(s),
+        None => {
+            (status == BackupStatus::Ok && r.get("has_storage")).then_some(OffsiteStatus::Pending)
+        }
+    };
     Ok(Backup {
         id: r.get("id"),
         database_id: r.get("database_id"),
@@ -446,18 +455,24 @@ fn to_backup(r: &SqliteRow) -> ApiResult<Backup> {
         scheduled: r.get("scheduled"),
         created_at: r.get("created_at"),
         finished_at: r.get("finished_at"),
+        offsite: offsite_status.map(|status| BackupOffsite {
+            status,
+            error: r.get("offsite_error"),
+            stored_at: r.get("offsite_at"),
+        }),
+        original_created_at: r.get("original_created_at"),
     })
 }
 
 /// A backup in the caller's org, with its file and database name.
-struct BackupFile {
-    backup: Backup,
+pub(super) struct BackupFile {
+    pub(super) backup: Backup,
     path: Option<String>,
     database_name: String,
     busy_op: Option<String>,
 }
 
-async fn load_backup(state: &AppState, org_id: &str, id: &str) -> ApiResult<BackupFile> {
+pub(super) async fn load_backup(state: &AppState, org_id: &str, id: &str) -> ApiResult<BackupFile> {
     let r = sqlx::query(select_backups!("WHERE b.id = ? AND b.org_id = ?"))
         .bind(id)
         .bind(org_id)
@@ -524,7 +539,7 @@ async fn create_backup(
     Ok((StatusCode::ACCEPTED, Json(backup)))
 }
 
-/// Delete a backup and its file.
+/// Delete a backup, its file and its off-site copy.
 #[utoipa::path(delete, path = "/api/v1/backups/{id}", tag = "databases", params(("id" = String, Path)),
     responses((status = 204), (status = 409, body = ErrorBody)))]
 async fn delete_backup(
@@ -547,10 +562,14 @@ async fn delete_backup(
             anyhow::Error::from(e).context("removing the backup"),
         ));
     }
+    let mut tx = state.db.begin().await?;
+    offsite::forget(&mut tx, &id).await?;
     sqlx::query("DELETE FROM backups WHERE id = ?")
         .bind(&id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
+    state.caches.offsite_wake.notify_one();
     auth.audit(
         &state,
         "backup.delete",
@@ -573,9 +592,19 @@ async fn download_backup(
     let Some(path) = file.path.filter(|_| file.backup.status == BackupStatus::Ok) else {
         return Err(ApiError::NotFound("backup file"));
     };
-    let reader = backups::open_decrypted(state.vault.clone(), std::path::Path::new(&path))
-        .await
-        .map_err(|_| ApiError::NotFound("backup file"))?;
+    let local = std::path::Path::new(&path);
+    let body = if tokio::fs::try_exists(local).await.unwrap_or(false) {
+        let reader = backups::open_decrypted(state.vault.clone(), local)
+            .await
+            .map_err(|_| ApiError::NotFound("backup file"))?;
+        Body::from_stream(ReaderStream::new(reader))
+    } else {
+        let copy = offsite::open(&state, &id)
+            .await
+            .map_err(|e| ApiError::Unavailable(format!("{e:#}")))?
+            .ok_or(ApiError::NotFound("backup file"))?;
+        Body::from_stream(ReaderStream::new(copy))
+    };
     let len = file.backup.size_bytes.and_then(|s| u64::try_from(s).ok());
     auth.audit(
         &state,
@@ -592,13 +621,15 @@ async fn download_backup(
     // Only slug characters reach the header, so it needs no quoting rules.
     let stamp: String = file
         .backup
-        .created_at
+        .original_created_at
+        .as_ref()
+        .unwrap_or(&file.backup.created_at)
         .chars()
         .take(19)
         .filter(char::is_ascii_digit)
         .collect();
     let filename = format!("{}-{stamp}.{extension}", slugify(&file.database_name));
-    let mut response = Body::from_stream(ReaderStream::new(reader)).into_response();
+    let mut response = body.into_response();
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
@@ -617,7 +648,8 @@ async fn download_backup(
 /// Restore a backup into its database by applying the engine dump (`pg_restore --clean`
 /// for PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).
 /// Overwrites objects included in the dump; tables, collections, or other objects created
-/// after the backup can remain.
+/// after the backup can remain. The file is checked first; if it is missing or damaged, the
+/// off-site copy is used.
 #[utoipa::path(post, path = "/api/v1/backups/{id}/restore", tag = "databases", params(("id" = String, Path)),
     responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn restore_backup(
@@ -650,37 +682,43 @@ async fn restore_backup(
             file.database_name
         )));
     }
-    // Recorded before the data changes, so a failed restore is still on file.
-    let audit_res = auth
-        .audit(
+    // On its own task: a client that hangs up must not stop a restore half way.
+    tokio::spawn(async move {
+        // Recorded before the data changes, so a failed restore is still on file.
+        let audit_res = auth
+            .audit(
+                &state,
+                "backup.restore",
+                Some(&id),
+                Some(&file.database_name),
+            )
+            .await;
+        let restore_res = if let Err(e) = audit_res {
+            Err(e)
+        } else {
+            let path = std::path::Path::new(&path);
+            // Nothing is applied from a file that turns out to be cut short.
+            async {
+                offsite::ensure_local(&state, &id, path).await?;
+                backups::restore(&state, &file.backup.database_id, path).await
+            }
+            .await
+            .map_err(|e| ApiError::Conflict(format!("{e:#}")))
+        };
+        let _ = sqlx::query("UPDATE databases SET busy_op = NULL WHERE id = ?")
+            .bind(&file.backup.database_id)
+            .execute(&state.db)
+            .await;
+        crate::snapshot::record_staged_replay(
             &state,
-            "backup.restore",
-            Some(&id),
-            Some(&file.database_name),
-        )
-        .await;
-    let restore_res = if let Err(e) = audit_res {
-        Err(e)
-    } else {
-        backups::restore(
-            &state,
-            &file.backup.database_id,
-            std::path::Path::new(&path),
-        )
-        .await
-        .map_err(|e| ApiError::Conflict(format!("{e:#}")))
-    };
-    let _ = sqlx::query("UPDATE databases SET busy_op = NULL WHERE id = ?")
-        .bind(&file.backup.database_id)
-        .execute(&state.db)
-        .await;
-    crate::snapshot::record_staged_replay(
-        &state,
-        &auth.org_id,
-        &id,
-        restore_res.as_ref().err().map(ToString::to_string),
-    );
-    restore_res?;
+            &auth.org_id,
+            &id,
+            restore_res.as_ref().err().map(ToString::to_string),
+        );
+        restore_res
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.into()))??;
     Ok(StatusCode::NO_CONTENT)
 }
 

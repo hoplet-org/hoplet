@@ -29,6 +29,7 @@ pub mod setup;
 pub mod snapshot;
 pub mod spec;
 pub mod status;
+pub mod storage;
 pub mod tokens;
 pub mod up;
 pub mod webhook;
@@ -112,9 +113,11 @@ pub enum Command {
     /// Manage databases (`ls`, `engines`, `create`, `show`, `start`, `stop`, `rm`, `url`, `connect`).
     #[command(alias = "databases")]
     Db(databases::DbArgs),
-    /// Manage database backups (`ls`, `create`, `download`, `restore`, `rm`).
+    /// Manage database backups (`ls`, `create`, `download`, `restore`, `import`, `rm`).
     #[command(alias = "backups")]
     Backup(backup::BackupArgs),
+    /// Copy backups off-site to an S3-compatible bucket (`status`, `connect`, `check`, `ls`, `rm`, `key`, `disconnect`).
+    Storage(storage::StorageArgs),
     /// Export, inspect, or restore a full portable snapshot of a Hoplet server.
     Snapshot(snapshot::SnapshotArgs),
     /// Show CPU, memory, and network metrics for the server, an app, or a database.
