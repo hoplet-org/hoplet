@@ -125,7 +125,7 @@ test('built static search finds CLI, MCP, and platform topics without leaking MD
 
 test('MCP tools page documents every tool in the Rust registry', async ({ page }) => {
   await page.goto('/docs/mcp/tools-reference/');
-  await expect(page.locator('table').first().locator('tbody tr')).toHaveCount(48);
+  await expect(page.locator('table').first().locator('tbody tr')).toHaveCount(52);
 
   for (const toolName of [
     'wake_app',
