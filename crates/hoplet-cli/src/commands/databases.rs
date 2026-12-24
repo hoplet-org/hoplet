@@ -252,7 +252,7 @@ pub async fn run(api: &Client, args: DbArgs, out: OutputOpts) -> CliResult<()> {
             let db = ops::databases::resolve_database(api, &database).await?;
             confirm(
                 &format!(
-                    "Delete database {}/{} and ALL of its data and backups?",
+                    "Delete database {}/{}, its data and ALL backups on the server?",
                     db.project_name, db.name
                 ),
                 out.yes,

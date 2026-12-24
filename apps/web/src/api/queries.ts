@@ -180,8 +180,18 @@ export const backupsQuery = (databaseId: string) =>
   queryOptions({
     queryKey: ['databases', databaseId, 'backups'],
     queryFn: () => unwrap(api.GET('/api/v1/databases/{id}/backups', { params: { path: { id: databaseId } } })),
-    refetchInterval: (q) => (q.state.data?.some((b) => b.status === 'running') ? 1_500 : false),
+    refetchInterval: (q) => {
+      const list = q.state.data
+      if (list?.some((b) => b.status === 'running')) return 1_500
+      return list?.some((b) => b.offsite?.status === 'pending' || b.offsite?.status === 'uploading') ? 5_000 : false
+    },
   })
+
+export const backupStorageQuery = queryOptions({
+  queryKey: ['backup-storage'],
+  queryFn: () => unwrap(api.GET('/api/v1/backup-storage')),
+  refetchInterval: (q) => (q.state.data?.storage?.pending ? 3_000 : 30_000),
+})
 
 // The offered engines only change with a Hoplet upgrade.
 export const databaseEnginesQuery = queryOptions({

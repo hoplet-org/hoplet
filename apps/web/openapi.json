@@ -2697,12 +2697,235 @@
         }
       }
     },
+    "/api/v1/backup-storage": {
+      "get": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Whether backups are copied off-site, and how that is going.",
+        "operationId": "get_storage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStorageStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Connect a bucket, or change its credentials. Access is checked before anything is saved.\nExisting backups are copied to it in the background.",
+        "operationId": "connect_storage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectBackupStorageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedBackupStorage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Stop copying backups off-site. Copies already in the bucket stay there.",
+        "operationId": "disconnect_storage",
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backup-storage/check": {
+      "post": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Check access to the bucket now, and retry copies that were waiting or failed.",
+        "operationId": "check_storage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStorageCheck"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backup-storage/copies": {
+      "get": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Every database backup in the bucket, newest first, including those of other servers and of\ndatabases that were deleted.",
+        "operationId": "list_copies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OffsiteCopy"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Delete a copy whose backup this server no longer lists.",
+        "operationId": "delete_copy",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "description": "`key` of the copy.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backup-storage/recovery-key": {
+      "post": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Reveal the key that decrypts the copies. Recorded in the audit log.",
+        "operationId": "reveal_recovery_key",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRecoveryKey"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/backups/{id}": {
       "delete": {
         "tags": [
           "databases"
         ],
-        "summary": "Delete a backup and its file.",
+        "summary": "Delete a backup, its file and its off-site copy.",
         "operationId": "delete_backup",
         "parameters": [
           {
@@ -2768,7 +2991,7 @@
         "tags": [
           "databases"
         ],
-        "summary": "Restore a backup into its database by applying the engine dump (`pg_restore --clean`\nfor PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).\nOverwrites objects included in the dump; tables, collections, or other objects created\nafter the backup can remain.",
+        "summary": "Restore a backup into its database by applying the engine dump (`pg_restore --clean`\nfor PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).\nOverwrites objects included in the dump; tables, collections, or other objects created\nafter the backup can remain. The file is checked first; if it is missing or damaged, the\noff-site copy is used.",
         "operationId": "restore_backup",
         "parameters": [
           {
@@ -3074,6 +3297,73 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/databases/{id}/backups/import": {
+      "post": {
+        "tags": [
+          "backup storage"
+        ],
+        "summary": "Bring an off-site copy onto this server as a backup of this database, ready to restore.\nThe download runs in the background; poll the database's backups.",
+        "operationId": "import_backup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportBackupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -7543,6 +7833,24 @@
           "id": {
             "type": "string"
           },
+          "offsite": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupOffsite",
+                "description": "The copy in backup storage. Empty when no storage is connected and none was ever made."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "original_created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when this backup was imported from storage: when the dump was originally taken."
+          },
           "restorable": {
             "type": "boolean",
             "description": "Whether this backup can be restored in place. Redis dumps cannot yet."
@@ -7563,6 +7871,40 @@
           }
         }
       },
+      "BackupOffsite": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OffsiteStatus"
+          },
+          "stored_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BackupRecoveryKey": {
+        "type": "object",
+        "required": [
+          "recovery_key"
+        ],
+        "properties": {
+          "recovery_key": {
+            "type": "string"
+          }
+        }
+      },
       "BackupStatus": {
         "type": "string",
         "enum": [
@@ -7570,6 +7912,134 @@
           "ok",
           "failed"
         ]
+      },
+      "BackupStorage": {
+        "type": "object",
+        "description": "The connected bucket. Credentials and the recovery key are never part of this.",
+        "required": [
+          "endpoint",
+          "region",
+          "bucket",
+          "prefix",
+          "access_key_hint",
+          "can_delete",
+          "stored",
+          "pending",
+          "failed",
+          "created_at"
+        ],
+        "properties": {
+          "access_key_hint": {
+            "type": "string",
+            "description": "The last characters of the access key id, to tell credentials apart."
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "can_delete": {
+            "type": "boolean",
+            "description": "`false` when the bucket refuses deletes. Old copies then stay until the bucket expires them."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Backups that cannot be copied because their file is missing or damaged."
+          },
+          "failing_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last attempt to reach storage failed. Empty while it works."
+          },
+          "last_ok_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last time storage was reached successfully."
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When Hoplet tries again, while failing."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Backups still waiting to be copied, including one uploading now."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Empty, or a folder ending in `/`."
+          },
+          "region": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Backups with a copy in the bucket."
+          }
+        }
+      },
+      "BackupStorageCheck": {
+        "type": "object",
+        "description": "Outcome of checking access to the bucket right now.",
+        "required": [
+          "ok",
+          "can_delete"
+        ],
+        "properties": {
+          "can_delete": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BackupStorageStatus": {
+        "type": "object",
+        "description": "Whether an S3-compatible bucket is connected, and how copying to it is going.",
+        "required": [
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "storage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupStorage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "BinaryDeployRequest": {
         "type": "object",
@@ -8108,6 +8578,74 @@
           "revision": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ConnectBackupStorageRequest": {
+        "type": "object",
+        "description": "Connect a bucket, or change its credentials. Hoplet checks access before saving.",
+        "required": [
+          "endpoint",
+          "bucket",
+          "access_key_id",
+          "secret_access_key"
+        ],
+        "properties": {
+          "access_key_id": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "The S3 API address, such as `https://s3.eu-west-1.amazonaws.com`, without the bucket."
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Folder inside the bucket."
+          },
+          "recovery_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when the bucket already holds Hoplet backups made with another recovery key."
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Worked out from the endpoint when left out."
+          },
+          "secret_access_key": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectedBackupStorage": {
+        "type": "object",
+        "description": "The connected bucket with the key that decrypts its copies.",
+        "required": [
+          "storage",
+          "recovery_key",
+          "recovery_key_is_new"
+        ],
+        "properties": {
+          "recovery_key": {
+            "type": "string",
+            "description": "Keep this somewhere other than the server. Without it the copies cannot be read\nonce the server is gone."
+          },
+          "recovery_key_is_new": {
+            "type": "boolean",
+            "description": "`false` when the key was already in use, so there is nothing new to save."
+          },
+          "storage": {
+            "$ref": "#/components/schemas/BackupStorage"
           }
         }
       },
@@ -9908,6 +10446,18 @@
           }
         }
       },
+      "ImportBackupRequest": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`key` of an off-site copy."
+          }
+        }
+      },
       "LocalImageDeployRequest": {
         "type": "object",
         "description": "Deploy an app using an OCI/Docker image built locally on the developer's machine.",
@@ -10365,6 +10915,61 @@
             "type": "string"
           }
         }
+      },
+      "OffsiteCopy": {
+        "type": "object",
+        "description": "One database backup found in the bucket, from this server or another.",
+        "required": [
+          "key",
+          "backup_id",
+          "project",
+          "database",
+          "engine",
+          "size_bytes",
+          "created_at",
+          "known"
+        ],
+        "properties": {
+          "backup_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string",
+            "description": "Database slug at the time of the backup."
+          },
+          "engine": {
+            "$ref": "#/components/schemas/DatabaseEngine"
+          },
+          "key": {
+            "type": "string",
+            "description": "Object key. Pass it back to import or delete the copy."
+          },
+          "known": {
+            "type": "boolean",
+            "description": "This server still lists the backup. Delete it there, not here."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project slug at the time of the backup."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OffsiteStatus": {
+        "type": "string",
+        "description": "Where the off-site copy of a backup stands. It never affects `Backup::status`:\na backup is good as soon as it is on the server's disk.",
+        "enum": [
+          "pending",
+          "uploading",
+          "stored",
+          "failed"
+        ]
       },
       "Organization": {
         "type": "object",

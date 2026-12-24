@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
+import { BackupStoragePanel } from '../panels/BackupStoragePanel'
 import { RemoteMcpPanel } from '../panels/RemoteMcpPanel'
 import { ImagePicker } from '../components/ImagePicker'
 import { ServerOrgMark } from '../components/MediaImage'
@@ -79,6 +80,7 @@ import type {
   PairingCode,
   Role,
   ServerView,
+  Database,
 } from '@/lib/types'
 import { cn } from '@hoplet/ui/lib/utils'
 
@@ -92,6 +94,7 @@ export type SettingsTab =
   | 'audit'
 
 interface SettingsViewProps {
+  databases: Database[]
   server: ServerView
   servers: ServerView[]
   tab: SettingsTab
@@ -186,6 +189,7 @@ function CopyPill({ value, label, wrap = false }: { value: string; label?: strin
 }
 
 export function SettingsView({
+  databases,
   server,
   servers,
   tab,
@@ -985,6 +989,14 @@ export function SettingsView({
       )}
 
       {/* FULL SERVER SNAPSHOT BACKUP, REMINDERS & CROSS-SERVER RESTORE */}
+      {tab === 'backup' && isAdmin && server.meta?.capabilities.includes('backup_storage') && (
+        <BackupStoragePanel
+          key={server.id}
+          serverId={server.id}
+          databases={databases}
+          onChanged={onRefreshServer}
+        />
+      )}
       {tab === 'backup' && (
         <ServerSnapshotPanel
           server={server}

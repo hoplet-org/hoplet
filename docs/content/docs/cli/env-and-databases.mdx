@@ -40,7 +40,7 @@ Outside a folder with a `hoplet.toml`, add `--project production`.
 | `hoplet db url <db>` | Print the address with its password. `--password` prints only that. Recorded in the audit log |
 | `hoplet db connect <db>` | Open `psql`, `mysql` or similar. `--print` shows the command |
 | `hoplet db stop <db>`, `hoplet db start <db>` | Stop or start. The data stays |
-| `hoplet db rm <db>` | Delete the database, its data and its backups |
+| `hoplet db rm <db>` | Delete the database, its data and its backups on the server |
 
 `hoplet db connect` uses the server's own loopback address. From your laptop, [open a tunnel first](/docs/platform/databases-and-backups/#connect-from-your-laptop).
 
@@ -52,9 +52,26 @@ Outside a folder with a `hoplet.toml`, add `--project production`.
 | `hoplet backup ls <db>` | List them |
 | `hoplet backup download <id>` | Save the file. `-f` sets the name |
 | `hoplet backup restore <id>` | Restore the dump (`pg_restore --clean`, SQL replay, or `mongorestore --drop`), overwriting objects in the backup. Objects created later can remain |
-| `hoplet backup rm <id>` | Delete it |
+| `hoplet backup import <db> <key>` | Bring an off-site copy onto the server as a backup of this database |
+| `hoplet backup rm <id>` | Delete it, and its off-site copy |
 
-Viewers can list backups, Developers can create them, and Admins can download, restore, or delete them.
+Viewers can list backups, Developers can create them, and Admins can download, restore, import, or delete them.
+
+## Backup storage
+
+Copies every database backup to an [S3-compatible bucket](/docs/platform/databases-and-backups/#copy-backups-off-the-server).
+
+| Command | What it does |
+| --- | --- |
+| `hoplet storage` | Show the bucket and how copying is going |
+| `hoplet storage connect` | Connect a bucket or change its credentials. Reads the secret from `HOPLET_S3_SECRET_ACCESS_KEY` or asks |
+| `hoplet storage check` | Test access now and retry waiting copies |
+| `hoplet storage ls` | List the copies. `--orphans` shows only those this server doesn't list |
+| `hoplet storage rm <key>` | Delete one of those from the bucket |
+| `hoplet storage key` | Print the recovery key |
+| `hoplet storage disconnect` | Stop copying. Copies stay in the bucket |
+
+Everyone can see the status. The rest needs the Admin role. Connecting, disconnecting and showing the key also need a signed-in person: `hoplet login` works, an API token doesn't.
 
 ## Snapshots
 

@@ -3,6 +3,7 @@ mod adopt;
 mod alerts;
 pub mod apps;
 pub mod auth;
+mod backup_storage;
 mod catalog;
 mod databases;
 pub mod devices;
@@ -105,6 +106,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(projects::router())
         .merge(apps::router())
         .merge(databases::router())
+        .merge(backup_storage::router())
         .merge(members::router())
         .merge(system::router())
         .merge(metrics::router())

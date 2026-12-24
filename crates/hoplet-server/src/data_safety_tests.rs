@@ -20,11 +20,13 @@ use crate::{
 };
 
 #[derive(Default)]
-struct Engine {
+pub(crate) struct Engine {
     image_volumes: Vec<String>,
     /// Mounts of the app's running container: `(volume, path)`.
     mounts: Vec<(String, String)>,
     dumps: usize,
+    /// What the last restore fed the engine.
+    pub(crate) restored: Option<Vec<u8>>,
     dump_fails: bool,
     removed_volumes: Vec<String>,
 }
@@ -126,10 +128,19 @@ impl Runtime for MockRuntime {
         _: &str,
         _: Vec<String>,
         _: Vec<String>,
-        _: Option<ByteReader>,
+        input: Option<ByteReader>,
         mut out: ByteWriter,
     ) -> Result<ExecOutcome> {
-        use tokio::io::AsyncWriteExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Some(mut input) = input {
+            let mut data = Vec::new();
+            input.read_to_end(&mut data).await?;
+            self.0.lock().unwrap().restored = Some(data);
+            return Ok(ExecOutcome {
+                exit_code: Some(0),
+                stderr: String::new(),
+            });
+        }
         let fails = {
             let mut engine = self.0.lock().unwrap();
             engine.dumps += 1;
@@ -167,7 +178,7 @@ impl crate::proxy::Proxy for NoProxy {
     }
 }
 
-async fn server(dir: &Path) -> (AppState, Arc<Mutex<Engine>>) {
+pub(crate) async fn server(dir: &Path) -> (AppState, Arc<Mutex<Engine>>) {
     let db = crate::state::open_db(&format!("sqlite://{}", dir.join("hoplet.db").display()))
         .await
         .unwrap();
@@ -183,6 +194,7 @@ async fn server(dir: &Path) -> (AppState, Arc<Mutex<Engine>>) {
             poll_interval: 0,
             allow_private_alerts: false,
             allow_private_git: false,
+            allow_local_storage: false,
             enable_api_docs: false,
             mode: hoplet_api::ServerMode::Full,
             listen_port: 7460,
@@ -289,7 +301,7 @@ async fn adopted_mounts_are_used_as_they_are_and_never_deleted() {
     assert!(engine.lock().unwrap().removed_volumes.is_empty());
 }
 
-async fn schedule(state: &AppState, schedule: &str, keep: u32) {
+pub(crate) async fn schedule(state: &AppState, schedule: &str, keep: u32) {
     let password = state.vault.encrypt("pw").unwrap();
     sqlx::query(
         "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, status, username,

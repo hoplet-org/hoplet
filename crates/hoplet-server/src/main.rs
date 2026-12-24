@@ -18,12 +18,16 @@ mod events;
 mod github;
 mod metrics;
 mod oauth;
+mod offsite;
+#[cfg(test)]
+mod offsite_tests;
 mod previews;
 mod proxy;
 mod railpack;
 mod remote_mcp;
 mod routes;
 mod runtime;
+mod s3;
 mod setup;
 mod snapshot;
 mod spec_service;
@@ -135,6 +139,10 @@ struct Cli {
     /// Allow Git clones and branch polling to connect to loopback, private, or local addresses.
     #[arg(long, env = "HOPLET_ALLOW_PRIVATE_GIT", global = true)]
     allow_private_git: bool,
+
+    /// Allow backup storage on this machine (loopback and link-local addresses).
+    #[arg(long, env = "HOPLET_ALLOW_LOCAL_STORAGE", global = true)]
+    allow_local_storage: bool,
 
     /// Serve interactive Scalar API docs at `/api/docs` (authenticated).
     #[arg(long, env = "HOPLET_ENABLE_API_DOCS", global = true)]
@@ -332,6 +340,7 @@ async fn main() -> Result<()> {
                 poll_interval: cli.poll_interval,
                 allow_private_alerts: cli.allow_private_alerts,
                 allow_private_git: cli.allow_private_git,
+                allow_local_storage: cli.allow_local_storage,
                 enable_api_docs: cli.enable_api_docs,
                 mode: server_mode,
                 listen_port: cli.listen.port(),
@@ -382,6 +391,7 @@ async fn main() -> Result<()> {
             poll_interval: cli.poll_interval,
             allow_private_alerts: cli.allow_private_alerts,
             allow_private_git: cli.allow_private_git,
+            allow_local_storage: cli.allow_local_storage,
             enable_api_docs: cli.enable_api_docs,
             mode: server_mode,
             listen_port: cli.listen.port(),
@@ -429,6 +439,7 @@ async fn main() -> Result<()> {
     tokio::spawn(activator::idle_sweeper(state.clone()));
     tokio::spawn(previews::ttl_sweeper(state.clone()));
     tokio::spawn(backups::scheduler(state.clone()));
+    tokio::spawn(offsite::worker(state.clone()));
 
     let listener = tokio::net::TcpListener::bind(cli.listen)
         .await
