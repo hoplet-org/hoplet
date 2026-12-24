@@ -5,6 +5,7 @@
  * bearer tokens. All networking, TLS pinning, keychain access, and stream
  * buffering happen in Rust.
  */
+import type { BackupStorageInfo, ConnectStorageInput, OffsiteCopyInfo } from '@hoplet/ui/app/backup-storage'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -269,6 +270,20 @@ export const desktopApi = {
   listSessions: (serverId: string) => invoke<SessionInfo[]>('list_sessions', { serverId }),
   revokeSession: (serverId: string, sessionId: string) =>
     invoke<void>('revoke_session', { serverId, sessionId }),
+
+  // ---- Backup storage ----
+  backupStorage: (serverId: string) =>
+    invoke<{ connected: boolean; storage?: BackupStorageInfo | null }>('backup_storage', { serverId }),
+  connectBackupStorage: (serverId: string, request: ConnectStorageInput) =>
+    invoke<{ recovery_key: string; recovery_key_is_new: boolean }>('connect_backup_storage', { serverId, request }),
+  checkBackupStorage: (serverId: string) =>
+    invoke<{ ok: boolean; error?: string | null }>('check_backup_storage', { serverId }),
+  revealBackupRecoveryKey: (serverId: string) => invoke<string>('reveal_backup_recovery_key', { serverId }),
+  disconnectBackupStorage: (serverId: string) => invoke<void>('disconnect_backup_storage', { serverId }),
+  listOffsiteCopies: (serverId: string) => invoke<OffsiteCopyInfo[]>('list_offsite_copies', { serverId }),
+  deleteOffsiteCopy: (serverId: string, key: string) => invoke<void>('delete_offsite_copy', { serverId, key }),
+  importBackup: (serverId: string, dbId: string, key: string) =>
+    invoke<Backup>('import_backup', { serverId, dbId, key }),
 
   // ---- Metrics, Webhooks & Backup Downloads ----
   getMetrics: (

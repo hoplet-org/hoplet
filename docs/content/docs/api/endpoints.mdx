@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 151 endpoints, the role each one needs, and which refuse API tokens.
+description: All 159 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -146,6 +146,14 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 
 | Endpoint | Role | What it does |
 | --- | --- | --- |
+| `GET /backup-storage` | Viewer | Whether backups are copied off-site, and how that is going |
+| `PUT /backup-storage` | Admin, signed in | Connect a bucket, or change its credentials |
+| `DELETE /backup-storage` | Admin, signed in | Stop copying backups off-site |
+| `POST /backup-storage/check` | Admin | Check access to the bucket now, and retry copies that were waiting or failed |
+| `POST /backup-storage/recovery-key` | Admin, signed in | Reveal the key that decrypts the copies |
+| `GET /backup-storage/copies` | Admin | Every database backup in the bucket, newest first, including those of other servers and of databases that were deleted |
+| `DELETE /backup-storage/copies` | Admin | Delete a copy whose backup this server no longer lists |
+| `POST /databases/{id}/backups/import` | Admin | Bring an off-site copy onto this server as a backup of this database, ready to restore |
 | `GET /databases` | Viewer | List databases |
 | `GET /databases/engines` | Viewer | Engines and versions Hoplet can run |
 | `POST /databases` | Developer | Create a database and start it |
@@ -156,7 +164,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `POST /databases/{id}/reveal` | Developer | Reveal the password and connection URL |
 | `GET /databases/{id}/backups` | Viewer | Backups of a database, newest first |
 | `POST /databases/{id}/backups` | Developer | Take a backup now |
-| `DELETE /backups/{id}` | Admin | Delete a backup and its file |
+| `DELETE /backups/{id}` | Admin | Delete a backup, its file and its off-site copy |
 | `GET /backups/{id}/download` | Admin | Download a backup file |
 | `POST /backups/{id}/restore` | Admin | Restore a backup into its live database |
 | `GET /databases/{id}/metrics` | Viewer | CPU and memory use of a database's container over time |

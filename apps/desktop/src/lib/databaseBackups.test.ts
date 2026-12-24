@@ -88,7 +88,8 @@ test('deleteDatabaseConfirmConfig warns about backups and requires typing exact 
   assert.equal(cfg.target, 'orders-db')
   assert.equal(cfg.requireTypedTarget, true)
   assert.equal(cfg.tone, 'danger')
-  assert.match(cfg.description, /locally stored backups/i)
+  assert.match(cfg.description, /all backups on this server/i)
+  assert.match(cfg.description, /off-site copies stay/i)
 })
 
 test('backupJobStatus maps server statuses onto job states', () => {

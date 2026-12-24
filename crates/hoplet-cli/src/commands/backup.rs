@@ -1,13 +1,14 @@
-//! `hoplet backup ls|create|download|restore|rm`.
+//! `hoplet backup ls|create|download|restore|import|rm`.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
+use hoplet_api::{Backup, BackupStatus, OffsiteStatus};
 use serde_json::json;
 
 use crate::api::Client;
-use crate::error::CliResult;
+use crate::error::{CliError, CliResult};
 use crate::ops;
 use crate::output::{
     OutputOpts, bytes, confirm, label, print_names, print_structured, relative_time, short,
@@ -48,11 +49,34 @@ pub enum BackupCommand {
         /// Backup id.
         id: String,
     },
-    /// Delete a backup and its dump file.
+    /// Bring an off-site copy onto this server as a backup of a database, ready to restore.
+    Import {
+        /// Running database to import into: name, `project/db`, or id.
+        database: String,
+        /// Object key from `hoplet storage ls`.
+        key: String,
+        /// Return at once instead of waiting for the download.
+        #[arg(long)]
+        no_wait: bool,
+    },
+    /// Delete a backup, its dump file and its off-site copy.
     Rm {
         /// Backup id.
         id: String,
     },
+}
+
+fn offsite_label(b: &Backup) -> String {
+    match &b.offsite {
+        None => "-".into(),
+        Some(o) => match o.status {
+            OffsiteStatus::Pending => "waiting",
+            OffsiteStatus::Uploading => "copying",
+            OffsiteStatus::Stored => "yes",
+            OffsiteStatus::Failed => "failed",
+        }
+        .into(),
+    }
 }
 
 pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<()> {
@@ -81,8 +105,16 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
                         style_status(&label(&b.status)),
                         size,
                         if b.restorable { "yes" } else { "no" }.into(),
-                        if b.scheduled { "schedule" } else { "manual" }.into(),
-                        relative_time(&b.created_at),
+                        if b.scheduled {
+                            "schedule"
+                        } else if b.original_created_at.is_some() {
+                            "import"
+                        } else {
+                            "manual"
+                        }
+                        .into(),
+                        offsite_label(b),
+                        relative_time(b.original_created_at.as_ref().unwrap_or(&b.created_at)),
                         b.id.clone(),
                     ]
                 })
@@ -94,6 +126,7 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
                     "SIZE",
                     "RESTORABLE",
                     "TAKEN BY",
+                    "OFF-SITE",
                     "CREATED",
                     "ID",
                 ],
@@ -160,6 +193,45 @@ pub async fn run(api: &Client, args: BackupArgs, out: OutputOpts) -> CliResult<(
                 return Ok(());
             }
             println!("Restored backup {}", short(&id));
+        }
+        BackupCommand::Import {
+            database,
+            key,
+            no_wait,
+        } => {
+            let db = ops::databases::resolve_database(api, &database).await?;
+            let mut backup = api.import_backup(&db.id, &key).await?;
+            if !no_wait {
+                backup = ops::databases::wait_backup_done(
+                    api,
+                    &db.id,
+                    &backup.id,
+                    Duration::from_secs(60 * 60),
+                )
+                .await?;
+            }
+            if out.is_structured() {
+                print_structured(&backup, out.format)?;
+            } else if out.is_name() {
+                println!("{}", backup.id);
+            }
+            if backup.status == BackupStatus::Failed {
+                return Err(CliError::message(
+                    backup.error.unwrap_or_else(|| "the import failed".into()),
+                ));
+            }
+            if out.is_structured() || out.is_name() {
+                return Ok(());
+            }
+            if backup.status == BackupStatus::Running {
+                println!(
+                    "Importing into {}. Follow it with: hoplet backup ls {database}",
+                    db.name
+                );
+            } else {
+                println!("Imported backup {} for {}", short(&backup.id), db.name);
+                println!("Restore it with: hoplet backup restore {}", backup.id);
+            }
         }
         BackupCommand::Rm { id } => {
             confirm(&format!("Delete backup {}?", short(&id)), out.yes)?;

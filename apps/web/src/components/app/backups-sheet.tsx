@@ -1,9 +1,11 @@
+import { offsiteLabel } from '@hoplet/ui/app/backup-storage'
 import { restoreBehaviorNote } from '@hoplet/ui/app/database'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { Archive, Download, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { backupsQuery } from '@/api/queries'
+import { backupStorageQuery, backupsQuery } from '@/api/queries'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { JobChip, type JobStatus } from '@hoplet/ui/job-chip'
@@ -56,6 +58,8 @@ function Body({ database, canBackup, canManage }: { database: Database; canBacku
     onSettled: refresh,
   })
   const running = backups.data?.some((b) => b.status === 'running') ?? false
+  // Nothing is said until the answer is known, so the text does not flip.
+  const connected = useQuery(backupStorageQuery).data?.connected ?? true
   const stopped = database.status !== 'running'
 
   return (
@@ -63,7 +67,18 @@ function Body({ database, canBackup, canManage }: { database: Database; canBacku
       <SheetHeader className="border-b border-border/80 pr-12">
         <SheetTitle>Backups of {database.name}</SheetTitle>
         <SheetDescription>
-          Stored on this server. Download copies to keep them off-host.
+          {connected
+            ? 'Kept on this server and copied off-site.'
+            : 'Stored only on this server.'}
+          {!connected && canManage ? (
+            <>
+              {' '}
+              <Link to="/settings/storage" className="text-foreground underline underline-offset-4">
+                Connect a bucket
+              </Link>{' '}
+              to keep copies elsewhere.
+            </>
+          ) : null}
           {database.engine === 'redis' ? ' Redis backups are download-only.' : null}
         </SheetDescription>
         {canBackup ? (
@@ -122,13 +137,14 @@ function BackupRow({
   onAsk: (p: Pending) => void
 }) {
   const look = BACKUP_STATUS[b.status]
-  const when = fullDate(b.created_at)
+  const taken = b.original_created_at ?? b.created_at
+  const when = fullDate(taken)
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate font-medium" title={when}>
-            {timeAgo(b.created_at)}
+            {timeAgo(taken)}
           </span>
           {b.size_bytes != null ? (
             <span className="text-caption text-muted-foreground tabular-nums">{bytes(b.size_bytes)}</span>
@@ -142,6 +158,15 @@ function BackupRow({
           size="compact"
           className="mt-0.5"
         />
+        {b.offsite ? (
+          <p
+            className={`mt-0.5 text-caption ${b.offsite.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+            title={b.offsite.error ?? undefined}
+          >
+            {b.original_created_at ? 'Imported · ' : ''}
+            {offsiteLabel(b.offsite.status)}
+          </p>
+        ) : null}
         {b.status === 'failed' && b.error ? (
           <p className="mt-0.5 line-clamp-2 text-caption text-destructive" title={b.error}>
             {b.error}
@@ -218,7 +243,7 @@ function BackupConfirm({
     onSuccess: onDone,
   })
   const isRestore = pending?.kind === 'restore'
-  const when = pending ? timeAgo(pending.backup.created_at) : ''
+  const when = pending ? timeAgo(pending.backup.original_created_at ?? pending.backup.created_at) : ''
 
   return (
     <ConfirmDialog
@@ -229,7 +254,7 @@ function BackupConfirm({
       description={
         isRestore
           ? `Restores the backup from ${when} into ${database.name}. ${restoreBehaviorNote(database.engine)}`
-          : `The backup from ${when} will be permanently deleted from the server.`
+          : `The backup from ${when} will be permanently deleted${pending?.backup.offsite?.status === 'stored' && !pending.backup.original_created_at ? ', including its off-site copy' : ' from the server'}.`
       }
       confirmLabel={isRestore ? 'Restore' : 'Delete backup'}
       onConfirm={async () => {

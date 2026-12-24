@@ -62,7 +62,7 @@ hoplet backup ls production/main-db
 hoplet backup download <backup-id> -f main-db.dump
 ```
 
-Backups are encrypted on the server's disk. A downloaded file is a normal, unencrypted dump, so store it with care. Keep copies off the server too: a backup on the same disk won't survive losing that disk.
+Backups are encrypted on the server's disk. A downloaded file is a normal, unencrypted dump, so store it with care. A backup on the same disk won't survive losing that disk, so [copy them off the server](#copy-backups-off-the-server) too.
 
 ### Back up on a schedule
 
@@ -80,6 +80,59 @@ backups = { schedule = "daily", keep = 7 }
 
 If one fails, Hoplet sends the `backup_failed` alert and tries again an hour later. Stopped databases are skipped.
 
+## Copy backups off the server
+
+Connect an S3-compatible bucket and Hoplet copies every database backup there, encrypted. It works with AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO and others. Create the bucket first, then open **Settings → Backup storage**, or run:
+
+```sh
+hoplet storage connect --endpoint https://s3.eu-west-1.amazonaws.com \
+  --bucket my-backups --access-key-id AKIA...
+```
+
+It asks for the secret access key. In scripts, set `HOPLET_S3_SECRET_ACCESS_KEY` instead. Hoplet tests the bucket before it saves anything, then copies the backups you already have.
+
+The access key needs permission to list the bucket and to read, write and delete objects. You can leave out delete to protect the copies from anyone who gets into the server. Old copies then stay until a lifecycle rule in the bucket removes them.
+
+<Callout type="warn" title="Save the recovery key">
+  Hoplet shows a recovery key when you connect. If the server is lost, it is the only way to read the copies. Keep it in a password manager. `hoplet storage key` shows it again.
+</Callout>
+
+Backups always land on the server first, so a storage problem never fails one. Hoplet keeps retrying, and sends the `backup_failed` alert if the problem lasts. See how it's going, or retry right away:
+
+```sh
+hoplet storage status
+hoplet storage check
+```
+
+Deleting a backup also deletes its copy, and so does `keep`. Deleting a whole database does not. Those copies stay until you delete them under **Settings → Backup storage** or with `hoplet storage rm`.
+
+Only database backups are copied. App volumes and [server snapshots](/docs/operations/snapshots/) are not.
+
+### Recover on a new server
+
+<Steps>
+  <Step>
+    Set up Hoplet, then create a database with the same engine.
+  </Step>
+  <Step>
+    Connect the same bucket and folder. `--existing` asks for the recovery key.
+
+    ```sh
+    hoplet storage connect --endpoint https://s3.eu-west-1.amazonaws.com \
+      --bucket my-backups --access-key-id AKIA... --existing
+    ```
+  </Step>
+  <Step>
+    Find the backup, import it, and restore it.
+
+    ```sh
+    hoplet storage ls
+    hoplet backup import production/main-db <key>
+    hoplet backup restore <backup-id>
+    ```
+  </Step>
+</Steps>
+
 ## Restore
 
 <Callout type="warn" title="This changes live data">
@@ -90,11 +143,13 @@ If one fails, Hoplet sends the `backup_failed` alert and tries again an hour lat
 hoplet backup restore <backup-id>
 ```
 
+Hoplet checks the whole file before it changes anything. If the file on the server is missing or damaged, it uses the off-site copy.
+
 Tables created after the backup may still be there afterwards. Redis backups can be downloaded but not restored from Hoplet.
 
 ## Stop or delete
 
-Stopping a database keeps its data. Deleting it removes the data **and all of its backups**. Deleting needs the Admin role.
+Stopping a database keeps its data. Deleting it removes the data **and all of its backups on the server**. [Off-site copies](#copy-backups-off-the-server) stay. Deleting needs the Admin role.
 
 ```sh
 hoplet db stop production/main-db

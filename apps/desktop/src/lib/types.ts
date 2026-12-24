@@ -600,6 +600,10 @@ export interface Backup {
   scheduled?: boolean
   created_at: string
   finished_at?: string | null
+  /** The copy in backup storage. */
+  offsite?: { status: string; error?: string | null; stored_at?: string | null } | null
+  /** Set on imported backups: when the dump was taken. */
+  original_created_at?: string | null
 }
 
 export interface ApiToken {

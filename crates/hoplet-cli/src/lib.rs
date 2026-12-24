@@ -155,6 +155,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Domains(args) => commands::domains::run(&api, args, out).await,
                 Command::Db(args) => commands::databases::run(&api, args, out).await,
                 Command::Backup(args) => commands::backup::run(&api, args, out).await,
+                Command::Storage(args) => commands::storage::run(&api, args, out).await,
                 Command::Snapshot(args) => commands::snapshot::run(&api, args, out).await,
                 Command::Metrics(args) => commands::metrics::run_metrics(&api, args, out).await,
                 Command::Top(args) => commands::metrics::run_top(&api, args, out).await,

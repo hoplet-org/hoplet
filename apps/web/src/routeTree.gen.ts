@@ -25,6 +25,7 @@ import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/aud
 import { Route as AppSettingsConnectionsRouteImport } from './routes/_app/settings/connections'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
 import { Route as AppSettingsNetworkRouteImport } from './routes/_app/settings/network'
+import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/storage'
 import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings/team'
 import { Route as AppSettingsTokensRouteImport } from './routes/_app/settings/tokens'
 import { Route as AppAppsAppIdIndexRouteImport } from './routes/_app/apps/$appId/index'
@@ -117,6 +118,11 @@ const AppSettingsNetworkRoute = AppSettingsNetworkRouteImport.update({
   path: '/settings/network',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsStorageRoute = AppSettingsStorageRouteImport.update({
+  id: '/settings/storage',
+  path: '/settings/storage',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsTeamRoute = AppSettingsTeamRouteImport.update({
   id: '/settings/team',
   path: '/settings/team',
@@ -193,6 +199,7 @@ export interface FileRoutesByFullPath {
   '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/network': typeof AppSettingsNetworkRoute
+  '/settings/storage': typeof AppSettingsStorageRoute
   '/settings/team': typeof AppSettingsTeamRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/databases/': typeof AppDatabasesIndexRoute
@@ -221,6 +228,7 @@ export interface FileRoutesByTo {
   '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/network': typeof AppSettingsNetworkRoute
+  '/settings/storage': typeof AppSettingsStorageRoute
   '/settings/team': typeof AppSettingsTeamRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/databases': typeof AppDatabasesIndexRoute
@@ -252,6 +260,7 @@ export interface FileRoutesById {
   '/_app/settings/connections': typeof AppSettingsConnectionsRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
   '/_app/settings/network': typeof AppSettingsNetworkRoute
+  '/_app/settings/storage': typeof AppSettingsStorageRoute
   '/_app/settings/team': typeof AppSettingsTeamRoute
   '/_app/settings/tokens': typeof AppSettingsTokensRoute
   '/_app/databases/': typeof AppDatabasesIndexRoute
@@ -283,6 +292,7 @@ export interface FileRouteTypes {
     | '/settings/connections'
     | '/settings/general'
     | '/settings/network'
+    | '/settings/storage'
     | '/settings/team'
     | '/settings/tokens'
     | '/databases/'
@@ -311,6 +321,7 @@ export interface FileRouteTypes {
     | '/settings/connections'
     | '/settings/general'
     | '/settings/network'
+    | '/settings/storage'
     | '/settings/team'
     | '/settings/tokens'
     | '/databases'
@@ -341,6 +352,7 @@ export interface FileRouteTypes {
     | '/_app/settings/connections'
     | '/_app/settings/general'
     | '/_app/settings/network'
+    | '/_app/settings/storage'
     | '/_app/settings/team'
     | '/_app/settings/tokens'
     | '/_app/databases/'
@@ -478,6 +490,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsNetworkRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/storage': {
+      id: '/_app/settings/storage'
+      path: '/settings/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof AppSettingsStorageRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/team': {
       id: '/_app/settings/team'
       path: '/settings/team'
@@ -602,6 +621,7 @@ interface AppRouteChildren {
   AppSettingsConnectionsRoute: typeof AppSettingsConnectionsRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsNetworkRoute: typeof AppSettingsNetworkRoute
+  AppSettingsStorageRoute: typeof AppSettingsStorageRoute
   AppSettingsTeamRoute: typeof AppSettingsTeamRoute
   AppSettingsTokensRoute: typeof AppSettingsTokensRoute
   AppDatabasesIndexRoute: typeof AppDatabasesIndexRoute
@@ -621,6 +641,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsConnectionsRoute: AppSettingsConnectionsRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsNetworkRoute: AppSettingsNetworkRoute,
+  AppSettingsStorageRoute: AppSettingsStorageRoute,
   AppSettingsTeamRoute: AppSettingsTeamRoute,
   AppSettingsTokensRoute: AppSettingsTokensRoute,
   AppDatabasesIndexRoute: AppDatabasesIndexRoute,

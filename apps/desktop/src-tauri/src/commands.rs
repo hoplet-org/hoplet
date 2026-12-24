@@ -1334,6 +1334,106 @@ pub async fn delete_backup(
         .map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------ backup storage
+
+#[tauri::command]
+pub async fn backup_storage(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<hoplet_api::BackupStorageStatus, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.backup_storage().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn connect_backup_storage(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    request: hoplet_api::ConnectBackupStorageRequest,
+) -> Result<hoplet_api::ConnectedBackupStorage, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .connect_backup_storage(&request)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn check_backup_storage(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<hoplet_api::BackupStorageCheck, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .check_backup_storage()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn reveal_backup_recovery_key(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<String, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .reveal_backup_recovery_key()
+        .await
+        .map(|k| k.recovery_key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn disconnect_backup_storage(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .disconnect_backup_storage()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_offsite_copies(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<hoplet_api::OffsiteCopy>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_offsite_copies()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_offsite_copy(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    key: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .delete_offsite_copy(&key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_backup(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    db_id: String,
+    key: String,
+) -> Result<Backup, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .import_backup(&db_id, &key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 // -------------------------------------------------- full server settings CRUD
 
 #[tauri::command]

@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 use hoplet_api::{
     AddDomainRequest, AddMemberRequest, AdoptExecuteRequest, AdoptExecuteResult, AdoptPreview,
     AdoptPreviewRequest, AlertChannel, AlertTestResult, ApiToken, App, AppWebhook, AuditEntry,
-    AuditPage, AuditQuery, Backup, BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate,
-    CheckBlobsResponse, CreateAlertChannelRequest, CreateApiTokenRequest, CreateAppRequest,
-    CreateDatabaseRequest, CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel,
-    CreatedApiToken, DashboardAccessRequest, DashboardDomainRequest, Database, DatabaseCredentials,
-    DatabaseEngineInfo, Deployment, DiscoveredContainer, Domain, EnvVar, GithubBranch, GithubRepo,
-    GithubStatus, LocalImageDeployRequest, LocalSourceDeployRequest, McpConnection, Me, Member,
-    MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, PairingCode, Project,
+    AuditPage, AuditQuery, Backup, BackupRecoveryKey, BackupStorageCheck, BackupStorageStatus,
+    BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, CheckBlobsResponse,
+    ConnectBackupStorageRequest, ConnectedBackupStorage, CreateAlertChannelRequest,
+    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
+    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
+    DashboardDomainRequest, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
+    DiscoveredContainer, Domain, EnvVar, GithubBranch, GithubRepo, GithubStatus,
+    LocalImageDeployRequest, LocalSourceDeployRequest, McpConnection, Me, Member,
+    MemberWithPassword, MetricRange, MetricSeries, NetworkInfo, OffsiteCopy, PairingCode, Project,
     RemoteMcpStatus, RevealedEnvVar, Role, ServerMeta, SetEnvVarRequest, SnapshotExportRequest,
     SnapshotInspectResult, SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob,
     StoredBlobBatch, SystemInfo, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
@@ -501,6 +503,41 @@ impl Client {
 
     pub async fn restore_backup(&self, backup_id: &str) -> CliResult<()> {
         Ok(self.inner.restore_backup(backup_id).await?)
+    }
+
+    pub async fn backup_storage(&self) -> CliResult<BackupStorageStatus> {
+        Ok(self.inner.backup_storage().await?)
+    }
+
+    pub async fn connect_backup_storage(
+        &self,
+        req: &ConnectBackupStorageRequest,
+    ) -> CliResult<ConnectedBackupStorage> {
+        Ok(self.inner.connect_backup_storage(req).await?)
+    }
+
+    pub async fn disconnect_backup_storage(&self) -> CliResult<()> {
+        Ok(self.inner.disconnect_backup_storage().await?)
+    }
+
+    pub async fn check_backup_storage(&self) -> CliResult<BackupStorageCheck> {
+        Ok(self.inner.check_backup_storage().await?)
+    }
+
+    pub async fn reveal_backup_recovery_key(&self) -> CliResult<BackupRecoveryKey> {
+        Ok(self.inner.reveal_backup_recovery_key().await?)
+    }
+
+    pub async fn list_offsite_copies(&self) -> CliResult<Vec<OffsiteCopy>> {
+        Ok(self.inner.list_offsite_copies().await?)
+    }
+
+    pub async fn delete_offsite_copy(&self, key: &str) -> CliResult<()> {
+        Ok(self.inner.delete_offsite_copy(key).await?)
+    }
+
+    pub async fn import_backup(&self, db_id: &str, key: &str) -> CliResult<Backup> {
+        Ok(self.inner.import_backup(db_id, key).await?)
     }
 
     pub async fn download_backup(

@@ -845,6 +845,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether backups are copied off-site, and how that is going. */
+        get: operations["get_storage"];
+        /**
+         * Connect a bucket, or change its credentials. Access is checked before anything is saved.
+         *     Existing backups are copied to it in the background.
+         */
+        put: operations["connect_storage"];
+        post?: never;
+        /** Stop copying backups off-site. Copies already in the bucket stay there. */
+        delete: operations["disconnect_storage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-storage/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check access to the bucket now, and retry copies that were waiting or failed. */
+        post: operations["check_storage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-storage/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every database backup in the bucket, newest first, including those of other servers and of
+         *     databases that were deleted.
+         */
+        get: operations["list_copies"];
+        put?: never;
+        post?: never;
+        /** Delete a copy whose backup this server no longer lists. */
+        delete: operations["delete_copy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-storage/recovery-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal the key that decrypts the copies. Recorded in the audit log. */
+        post: operations["reveal_recovery_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backups/{id}": {
         parameters: {
             query?: never;
@@ -855,7 +932,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a backup and its file. */
+        /** Delete a backup, its file and its off-site copy. */
         delete: operations["delete_backup"];
         options?: never;
         head?: never;
@@ -892,7 +969,8 @@ export interface paths {
          * Restore a backup into its database by applying the engine dump (`pg_restore --clean`
          *     for PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).
          *     Overwrites objects included in the dump; tables, collections, or other objects created
-         *     after the backup can remain.
+         *     after the backup can remain. The file is checked first; if it is missing or damaged, the
+         *     off-site copy is used.
          */
         post: operations["restore_backup"];
         delete?: never;
@@ -983,6 +1061,26 @@ export interface paths {
         put?: never;
         /** Take a backup now. The dump runs in the background; poll the list. */
         post: operations["create_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/{id}/backups/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring an off-site copy onto this server as a backup of this database, ready to restore.
+         *     The download runs in the background; poll the database's backups.
+         */
+        post: operations["import_backup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2480,6 +2578,9 @@ export interface components {
             error?: string | null;
             finished_at?: string | null;
             id: string;
+            offsite?: components["schemas"]["BackupOffsite"] | null;
+            /** @description Set when this backup was imported from storage: when the dump was originally taken. */
+            original_created_at?: string | null;
             /** @description Whether this backup can be restored in place. Redis dumps cannot yet. */
             restorable: boolean;
             /** @description Taken by the schedule in `hoplet.toml`. `keep` only removes these. */
@@ -2488,8 +2589,62 @@ export interface components {
             size_bytes?: number | null;
             status: components["schemas"]["BackupStatus"];
         };
+        BackupOffsite: {
+            error?: string | null;
+            status: components["schemas"]["OffsiteStatus"];
+            stored_at?: string | null;
+        };
+        BackupRecoveryKey: {
+            recovery_key: string;
+        };
         /** @enum {string} */
         BackupStatus: "running" | "ok" | "failed";
+        /** @description The connected bucket. Credentials and the recovery key are never part of this. */
+        BackupStorage: {
+            /** @description The last characters of the access key id, to tell credentials apart. */
+            access_key_hint: string;
+            bucket: string;
+            /** @description `false` when the bucket refuses deletes. Old copies then stay until the bucket expires them. */
+            can_delete: boolean;
+            created_at: string;
+            endpoint: string;
+            /**
+             * Format: int64
+             * @description Backups that cannot be copied because their file is missing or damaged.
+             */
+            failed: number;
+            failing_since?: string | null;
+            /** @description Why the last attempt to reach storage failed. Empty while it works. */
+            last_error?: string | null;
+            /** @description The last time storage was reached successfully. */
+            last_ok_at?: string | null;
+            /** @description When Hoplet tries again, while failing. */
+            next_attempt_at?: string | null;
+            /**
+             * Format: int64
+             * @description Backups still waiting to be copied, including one uploading now.
+             */
+            pending: number;
+            /** @description Empty, or a folder ending in `/`. */
+            prefix: string;
+            region: string;
+            /**
+             * Format: int64
+             * @description Backups with a copy in the bucket.
+             */
+            stored: number;
+        };
+        /** @description Outcome of checking access to the bucket right now. */
+        BackupStorageCheck: {
+            can_delete: boolean;
+            error?: string | null;
+            ok: boolean;
+        };
+        /** @description Whether an S3-compatible bucket is connected, and how copying to it is going. */
+        BackupStorageStatus: {
+            connected: boolean;
+            storage?: components["schemas"]["BackupStorage"] | null;
+        };
         /** @description Deploy a pre-compiled Linux binary directly without a Dockerfile. */
         BinaryDeployRequest: {
             /** @description Optional default command-line arguments passed to the binary. */
@@ -2649,6 +2804,31 @@ export interface components {
             origin: string;
             /** Format: int64 */
             revision: number;
+        };
+        /** @description Connect a bucket, or change its credentials. Hoplet checks access before saving. */
+        ConnectBackupStorageRequest: {
+            access_key_id: string;
+            bucket: string;
+            /** @description The S3 API address, such as `https://s3.eu-west-1.amazonaws.com`, without the bucket. */
+            endpoint: string;
+            /** @description Folder inside the bucket. */
+            prefix?: string | null;
+            /** @description Needed when the bucket already holds Hoplet backups made with another recovery key. */
+            recovery_key?: string | null;
+            /** @description Worked out from the endpoint when left out. */
+            region?: string | null;
+            secret_access_key: string;
+        };
+        /** @description The connected bucket with the key that decrypts its copies. */
+        ConnectedBackupStorage: {
+            /**
+             * @description Keep this somewhere other than the server. Without it the copies cannot be read
+             *     once the server is gone.
+             */
+            recovery_key: string;
+            /** @description `false` when the key was already in use, so there is nothing new to save. */
+            recovery_key_is_new: boolean;
+            storage: components["schemas"]["BackupStorage"];
         };
         /** @description One file in a local build context manifest. */
         ContextFileEntry: {
@@ -3180,6 +3360,10 @@ export interface components {
             grace_secs?: number | null;
             path?: string | null;
         };
+        ImportBackupRequest: {
+            /** @description `key` of an off-site copy. */
+            key: string;
+        };
         /** @description Deploy an app using an OCI/Docker image built locally on the developer's machine. */
         LocalImageDeployRequest: {
             /** @description Ordered entries that reconstruct the Docker/OCI image tarball from cached blobs. */
@@ -3344,6 +3528,28 @@ export interface components {
         OauthRedirect: {
             redirect_to: string;
         };
+        /** @description One database backup found in the bucket, from this server or another. */
+        OffsiteCopy: {
+            backup_id: string;
+            created_at: string;
+            /** @description Database slug at the time of the backup. */
+            database: string;
+            engine: components["schemas"]["DatabaseEngine"];
+            /** @description Object key. Pass it back to import or delete the copy. */
+            key: string;
+            /** @description This server still lists the backup. Delete it there, not here. */
+            known: boolean;
+            /** @description Project slug at the time of the backup. */
+            project: string;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        /**
+         * @description Where the off-site copy of a backup stands. It never affects `Backup::status`:
+         *     a backup is good as soon as it is on the server's disk.
+         * @enum {string}
+         */
+        OffsiteStatus: "pending" | "uploading" | "stored" | "failed";
         Organization: {
             accent_color?: string;
             env_color?: string | null;
@@ -6077,6 +6283,214 @@ export interface operations {
             };
         };
     };
+    get_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStorageStatus"];
+                };
+            };
+        };
+    };
+    connect_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectBackupStorageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedBackupStorage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disconnect_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStorageCheck"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_copies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffsiteCopy"][];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_copy: {
+        parameters: {
+            query: {
+                /** @description `key` of the copy. */
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reveal_recovery_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRecoveryKey"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     delete_backup: {
         parameters: {
             query?: never;
@@ -6380,6 +6794,55 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    import_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBackupRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

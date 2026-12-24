@@ -123,7 +123,7 @@ export function deleteDatabaseConfirmConfig(db: Pick<Database, 'name'>): {
   return {
     title: `Delete "${db.name}"?`,
     description:
-      'Permanently stops and deletes this database container, its data volume, all stored records, and all locally stored backups on this server. This cannot be undone.',
+      'Permanently stops and deletes this database container, its data volume, all stored records, and all backups on this server. Off-site copies stay in backup storage. This cannot be undone.',
     target: db.name,
     requireTypedTarget: true,
     confirmLabel: 'Delete Database',
