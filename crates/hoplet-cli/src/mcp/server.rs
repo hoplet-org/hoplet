@@ -18,8 +18,11 @@ use crate::api::Client;
 use crate::config::{Config, ResolveOptions};
 use crate::error::CliResult;
 
+use super::local::{LocalWorkspace, run_local};
 use super::protocol::{INVALID_REQUEST, MAX_LINE_BYTES, Step, dispatch, error, tool_result};
-use super::tools::{Outcome, ProgressSink, run as run_tool};
+use super::tools::{
+    LOCAL_WAIT_LIMIT, Outcome, Profile, ProgressSink, ToolContext, run as run_tool,
+};
 
 /// Configuration overrides used to resolve the Hoplet API client per `tools/call`.
 #[derive(Clone, Default)]
@@ -87,11 +90,12 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
                 .await;
             continue;
         }
-        match dispatch(&line) {
+        match dispatch(&line, Profile::Local) {
             Step::Silent => {}
             Step::Reply(reply) => {
                 let _ = tx.send(reply).await;
             }
+            Step::Forbidden { .. } => {}
             Step::Cancel { request_id } => {
                 let key = id_key(&request_id);
                 if let Some(handle) = active.lock().expect("lock").remove(&key) {
@@ -100,6 +104,7 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
             }
             Step::Call {
                 id,
+                era,
                 tool,
                 args,
                 progress_token,
@@ -113,14 +118,28 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
                 let mut guard = active.lock().expect("lock");
                 let key_inner = key.clone();
                 let join = tokio::spawn(async move {
-                    let progress =
+                    let mut progress =
                         progress_token.map(|tok| ProgressSink::new(tok, tx_task.clone()));
                     let node_override = args.get("node").and_then(Value::as_str);
                     let (payload, is_error) = match source_task.resolve(node_override) {
-                        Ok(api) => match run_tool(&api, tool.name, &args, progress).await {
-                            Ok(Outcome { value, failed }) => (value, failed),
-                            Err(e) => (Value::String(e.to_string()), true),
-                        },
+                        Ok(api) => {
+                            let ws = LocalWorkspace;
+                            let ctx = ToolContext {
+                                api: &api,
+                                server_url: api.base(),
+                                wait_limit: LOCAL_WAIT_LIMIT,
+                                workspace: Some(&ws),
+                            };
+                            let result =
+                                match run_local(&ctx, tool.name, &args, progress.as_mut()).await {
+                                    Some(r) => r,
+                                    None => run_tool(&ctx, tool.name, &args, progress).await,
+                                };
+                            match result {
+                                Ok(Outcome { value, failed }) => (value, failed),
+                                Err(e) => (Value::String(e.to_string()), true),
+                            }
+                        }
                         Err(e) => (Value::String(e.to_string()), true),
                     };
 
@@ -131,7 +150,7 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
                         .remove(&key_inner)
                         .is_some();
                     if still_active {
-                        let _ = tx_task.send(tool_result(id, payload, is_error)).await;
+                        let _ = tx_task.send(tool_result(id, era, payload, is_error)).await;
                     }
                 });
                 guard.insert(key, join.abort_handle());

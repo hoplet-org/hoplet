@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Synchronizes docs/content/docs/mcp/tools-reference.mdx with crates/hoplet-cli/src/mcp/tools.rs.
+// Synchronizes docs/content/docs/mcp/tools-reference.mdx with crates/hoplet-mcp/src/tools.rs.
 // Usage:
 //   node scripts/sync-mcp-reference.mjs          # write synchronized MDX
 //   node scripts/sync-mcp-reference.mjs --check  # exit 1 if MDX has drifted
@@ -23,7 +23,7 @@ if (checkOnly) {
   if (current !== expected) {
     console.error(
       `MCP tools reference drift detected in ${path.relative(repoRoot, targetPath)}.\n` +
-        'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/hoplet-cli/src/mcp/tools.rs.',
+        'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/hoplet-mcp/src/tools.rs.',
     );
     process.exit(1);
   }

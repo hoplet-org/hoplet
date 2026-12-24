@@ -27,6 +27,7 @@ under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
 | `crates/hoplet-client` | Typed HTTP/SSE/WebSocket client, TLS pinning, sealed-box |
 | `crates/hoplet-server` | Axum + SQLite control plane |
 | `crates/hoplet-cli` | `hoplet` CLI and `hoplet mcp` stdio MCP server |
+| `crates/hoplet-mcp` | MCP protocol and tools shared by the CLI and the server's remote `/mcp` endpoint |
 | `packages/ui` | Shared `@hoplet/ui` components and design tokens |
 | `apps/desktop` | Tauri 2 desktop app |
 | `apps/web` | Embedded React dashboard |

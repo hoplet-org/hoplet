@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -21,6 +22,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppSettingsAccountRouteImport } from './routes/_app/settings/account'
 import { Route as AppSettingsAlertsRouteImport } from './routes/_app/settings/alerts'
 import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/audit'
+import { Route as AppSettingsConnectionsRouteImport } from './routes/_app/settings/connections'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
 import { Route as AppSettingsNetworkRouteImport } from './routes/_app/settings/network'
 import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings/team'
@@ -38,6 +40,11 @@ import { Route as AppSettingsGithubCallbackRouteImport } from './routes/_app/set
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectRoute = ConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -93,6 +100,11 @@ const AppSettingsAlertsRoute = AppSettingsAlertsRouteImport.update({
 const AppSettingsAuditRoute = AppSettingsAuditRouteImport.update({
   id: '/settings/audit',
   path: '/settings/audit',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsConnectionsRoute = AppSettingsConnectionsRouteImport.update({
+  id: '/settings/connections',
+  path: '/settings/connections',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsGeneralRoute = AppSettingsGeneralRouteImport.update({
@@ -169,6 +181,7 @@ const AppSettingsGithubCallbackRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/connect': typeof ConnectRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/catalog': typeof AppCatalogRoute
@@ -177,6 +190,7 @@ export interface FileRoutesByFullPath {
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/alerts': typeof AppSettingsAlertsRoute
   '/settings/audit': typeof AppSettingsAuditRoute
+  '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/network': typeof AppSettingsNetworkRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -195,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/settings/github/': typeof AppSettingsGithubIndexRoute
 }
 export interface FileRoutesByTo {
+  '/connect': typeof ConnectRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/catalog': typeof AppCatalogRoute
@@ -203,6 +218,7 @@ export interface FileRoutesByTo {
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/alerts': typeof AppSettingsAlertsRoute
   '/settings/audit': typeof AppSettingsAuditRoute
+  '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/network': typeof AppSettingsNetworkRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -223,6 +239,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/connect': typeof ConnectRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/_app/catalog': typeof AppCatalogRoute
@@ -232,6 +249,7 @@ export interface FileRoutesById {
   '/_app/settings/account': typeof AppSettingsAccountRoute
   '/_app/settings/alerts': typeof AppSettingsAlertsRoute
   '/_app/settings/audit': typeof AppSettingsAuditRoute
+  '/_app/settings/connections': typeof AppSettingsConnectionsRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
   '/_app/settings/network': typeof AppSettingsNetworkRoute
   '/_app/settings/team': typeof AppSettingsTeamRoute
@@ -253,6 +271,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/connect'
     | '/login'
     | '/setup'
     | '/catalog'
@@ -261,6 +280,7 @@ export interface FileRouteTypes {
     | '/settings/account'
     | '/settings/alerts'
     | '/settings/audit'
+    | '/settings/connections'
     | '/settings/general'
     | '/settings/network'
     | '/settings/team'
@@ -279,6 +299,7 @@ export interface FileRouteTypes {
     | '/settings/github/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/connect'
     | '/login'
     | '/setup'
     | '/catalog'
@@ -287,6 +308,7 @@ export interface FileRouteTypes {
     | '/settings/account'
     | '/settings/alerts'
     | '/settings/audit'
+    | '/settings/connections'
     | '/settings/general'
     | '/settings/network'
     | '/settings/team'
@@ -306,6 +328,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/connect'
     | '/login'
     | '/setup'
     | '/_app/catalog'
@@ -315,6 +338,7 @@ export interface FileRouteTypes {
     | '/_app/settings/account'
     | '/_app/settings/alerts'
     | '/_app/settings/audit'
+    | '/_app/settings/connections'
     | '/_app/settings/general'
     | '/_app/settings/network'
     | '/_app/settings/team'
@@ -335,6 +359,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ConnectRoute: typeof ConnectRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
 }
@@ -346,6 +371,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect': {
+      id: '/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -423,6 +455,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/audit'
       fullPath: '/settings/audit'
       preLoaderRoute: typeof AppSettingsAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/connections': {
+      id: '/_app/settings/connections'
+      path: '/settings/connections'
+      fullPath: '/settings/connections'
+      preLoaderRoute: typeof AppSettingsConnectionsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/general': {
@@ -560,6 +599,7 @@ interface AppRouteChildren {
   AppSettingsAccountRoute: typeof AppSettingsAccountRoute
   AppSettingsAlertsRoute: typeof AppSettingsAlertsRoute
   AppSettingsAuditRoute: typeof AppSettingsAuditRoute
+  AppSettingsConnectionsRoute: typeof AppSettingsConnectionsRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsNetworkRoute: typeof AppSettingsNetworkRoute
   AppSettingsTeamRoute: typeof AppSettingsTeamRoute
@@ -578,6 +618,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsAccountRoute: AppSettingsAccountRoute,
   AppSettingsAlertsRoute: AppSettingsAlertsRoute,
   AppSettingsAuditRoute: AppSettingsAuditRoute,
+  AppSettingsConnectionsRoute: AppSettingsConnectionsRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsNetworkRoute: AppSettingsNetworkRoute,
   AppSettingsTeamRoute: AppSettingsTeamRoute,
@@ -592,6 +633,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ConnectRoute: ConnectRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
 }

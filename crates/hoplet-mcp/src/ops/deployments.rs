@@ -8,7 +8,11 @@ use hoplet_api::{App, Deployment, DeploymentEndEvent, DeploymentStatus, LogLine}
 
 use crate::api::{AppLogQuery, Client};
 use crate::error::{CliError, CliResult};
-use crate::output::short;
+
+fn short(id: &str) -> String {
+    let n = id.chars().count();
+    id.chars().skip(n.saturating_sub(8)).collect()
+}
 
 /// Minimum prefix/suffix length when matching a deployment id by partial string.
 pub const MIN_DEPLOYMENT_ID_CHARS: usize = 4;
@@ -143,8 +147,22 @@ pub async fn collect_deployment_logs(
     deployment_id: &str,
     tail: usize,
     limit: Duration,
-    mut on_progress: impl FnMut(usize),
+    on_progress: impl FnMut(usize),
 ) -> CliResult<(Vec<String>, DeploymentOutcome)> {
+    let (lines, outcome, _) =
+        collect_deployment_logs_with_timeout(api, deployment_id, tail, limit, on_progress).await?;
+    Ok((lines, outcome))
+}
+
+/// Like [`collect_deployment_logs`], also returning `true` when `limit` elapsed
+/// before the stream finished.
+pub async fn collect_deployment_logs_with_timeout(
+    api: &Client,
+    deployment_id: &str,
+    tail: usize,
+    limit: Duration,
+    mut on_progress: impl FnMut(usize),
+) -> CliResult<(Vec<String>, DeploymentOutcome, bool)> {
     let mut lines: VecDeque<String> = VecDeque::with_capacity(tail.min(256));
     let mut outcome = DeploymentOutcome::default();
     let mut total_seen: usize = 0;
@@ -167,10 +185,14 @@ pub async fn collect_deployment_logs(
         }
     });
 
-    if let Ok(result) = tokio::time::timeout(limit, stream).await {
-        result?;
-    }
-    Ok((lines.into(), outcome))
+    let timed_out = match tokio::time::timeout(limit, stream).await {
+        Ok(result) => {
+            result?;
+            false
+        }
+        Err(_) => true,
+    };
+    Ok((lines.into(), outcome, timed_out))
 }
 
 /// Collects runtime container logs (non-following snapshot) for an app.

@@ -148,6 +148,7 @@ impl ConnectionManager {
             user_agent: concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")).into(),
             verbose: false,
             warn_skew: false,
+            extra_headers: Vec::new(),
         })
         .map_err(|e| e.to_string())
     }

@@ -92,3 +92,16 @@ hoplet github                             # connection status
 hoplet github repos
 hoplet github branches acme/web
 ```
+
+## Remote MCP
+
+`hoplet mcp` with no subcommand starts the local stdio MCP server. Use `hoplet mcp remote` to manage remote `/mcp` access and connected apps:
+
+```sh
+hoplet mcp remote status
+hoplet mcp remote enable                  # Admin; paired device only
+hoplet mcp remote disable                 # asks before turning off if apps are connected (--yes skips)
+hoplet mcp remote connections
+hoplet mcp remote access chatgpt viewer   # viewer, developer, or admin
+hoplet mcp remote revoke chatgpt          # disconnects the app and revokes its tokens (--yes skips)
+```

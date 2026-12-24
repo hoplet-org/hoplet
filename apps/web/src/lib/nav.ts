@@ -1,4 +1,4 @@
-import { Bell, Boxes, Database, GitBranch, KeyRound, LayoutDashboard, LayoutGrid, Network, ScrollText, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Bell, Boxes, Database, GitBranch, KeyRound, LayoutDashboard, LayoutGrid, Network, Plug, ScrollText, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import type { FileRouteTypes } from '@/routeTree.gen'
 import type { Schemas } from '@/api/client'
 
@@ -49,6 +49,7 @@ export const SETTINGS_NAV: NavGroup = {
     { title: 'General', to: '/settings/general', icon: SlidersHorizontal, minRole: 'admin', keywords: 'organization branding logo name environment workspace' },
     { title: 'Team', to: '/settings/team', icon: Users, minRole: 'admin', keywords: 'members users roles invite people' },
     { title: 'Network', to: '/settings/network', icon: Network, keywords: 'lan tailscale tailnet access firewall ip' },
+    { title: 'Connections', to: '/settings/connections', icon: Plug, keywords: 'remote mcp oauth chatgpt gemini claude connectors api tokens' },
     { title: 'GitHub', to: '/settings/github', icon: GitBranch, minRole: 'developer', keywords: 'git push deploy app repository webhook' },
     { title: 'Alerts', to: '/settings/alerts', icon: Bell, minRole: 'admin', keywords: 'notifications webhook slack discord' },
     { title: 'Audit log', to: '/settings/audit', icon: ScrollText, minRole: 'admin', keywords: 'activity history' },

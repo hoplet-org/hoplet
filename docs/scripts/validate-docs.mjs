@@ -41,7 +41,7 @@ const allMdxText = mdxFiles
   .map((f) => fs.readFileSync(f, 'utf8'))
   .join('\n');
 
-// 1. Verify MCP documentation is strictly synchronized with crates/hoplet-cli/src/mcp/tools.rs
+// 1. Verify MCP documentation is strictly synchronized with crates/hoplet-mcp/src/tools.rs
 const { tools } = parseRustMcpRegistry(repoRoot);
 const toolNames = tools.map((t) => t.name);
 
@@ -51,7 +51,7 @@ const toolsRefExpected = renderMcpToolsReference(tools);
 if (toolsRefActual !== toolsRefExpected) {
   throw new Error(
     `MCP tools reference drift detected in ${path.relative(repoRoot, toolsRefPath)}.\n` +
-      'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/hoplet-cli/src/mcp/tools.rs.',
+      'Run `node docs/scripts/sync-mcp-reference.mjs` to regenerate from crates/hoplet-mcp/src/tools.rs.',
   );
 }
 
@@ -78,7 +78,7 @@ if (missingTools.length > 0) {
   throw new Error(`Undocumented MCP tools: ${missingTools.join(', ')}`);
 }
 console.log(
-  `✓ All ${tools.length} MCP tools, schemas, counts, and annotations are in sync with crates/hoplet-cli/src/mcp/tools.rs.`,
+  `✓ All ${tools.length} MCP tools, schemas, counts, and annotations are in sync with crates/hoplet-mcp/src/tools.rs.`,
 );
 
 // 2. Verify the endpoint reference matches the Rust route handlers

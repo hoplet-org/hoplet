@@ -1,0 +1,26 @@
+[package]
+name = "hoplet-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Shared Hoplet MCP protocol, tool registry, and API operations"
+
+[dependencies]
+anyhow = "1.0.104"
+hoplet-api = { version = "0.0.1", path = "../hoplet-api" }
+hoplet-client = { version = "0.0.1", path = "../hoplet-client" }
+hoplet-config = { version = "0.0.1", path = "../hoplet-config" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "gzip", "stream"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "sync"] }
+toml = "1.2.1"
+
+[dev-dependencies]
+axum = "0.8.9"
+futures-util = "0.3.34"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "macros", "sync", "time", "io-util"] }
+tokio-stream = "0.1.19"

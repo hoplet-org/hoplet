@@ -827,6 +827,7 @@ async fn delete_current_token(
     let action = match token.kind {
         TokenKind::Device => "device.revoke",
         TokenKind::Api => "token.revoke",
+        TokenKind::Oauth => "mcp.connection_revoke",
     };
     auth.audit(&state, action, Some(&token.id), None).await?;
     Ok(Json(token))
@@ -850,13 +851,15 @@ async fn delete_token(
             "sign in to the dashboard or Hoplet Desktop to revoke other API tokens",
         ));
     }
-    let n = sqlx::query("DELETE FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ?")
-        .bind(&id)
-        .bind(&auth.org_id)
-        .bind(&auth.user_id)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "DELETE FROM api_tokens WHERE id = ? AND org_id = ? AND user_id = ? AND kind != 'oauth'",
+    )
+    .bind(&id)
+    .bind(&auth.org_id)
+    .bind(&auth.user_id)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(ApiError::NotFound("token"));
     }

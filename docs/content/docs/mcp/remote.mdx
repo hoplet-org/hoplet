@@ -1,0 +1,101 @@
+---
+title: Connect ChatGPT, Gemini and Claude
+description: Paste one HTTPS URL into a chat app or HTTP MCP client, sign in, and pick how much access to give.
+---
+
+Remote MCP lets you use Hoplet from ChatGPT, Gemini, Claude, Claude Code, and other HTTP MCP clients without installing the CLI on your computer.
+
+## Before you start
+
+- A dashboard domain with automatic HTTPS (`hoplet network domain hoplet.example.com --tls auto`)
+- Dashboard access set to public (`hoplet network access public`)
+- Remote MCP turned on in **Settings → Connections** by an Admin, or with `hoplet mcp remote enable` from a paired device
+
+Headless servers don't have the dashboard approval page. Use an [API token](#clients-that-send-a-header) there instead.
+
+## Connect an app
+
+Copy your URL from **Settings → Connections** (or `hoplet mcp remote status`). It looks like `https://hoplet.example.com/mcp`.
+
+### ChatGPT
+
+ChatGPT needs Developer mode.
+
+1. Turn on Developer mode in Settings → Security and login.
+2. In Settings → Plugins, add an app, paste the URL, and choose OAuth.
+
+### Gemini
+
+Personal Google accounts in the US, 18+, with History turned on. Connecting happens on the web.
+
+1. Open gemini.google.com on a computer.
+2. Go to Settings → Connected Apps → Custom apps → Add a custom app and paste the URL.
+
+### Claude
+
+1. Go to Settings → Connectors → Add custom connector and paste the URL.
+
+### Claude Code
+
+1. Run the command below.
+
+   ```sh
+   claude mcp add --transport http hoplet https://hoplet.example.com/mcp
+   ```
+
+2. Run `/mcp` to sign in.
+
+### Other clients
+
+1. Connect any MCP client with Streamable HTTP.
+2. Sign in with OAuth, or send `Authorization: Bearer <API token>`.
+
+## What the approval page asks
+
+When a chat app connects, your browser opens Hoplet's approval page.
+
+- **Check the host it sends you back to.** An app's display name isn't verified unless Hoplet fetches its identity from that same host over HTTPS.
+- **Choose the access level:**
+  - **Read only** — see projects, apps, logs, metrics, and settings. Secret values are never shown, but the values of plain variables are
+  - **Developer** — also deploy, roll back, stop apps, set variables, add domains, and create databases and backups
+  - **Admin** — full control, including deleting databases, restoring backups, and adopting containers
+
+You can never grant **Owner**, and you can never grant a higher role than your own.
+
+## Change access or disconnect later
+
+Manage connected apps in **Settings → Connections**, or from a paired device with the CLI:
+
+```sh
+hoplet mcp remote connections
+hoplet mcp remote access chatgpt viewer
+hoplet mcp remote revoke chatgpt
+```
+
+## Clients that send a header
+
+If a client doesn't use OAuth, or your server is headless, create an API token under **Access tokens** in the user menu and pass it as a Bearer header.
+
+For example, in Claude Code:
+
+```sh
+claude mcp add --transport http hoplet https://hoplet.example.com/mcp \
+  --header "Authorization: Bearer hoplet_…"
+```
+
+## What differs from local `hoplet mcp`
+
+- Tools that read or write files on your computer aren't available: `deploy_local`, `export_server_snapshot`, `inspect_server_snapshot`, and `restore_server_snapshot`.
+- Config tools need `project` because there is no local `hoplet.toml`: `hoplet_read_config`, `hoplet_check_drift`, and `hoplet_apply_config` require it, and `hoplet_plan_config` requires it unless `[project].name` is set in `toml`.
+- Waits stop after 45 seconds and return `status: "in progress"` with the deployment id so you can check it again.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `404` on `/mcp` or OAuth URLs | Remote MCP is turned off, or there is no HTTPS dashboard domain | Turn it on in **Settings → Connections** (or `hoplet mcp remote enable`), and set an HTTPS domain with `hoplet network domain <host> --tls auto` |
+| The app can't reach the server | Dashboard access isn't public, or the certificate is private (`internal` or `tailscale`) | Run `hoplet network access public` and use automatic TLS (`hoplet network domain <host> --tls auto`) |
+| `401` after the dashboard domain changed | The app's connection is tied to the old server URL | Disconnect the app and connect it again using the new URL |
+| "read only" errors or missing tools | The app's access level is too low for that tool | Raise it in **Settings → Connections** or with `hoplet mcp remote access <id\|name> <viewer\|developer\|admin>` |
+| A plan waits for approval | The MCP agent config policy requires a person to approve plans | Approve it in the dashboard, Hoplet Desktop, or with `hoplet plans approve <id>` |
+| Headless server has no approval page | Headless mode turns off the browser dashboard | Create an API token and connect with an `Authorization: Bearer` header |

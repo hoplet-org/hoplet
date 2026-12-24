@@ -2199,6 +2199,7 @@ dependencies = [
  "hoplet-api",
  "hoplet-client",
  "hoplet-config",
+ "hoplet-mcp",
  "ignore",
  "indicatif",
  "libc",
@@ -2292,6 +2293,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoplet-mcp"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures-util",
+ "hoplet-api",
+ "hoplet-client",
+ "hoplet-config",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "toml 1.2.1+spec-1.1.0",
+]
+
+[[package]]
 name = "hoplet-server"
 version = "0.0.1"
 dependencies = [
@@ -2314,7 +2334,9 @@ dependencies = [
  "hex",
  "hmac",
  "hoplet-api",
+ "hoplet-client",
  "hoplet-config",
+ "hoplet-mcp",
  "mime_guess",
  "qrcode",
  "rand 0.10.4",

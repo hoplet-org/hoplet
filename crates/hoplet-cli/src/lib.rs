@@ -3,10 +3,9 @@
 //! The CLI is a thin client over the same HTTP API the dashboard uses. Both
 //! interactive subcommands and `hoplet mcp` share [`api`] and [`ops`].
 
-pub mod api;
+pub use hoplet_mcp::{api, error};
 pub mod commands;
 pub mod config;
-pub mod error;
 pub mod link;
 pub mod mcp;
 pub mod ops;
@@ -86,7 +85,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
         Command::Init(args) if args.from.is_none() => {
             commands::spec::run_init(None, args, out).await
         }
-        Command::Mcp => {
+        Command::Mcp(args) if args.command.is_none() => {
             let token = std::env::var("HOPLET_TOKEN").ok();
             mcp::serve(ClientSource {
                 context: cli.context,
@@ -180,6 +179,12 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Secrets(args) => commands::spec::run_secrets(&api, args, out).await,
                 Command::Previews(args) => commands::spec::run_previews(&api, args, out).await,
                 Command::Open(args) => commands::open::run(&api, args, out).await,
+                Command::Mcp(args) => match args.command {
+                    Some(commands::mcp::McpCommand::Remote(remote)) => {
+                        commands::mcp::run_remote(&api, remote, out).await
+                    }
+                    None => unreachable!(),
+                },
                 Command::Setup(_)
                 | Command::Login(_)
                 | Command::Logout(_)
@@ -187,8 +192,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 | Command::Completions(_)
                 | Command::Config(_)
                 | Command::Export(_)
-                | Command::Cache(_)
-                | Command::Mcp => unreachable!(),
+                | Command::Cache(_) => unreachable!(),
             }
         }
     }

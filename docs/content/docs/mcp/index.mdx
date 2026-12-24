@@ -1,9 +1,14 @@
 ---
-title: Use Hoplet with a coding agent
-description: Connect Claude Code, Cursor or another agent so it can deploy, read logs and fix problems on your server.
+title: Use Hoplet with an AI assistant
+description: Connect ChatGPT, Gemini, Claude, Cursor or another agent so it can deploy, read logs and fix problems on your server.
 ---
 
-`hoplet mcp` gives your agent a set of tools for your server. The agent can look at apps, read logs, deploy, roll back, set variables and more. Your token decides how much it's allowed to do.
+There are two ways to connect an assistant to Hoplet:
+
+- **Remote URL** (`https://your-server/mcp`) — for [ChatGPT, Gemini, Claude and HTTP clients](/docs/mcp/remote/). Nothing to install on your computer.
+- **Local stdio** (`hoplet mcp`) — for coding agents on your computer that also need local files. Follow the steps below or see [Set up your client](/docs/mcp/client-setup/).
+
+Either way, the assistant runs the same tools, and its role decides how much it's allowed to do.
 
 ## Connect in two minutes
 
@@ -69,7 +74,8 @@ Read [Keep agents safe](/docs/mcp/security-and-guardrails/) before you hand out 
 ## Section guide
 
 <Cards>
-  <Card href="/docs/mcp/client-setup/" title="Set up your client" description="Config for Claude Code, Claude Desktop, Cursor, Windsurf and VS Code." />
-  <Card href="/docs/mcp/security-and-guardrails/" title="Keep agents safe" description="Roles, approvals and untrusted logs." />
+  <Card href="/docs/mcp/remote/" title="Connect ChatGPT, Gemini and Claude" description="Paste one HTTPS URL into a chat app or HTTP MCP client." />
+  <Card href="/docs/mcp/client-setup/" title="Set up your client" description="Local stdio config for Claude Code, Claude Desktop, Cursor, Windsurf and VS Code." />
+  <Card href="/docs/mcp/security-and-guardrails/" title="Keep agents safe" description="Roles, remote connections, approvals and untrusted logs." />
   <Card href="/docs/mcp/tools-reference/" title="MCP tools" description="Every tool, its arguments and the role it needs." />
 </Cards>

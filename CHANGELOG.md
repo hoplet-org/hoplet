@@ -43,7 +43,7 @@ First release (0.0.1). Not yet tagged.
 #### CLI and MCP (`hoplet-cli`)
 
 - `hoplet` CLI covering setup, apps, databases, deployments, domains, env, backups, snapshots, and network and GitHub settings, plus `hoplet init|plan|apply|pull|drift|secrets|previews|config|export`.
-- `hoplet mcp` stdio MCP server with 48 tools and a configurable apply-approval policy.
+- `hoplet mcp` stdio MCP server and remote `/mcp` HTTP endpoint with OAuth 2.1 (ChatGPT, Gemini, Claude), shared through `hoplet-mcp`, with 48 tools, `hoplet mcp remote` management commands, and a configurable apply-approval policy.
 
 #### Hoplet Desktop (`apps/desktop`)
 

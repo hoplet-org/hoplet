@@ -28,10 +28,11 @@ declare module '@tanstack/react-router' {
 }
 
 setSignedOutHandler(() => {
-  const { pathname } = router.state.location
+  const { pathname, searchStr } = router.state.location
   if (pathname === '/login' || pathname === '/setup') return
   queryClient.removeQueries({ queryKey: ['me'] })
-  void router.navigate({ to: '/login', search: { next: pathname } })
+  const next = `${pathname}${searchStr}`
+  void router.navigate({ to: '/login', search: next === '/' ? {} : { next } })
 })
 
 /** Bridges `@hoplet/ui` clickable links (e.g. Card) onto the TanStack Router instance. */

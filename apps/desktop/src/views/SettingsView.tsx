@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
+import { RemoteMcpPanel } from '../panels/RemoteMcpPanel'
 import { ImagePicker } from '../components/ImagePicker'
 import { ServerOrgMark } from '../components/MediaImage'
 import { SearchInput } from '../components/SearchInput'
@@ -59,6 +60,7 @@ import { copyText } from '@hoplet/ui/lib/clipboard'
 import { toast } from '@hoplet/ui/toast'
 import { formatFullTimestamp, isContainerBridge, relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { tokenKindLabel } from '@/lib/remoteMcp'
 import {
   canAccessAudit,
   canManageAlerts,
@@ -531,6 +533,9 @@ export function SettingsView({
           loading={settingsQuery.isFetching || (tab === 'audit' && auditQuery.isFetching)}
           onClick={() => {
             void settingsQuery.refetch()
+            void qc.invalidateQueries({ queryKey: ['desktop', server.id, 'mcp-policy'] })
+            void qc.invalidateQueries({ queryKey: ['desktop', server.id, 'remote-mcp'] })
+            void qc.invalidateQueries({ queryKey: ['desktop', server.id, 'mcp-connections'] })
             if (tab === 'audit' && isAdmin && !auditRangeInvalid) {
               void auditQuery.refetch()
             }
@@ -824,6 +829,8 @@ export function SettingsView({
               />
             </div>
           </Panel>
+
+          <RemoteMcpPanel serverId={server.id} role={myRole} isAdmin={isAdmin} />
 
           <Panel
             title={
@@ -2012,7 +2019,7 @@ export function SettingsView({
               {selectedAuditEntry.token_name && (
                 <div className="space-y-1">
                   <dt className="text-caption font-medium text-muted-foreground">
-                    {selectedAuditEntry.token_kind === 'device' ? 'Paired device' : 'API token'}
+                    {tokenKindLabel(selectedAuditEntry.token_kind)}
                   </dt>
                   <dd className="flex flex-wrap items-center gap-2 break-all text-foreground">
                     <CopyPill value={selectedAuditEntry.token_name} label="Copy token name" />
@@ -2552,7 +2559,7 @@ function DesktopDashboardAccessPanel({
 
   return (
     <Panel title="Dashboard Access" description="Webhooks remain reachable regardless of access mode.">
-      <div role="radiogroup" aria-label="Who may reach this Hoplet server" className="grid gap-2.5 sm:grid-cols-2">
+      <div id="desktop-dashboard-access" role="radiogroup" aria-label="Who may reach this Hoplet server" className="grid gap-2.5 sm:grid-cols-2">
         {ACCESS_MODES.map((m) => {
           const selected = choice === m.value
           const unavailable = m.value === 'tailscale' && !hasTailscale

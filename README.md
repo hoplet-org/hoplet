@@ -31,7 +31,7 @@ Start with a Git repository, a container image, or a Compose file. If your code 
 | Find out why an app stopped | [Check logs, resource usage, and alerts](docs/content/docs/platform/monitoring-and-alerts.mdx) |
 | Move to another server | [Export and restore a server snapshot](docs/content/docs/operations/snapshots.mdx) |
 
-Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to switch between servers. For automation, use the [CLI](docs/content/docs/cli/index.mdx) or [connect an MCP client](docs/content/docs/mcp/client-setup.mdx).
+Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to switch between servers. For automation, use the [CLI](docs/content/docs/cli/index.mdx) or connect an AI assistant via [remote MCP](docs/content/docs/mcp/remote.mdx) (ChatGPT, Gemini, Claude) or [local `hoplet mcp`](docs/content/docs/mcp/client-setup.mdx).
 
 ## Install Hoplet
 

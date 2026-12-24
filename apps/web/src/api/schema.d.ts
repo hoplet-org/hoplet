@@ -1415,6 +1415,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Remote MCP status and any blocking configuration issue. */
+        get: operations["get_status"];
+        /** Enable or disable the remote MCP endpoint (`/mcp`) and OAuth authorization server. */
+        put: operations["update_status"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your connected remote MCP apps in this organization, newest first. */
+        get: operations["list_connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect one of your remote MCP connections and revoke all of its tokens. */
+        delete: operations["delete_connection"];
+        options?: never;
+        head?: never;
+        /** Change the role ceiling of one of your remote MCP connections. */
+        patch: operations["update_connection"];
+        trace?: never;
+    };
     "/api/v1/media/{id}": {
         parameters: {
             query?: never;
@@ -1499,6 +1552,57 @@ export interface paths {
         get: operations["server_meta"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load a pending OAuth authorization request for the browser consent page. */
+        get: operations["get_oauth_request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending OAuth request and return the client redirect URI with an authorization code. */
+        post: operations["approve_oauth_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/requests/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny a pending OAuth request and return the client redirect URI with `access_denied`. */
+        post: operations["deny_oauth_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2333,6 +2437,9 @@ export interface components {
         ApproveAndApplyRequest: {
             acknowledge_warnings?: boolean;
         };
+        ApproveOauthRequest: {
+            role: components["schemas"]["Role"];
+        };
         /** @description One entry in a locally built OCI/Docker image archive, backed by the server blob cache. */
         ArchiveBlobEntry: {
             /** @description Tar entry path inside the saved image archive (e.g. `manifest.json`, `blobs/sha256/...`). */
@@ -3109,6 +3216,18 @@ export interface components {
             email?: string;
             password?: string;
         };
+        /** @description An app connected to remote MCP on your behalf. */
+        McpConnection: {
+            /** @description Host approvals are sent back to, e.g. `chatgpt.com`. */
+            client_host: string;
+            created_at: string;
+            id: string;
+            last_ip?: string | null;
+            last_used_at?: string | null;
+            /** @description Name the app gave itself. Not verified; show `client_host` next to it. */
+            name: string;
+            role: components["schemas"]["Role"];
+        };
         McpPolicySetting: {
             /** @description `"allow"`, `"approval"`, or `"deny"`. */
             mcp_apply: string;
@@ -3201,6 +3320,29 @@ export interface components {
             tailscale?: components["schemas"]["TailscaleInfo"] | null;
             /** @description The address this request came from, as Hoplet sees it. */
             your_address?: string | null;
+        };
+        /** @description A connection request waiting for approval on the consent page. */
+        OauthConsent: {
+            /** @description Host the browser is sent back to after the decision. */
+            client_host: string;
+            /** @description Name the app gave itself. Not verified. */
+            client_name: string;
+            expires_at: string;
+            /** @description The app runs on the same computer as the browser (`localhost`). */
+            local: boolean;
+            /** @description Highest role you may grant. */
+            max_role: components["schemas"]["Role"];
+            /** @description Role to preselect. */
+            suggested_role: components["schemas"]["Role"];
+            /**
+             * @description The app published its identity on `client_host` over HTTPS, so the name can be trusted
+             *     as far as that host can.
+             */
+            verified: boolean;
+        };
+        /** @description Where the consent page sends the browser next. */
+        OauthRedirect: {
+            redirect_to: string;
         };
         Organization: {
             accent_color?: string;
@@ -3336,6 +3478,18 @@ export interface components {
         /** @description Shown once; only hashes are kept. */
         RecoveryCodes: {
             codes: string[];
+        };
+        /**
+         * @description Why chat apps cannot connect over OAuth yet, most fundamental first.
+         * @enum {string}
+         */
+        RemoteMcpIssue: "no_domain" | "no_https" | "not_public" | "private_certificate" | "headless";
+        /** @description State of the remote MCP endpoint (`/mcp`). */
+        RemoteMcpStatus: {
+            enabled: boolean;
+            issue?: components["schemas"]["RemoteMcpIssue"] | null;
+            /** @description The URL to paste into a chat app. Missing without an HTTPS dashboard domain. */
+            url?: string | null;
         };
         RevealedEnvVar: {
             key: string;
@@ -3768,7 +3922,7 @@ export interface components {
          */
         TlsMode: "auto" | "internal" | "off" | "tailscale";
         /** @enum {string} */
-        TokenKind: "api" | "device";
+        TokenKind: "api" | "device" | "oauth";
         TotpCode: {
             code: string;
         };
@@ -3857,6 +4011,10 @@ export interface components {
              */
             volumes?: string[] | null;
         };
+        UpdateMcpConnectionRequest: {
+            /** @description New role ceiling: `viewer`, `developer` or `admin`, never above your own role. */
+            role: components["schemas"]["Role"];
+        };
         UpdateMemberRequest: {
             role: components["schemas"]["Role"];
         };
@@ -3886,6 +4044,9 @@ export interface components {
         UpdateProjectRequest: {
             description?: string | null;
             name?: string | null;
+        };
+        UpdateRemoteMcpRequest: {
+            enabled: boolean;
         };
         /** @description Upload an image (PNG, JPEG, WebP, GIF, or SVG) encoded as base64. */
         UploadImageRequest: {
@@ -7088,6 +7249,151 @@ export interface operations {
             };
         };
     };
+    get_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteMcpStatus"];
+                };
+            };
+        };
+    };
+    update_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRemoteMcpRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteMcpStatus"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_connections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpConnection"][];
+                };
+            };
+        };
+    };
+    delete_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMcpConnectionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpConnection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_media: {
         parameters: {
             query?: never;
@@ -7310,6 +7616,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerMeta"];
+                };
+            };
+        };
+    };
+    get_oauth_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OauthConsent"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approve_oauth_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveOauthRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OauthRedirect"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deny_oauth_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OauthRedirect"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

@@ -61,6 +61,7 @@ import type {
   LocalHopletTomlState,
   LogChannelFrame,
   LogQueryResult,
+  McpConnection,
   McpPolicySetting,
   Member,
   MemberWithPassword,
@@ -75,6 +76,7 @@ import type {
   Project,
   ProjectSecretMeta,
   RecoveryCodes,
+  RemoteMcpStatus,
   RevealedEnvVar,
   RevealedSecret,
   Role,
@@ -725,6 +727,16 @@ export const desktopApi = {
   getMcpPolicy: (serverId: string) => invoke<McpPolicySetting>('get_mcp_policy', { serverId }),
   setMcpPolicy: (serverId: string, policy: 'allow' | 'approval' | 'deny') =>
     invoke<McpPolicySetting>('set_mcp_policy', { serverId, policy }),
+  getRemoteMcp: (serverId: string) =>
+    invoke<RemoteMcpStatus | null>('get_remote_mcp', { serverId }),
+  setRemoteMcp: (serverId: string, enabled: boolean) =>
+    invoke<RemoteMcpStatus>('set_remote_mcp', { serverId, enabled }),
+  listMcpConnections: (serverId: string) =>
+    invoke<McpConnection[]>('list_mcp_connections', { serverId }),
+  updateMcpConnection: (serverId: string, id: string, role: Role) =>
+    invoke<McpConnection>('update_mcp_connection', { serverId, id, role }),
+  revokeMcpConnection: (serverId: string, id: string) =>
+    invoke<void>('revoke_mcp_connection', { serverId, id }),
   setDashboardAccess: (serverId: string, access: AccessMode) =>
     invoke<NetworkInfo>('set_dashboard_access', { serverId, access }),
   setDashboardDomain: (

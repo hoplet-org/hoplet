@@ -1,9 +1,6 @@
-//! Shared domain operations used by both the CLI commands and `hoplet mcp`.
+//! Domain operations used by the CLI commands and `hoplet mcp`.
 
 pub mod apps;
-pub mod databases;
-pub mod deployments;
+pub use hoplet_mcp::ops::{databases, deployments, projects, system};
 pub mod env;
-pub mod projects;
-pub mod system;
 pub mod up;

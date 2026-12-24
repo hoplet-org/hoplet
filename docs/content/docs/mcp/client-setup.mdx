@@ -3,9 +3,12 @@ title: Set up your client
 description: Copy the configuration for Claude Code, Claude Desktop, Cursor, Windsurf or VS Code.
 ---
 
-You need the [`hoplet` CLI](/docs/cli/#install) on the same computer as the agent.
+There are two ways to connect a client to Hoplet:
 
-Every client runs the same command, `hoplet mcp`. There are two ways to tell it which server to use:
+- **Remote URL** (`https://your-server/mcp`) — for ChatGPT, Gemini, Claude, and HTTP clients. See [Connect ChatGPT, Gemini and Claude](/docs/mcp/remote/).
+- **Local stdio** (`hoplet mcp`) — for coding agents on your computer that need local files, configured below.
+
+For local stdio, you need the [`hoplet` CLI](/docs/cli/#install) on the same computer as the agent. Every client runs `hoplet mcp`. There are two ways to tell it which server to use:
 
 - **A token in the config** (`HOPLET_URL` and `HOPLET_TOKEN`). The agent gets its own identity and limits. Recommended.
 - **Your own sign-in.** Leave both out, and the agent uses the server you're signed in to, **with your permissions**.

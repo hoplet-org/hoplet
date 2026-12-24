@@ -14,9 +14,17 @@ import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
 import { getDefaultHome } from '@/lib/preferences'
 
-/** Only same-site paths are followed after sign-in. */
+/** Only same-site paths are followed after sign-in. Parsed the way the browser will, so `//host`, `/\host` and embedded tabs cannot leave the site. */
 function safeNext(next: unknown): string | undefined {
-  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : undefined
+  if (typeof next !== 'string' || !next.startsWith('/')) return undefined
+  try {
+    const url = new URL(next, window.location.origin)
+    if (url.origin !== window.location.origin) return undefined
+    const path = `${url.pathname}${url.search}${url.hash}`
+    return path.startsWith('//') ? undefined : path
+  } catch {
+    return undefined
+  }
 }
 
 export const Route = createFileRoute('/login')({
@@ -26,7 +34,7 @@ export const Route = createFileRoute('/login')({
     if (!status.setup_complete) throw redirect({ to: '/setup' })
     try {
       await context.queryClient.ensureQueryData(meQuery)
-      throw redirect({ to: search.next ?? getDefaultHome() })
+      throw redirect(search.next ? { to: '/', href: search.next } : { to: getDefaultHome() })
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return
       throw e
@@ -62,7 +70,7 @@ function LoginPage() {
       } catch {
         // Ignore storage errors.
       }
-      await navigate({ to: next ?? getDefaultHome() })
+      await navigate(next ? { to: '/', href: next } : { to: getDefaultHome() })
     },
     onError: (e, body) => {
       if (body.code) setTotp('')

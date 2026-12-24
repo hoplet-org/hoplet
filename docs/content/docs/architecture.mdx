@@ -27,7 +27,8 @@ description: The five words Hoplet uses, what runs on your server, and what happ
              └── Podman or Docker
 ```
 
-- **`hoplet-server`** is a single program. It holds the dashboard, the API and the deploy queue, and stores its data in a SQLite file.
+- **`hoplet-server`** is a single program. It holds the dashboard, the API, the remote MCP endpoint (`/mcp`), and the deploy queue, and stores its data in a SQLite file.
+- **`hoplet-mcp`** holds the shared MCP protocol, tools, and API adapter used by both `hoplet mcp` (local stdio) and `hoplet-server` (remote `/mcp`).
 - **Caddy** receives all web traffic, handles HTTPS certificates, and passes requests to the right app.
 - **Podman or Docker** runs the containers.
 

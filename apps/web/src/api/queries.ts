@@ -65,6 +65,18 @@ export const mcpPolicyQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/api/v1/system/mcp-policy')),
 })
 
+export const remoteMcpQuery = queryOptions({
+  queryKey: ['mcp', 'status'],
+  queryFn: () => unwrap(api.GET('/api/v1/mcp')),
+})
+
+export const mcpConnectionsQuery = queryOptions({
+  queryKey: ['mcp', 'connections'],
+  queryFn: () => unwrap(api.GET('/api/v1/mcp/connections')),
+  refetchOnWindowFocus: true,
+  refetchInterval: 15_000,
+})
+
 export const projectSpecQuery = (id: string) =>
   queryOptions({
     queryKey: ['projects', id, 'spec'],

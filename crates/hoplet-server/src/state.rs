@@ -61,6 +61,8 @@ pub struct RuntimeCaches {
     /// for polling asynchronous database dump and app deploy outcomes.
     pub snapshot_restores:
         RwLock<std::collections::VecDeque<(String, hoplet_api::SnapshotRestoreReport)>>,
+    /// Concurrency limiter for remote MCP (`/mcp`) tool executions.
+    pub mcp_limiter: crate::routes::mcp_http::McpLimiter,
 }
 
 impl RuntimeCaches {
@@ -251,6 +253,31 @@ pub(crate) mod test_support {
 
     pub async fn serve(router: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        serve_on(listener, router)
+    }
+
+    /// Like [`test_state`], but binds `127.0.0.1:0` first and sets `config.listen_port`
+    /// so loopback self-calls (such as `/mcp`) hit this test server instead of 7460.
+    pub async fn test_state_with_listener() -> (
+        tempfile::TempDir,
+        AppState,
+        Arc<RecordingProxy>,
+        tokio::net::TcpListener,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (dir, mut state, proxy) = test_state().await;
+        state.config = Arc::new(Config {
+            listen_port: port,
+            ..(*state.config).clone()
+        });
+        (dir, state, proxy, listener)
+    }
+
+    pub fn serve_on(
+        listener: tokio::net::TcpListener,
+        router: axum::Router,
+    ) -> (String, tokio::task::JoinHandle<()>) {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move {
             axum::serve(

@@ -11,6 +11,7 @@ export type AccessMode = 'public' | 'lan' | 'tailscale' | 'local'
 export type Access = AccessMode
 export type TlsMode = 'auto' | 'internal' | 'tailscale' | 'off'
 export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
+export type TokenKind = 'api' | 'device' | 'oauth'
 export type SourceKind = 'image' | 'git' | 'local'
 export type BuildType = 'auto' | 'dockerfile' | 'railpack' | 'spa' | 'compose'
 export type DatabaseEngine = 'postgres' | 'mysql' | 'mariadb' | 'redis' | 'mongodb'
@@ -606,7 +607,7 @@ export interface ApiToken {
   name: string
   prefix: string
   role: string
-  kind?: 'api' | 'device'
+  kind?: TokenKind
   last_ip?: string | null
   last_used_at?: string | null
   expires_at?: string | null
@@ -669,10 +670,10 @@ export interface AuditEntry {
   detail?: string | null
   ip?: string | null
   created_at: string
-  /** The API token or paired device that acted. Absent for browser sessions. */
+  /** The API token, paired device, or connected app that acted. Absent for browser sessions. */
   token_id?: string | null
   token_name?: string | null
-  token_kind?: 'api' | 'device' | null
+  token_kind?: TokenKind | null
 }
 
 export interface AuditQuery {
@@ -1342,6 +1343,31 @@ export interface DriftReport {
 
 export interface McpPolicySetting {
   mcp_apply: 'allow' | 'approval' | 'deny'
+}
+
+export type RemoteMcpIssue =
+  | 'no_domain'
+  | 'no_https'
+  | 'not_public'
+  | 'private_certificate'
+  | 'headless'
+
+export interface RemoteMcpStatus {
+  enabled: boolean
+  url?: string | null
+  issue?: RemoteMcpIssue | null
+}
+
+export interface McpConnection {
+  id: string
+  /** Name the app gave itself. Not verified; always show `client_host` next to it. */
+  name: string
+  /** Host approvals are sent back to, e.g. `chatgpt.com`. */
+  client_host: string
+  role: Role
+  last_ip?: string | null
+  last_used_at?: string | null
+  created_at: string
 }
 
 export interface ProjectSecretMeta {
