@@ -1,11 +1,11 @@
 ---
 title: MCP tools
-description: All 48 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
+description: All 52 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
 ---
 
 {/* Generated from crates/hoplet-mcp/src/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
 
-`hoplet mcp` has **48 tools**. Unknown arguments are rejected. Results come back as JSON.
+`hoplet mcp` has **52 tools**. Unknown arguments are rejected. Results come back as JSON.
 
 **Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.
 
@@ -42,6 +42,10 @@ description: All 48 tools an agent can call through hoplet mcp, with the role an
 | [`create_backup`](#create_backup) | Developer | Changes |
 | [`restore_backup`](#restore_backup) | Admin | Destructive |
 | [`delete_backup`](#delete_backup) | Admin | Destructive |
+| [`get_backup_storage`](#get_backup_storage) | Viewer | Reads |
+| [`check_backup_storage`](#check_backup_storage) | Admin | Changes |
+| [`list_offsite_backups`](#list_offsite_backups) | Admin | Reads |
+| [`import_offsite_backup`](#import_offsite_backup) | Admin | Changes |
 | [`deploy_local`](#deploy_local) | Developer | Changes |
 | [`list_catalog`](#list_catalog) | Viewer | Reads |
 | [`discover_containers`](#discover_containers) | Admin | Reads |
@@ -323,7 +327,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `delete_database`
 
-**Admin · Destructive.** Permanently delete a managed database and all of its data and backups.
+**Admin · Destructive.** Permanently delete a managed database, its data and the backups on the server. Copies in backup storage stay until deleted there.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -331,7 +335,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `list_backups`
 
-**Viewer · Reads.** List backups for a managed database, newest first.
+**Viewer · Reads.** List backups for a managed database, newest first. `offsite` says whether each one is also in backup storage: pending, uploading, stored or failed.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -347,7 +351,7 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `restore_backup`
 
-**Admin · Destructive.** Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain.
+**Admin · Destructive.** Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. If the file on the server is missing or damaged, the off-site copy is used.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
@@ -355,11 +359,32 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `delete_backup`
 
-**Admin · Destructive.** Delete a backup and its dump file.
+**Admin · Destructive.** Delete a backup, its dump file and its off-site copy.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `backup_id` (required) | string | Backup id from list_backups. |
+
+### `get_backup_storage`
+
+**Viewer · Reads.** Show whether backups are copied off-site to an S3-compatible bucket, how many are stored or waiting, and why copying fails if it does. Connecting a bucket involves secrets, so a person does it: in the dashboard under Settings > Backup storage, or with `hoplet storage connect`.
+
+### `check_backup_storage`
+
+**Admin · Changes.** Test access to the backup bucket now and retry copies that were waiting or failed. Use it after a storage problem is fixed.
+
+### `list_offsite_backups`
+
+**Admin · Reads.** List database backups in the bucket, newest first, including those of deleted databases and other servers. `known` is true when this server already lists the backup.
+
+### `import_offsite_backup`
+
+**Admin · Changes.** Download an off-site backup onto this server as a backup of a running database with the same engine. It changes no data. Poll list_backups until it is ok, then use restore_backup.
+
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `database` (required) | string | Database name, `project/db` when not unique, or database id. |
+| `key` (required) | string | Object key from list_offsite_backups. |
 
 ## Local deploys, catalog and adoption
 

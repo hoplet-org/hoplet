@@ -54,6 +54,7 @@ const CAPABILITIES: &[&str] = &[
     "adopt",
     "catalog",
     "catalog_stacks",
+    "backup_storage",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {

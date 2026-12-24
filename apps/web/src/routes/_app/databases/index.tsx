@@ -445,7 +445,7 @@ function DeleteDialog({ database, onClose }: { database: Database | null; onClos
       open={database !== null}
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Delete “${database?.name ?? ''}”?`}
-      description="The database, its data, and all backups will be permanently erased. This cannot be undone."
+      description="The database, its data, and all backups on this server will be permanently erased. Off-site copies stay in backup storage."
       target={database?.name}
       requireTypedTarget
       confirmLabel="Delete database"

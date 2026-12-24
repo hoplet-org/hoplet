@@ -171,6 +171,8 @@ fn sample_backup() -> Backup {
         scheduled: false,
         created_at: "2026-11-22T10:00:00Z".into(),
         finished_at: Some("2026-11-22T10:00:05Z".into()),
+        offsite: None,
+        original_created_at: None,
     }
 }
 

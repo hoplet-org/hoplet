@@ -98,6 +98,10 @@ export const TOOL_METADATA = {
   create_backup: { section: 'Databases and backups', role: 'Developer' },
   restore_backup: { section: 'Databases and backups', role: 'Admin' },
   delete_backup: { section: 'Databases and backups', role: 'Admin' },
+  get_backup_storage: { section: 'Databases and backups', role: 'Viewer' },
+  check_backup_storage: { section: 'Databases and backups', role: 'Admin' },
+  list_offsite_backups: { section: 'Databases and backups', role: 'Admin' },
+  import_offsite_backup: { section: 'Databases and backups', role: 'Admin' },
   deploy_local: {
     section: 'Local deploys, catalog and adoption',
     role: 'Developer',

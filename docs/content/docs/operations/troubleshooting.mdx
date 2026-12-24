@@ -73,6 +73,15 @@ hoplet restart <app>
 
 If it keeps climbing after you raise the limit, the app is probably leaking memory. `hoplet metrics <app> --range 24h` shows the trend.
 
+## Backups are not copied off-site
+
+`hoplet storage` shows the reason. Fix it, then run `hoplet storage check` to retry right away.
+
+- **Access denied**: the key needs to list the bucket and read, write and delete objects.
+- **Rejected signature**: check the secret access key and region.
+- **Not copied**: the backup file on the server is missing or damaged. Take a new backup.
+- **That address is this server itself**: storage on the same machine isn't off-site. Start the server with `--allow-local-storage` to use it anyway, for example for testing.
+
 ## Deploys or backups stop because the disk is full
 
 Hoplet pauses them below 1 GB of free space.

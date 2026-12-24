@@ -375,6 +375,7 @@ mod tests {
                 poll_interval: 0,
                 allow_private_alerts: false,
                 allow_private_git: false,
+                allow_local_storage: false,
                 enable_api_docs: false,
                 mode: hoplet_api::ServerMode::Full,
                 listen_port: 7460,

@@ -1,3 +1,4 @@
+import { offsiteLabel } from '@hoplet/ui/app/backup-storage'
 import { useQuery } from '@tanstack/react-query'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import {
@@ -224,7 +225,7 @@ export function DatabasesView({
   const activeBackupDbIds = useMemo(
     () =>
       Object.entries(expandedBackups)
-        .filter(([, list]) => list.some((b) => isBackupInProgress(b.status)))
+        .filter(([, list]) => list.some((b) => isBackupInProgress(b.status) || b.offsite?.status === 'uploading'))
         .map(([id]) => id),
     [expandedBackups],
   )
@@ -837,8 +838,17 @@ export function DatabasesView({
                                                   </span>
                                                 )}
                                                 <span className="text-caption text-muted-foreground tabular-nums">
-                                                  {relativeTime(b.created_at)}
+                                                  {relativeTime(b.original_created_at ?? b.created_at)}
                                                 </span>
+                                                {b.offsite ? (
+                                                  <span
+                                                    className={`text-caption ${b.offsite.status === 'failed' ? 'text-fail-text' : 'text-muted-foreground'}`}
+                                                    title={b.offsite.error ?? undefined}
+                                                  >
+                                                    {b.original_created_at ? 'Imported · ' : ''}
+                                                    {offsiteLabel(b.offsite.status)}
+                                                  </span>
+                                                ) : null}
                                               </div>
                                               <div className="flex items-center gap-1.5">
                                                 {canAdminDb && actions.canDownload && (
@@ -891,7 +901,9 @@ export function DatabasesView({
                                                       setConfirmState({
                                                         title: 'Delete Backup',
                                                         description:
-                                                          'Permanently deletes this backup snapshot from the server. This cannot be undone.',
+                                                          b.offsite?.status === 'stored' && !b.original_created_at
+                                                            ? 'Permanently deletes this backup from the server and its off-site copy. This cannot be undone.'
+                                                            : 'Permanently deletes this backup from the server. This cannot be undone.',
                                                         target: `Backup ${b.id.slice(-8)} (${db.name})`,
                                                         confirmLabel: 'Delete Backup',
                                                         tone: 'danger',

@@ -10,7 +10,7 @@ use hoplet_api::DatabaseEngine;
 use sqlx::Row;
 use tokio::{
     fs,
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, BufWriter},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter},
 };
 
 use crate::{
@@ -117,7 +117,7 @@ pub fn restorable(engine: DatabaseEngine) -> bool {
     engine != DatabaseEngine::Redis
 }
 
-fn dir(state: &AppState, database_id: &str) -> PathBuf {
+pub fn dir(state: &AppState, database_id: &str) -> PathBuf {
     state.config.data_dir.join("backups").join(database_id)
 }
 
@@ -301,17 +301,22 @@ async fn prune_scheduled(state: &AppState, database_id: &str, keep: u32) -> Resu
     .await?;
     for (id, path) in old {
         // Rows go first: a restore that starts now fails cleanly instead of half way.
+        let mut tx = state.db.begin().await?;
+        crate::offsite::forget(&mut tx, &id).await?;
         let deleted = sqlx::query(
             "DELETE FROM backups WHERE id = ?
                 AND NOT EXISTS (SELECT 1 FROM databases WHERE id = ? AND busy_op = 'restoring')",
         )
         .bind(&id)
         .bind(database_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
-        if deleted > 0
-            && let Some(path) = path
+        if deleted == 0 {
+            continue; // Rolls back, so the off-site copy stays too.
+        }
+        tx.commit().await?;
+        if let Some(path) = path
             && let Err(e) = fs::remove_file(&path).await
             && e.kind() != std::io::ErrorKind::NotFound
         {
@@ -372,17 +377,35 @@ pub async fn run(state: AppState, backup_id: String, database_id: String) {
     if let Err(e) = saved {
         tracing::error!(backup = %backup_id, error = %e, "could not record backup state");
     }
+    state.caches.offsite_wake.notify_one();
 }
+
+/// Bytes an encrypted stream takes for `plain` bytes of dump.
+pub fn encrypted_len(plain: u64) -> u64 {
+    let chunk = BACKUP_CHUNK_SIZE as u64;
+    HEADER_LEN + plain + (plain / chunk + 1) * CHUNK_OVERHEAD
+}
+
+/// The inverse of [`encrypted_len`]: how large the dump inside an encrypted stream is.
+pub fn plaintext_len(encrypted: u64) -> u64 {
+    let chunk = BACKUP_CHUNK_SIZE as u64 + CHUNK_OVERHEAD;
+    let body = encrypted.saturating_sub(HEADER_LEN);
+    body.saturating_sub((body / chunk + 1) * CHUNK_OVERHEAD)
+}
+
+/// Magic plus the 16-byte stream base.
+const HEADER_LEN: u64 = 24;
+/// Per chunk: `[u32 ct_len][u8 is_final]` plus the 16-byte Poly1305 tag.
+const CHUNK_OVERHEAD: u64 = 5 + 16;
 
 /// Encrypt `reader` into `dest` using Hoplet's chunked XChaCha20-Poly1305 format
 /// (`HOPBK1\0\0` || 16-byte stream base || sequence of `[u32 ct_len][u8 is_final][ct]`).
 /// Returns total plaintext bytes written.
-async fn write_encrypted_stream(
+pub async fn encrypt_into(
     vault: &Vault,
     mut reader: impl AsyncRead + Unpin,
-    dest: fs::File,
+    dest: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64> {
-    let mut dest = BufWriter::with_capacity(256 * 1024, dest);
     let mut base = [0u8; 16];
     rand::fill(&mut base[..]);
     let mut header = [0u8; 24];
@@ -418,73 +441,103 @@ async fn write_encrypted_stream(
         }
     }
     dest.flush().await?;
+    Ok(total)
+}
+
+async fn write_encrypted_stream(
+    vault: &Vault,
+    reader: impl AsyncRead + Unpin,
+    dest: fs::File,
+) -> Result<u64> {
+    let mut dest = BufWriter::with_capacity(256 * 1024, dest);
+    let total = encrypt_into(vault, reader, &mut dest).await?;
     dest.into_inner().sync_all().await?;
     Ok(total)
 }
 
+/// Whether a stream without the encrypted header may pass through as it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Legacy {
+    /// Dumps written before backups were encrypted.
+    Allow,
+    Refuse,
+}
+
+/// Decrypt a whole `HOPBK1` stream into `writer`. Fails if any part is missing or altered,
+/// possibly after some of it was already written.
+pub async fn decrypt_into(
+    vault: &Vault,
+    mut reader: impl AsyncRead + Unpin,
+    writer: &mut (impl AsyncWrite + Unpin),
+    legacy: Legacy,
+) -> Result<u64> {
+    let mut header = Vec::with_capacity(8);
+    (&mut reader)
+        .take(8)
+        .read_to_end(&mut header)
+        .await
+        .context("reading the backup header")?;
+    if header != BACKUP_MAGIC {
+        if legacy == Legacy::Refuse {
+            bail!("this is not an encrypted Hoplet backup");
+        }
+        writer.write_all(&header).await?;
+        let rest = tokio::io::copy(&mut reader, writer).await?;
+        writer.shutdown().await?;
+        return Ok(header.len() as u64 + rest);
+    }
+    const CUT: &str = "the backup is cut short";
+    let mut base = [0u8; 16];
+    reader.read_exact(&mut base).await.context(CUT)?;
+    let mut total = 0u64;
+    let mut chunk_index: u64 = 0;
+    let mut ct = Vec::with_capacity(BACKUP_CHUNK_SIZE + 16);
+    loop {
+        let mut frame = [0u8; 5];
+        reader.read_exact(&mut frame).await.context(CUT)?;
+        let ct_len = u32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
+        // 64 KiB of data plus the 16-byte Poly1305 tag.
+        if ct_len > BACKUP_CHUNK_SIZE + 64 {
+            bail!("the backup is damaged");
+        }
+        let is_final = frame[4] != 0;
+        ct.resize(ct_len, 0);
+        reader.read_exact(&mut ct).await.context(CUT)?;
+        let pt = vault
+            .decrypt_chunk(&base, chunk_index, is_final, &ct)
+            .context("the backup is damaged, or was encrypted with another key")?;
+        writer.write_all(&pt).await?;
+        total += pt.len() as u64;
+        chunk_index += 1;
+        if is_final {
+            writer.shutdown().await?;
+            return Ok(total);
+        }
+    }
+}
+
 /// Opens a backup file for reading, transparently decrypting `HOPBK1\0\0`
 /// chunked AEAD files while remaining backward-compatible with legacy plaintext dumps.
+/// A damaged file ends early; call [`verify`] first when that matters.
 pub async fn open_decrypted(vault: Vault, path: &Path) -> Result<tokio::io::DuplexStream> {
     let file = fs::File::open(path).await.context("opening the backup")?;
-    let mut file = BufReader::with_capacity(256 * 1024, file);
-    let mut header = [0u8; 8];
-    let n = file
-        .read(&mut header)
-        .await
-        .context("reading backup header")?;
+    let file = BufReader::with_capacity(256 * 1024, file);
     let (mut writer, reader) = tokio::io::duplex(BACKUP_CHUNK_SIZE * 2);
-    if n == 8 && &header == BACKUP_MAGIC {
-        let mut base = [0u8; 16];
-        file.read_exact(&mut base)
-            .await
-            .context("reading backup stream nonce")?;
-        tokio::spawn(async move {
-            let mut chunk_index: u64 = 0;
-            let mut ct = Vec::with_capacity(BACKUP_CHUNK_SIZE + 16);
-            loop {
-                let mut frame_hdr = [0u8; 5];
-                if file.read_exact(&mut frame_hdr).await.is_err() {
-                    // Truncated stream: drop writer early (incomplete)
-                    return;
-                }
-                let ct_len =
-                    u32::from_le_bytes([frame_hdr[0], frame_hdr[1], frame_hdr[2], frame_hdr[3]])
-                        as usize;
-                // Cap per-chunk ciphertext size (64 KiB + 16-byte Poly1305 tag).
-                if ct_len > BACKUP_CHUNK_SIZE + 64 {
-                    return;
-                }
-                let is_final = frame_hdr[4] != 0;
-                ct.resize(ct_len, 0);
-                if file.read_exact(&mut ct).await.is_err() {
-                    return;
-                }
-                let Ok(pt) = vault.decrypt_chunk(&base, chunk_index, is_final, &ct) else {
-                    tracing::error!("backup decryption failed at chunk {chunk_index}");
-                    return;
-                };
-                if !pt.is_empty() && writer.write_all(&pt).await.is_err() {
-                    return;
-                }
-                chunk_index += 1;
-                if is_final {
-                    let _ = writer.shutdown().await;
-                    return;
-                }
-            }
-        });
-    } else {
-        // Legacy unencrypted backup file: forward the bytes already read plus the rest.
-        let prefix = header[..n].to_vec();
-        tokio::spawn(async move {
-            if !prefix.is_empty() && writer.write_all(&prefix).await.is_err() {
-                return;
-            }
-            let _ = tokio::io::copy(&mut file, &mut writer).await;
-            let _ = writer.shutdown().await;
-        });
-    }
+    tokio::spawn(async move {
+        if let Err(e) = decrypt_into(&vault, file, &mut writer, Legacy::Allow).await {
+            tracing::error!(error = %format!("{e:#}"), "reading a backup");
+        }
+    });
     Ok(reader)
+}
+
+/// Read a backup file to its end and check every chunk.
+pub async fn verify(vault: &Vault, path: &Path) -> Result<()> {
+    let file = fs::File::open(path).await.context("opening the backup")?;
+    let file = BufReader::with_capacity(256 * 1024, file);
+    decrypt_into(vault, file, &mut tokio::io::sink(), Legacy::Allow)
+        .await
+        .map(drop)
 }
 
 async fn dump(state: &AppState, backup_id: &str, database_id: &str) -> Result<(PathBuf, i64)> {
@@ -602,6 +655,7 @@ pub async fn dump_plaintext_to_file(
 }
 
 /// Forget every backup file of a database. The rows go with the database.
+/// Off-site copies stay: they are what is left if this was a mistake.
 pub async fn remove_all(state: &AppState, database_id: &str) {
     let dir = dir(state, database_id);
     if let Err(e) = fs::remove_dir_all(&dir).await
@@ -624,7 +678,7 @@ pub async fn recover(state: &AppState) -> Result<()> {
     Ok(())
 }
 
-async fn create_private_dir(dir: &Path) -> Result<()> {
+pub async fn create_private_dir(dir: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -635,7 +689,7 @@ async fn create_private_dir(dir: &Path) -> Result<()> {
         .with_context(|| format!("creating {}", dir.display()))
 }
 
-async fn create_private_file(path: &Path) -> Result<fs::File> {
+pub async fn create_private_file(path: &Path) -> Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -666,6 +720,14 @@ mod tests {
                 "{engine:?}"
             );
             assert_eq!(t.restore.is_some(), restorable(engine));
+        }
+    }
+
+    #[test]
+    fn sizes_convert_both_ways() {
+        let chunk = BACKUP_CHUNK_SIZE as u64;
+        for n in [0, 1, chunk - 1, chunk, chunk + 1, 7 * chunk, 7 * chunk + 9] {
+            assert_eq!(plaintext_len(encrypted_len(n)), n, "{n}");
         }
     }
 
@@ -708,6 +770,12 @@ mod tests {
         let mut bad_out = Vec::new();
         reader.read_to_end(&mut bad_out).await.unwrap();
         assert_ne!(bad_out, plain);
+
+        assert!(verify(&vault, &enc_path).await.is_ok());
+        assert!(verify(&vault, &bad_path).await.is_err());
+        std::fs::write(&bad_path, &on_disk[..on_disk.len() - 40]).unwrap();
+        assert!(verify(&vault, &bad_path).await.is_err(), "cut short");
+        assert_eq!(encrypted_len(plain.len() as u64), on_disk.len() as u64);
 
         // Legacy unencrypted dumps remain readable.
         let legacy_path = dir.path().join("legacy.sql");

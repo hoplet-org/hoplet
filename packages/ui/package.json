@@ -42,6 +42,7 @@
     "./tabs": "./src/components/tabs.tsx",
     "./textarea": "./src/components/textarea.tsx",
     "./tooltip": "./src/components/tooltip.tsx",
+    "./app/backup-storage": "./src/app/backup-storage.tsx",
     "./app/database": "./src/app/database.ts",
     "./app/domain": "./src/app/domain.ts",
     "./app/logo": "./src/app/logo.tsx",

@@ -63,6 +63,8 @@ pub struct RuntimeCaches {
         RwLock<std::collections::VecDeque<(String, hoplet_api::SnapshotRestoreReport)>>,
     /// Concurrency limiter for remote MCP (`/mcp`) tool executions.
     pub mcp_limiter: crate::routes::mcp_http::McpLimiter,
+    /// Wakes the off-site copier when there is something new to do.
+    pub offsite_wake: tokio::sync::Notify,
 }
 
 impl RuntimeCaches {
@@ -103,6 +105,8 @@ pub struct Config {
     pub allow_private_alerts: bool,
     /// Allow Git clone and poller to connect to loopback/private/link-local addresses.
     pub allow_private_git: bool,
+    /// Allow backup storage on loopback and link-local addresses.
+    pub allow_local_storage: bool,
     /// Serve the interactive Scalar API docs at `/api/docs` (authenticated).
     pub enable_api_docs: bool,
     /// `full` serves the embedded dashboard alongside the API; `headless` serves the API only.
@@ -242,6 +246,7 @@ pub(crate) mod test_support {
                 poll_interval: 0,
                 allow_private_alerts: false,
                 allow_private_git: false,
+                allow_local_storage: false,
                 enable_api_docs: false,
                 mode: ServerMode::Headless,
                 listen_port: 7460,

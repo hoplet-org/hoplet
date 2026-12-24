@@ -70,7 +70,7 @@ const SECTIONS = [
   ['Apps', ['apps', 'catalog']],
   ['Deployments', ['deployments']],
   ['Variables and domains', ['env', 'domains']],
-  ['Databases and backups', ['databases']],
+  ['Databases and backups', ['databases', 'backup storage']],
   ['hoplet.toml, secrets and previews', ['spec', 'secrets', 'previews']],
   ['Local deploys', ['uploads']],
   ['Adopting containers', ['adopt']],
