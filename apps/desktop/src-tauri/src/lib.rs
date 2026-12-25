@@ -7,6 +7,7 @@
 //! - High-throughput Rust log ring buffer, ANSI parser & 60Hz batcher (`log_engine`)
 //! - Local `.env` parser/diff (`env_diff`), local Git deploy (`local_git`),
 //!   and container terminal WebSocket bridge (`terminal`)
+//! - Signed self-update (`updater`)
 
 pub mod commands;
 pub mod connection;
@@ -18,6 +19,7 @@ pub mod log_engine;
 pub mod registry;
 pub mod spec_sync;
 pub mod terminal;
+pub mod updater;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -75,6 +77,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::DesktopUpdater::default())
         .manage(DesktopState {
             started_at,
             registry,
@@ -317,7 +321,9 @@ pub fn run() {
             commands::query_log_buffer,
             commands::get_perf_diagnostics,
             commands::get_app_info,
-            commands::check_desktop_updates,
+            updater::check_desktop_updates,
+            updater::download_desktop_update,
+            updater::install_desktop_update,
             commands::set_env_var,
             commands::reveal_env_var,
             commands::delete_env_var,

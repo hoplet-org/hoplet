@@ -116,8 +116,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test token storage status
-        run: node --test apps/desktop/src/lib/tokenStorage.test.ts
+      - name: Run frontend and update manifest unit tests
+        run: node --test apps/desktop/src/lib/*.test.ts scripts/release/*.test.mjs
 
       - name: Build frontend
         run: pnpm build:desktop

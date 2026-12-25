@@ -6,7 +6,6 @@ import {
   Bot,
   Check,
   Copy,
-  Download,
   ExternalLink,
   Info,
   KeyRound,
@@ -33,7 +32,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, Status, statusTone } from '@hoplet/ui/app/state'
 import { Badge } from '@hoplet/ui/badge'
-import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
+import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import { Button } from '@hoplet/ui/button'
 import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
 import { Input } from '@hoplet/ui/input'
@@ -70,7 +69,9 @@ import {
   type UiDensity,
 } from '@/lib/preferences'
 import type { ShapeVariant } from '@hoplet/ui/lib/shape-context'
-import type { ServerView, UpdateCheckResult } from '@/lib/types'
+import type { ServerView } from '@/lib/types'
+import { checkForUpdates, downloadUpdate, installUpdate, useDesktopUpdate } from '@/lib/updates'
+import { updateBanner } from '@/lib/updateStatus'
 import { cn } from '@hoplet/ui/lib/utils'
 
 export type DesktopSettingsTab = 'general' | 'appearance' | 'servers' | 'cli' | 'updates'
@@ -172,8 +173,7 @@ export function DesktopSettingsView({
   const [savingServer, setSavingServer] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState<ServerView | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
-  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
-  const [checkingUpdates, setCheckingUpdates] = useState(false)
+  const update = useDesktopUpdate()
   const [benchRunning, setBenchRunning] = useState(false)
   const [benchResult, setBenchResult] = useState<{
     lines_generated: number
@@ -342,26 +342,8 @@ export function DesktopSettingsView({
     onReorderServers(ids)
   }
 
-  async function runUpdateCheck() {
-    setCheckingUpdates(true)
-    try {
-      const res = await desktopApi.checkDesktopUpdates()
-      setUpdateResult(res)
-      if (res.error) {
-        toast.error(res.error)
-      } else if (res.update_available && res.latest_version) {
-        toast.info(`Hoplet v${res.latest_version} is available`)
-      } else {
-        toast.success(`Hoplet Desktop v${res.current_version} is up to date`)
-      }
-    } catch (e) {
-      toast.error(String(e))
-    } finally {
-      setCheckingUpdates(false)
-    }
-  }
-
   const activeServer = servers.find((s) => s.id === activeServerId) ?? servers[0] ?? null
+  const banner = updateBanner(update, relativeTime(update.result?.checked_at ?? ''))
   const hopletBin = appInfo?.cli.binary_path || 'hoplet'
   const mcpSnippet = JSON.stringify(
     {
@@ -1210,7 +1192,7 @@ export function DesktopSettingsView({
                   leadingIcon={ExternalLink}
                   onClick={() =>
                     void desktopApi.openExternalUrl(
-                      updateResult?.release_url ?? 'https://github.com/ksaurav24/hoplet/releases',
+                      update.result?.release_url ?? 'https://github.com/ksaurav24/hoplet/releases',
                     )
                   }
                 >
@@ -1218,11 +1200,12 @@ export function DesktopSettingsView({
                 </Button>
                 <Button
                   type="button"
-                  variant="primary"
+                  variant="secondary"
                   size="compact"
-                  leadingIcon={Download}
-                  loading={checkingUpdates}
-                  onClick={() => void runUpdateCheck()}
+                  leadingIcon={RefreshCw}
+                  loading={update.phase === 'checking'}
+                  disabled={update.phase !== 'idle'}
+                  onClick={() => void checkForUpdates()}
                 >
                   Check for Updates
                 </Button>
@@ -1258,36 +1241,49 @@ export function DesktopSettingsView({
               </div>
             </dl>
 
-            {updateResult && (
+            {banner && (
               <div className="mt-4">
-                <Banner
-                  status={
-                    updateResult.error
-                      ? 'warning'
-                      : updateResult.update_available
-                        ? 'info'
-                        : 'success'
-                  }
-                  contrast="high"
-                  size="compact"
-                >
-                  <BannerTitle>
-                    {updateResult.error
-                      ? 'Update check failed'
-                      : updateResult.update_available
-                        ? `Update available: v${updateResult.latest_version}`
-                        : `Up to date (v${updateResult.current_version})`}
-                  </BannerTitle>
-                  <BannerDescription>
-                    {updateResult.error
-                      ? updateResult.error
-                      : updateResult.update_available
-                        ? `Current v${updateResult.current_version} → Latest v${updateResult.latest_version}. Open Releases to download.`
-                        : `Checked ${relativeTime(updateResult.checked_at)}.`}
-                  </BannerDescription>
+                <Banner role="status" status={banner.status} contrast="high" size="compact">
+                  <BannerTitle>{banner.title}</BannerTitle>
+                  {banner.detail && <BannerDescription>{banner.detail}</BannerDescription>}
+                  {update.phase === 'ready' && tokenStorage.sessionTokenLabel && (
+                    <BannerDescription>
+                      Your keychain is unavailable, so you will need to pair again after the restart.
+                    </BannerDescription>
+                  )}
+                  {update.phase === 'ready' ? (
+                    <BannerActions>
+                      <BannerAction onClick={() => void installUpdate()}>Restart and update</BannerAction>
+                    </BannerActions>
+                  ) : update.phase === 'idle' && update.result?.update_available ? (
+                    <BannerActions>
+                      {update.result.can_install ? (
+                        <BannerAction onClick={() => void downloadUpdate()}>
+                          {update.error ? 'Try again' : 'Download update'}
+                        </BannerAction>
+                      ) : (
+                        <BannerAction
+                          onClick={() => void desktopApi.openExternalUrl(update.result!.release_url)}
+                        >
+                          Open download page
+                        </BannerAction>
+                      )}
+                    </BannerActions>
+                  ) : null}
                 </Banner>
               </div>
             )}
+
+            <div className="-mx-4 mt-4 -mb-4 border-t border-border/60">
+              <SettingRow title="Check for updates automatically">
+                <Switch
+                  aria-label="Check for updates automatically"
+                  size="compact"
+                  checked={prefs.autoCheckUpdates}
+                  onToggle={() => updatePrefs({ autoCheckUpdates: !prefs.autoCheckUpdates })}
+                />
+              </SettingRow>
+            </div>
           </Panel>
 
           <Panel

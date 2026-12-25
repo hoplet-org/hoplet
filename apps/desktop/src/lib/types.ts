@@ -1028,11 +1028,17 @@ export interface UpdateCheckResult {
   current_version: string
   latest_version?: string | null
   update_available: boolean
+  can_install: boolean
+  downloaded: boolean
   release_url: string
   published_at?: string | null
-  notes?: string | null
   checked_at: string
   error?: string | null
+}
+
+export interface UpdateProgress {
+  downloaded: number
+  total: number | null
 }
 
 // ---- hoplet.toml v2, Source Deploys, Spec Sync, Budget, Vault Secrets & Previews ----
