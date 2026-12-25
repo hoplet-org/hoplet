@@ -74,7 +74,7 @@ First release (0.0.1). Not yet tagged.
 
 #### Licensing
 
-- Source-available under FSL-1.1-ALv2 (Functional Source License 1.1, Apache 2.0 future license).
+- Open source under the Apache License 2.0.
 
 ### Known limitations
 

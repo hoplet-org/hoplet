@@ -1,14 +1,11 @@
 # Contributing to Hoplet
 
-Thanks for helping out. Hoplet is source-available under the
-[Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
-(FSL-1.1-ALv2). It is not OSI open source; see [HOPLET.md](HOPLET.md#15-license)
-for the reasoning.
+Thanks for helping out. Hoplet is open source under the [Apache License 2.0](LICENSE).
 
 ## Licensing of contributions
 
 By submitting a pull request you agree that your contribution is provided
-under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
+under the Apache License 2.0, the same license as the repository. There is no CLA.
 
 ## Prerequisites
 

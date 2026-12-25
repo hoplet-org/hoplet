@@ -261,19 +261,13 @@ Each app (and each domain on it) has a visibility: **public**, **LAN**, or **Tai
 
 ## 15. License
 
-**Recommended: [FSL-1.1-ALv2](https://fsl.software) (Functional Source License, Apache 2.0 future).**
+**[Apache License 2.0](LICENSE)**, an OSI-approved open source license.
 
-- **Allowed:** using Hoplet for anything, including commercial use: agencies hosting client projects, companies running their own apps, professional services built on Hoplet.
-- **Forbidden:** offering Hoplet, or a fork of it, as a competing commercial product or hosted service.
-- **Conversion:** each release automatically becomes Apache 2.0 two years after it ships.
-
-**Alternative:** [Elastic License 2.0](https://www.elastic.co/licensing/elastic-license). It forbids offering the software as a hosted or managed service permanently, with no conversion. It's stricter, and the community likes it less.
-
-**Things to know:**
-- **Not OSI open source:** neither license is "open source" by the OSI definition. The accurate terms are "source-available" or "fair source", so say that honestly in the README.
-- **Agency FAQ:** write one that says agencies may give clients logins to their own apps. That is hosting clients' apps, not reselling Hoplet.
-- **Contributions:** use a CLA (or a DCO plus an explicit license grant) so the license can be changed later.
-- **Legal review:** get a lawyer to look at it before the public launch.
+- **Allowed:** using, changing, selling and hosting Hoplet, including in closed products, if the license and copyright notices are kept.
+- **Not covered:** the Hoplet name and logo. The license gives no trademark rights.
+- **Why:** open source is the norm for self-hosted deploy platforms (Coolify, Dokploy and CapRover use Apache 2.0), and adoption matters more than blocking competitors.
+- **Trade-off:** anyone may sell a hosted Hoplet or keep a private fork.
+- **Contributions:** accepted under the same license, without a CLA.
 
 ## 16. Open questions
 
@@ -287,7 +281,7 @@ Each app (and each domain on it) has a visibility: **public**, **LAN**, or **Tai
 - **Podman edge cases:** Compose and the compatibility API differ from Docker in places. CI runs everything against both.
 - **Caddy is a second process** that Hoplet must supervise and recover. Custom builds are needed for DNS challenges.
 - **Competition:** [Komodo](https://github.com/moghtech/komodo) and [Temps](https://temps.sh/blog/dokploy-alternatives-2026) are already in the Rust space. We win on UX, speed, Podman, the catalog and AI.
-- **The license may put off some contributors.** Explain it plainly.
+- **The license allows competing hosted versions and closed forks.** We win on product, speed and trust.
 
 ## 18. Targets (estimates, to be measured)
 

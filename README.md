@@ -91,4 +91,4 @@ Run `hoplet plan` to review the changes, then `hoplet apply` to make them. You c
 
 See the [development guide](CONTRIBUTING.md) for local setup and tests, or read the [architecture overview](docs/content/docs/architecture.mdx). [Report a bug](https://github.com/hoplet-org/hoplet/issues/new/choose) or [report a vulnerability privately](SECURITY.md).
 
-Hoplet is source-available under the [Functional Source License 1.1 with Apache 2.0 as the future license](LICENSE).
+Hoplet is open source under the [Apache License 2.0](LICENSE). Copyright 2026 Saurav K.

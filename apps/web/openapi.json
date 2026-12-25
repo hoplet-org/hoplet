@@ -4,8 +4,8 @@
     "title": "Hoplet API",
     "description": "Self-hosted deployment platform. Authenticate with the session cookie (plus `x-hoplet-csrf` on writes) or `Authorization: Bearer hoplet_...`.",
     "license": {
-      "name": "FSL-1.1-ALv2",
-      "identifier": "FSL-1.1-ALv2"
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
     },
     "version": "0.0.1"
   },
