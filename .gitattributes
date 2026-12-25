@@ -1,0 +1,2 @@
+vendor/glib/** linguist-vendored
+apps/web/src/vendor/** linguist-vendored
