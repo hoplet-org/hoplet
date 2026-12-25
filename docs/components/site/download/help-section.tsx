@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
+import { headingCls } from '@/components/site/download/styles';
 import { CopyCommand } from '@/components/site/copy-command';
 import { GITHUB_URL, SETUP_TOKEN_COMMAND, SHA256SUMS_URL } from '@/lib/downloads';
 import type { LatestReleaseState } from '@/lib/use-latest-release';
@@ -22,11 +23,10 @@ export function HelpSection({ releaseState }: { releaseState?: LatestReleaseStat
       <div className="flex min-w-0 flex-col gap-2">
         <h2
           id="help-heading"
-          className="font-display text-[28px] leading-tight font-semibold tracking-[-0.015em] text-paper"
+          className={headingCls}
         >
           Help
         </h2>
-        <p className="text-sm text-ash-400">Common issues</p>
       </div>
 
       <div className="flex min-w-0 max-w-[66ch] flex-col gap-6">

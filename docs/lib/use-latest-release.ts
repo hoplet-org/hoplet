@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { LATEST_RELEASE_API } from '@/lib/downloads';
+import { downloadUrl, LATEST_RELEASE_API } from '@/lib/downloads';
 
 export interface ReleaseAssetInfo {
   name: string;
   size: number;
   url: string;
+  /** Hex SHA-256 that GitHub computed on upload, when the API reports one. */
+  sha256: string | null;
 }
 
 export interface LatestReleaseData {
@@ -28,8 +30,10 @@ interface CachedEntry {
   state: LatestReleaseState;
 }
 
-const CACHE_KEY = 'hoplet:latest-release:v1';
+const CACHE_KEY = 'hoplet:latest-release:v2';
 const CACHE_TTL_MS = 10 * 60 * 1000;
+// Check again soon when GitHub had no release or could not be reached.
+const RETRY_TTL_MS = 60 * 1000;
 const TIMEOUT_MS = 5000;
 
 function readCache(): LatestReleaseState | null {
@@ -38,8 +42,9 @@ function readCache(): LatestReleaseState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedEntry;
     if (!parsed || typeof parsed.at !== 'number' || !parsed.state) return null;
-    if (Date.now() - parsed.at > CACHE_TTL_MS) return null;
     if (parsed.state.status === 'loading') return null;
+    const ttl = parsed.state.status === 'ready' ? CACHE_TTL_MS : RETRY_TTL_MS;
+    if (Date.now() - parsed.at > ttl) return null;
     return parsed.state;
   } catch {
     return null;
@@ -67,6 +72,12 @@ interface GithubAssetPayload {
   name?: unknown;
   size?: unknown;
   browser_download_url?: unknown;
+  digest?: unknown;
+}
+
+function sha256FromDigest(digest: unknown): string | null {
+  const match = typeof digest === 'string' ? /^sha256:([0-9a-f]{64})$/i.exec(digest) : null;
+  return match ? match[1].toLowerCase() : null;
 }
 
 function parseRelease(payload: unknown): LatestReleaseData | null {
@@ -95,6 +106,7 @@ function parseRelease(payload: unknown): LatestReleaseData | null {
           name: item.name,
           size: item.size,
           url: item.browser_download_url,
+          sha256: sha256FromDigest(item.digest),
         };
       }
     }
@@ -161,4 +173,23 @@ export function useLatestRelease(): LatestReleaseState {
   }, []);
 
   return state;
+}
+
+export interface ReleaseFile {
+  /** Null when the release does not have this file. */
+  href: string | null;
+  size: number | null;
+  sha256: string | null;
+}
+
+/**
+ * Where to download a file from. A known release only links files it really has.
+ * Until GitHub answers, or if it cannot be reached, the permanent link is used.
+ */
+export function releaseFile(state: LatestReleaseState, name: string): ReleaseFile {
+  if (state.status === 'unreleased') return { href: null, size: null, sha256: null };
+  if (state.status !== 'ready') return { href: downloadUrl(name), size: null, sha256: null };
+  const asset = state.release.assets[name];
+  if (!asset) return { href: null, size: null, sha256: null };
+  return { href: asset.url, size: asset.size, sha256: asset.sha256 };
 }

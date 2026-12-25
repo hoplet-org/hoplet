@@ -1,13 +1,12 @@
 export type ServerEngine = 'auto' | 'podman' | 'docker';
 export type ServerAccess = 'ask' | 'domain' | 'tailscale' | 'lan';
-export type DetectedOs = 'macos' | 'windows' | 'linux' | 'other';
+export type ComputerOs = 'macos' | 'windows' | 'linux';
+export type DetectedOs = ComputerOs | 'other';
 export type DetectedArch = 'arm64' | 'x64' | 'unknown';
-export type CliOsTab = 'unix' | 'windows';
 
 export interface PlatformInfo {
   os: DetectedOs;
   arch: DetectedArch;
-  cliTab: CliOsTab;
 }
 
 export interface DownloadAssetSpec {
@@ -24,6 +23,7 @@ export interface DownloadAssetSpec {
 export const GITHUB_REPO = 'ksaurav24/hoplet';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const LATEST_DOWNLOAD_BASE = `https://github.com/${GITHUB_REPO}/releases/latest/download`;
 
 export function downloadUrl(assetName: string): string {
@@ -310,7 +310,7 @@ export function buildServerInstallCommand({
 /**
  * Detects OS and CPU architecture from userAgent and optional Client Hints values.
  * Leaves macOS architecture as 'unknown' when Client Hints are absent (e.g. Safari)
- * so the UI can show both Apple silicon and Intel instead of guessing.
+ * so the UI can offer both Apple silicon and Intel instead of guessing.
  */
 export function detectPlatform(
   userAgent: string,
@@ -350,11 +350,17 @@ export function detectPlatform(
   }
   // On macOS without Client Hints (Safari / Firefox), intentionally keep arch = 'unknown'.
 
-  return {
-    os,
-    arch,
-    cliTab: os === 'windows' ? 'windows' : 'unix',
-  };
+  return { os, arch };
+}
+
+/**
+ * Reads the Mac chip from a WebGL renderer string, for browsers without Client Hints.
+ * Firefox names the GPU. Safari says "Apple GPU" on every Mac, which tells us nothing.
+ */
+export function macArchFromGpu(renderer: string): DetectedArch {
+  if (/apple m\d/i.test(renderer)) return 'arm64';
+  if (/intel|radeon|amd|nvidia|geforce/i.test(renderer)) return 'x64';
+  return 'unknown';
 }
 
 /** Formats asset byte sizes with consistent decimal units. */
@@ -368,22 +374,11 @@ export function formatBytes(bytes: number): string {
   return `${mb.toFixed(0)} MB`;
 }
 
-export function primaryDesktopAssets(info: PlatformInfo): DownloadAssetSpec[] {
-  const byId = (id: string) => DESKTOP_ASSETS.find((asset) => asset.id === id)!;
-  if (info.os === 'macos') {
-    if (info.arch === 'arm64') return [byId('desktop-macos-arm64')];
-    if (info.arch === 'x64') return [byId('desktop-macos-x64')];
-    return [byId('desktop-macos-arm64'), byId('desktop-macos-x64')];
-  }
-  if (info.os === 'windows') {
-    return [info.arch === 'arm64' ? byId('desktop-windows-arm64') : byId('desktop-windows-x64')];
-  }
-  if (info.os === 'linux') {
-    return [
-      info.arch === 'arm64'
-        ? byId('desktop-linux-arm64-appimage')
-        : byId('desktop-linux-x64-appimage'),
-    ];
-  }
-  return [];
+/** Desktop files for a platform, best choice first. An unknown chip returns both. */
+export function desktopAssetsFor(os: ComputerOs, arch: DetectedArch): DownloadAssetSpec[] {
+  return DESKTOP_ASSETS.filter((a) => a.os === os && (arch === 'unknown' || a.arch === arch));
+}
+
+export function cliAssetsFor(os: ComputerOs, arch: DetectedArch): DownloadAssetSpec[] {
+  return CLI_ASSETS.filter((a) => a.os === os && (arch === 'unknown' || a.arch === arch));
 }

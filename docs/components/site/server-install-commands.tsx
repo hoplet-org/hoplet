@@ -10,16 +10,22 @@ export function ServerInstallCommands({
   cloneAndPackageCommand,
   uploadBundleCommand,
   serverInstallCommand,
+  buildArch = 'x64',
 }: {
   cloneAndPackageCommand: string;
   uploadBundleCommand: string;
   serverInstallCommand: string;
+  /** CPU of the computer that runs the build. The bundle is named after it. */
+  buildArch?: 'x64' | 'arm64';
 }) {
   const [engine, setEngine] = useState<'docker' | 'podman'>('docker');
   const buildCommand =
     engine === 'podman'
       ? cloneAndPackageCommand.replace('scripts/package.sh', 'ENGINE=podman scripts/package.sh')
       : cloneAndPackageCommand;
+
+  const forArch = (command: string) =>
+    buildArch === 'arm64' ? command.replaceAll('x86_64', 'aarch64') : command;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -65,7 +71,7 @@ export function ServerInstallCommands({
         <li>
           <CopyCommand
             context="2. Upload from your laptop"
-            command={uploadBundleCommand}
+            command={forArch(uploadBundleCommand)}
             label="Copy upload command"
           />
         </li>
@@ -75,7 +81,7 @@ export function ServerInstallCommands({
           </p>
           <CopyCommand
             context="3. Install over SSH"
-            command={serverInstallCommand}
+            command={forArch(serverInstallCommand)}
             label="Copy server install command"
           />
         </li>

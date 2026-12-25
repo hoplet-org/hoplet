@@ -1,108 +1,130 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
+import { Download } from 'lucide-react';
 import { McpInstall } from '@/components/site/mcp-install';
 import { ServerSection } from '@/components/site/download/server-section';
-import { CliSection } from '@/components/site/download/cli-section';
-import { DesktopSection } from '@/components/site/download/desktop-section';
+import { archLabel, ComputerSection, OS_LABELS } from '@/components/site/download/computer-section';
+import { FilesSection } from '@/components/site/download/files-section';
 import { HelpSection } from '@/components/site/download/help-section';
-import { detectPlatform, type PlatformInfo } from '@/lib/downloads';
-import { useLatestRelease } from '@/lib/use-latest-release';
+import { headingCls, inlineLinkCls, primaryButtonCls, secondaryButtonCls } from '@/components/site/download/styles';
+import {
+  desktopAssetsFor,
+  RELEASES_URL,
+  type ComputerOs,
+  type DetectedArch,
+  type PlatformInfo,
+} from '@/lib/downloads';
+import { releaseFile, useLatestRelease, type LatestReleaseState } from '@/lib/use-latest-release';
+import { usePlatform } from '@/lib/use-platform';
 
-const JUMP_LINKS = [
-  { href: '#server', label: 'Server' },
-  { href: '#cli', label: 'CLI' },
-  { href: '#desktop', label: 'Desktop' },
-  { href: '#ai-clients', label: 'AI clients' },
-  { href: '#help', label: 'Help' },
-] as const;
+const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 
-const DEFAULT_PLATFORM: PlatformInfo = {
-  os: 'other',
-  arch: 'unknown',
-  cliTab: 'unix',
-};
+function releaseDate(iso: string | null): string {
+  const date = iso ? new Date(iso) : null;
+  return date && !Number.isNaN(date.getTime()) ? dateFormat.format(date) : '';
+}
 
-interface NavigatorWithUaData extends Navigator {
-  userAgentData?: {
-    platform?: string;
-    getHighEntropyValues?: (hints: string[]) => Promise<{ platform?: string; architecture?: string }>;
-  };
+function ReleaseLine({ state }: { state: LatestReleaseState }) {
+  if (state.status === 'ready') {
+    const date = releaseDate(state.release.publishedAt);
+    return (
+      <>
+        Latest release: v{state.release.version}
+        {date && `, ${date}`}.{' '}
+        <a href={state.release.htmlUrl} className={inlineLinkCls}>
+          What’s new
+        </a>
+      </>
+    );
+  }
+  if (state.status === 'unreleased') {
+    return (
+      <span className="text-amber">
+        The first release is not out yet. You can build Hoplet from source today, or{' '}
+        <a href={RELEASES_URL} className={inlineLinkCls}>
+          watch for it on GitHub
+        </a>
+        .
+      </span>
+    );
+  }
+  return null;
+}
+
+/** One click for the visitor's own computer, or a jump to the choices when we can't be sure. */
+function ComputerAction({ platform, state }: { platform: PlatformInfo | null; state: LatestReleaseState }) {
+  if (!platform || platform.os === 'other') {
+    return (
+      <a href="#computer" className={secondaryButtonCls}>
+        Get the desktop app
+      </a>
+    );
+  }
+  const file =
+    platform.arch === 'unknown'
+      ? null
+      : releaseFile(state, desktopAssetsFor(platform.os, platform.arch)[0].name);
+  if (!file?.href) {
+    return (
+      <a href="#computer" className={secondaryButtonCls}>
+        Get the app for {OS_LABELS[platform.os]}
+      </a>
+    );
+  }
+  return (
+    <a href={file.href} className={secondaryButtonCls}>
+      <Download className="size-4 shrink-0" aria-hidden="true" />
+      Desktop app for {OS_LABELS[platform.os]} ({archLabel(platform.os, platform.arch)})
+    </a>
+  );
 }
 
 export function DownloadPageClient() {
   const releaseState = useLatestRelease();
-  const [platform, setPlatform] = useState<PlatformInfo>(DEFAULT_PLATFORM);
+  const detected = usePlatform();
+  const [picked, setPicked] = useState<{ os?: ComputerOs; arch?: DetectedArch }>({});
 
-  useEffect(() => {
-    const nav = navigator as NavigatorWithUaData;
-    const ua = nav.userAgent ?? '';
-    const basePlatform = nav.userAgentData?.platform;
-    setPlatform(detectPlatform(ua, basePlatform));
-
-    if (nav.userAgentData?.getHighEntropyValues) {
-      let active = true;
-      nav.userAgentData
-        .getHighEntropyValues(['architecture', 'platform'])
-        .then((hints) => {
-          if (!active) return;
-          setPlatform(detectPlatform(ua, hints.platform ?? basePlatform, hints.architecture));
-        })
-        .catch(() => {
-          // Ignore browsers that block high-entropy hints.
-        });
-      return () => {
-        active = false;
-      };
-    }
-    return undefined;
-  }, []);
-
-  const releaseSummary =
-    releaseState.status === 'ready'
-      ? `Latest release: v${releaseState.release.version}`
-      : releaseState.status === 'unreleased'
-        ? 'The first release is not out yet.'
-        : '';
+  const detectedOs = detected && detected.os !== 'other' ? detected.os : 'macos';
+  const os = picked.os ?? detectedOs;
+  // A detected chip only describes the detected OS.
+  const arch = picked.arch ?? (detected?.os === os ? detected.arch : 'unknown');
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-10 sm:px-8 sm:py-16">
-      <header className="flex max-w-[720px] flex-col gap-5">
-        <h1 className="font-display text-[clamp(2.5rem,6vw,4rem)] leading-[1] font-semibold tracking-[-0.025em] text-paper">
+    <div className="mx-auto w-full max-w-[1200px] px-5 pt-10 sm:px-8 sm:pt-16">
+      <header className="flex max-w-[760px] flex-col gap-5 pb-12 md:pb-16">
+        <h1 className="font-display text-[clamp(2.75rem,6.5vw,4.5rem)] leading-[1] font-[680] tracking-[-0.035em] text-paper">
           Get Hoplet
         </h1>
-        <p className="text-[17px] leading-relaxed text-ash-300">
-          Install Hoplet on a Linux server, add the CLI or Desktop app if you want them, or connect
-          an AI client. Most people need only the server.
+        <p className="max-w-[52ch] text-[18px] leading-relaxed text-ash-300">
+          Install it on a Linux server. Add the desktop app or command line to your own computer if you
+          want them.
         </p>
-
-        <nav aria-label="On this page" className="flex flex-wrap items-center gap-2 pt-1">
-          {JUMP_LINKS.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className="inline-flex min-h-11 items-center rounded-full border border-ink-700 bg-ink-950 px-4 text-[14px] font-medium text-ash-300 transition-colors duration-150 hover:border-ink-600 hover:bg-ink-900 hover:text-paper sm:min-h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
-
-        <p
-          aria-live="polite"
-          className="min-h-5 text-[13.5px] text-ash-400 tabular-nums"
-        >
-          {releaseSummary}
+        <div className="flex flex-wrap gap-3 pt-1">
+          <a href="#server" className={primaryButtonCls}>
+            Install on a server
+          </a>
+          <ComputerAction platform={detected} state={releaseState} />
+        </div>
+        <p aria-live="polite" className="min-h-6 text-[14.5px] leading-relaxed text-ash-300">
+          <ReleaseLine state={releaseState} />
         </p>
       </header>
 
-      <div className="mt-4 sm:mt-8">
-        <ServerSection releaseState={releaseState} />
+      <div>
+        <ServerSection releaseState={releaseState} buildArch={detected?.arch ?? 'unknown'} />
 
-        <CliSection initialTab={platform.cliTab} releaseState={releaseState} />
+        <ComputerSection
+          detected={detected}
+          os={os}
+          arch={arch}
+          onOsChange={(next) => setPicked({ os: next })}
+          onArchChange={(next) => setPicked({ os, arch: next })}
+          releaseState={releaseState}
+        />
 
-        <DesktopSection platform={platform} releaseState={releaseState} />
+        <FilesSection releaseState={releaseState} os={os} arch={arch} />
 
         <section
           id="ai-clients"
@@ -112,11 +134,10 @@ export function DownloadPageClient() {
           <div className="flex min-w-0 flex-col gap-2">
             <h2
               id="ai-clients-heading"
-              className="font-display text-[28px] leading-tight font-semibold tracking-[-0.015em] text-paper"
+              className={headingCls}
             >
               AI clients
             </h2>
-            <p className="text-sm text-ash-300">Optional</p>
           </div>
           <div className="flex min-w-0 max-w-[66ch] flex-col gap-5">
             <p className="text-[16px] leading-relaxed text-ash-300">
