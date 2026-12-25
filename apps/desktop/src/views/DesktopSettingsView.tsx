@@ -1120,7 +1120,7 @@ export function DesktopSettingsView({
               />
               <CopyableCodeRow
                 label="Install or upgrade Hoplet on a Linux host"
-                command="curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash"
+                command="curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash"
               />
             </div>
           </Panel>

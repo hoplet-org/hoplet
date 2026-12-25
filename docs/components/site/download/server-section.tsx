@@ -15,6 +15,7 @@ import {
   type DetectedArch,
   type ServerAccess,
   type ServerEngine,
+  INSTALLER_SOURCE_BASE,
 } from '@/lib/downloads';
 import type { LatestReleaseState } from '@/lib/use-latest-release';
 import { cn } from '@/lib/cn';
@@ -164,7 +165,7 @@ export function ServerSection({
 
               <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[13px] text-ash-400">
                 <a
-                  href="/install.sh"
+                  href={`${INSTALLER_SOURCE_BASE}/install.sh`}
                   className="inline-flex min-h-11 items-center text-ash-300 underline underline-offset-4 hover:text-paper sm:min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
                 >
                   Read install.sh before running

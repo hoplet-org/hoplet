@@ -33,9 +33,13 @@ export function downloadUrl(assetName: string): string {
 export const SHA256SUMS_ASSET = 'SHA256SUMS';
 export const SHA256SUMS_URL = downloadUrl(SHA256SUMS_ASSET);
 
-export const SERVER_INSTALL_BASE = 'curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash';
-export const CLI_INSTALL_UNIX = 'curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh';
-export const CLI_INSTALL_WINDOWS = 'irm https://hoplet.sauravcodes.in/install-cli.ps1 | iex';
+/** Where to read an installer in the browser. The commands below run the released copy. */
+export const INSTALLER_SOURCE_BASE = `${GITHUB_URL}/blob/main/packaging`;
+
+// Installers come from GitHub, never this site, so they outlive a change of domain.
+export const SERVER_INSTALL_BASE = `curl -fsSL ${downloadUrl('install.sh')} | sudo bash`;
+export const CLI_INSTALL_UNIX = `curl -fsSL ${downloadUrl('install-cli.sh')} | sh`;
+export const CLI_INSTALL_WINDOWS = `irm ${downloadUrl('install-cli.ps1')} | iex`;
 export const CLI_LOGIN_EXAMPLE = 'hoplet login https://your-server';
 export const CLI_SOURCE_INSTALL = 'cargo install --path crates/hoplet-cli';
 export const DESKTOP_SOURCE_BUILD = 'pnpm --dir apps/desktop tauri:build';

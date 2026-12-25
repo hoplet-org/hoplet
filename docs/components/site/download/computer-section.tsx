@@ -25,6 +25,7 @@ import {
   type DetectedArch,
   type DownloadAssetSpec,
   type PlatformInfo,
+  INSTALLER_SOURCE_BASE,
 } from '@/lib/downloads';
 import { releaseFile, type LatestReleaseState } from '@/lib/use-latest-release';
 
@@ -276,7 +277,7 @@ export function ComputerSection({
             <Link href="/docs/cli/" className={linkCls}>
               CLI reference
             </Link>
-            <a href={isWindows ? '/install-cli.ps1' : '/install-cli.sh'} className={linkCls}>
+            <a href={`${INSTALLER_SOURCE_BASE}/${isWindows ? 'install-cli.ps1' : 'install-cli.sh'}`} className={linkCls}>
               Read the install script
             </a>
           </div>

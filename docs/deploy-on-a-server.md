@@ -15,20 +15,20 @@ first app. It takes about five minutes.
 
 ## 1. Install on your server
 
-Run the interactive installer from `https://hoplet.sauravcodes.in/install.sh` (it downloads and verifies the matching release bundle from GitHub Releases):
+Run the interactive installer from `https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh` (it downloads and verifies the matching release bundle from GitHub Releases):
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 Or pass flags directly (for scripted installs or to skip prompts):
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh \
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
 ```
 
-Until the first GitHub Release is published, the installer prints a message and stops. Build a bundle from source and copy the tarball to your server:
+Until the first GitHub Release is published, the install links return "404 Not Found". Build a bundle from source and copy the tarball to your server:
 
 ### Build a bundle from source
 

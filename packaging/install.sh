@@ -37,8 +37,8 @@ Hoplet installer — installs or upgrades Hoplet on a Linux server.
 
 Usage:
   sudo ./install.sh [options]
-  curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
-  curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash -s -- [options]
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash -s -- [options]
 
 Options:
   --podman                         Use rootless Podman as the container engine
@@ -306,7 +306,7 @@ if [ -z "$HERE" ]; then
     effective=${meta#* }
     tag=${effective##*/}
     if [ "$http_code" = 404 ] || [ -z "$tag" ] || [ "$tag" = "latest" ] || [ "$tag" = "releases" ]; then
-      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://hoplet.sauravcodes.in/docs/installation/"
+      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx"
     fi
     if [ "$http_code" != 200 ]; then
       die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest (HTTP $http_code)"
@@ -884,7 +884,7 @@ case "$(telemetry status || true)" in
   "Telemetry is on."*)
     cat <<EOF
   Hoplet sends anonymous usage counts and error codes to help improve it.
-  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://hoplet.sauravcodes.in/docs/operations/telemetry/
+  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/operations/telemetry.mdx
 
 EOF
     # Reports start a day after someone could read this. In an unattended install nobody did, so

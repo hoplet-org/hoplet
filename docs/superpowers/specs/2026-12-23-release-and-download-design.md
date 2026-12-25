@@ -34,9 +34,9 @@ manual run makes a draft; a pull request touching release files builds without p
 macOS is ad-hoc signed unless Apple secrets exist; Windows is unsigned.
 
 ## Commands
-- Server: `curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash`
-- CLI, macOS/Linux: `curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh`
-- CLI, Windows: `irm https://hoplet.sauravcodes.in/install-cli.ps1 | iex`
+- Server: `curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash`
+- CLI, macOS/Linux: `curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh`
+- CLI, Windows: `irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex`
 
 CLI installers need no root, verify against `SHA256SUMS`, install to `~/.local/bin`
 (`%LOCALAPPDATA%\Programs\Hoplet` on Windows), honour `HOPLET_VERSION` and `HOPLET_INSTALL_DIR`.

@@ -38,24 +38,24 @@ Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to s
 **Server** (`x86_64` or ARM64 Linux with systemd, Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+):
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 **CLI** (macOS, Linux, or Windows; no root needed):
 
 ```sh
 # macOS and Linux
-curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-irm https://hoplet.sauravcodes.in/install-cli.ps1 | iex
+irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
 ```
 
 **Hoplet Desktop** installers for macOS, Windows, and Linux are on the [download page](https://hoplet.sauravcodes.in/download/#desktop) (see [first-launch steps](docs/content/docs/desktop.mdx)).
 
-Until the first GitHub Release is published, the installers print a message and stop. [Build and install from source](docs/content/docs/installation.mdx#build-and-install-from-source) instead.
+Until the first GitHub Release is published, the install links return "404 Not Found". [Build and install from source](docs/content/docs/installation.mdx#build-and-install-from-source) instead.
 
 **Claim your server within 30 minutes.** Open the address the installer prints and enter the one-time setup token to create your owner account. For a headless install, run `hoplet setup <url>` with the CLI.
 

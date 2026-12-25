@@ -61,8 +61,9 @@ test('download page shows version and asset sizes when latest release exists', a
   await expect(files).toContainText('6.0 MB');
   await expect(files).toContainText('85.0 MB');
 
-  // Every downloadable file of the release is linked, at the address GitHub gave for it.
-  for (const name of RELEASE_FILES.filter((f) => !f.startsWith('install') && !f.endsWith('.sha256'))) {
+  // Every file people download is linked, at the address GitHub gave for it. The app fetches its own updates.
+  const notForPeople = /^install|\.sha256$|\.app\.tar\.gz$|^latest\.json$/;
+  for (const name of RELEASE_FILES.filter((f) => !notForPeople.test(f))) {
     await expect(files.locator(`a[href="${TAG_BASE}/${name}"]`), name).toHaveCount(1);
   }
 });
@@ -122,7 +123,7 @@ test('download page keeps permanent links when GitHub API fails', async ({ page 
 
   await page.goto('/download/');
   await expect(page.locator('#server')).toContainText(
-    'curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash',
+    'curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash',
   );
   await expect(page.locator('main header')).not.toContainText('Latest release:');
   await expect(page.locator('main header')).not.toContainText('not out yet');

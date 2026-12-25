@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs (or uninstalls) the Hoplet CLI on macOS or Linux without root.
 #
-#   curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh
-#   curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh -s -- --version 0.0.1
+#   curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+#   curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- --version 0.0.1
 #
 # Environment variables:
 #   HOPLET_VERSION        Version to install (e.g. 0.0.1 or v0.0.1; default: latest)
@@ -31,8 +31,8 @@ ic_usage() {
 Hoplet CLI installer (macOS and Linux, x64 and arm64; no root required).
 
 Usage:
-  curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh
-  curl -fsSL https://hoplet.sauravcodes.in/install-cli.sh | sh -s -- [options]
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- [options]
 
 Options:
   --version <ver>   Install a specific release (e.g. 0.0.1 or v0.0.1)
@@ -113,7 +113,7 @@ ic_download() {
     }
     if [ "$ic_http_code" = "404" ]; then
       if [ "$ic_kind" = "latest" ]; then
-        ic_die "no published Hoplet release exists yet. To build from source, see https://hoplet.sauravcodes.in/docs/installation/"
+        ic_die "no published Hoplet release exists yet. To build from source, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx"
       fi
       ic_die "file not found (HTTP 404): $ic_url"
     fi
@@ -124,7 +124,7 @@ ic_download() {
   else
     if ! wget -qO "$ic_dest" "$ic_url"; then
       if [ "$ic_kind" = "latest" ]; then
-        ic_die "failed to download $ic_url (if no release exists yet, see https://hoplet.sauravcodes.in/docs/installation/)"
+        ic_die "failed to download $ic_url (if no release exists yet, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx)"
       fi
       ic_die "failed to download $ic_url"
     fi

@@ -4,7 +4,7 @@ description: Install Hoplet on a Linux server with one command, or verify and in
 ---
 
 <Callout type="info" title="Before the first release">
-  Until the first GitHub release is published, the installer prints a message and stops. Use [Build and install from source](#build-and-install-from-source) below.
+  Until the first GitHub release is published, the install links return "404 Not Found". Use [Build and install from source](#build-and-install-from-source) below.
 </Callout>
 
 ## Before you start
@@ -24,13 +24,13 @@ For automatic HTTPS, point a domain at the server first. You can also use Tailsc
 Run this on your Linux server:
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 Pass flags after `bash -s --` to skip prompts or pin a version:
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh \
+curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --yes
 ```
 
@@ -41,7 +41,7 @@ When it finishes, the installer prints a dashboard address and a one-time setup 
 To read the script before running it:
 
 ```sh
-curl -fsSLo install.sh https://hoplet.sauravcodes.in/install.sh
+curl -fsSLo install.sh https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh
 less install.sh
 sudo bash install.sh
 ```
