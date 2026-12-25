@@ -66,8 +66,8 @@ test('the hero words speed up on hover and ease back without a jump', async ({ p
 
 test('the changelog timeline links headings to their release', async ({ page }) => {
   await page.goto('/changelog/');
-  const release = page.locator('#unreleased');
-  await expect(release.getByRole('heading', { level: 2 })).toHaveText('Unreleased');
+  const release = page.locator('[id="0.0.1-pre.1"]');
+  await expect(release.getByRole('heading', { level: 2 })).toContainText('0.0.1-pre.1');
   await expect(release.getByRole('heading', { level: 3, name: 'Known limitations' })).toBeVisible();
   await expect(release.getByRole('heading', { level: 3, name: 'Added' })).toHaveCount(0);
 });

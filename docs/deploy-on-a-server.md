@@ -28,7 +28,7 @@ curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
 ```
 
-Until the first GitHub Release is published, the install links return "404 Not Found". Build a bundle from source and copy the tarball to your server:
+Until version 0.0.1 is out, these links return "404 Not Found". To try a test version, copy the commands from its notes on the [Releases page](https://github.com/hoplet-org/hoplet/releases). Or build from source. Build a bundle from source and copy the tarball to your server:
 
 ### Build a bundle from source
 
@@ -36,12 +36,12 @@ Until the first GitHub Release is published, the install links return "404 Not F
 git clone https://github.com/hoplet-org/hoplet.git
 cd hoplet
 scripts/package.sh
-# -> dist/hoplet-0.0.1-x86_64-linux.tar.gz and dist/install.sh
-scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-vm:
+# -> dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz and dist/install.sh
+scp dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 you@your-vm:
 ssh you@your-vm
-sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
-  tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
-  cd hoplet-0.0.1-x86_64-linux &&
+sha256sum -c hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 &&
+  tar xzf hoplet-0.0.1-pre.1-x86_64-linux.tar.gz &&
+  cd hoplet-0.0.1-pre.1-x86_64-linux &&
   sudo ./install.sh
 ```
 

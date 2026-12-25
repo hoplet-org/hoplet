@@ -314,7 +314,7 @@ test('phones and iPads are told to open the page on a computer', async ({ browse
 
 test('source build names the bundle after the computer that builds it', async ({ browser }) => {
   const page = await openAs(browser, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0', { gpu: 'Apple M1, or similar', status: 404 });
-  await expect(page.locator('#server')).toContainText('scp dist/hoplet-0.0.1-aarch64-linux.tar.gz');
+  await expect(page.locator('#server')).toContainText('scp dist/hoplet-0.0.1-pre.1-aarch64-linux.tar.gz');
   await expect(page.locator('#server')).not.toContainText('x86_64-linux.tar.gz');
   await page.context().close();
 });

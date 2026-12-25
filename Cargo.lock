@@ -2180,7 +2180,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-api"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-cli"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-client"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-config"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "hex",
@@ -2265,7 +2265,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-desktop"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2304,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-mcp"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2323,7 +2323,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-server"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2380,7 +2380,7 @@ dependencies = [
 
 [[package]]
 name = "hoplet-telemetry"
-version = "0.0.1"
+version = "0.0.1-pre.1"
 dependencies = [
  "reqwest",
  "serde",

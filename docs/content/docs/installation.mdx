@@ -3,8 +3,8 @@ title: Install Hoplet
 description: Install Hoplet on a Linux server with one command, or verify and install a release bundle by hand.
 ---
 
-<Callout type="info" title="Before the first release">
-  Until the first GitHub release is published, the install links return "404 Not Found". Use [Build and install from source](#build-and-install-from-source) below.
+<Callout type="info" title="Before version 0.0.1">
+  Only test versions are out so far, so the install links on this page return "404 Not Found". To try a test version, copy the commands from its notes on the [Releases page](https://github.com/hoplet-org/hoplet/releases), or [build and install from source](#build-and-install-from-source).
 </Callout>
 
 ## Before you start
@@ -146,7 +146,7 @@ Use this before the first release is published, or to run a local checkout.
     ### Copy it to your server
 
     ```sh
-    scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
+    scp dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 you@your-server:
     ```
   </Step>
 
@@ -156,9 +156,9 @@ Use this before the first release is published, or to run a local checkout.
     Connect with `ssh you@your-server`, then run:
 
     ```sh
-    sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
-      tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
-      cd hoplet-0.0.1-x86_64-linux &&
+    sha256sum -c hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 &&
+      tar xzf hoplet-0.0.1-pre.1-x86_64-linux.tar.gz &&
+      cd hoplet-0.0.1-pre.1-x86_64-linux &&
       sudo ./install.sh
     ```
   </Step>

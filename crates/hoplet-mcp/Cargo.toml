@@ -9,9 +9,9 @@ description = "Shared Hoplet MCP protocol, tool registry, and API operations"
 
 [dependencies]
 anyhow = "1.0.104"
-hoplet-api = { version = "0.0.1", path = "../hoplet-api" }
-hoplet-client = { version = "0.0.1", path = "../hoplet-client" }
-hoplet-config = { version = "0.0.1", path = "../hoplet-config" }
+hoplet-api = { version = "0.0.1-pre.1", path = "../hoplet-api" }
+hoplet-client = { version = "0.0.1-pre.1", path = "../hoplet-client" }
+hoplet-config = { version = "0.0.1-pre.1", path = "../hoplet-config" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "gzip", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"

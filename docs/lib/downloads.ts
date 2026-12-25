@@ -46,7 +46,7 @@ export const DESKTOP_SOURCE_BUILD = 'pnpm --dir apps/desktop tauri:build';
 export const SETUP_TOKEN_COMMAND =
   'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token';
 
-export const SOURCE_VERSION = '0.0.1';
+export const SOURCE_VERSION = '0.0.1-pre.1';
 const SOURCE_BUNDLE = `hoplet-${SOURCE_VERSION}-x86_64-linux`;
 export const SOURCE_CLONE_AND_PACKAGE =
   'git clone https://github.com/hoplet-org/hoplet.git && cd hoplet && scripts/package.sh';

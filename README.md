@@ -55,7 +55,7 @@ irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps
 
 **Hoplet Desktop** installers for macOS, Windows, and Linux are on the [download page](https://hoplet.sauravcodes.in/download/#desktop) (see [first-launch steps](docs/content/docs/desktop.mdx)).
 
-Until the first GitHub Release is published, the install links return "404 Not Found". [Build and install from source](docs/content/docs/installation.mdx#build-and-install-from-source) instead.
+Until version 0.0.1 is out, these links return "404 Not Found". To try a test version, copy the commands from its notes on the [Releases page](https://github.com/hoplet-org/hoplet/releases), or [build and install from source](docs/content/docs/installation.mdx#build-and-install-from-source).
 
 **Claim your server within 30 minutes.** Open the address the installer prints and enter the one-time setup token to create your owner account. For a headless install, run `hoplet setup <url>` with the CLI.
 

@@ -13,20 +13,35 @@ fi
 version=${1#v}
 macos_signed=$2
 
+# GitHub's "latest" links skip pre-releases, so those need links and flags for this exact version.
+base=https://github.com/hoplet-org/hoplet/releases/latest/download
+server_args="" cli_args="" ps_env="" intro=""
+case "$version" in
+  *-*)
+    base=https://github.com/hoplet-org/hoplet/releases/download/v$version
+    server_args=" -s -- --version $version"
+    cli_args=" -s -- --version $version"
+    ps_env="\$env:HOPLET_VERSION=\"$version\"; "
+    intro="**This is a pre-release for testing.** Expect rough edges, and don't rely on it for anything important yet."
+    ;;
+esac
+
+[ -z "$intro" ] || printf '%s\n\n' "$intro"
+
 cat <<EOF
 ## Quick install
 
 - **Server (Linux, systemd):**
   \`\`\`sh
-  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL $base/install.sh | sudo bash$server_args
   \`\`\`
 - **CLI (macOS and Linux, no root):**
   \`\`\`sh
-  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+  curl -fsSL $base/install-cli.sh | sh$cli_args
   \`\`\`
 - **CLI (Windows, PowerShell):**
   \`\`\`powershell
-  irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+  ${ps_env}irm $base/install-cli.ps1 | iex
   \`\`\`
 
 ## Downloads

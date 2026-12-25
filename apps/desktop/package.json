@@ -1,7 +1,7 @@
 {
   "name": "hoplet-desktop",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.1-pre.1",
   "repository": "https://github.com/hoplet-org/hoplet",
   "homepage": "https://github.com/hoplet-org/hoplet",
   "type": "module",
