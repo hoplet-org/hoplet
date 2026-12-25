@@ -18,6 +18,7 @@ pub mod local_git;
 pub mod log_engine;
 pub mod registry;
 pub mod spec_sync;
+pub mod telemetry;
 pub mod terminal;
 pub mod updater;
 
@@ -44,12 +45,19 @@ use crate::terminal::TerminalManager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let started_at = Instant::now();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,hoplet_desktop_lib=debug".into()),
+    use tracing_subscriber::{Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer().with_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "info,hoplet_desktop_lib=debug".into()),
+            ),
+        )
+        .with(
+            hoplet_telemetry::ErrorLayer.with_filter(tracing_subscriber::filter::LevelFilter::WARN),
         )
         .init();
+    telemetry::init();
 
     let (registry, registry_recovery_notice) =
         ServerRegistry::load_or_recover(ServerRegistry::default_path());
@@ -69,6 +77,7 @@ pub fn run() {
     let github_connect = Arc::new(GithubConnectController::new());
     let hoplet_toml_watcher = HopletTomlWatcher::new();
 
+    let telemetry_registry = Arc::clone(&registry);
     let boot_registry = Arc::clone(&registry);
     let boot_tokens = Arc::clone(&tokens);
     let boot_connections = Arc::clone(&connections);
@@ -92,6 +101,8 @@ pub fn run() {
             local_builds: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         })
         .setup(move |app| {
+            tauri::async_runtime::spawn(telemetry::worker(telemetry_registry));
+
             // System tray / menu-bar icon with Show & Quit actions (§8).
             if let Ok(show_item) = MenuItem::with_id(app, "show", "Show Hoplet Desktop", true, None::<&str>)
                 && let Ok(quit_item) = MenuItem::with_id(app, "quit", "Quit Hoplet", true, None::<&str>)
@@ -259,6 +270,11 @@ pub fn run() {
             commands::update_server_tls_pin,
             commands::reconnect_server,
             commands::set_notifications_enabled,
+            telemetry::get_telemetry,
+            telemetry::set_telemetry,
+            telemetry::telemetry_notice_shown,
+            telemetry::preview_telemetry,
+            telemetry::telemetry_count,
             commands::get_server_snapshot,
             commands::get_app_detail,
             commands::create_project,

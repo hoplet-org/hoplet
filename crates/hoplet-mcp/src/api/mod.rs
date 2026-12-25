@@ -790,6 +790,14 @@ impl Client {
         Ok(self.inner.get_mcp_policy().await?)
     }
 
+    pub async fn telemetry(&self) -> CliResult<hoplet_api::TelemetryInfo> {
+        Ok(self.inner.telemetry().await?)
+    }
+
+    pub async fn telemetry_notice_shown(&self) -> CliResult<hoplet_api::TelemetryInfo> {
+        Ok(self.inner.telemetry_notice_shown().await?)
+    }
+
     // ------------------------------------------------------------ remote MCP
 
     pub async fn remote_mcp_status(&self) -> CliResult<RemoteMcpStatus> {

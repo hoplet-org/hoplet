@@ -60,6 +60,7 @@ First release (0.0.1). Not yet tagged.
 
 #### Shared libraries and docs
 
+- [Anonymous usage and error reports](docs/content/docs/operations/telemetry.mdx) from the server, CLI and Desktop, on by default. A notice comes first and nothing is sent for the next 24 hours. `HOPLET_TELEMETRY=off` or `DO_NOT_TRACK=1` turns them off, and source builds never send any.
 - `hoplet-api` wire types and OpenAPI schemas, `hoplet-client` typed HTTP/SSE/WebSocket client, and `@hoplet/ui` component library.
 - Fumadocs documentation site, an installer (`install.sh`) with an interactive wizard and flags, and a release-bundle script (`scripts/package.sh`).
 

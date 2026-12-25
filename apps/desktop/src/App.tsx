@@ -60,7 +60,8 @@ import {
 import { FluidHoverHighlight } from '@hoplet/ui/fluid-hover-highlight'
 import { Tooltip, TooltipGroup } from '@hoplet/ui/tooltip'
 import { useFluidHover, useRegisterFluidHoverItem } from '@hoplet/ui/hooks/use-fluid-hover'
-import { desktopApi } from './lib/ipc'
+import { countTelemetry, desktopApi } from './lib/ipc'
+import { TelemetryBar } from './components/Telemetry'
 import { healthDotClass, MOD_KEY } from './lib/format'
 import { canDeployWorkloads } from './lib/team'
 import { stageLabel, useLocalBuildJobs, type LocalBuildJob } from './lib/localBuilds'
@@ -715,6 +716,9 @@ export default function App() {
                   ? 'Account'
                   : 'Settings'
 
+  const view = appSettingsOpen ? `app-settings.${appSettingsTab}` : section === 'apps' && selectedAppId ? `app.${appTab}` : section
+  useEffect(() => countTelemetry('view', view), [view])
+
   const openBuildJob = (job: LocalBuildJob) => {
     setAppSettingsOpen(false)
     if (job.serverId !== activeServerId) {
@@ -1032,6 +1036,7 @@ export default function App() {
           </div>
         </header>
 
+        <TelemetryBar />
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {!appSettingsOpen &&
             activeServer &&

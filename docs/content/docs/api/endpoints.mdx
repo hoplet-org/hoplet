@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 159 endpoints, the role each one needs, and which refuse API tokens.
+description: All 164 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -75,6 +75,11 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /system/budget` | Viewer | Server-wide RAM budget (`memory.high` guarantee, `memory.max` worst-case, and per-app breakdown) |
 | `GET /system/mcp-policy` | Viewer | Read the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
 | `PUT /system/mcp-policy` | Admin, signed in | Update the server-wide MCP apply policy (`allow`, `approval`, or `deny`) |
+| `GET /system/telemetry` | Admin | Whether this server sends anonymous usage reports |
+| `PUT /system/telemetry` | Admin, signed in | Turn anonymous usage reports on or off |
+| `POST /system/telemetry/notice` | Admin, signed in | Record that an admin has seen the telemetry notice |
+| `GET /system/telemetry/preview` | Admin | The usage report this server would send now |
+| `POST /system/telemetry/views` | Viewer | Count a dashboard screen being opened |
 | `GET /system` | Viewer | Health of the server Hoplet runs on: engine, proxy and resource usage |
 | `GET /system/network` | Viewer | Where this machine can be reached (public IP, LAN addresses, Tailscale name) and who may open the dashboard |
 | `PUT /system/dashboard-access` | Owner, signed in | Limit who may open the dashboard and API to the local network or the tailnet |

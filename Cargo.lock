@@ -2205,6 +2205,7 @@ dependencies = [
  "hoplet-client",
  "hoplet-config",
  "hoplet-mcp",
+ "hoplet-telemetry",
  "ignore",
  "indicatif",
  "libc",
@@ -2276,6 +2277,7 @@ dependencies = [
  "hoplet-api",
  "hoplet-client",
  "hoplet-config",
+ "hoplet-telemetry",
  "ignore",
  "keyring",
  "reqwest",
@@ -2344,6 +2346,7 @@ dependencies = [
  "hoplet-client",
  "hoplet-config",
  "hoplet-mcp",
+ "hoplet-telemetry",
  "mime_guess",
  "qrcode",
  "rand 0.10.4",
@@ -2363,6 +2366,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-util",
+ "tower",
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
@@ -2372,6 +2376,21 @@ dependencies = [
  "utoipa-scalar",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "hoplet-telemetry"
+version = "0.0.1"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,470 @@
+{
+  "groups": {
+    "action.api": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "action.dashboard": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "action.device": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "action.oauth": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "api.slow": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "api.time": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(<100ms|<500ms|<2s|<10s|<30s|<2m|<10m|10m\\+)$"
+    },
+    "apps.build": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(auto|dockerfile|railpack|spa|compose)$"
+    },
+    "apps.feature": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(replicas|sleep|health_check|release_command|auto_deploy|adopted|volumes)$"
+    },
+    "apps.framework": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(astro|cra|django|express|fastapi|fastify|flask|go|nestjs|nextjs|node|nuxt|php|python|remix|rust|sveltekit|unknown|vite|other)$"
+    },
+    "apps.source": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(image|git|compose|local)$"
+    },
+    "apps.template": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "backup.kind": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(scheduled|manual)$"
+    },
+    "backup.result": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(ok|failed|offsite_ok|offsite_failed)$"
+    },
+    "command": {
+      "error": false,
+      "from": [
+        "cli"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "command.failed": {
+      "error": false,
+      "from": [
+        "cli"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "command.time": {
+      "error": false,
+      "from": [
+        "cli"
+      ],
+      "pattern": "^(<100ms|<500ms|<2s|<10s|<30s|<2m|<10m|10m\\+)$"
+    },
+    "connection": {
+      "error": false,
+      "from": [
+        "desktop"
+      ],
+      "pattern": "^(online|offline|unauthorized|tls_pin_mismatch|other)$"
+    },
+    "crash": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(oom|exit|gave_up)$"
+    },
+    "databases.engine": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "deploy.result": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(succeeded|failed|cancelled)$"
+    },
+    "deploy.time": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(<100ms|<500ms|<2s|<10s|<30s|<2m|<10m|10m\\+)$"
+    },
+    "deploy.trigger": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(manual|webhook|rollback|api|github|poll|local|adopt)$"
+    },
+    "domains.tls": {
+      "error": false,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(auto|internal|tailscale|off)$"
+    },
+    "error.api": {
+      "error": true,
+      "from": [
+        "server"
+      ],
+      "pattern": "^(?=.{1,160}$)[A-Za-z0-9/{}*._ -]* /[A-Za-z0-9/{}*._ -]*$"
+    },
+    "error.command": {
+      "error": true,
+      "from": [
+        "desktop"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "error.deploy": {
+      "error": true,
+      "from": [
+        "server"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "error.log": {
+      "error": true,
+      "from": [
+        "server",
+        "desktop"
+      ],
+      "pattern": "^(?=.{1,160}$)[A-Za-z0-9/._:-]*:[0-9]+$|^[0-9]{1,160}$"
+    },
+    "error.panic": {
+      "error": true,
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^(?=.{1,160}$)[A-Za-z0-9/._:-]*:[0-9]+$|^[0-9]{1,160}$"
+    },
+    "error.ui": {
+      "error": true,
+      "from": [
+        "desktop"
+      ],
+      "pattern": "^(?=.{1,160}$)[A-Za-z0-9/._:-]*:[0-9]+$|^[0-9]{1,160}$"
+    },
+    "flag": {
+      "error": false,
+      "from": [
+        "cli"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "mcp.call": {
+      "error": false,
+      "from": [
+        "server",
+        "cli"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "mcp.failed": {
+      "error": false,
+      "from": [
+        "server",
+        "cli"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "terminal": {
+      "error": false,
+      "from": [
+        "cli"
+      ],
+      "pattern": "^(interactive|piped)$"
+    },
+    "view": {
+      "error": false,
+      "from": [
+        "server",
+        "desktop"
+      ],
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    }
+  },
+  "props": {
+    "access": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(public|lan|tailscale|local)$"
+    },
+    "apps": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "arch": {
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^(x86_64|aarch64|other)$"
+    },
+    "cpus": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "dashboard_domain": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(yes|no)$"
+    },
+    "dashboard_tls": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(auto|internal|tailscale|off)$"
+    },
+    "databases": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "days": {
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "devices": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "disk": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(<1GB|<2GB|<4GB|<8GB|<16GB|<32GB|<64GB|<256GB|<1TB|1TB\\+)$"
+    },
+    "domains": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "engine": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(docker|podman|other|none)$"
+    },
+    "engine_major": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^[0-9][A-Za-z0-9.+-]{0,31}$"
+    },
+    "first_app": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_backup": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_database": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_deploy": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_device": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_domain": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "first_teammate": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(never|<1h|<1d|<1w|<1mo|later)$"
+    },
+    "github": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(yes|no)$"
+    },
+    "installed": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}$"
+    },
+    "members": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "memory": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(<1GB|<2GB|<4GB|<8GB|<16GB|<32GB|<64GB|<256GB|<1TB|1TB\\+)$"
+    },
+    "mode": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(full|headless)$"
+    },
+    "offsite_backups": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(yes|no)$"
+    },
+    "os": {
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^(linux|macos|windows|other)$"
+    },
+    "package": {
+      "from": [
+        "desktop"
+      ],
+      "pattern": "^(appimage|deb|rpm|dmg|app|nsis|msi|other)$"
+    },
+    "previews": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "projects": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "remote_mcp": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(yes|no)$"
+    },
+    "servers": {
+      "from": [
+        "desktop"
+      ],
+      "pattern": "^(0|1|2-5|6-20|21-50|50\\+)$"
+    },
+    "startup": {
+      "from": [
+        "server"
+      ],
+      "pattern": "^(<100ms|<500ms|<2s|<10s|<30s|<2m|<10m|10m\\+)$"
+    },
+    "upgraded_from": {
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^[0-9][A-Za-z0-9.+-]{0,31}$"
+    },
+    "version": {
+      "from": [
+        "server",
+        "cli",
+        "desktop"
+      ],
+      "pattern": "^[0-9][A-Za-z0-9.+-]{0,31}$"
+    }
+  }
+}

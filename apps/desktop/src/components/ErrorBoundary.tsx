@@ -1,6 +1,8 @@
 import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from '@hoplet/ui/button'
+import { errorPlace } from '../lib/errorPlace'
+import { countTelemetry } from '../lib/ipc'
 
 interface ErrorBoundaryProps {
   children: ReactNode
@@ -22,6 +24,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[Hoplet Desktop] UI render error:', error, info.componentStack)
+    countTelemetry('error.ui', errorPlace(error))
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {

@@ -616,6 +616,9 @@ async fn run(state: &AppState, deployment_id: &str) {
         let is_oom = message.contains("OOM-killed") || message.contains("exit 137");
         log.line("deploy", format!("Deployment failed: {message}"))
             .await;
+        if !shutting_down {
+            crate::telemetry::deploy_failed(log.stage(), &message);
+        }
         let res = sqlx::query(
             "UPDATE deployments SET status = 'failed', error = ?, oom_killed = ?, finished_at = ? WHERE id = ?",
         )
@@ -850,6 +853,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
                 image
             }
             (Some(image), _) => {
+                log.enter("pull");
                 log.line("build", format!("Pulling {image}")).await;
                 local_adopted_image_id =
                     pull_or_reuse_local_adopted(state, &app, &image, log).await?;
@@ -866,6 +870,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             }
             (None, _) => {
                 let image = app.image.clone().context("the app has no image set")?;
+                log.enter("pull");
                 log.line("build", format!("Pulling {image}")).await;
                 local_adopted_image_id =
                     pull_or_reuse_local_adopted(state, &app, &image, log).await?;
@@ -891,11 +896,13 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
 
     // ---- container
     set_status(state, deployment_id, "deploying").await?;
+    log.enter("start");
     let env = load_and_resolve_env(state, &app).await?;
     let volumes = resolve_volumes(state, &app.id, &image_id, log).await?;
 
     // ---- release command (migrations etc.) runs in a one-off container BEFORE traffic switch
     if let Some(release_cmd) = app.release_cmd.as_deref().filter(|s| !s.trim().is_empty()) {
+        log.enter("release_command");
         log.line("deploy", format!("Running release command: {release_cmd}"))
             .await;
         let release_spec = ContainerSpec {
@@ -929,6 +936,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             );
         }
         log.line("deploy", "Release command succeeded").await;
+        log.enter("start");
     }
 
     let start_command = app.command.clone().or_else(|| {
@@ -1453,6 +1461,7 @@ async fn run_static_pipeline(
     .await;
 
     let build_env = resolve_env_entries(state, app, &app.build_env).await?;
+    log.enter("build");
     let build_res = state
         .runtime
         .build_static_export(
@@ -1471,6 +1480,7 @@ async fn run_static_pipeline(
     build_res?;
 
     set_status(state, deployment_id, "deploying").await?;
+    log.enter("route");
     let data_dir = state.config.data_dir.clone();
     let app_id = app.id.clone();
     let dep_id = deployment_id.to_string();
@@ -1652,6 +1662,7 @@ async fn run_compose_pipeline(
     };
 
     set_status(state, deployment_id, "deploying").await?;
+    log.enter("start");
     let outcome = match crate::compose::compose_up(
         state,
         &active_dir,
@@ -2004,6 +2015,7 @@ pub async fn wait_container_healthy_with_timeout(
         Some(path) => format!("GET {path} on port {port}"),
         None => format!("port {port}"),
     };
+    log.enter("health_check");
     log.line("deploy", format!("Waiting for {what}")).await;
     let begin = Instant::now();
     // An engine's port forwarder can accept connections before the process
@@ -2132,6 +2144,7 @@ async fn build_from_local_dir(
     tag: &str,
     log: &LogSink,
 ) -> Result<()> {
+    log.enter("detect");
     validate_relative_path(&app.dockerfile_path).map_err(|m| anyhow!(m))?;
     let ctx_check = context.to_path_buf();
     tokio::task::spawn_blocking(move || verify_no_symlinks(&ctx_check))
@@ -2201,6 +2214,7 @@ async fn build_from_local_dir(
             build_env: &resolved_build_env,
         };
         crate::railpack::prepare_with(&bin, context, &plan_dir, &prep_opts, log).await?;
+        log.enter("build");
         log.line("build", format!("Building {tag}")).await;
         return state
             .runtime
@@ -2261,6 +2275,7 @@ async fn clone_git_repo(
     validate_git_url_with(url, state.config.allow_private_git).map_err(|m| anyhow!(m))?;
     validate_git_remote_ip(url, state.config.allow_private_git).await?;
 
+    log.enter("clone");
     log.line("build", format!("Cloning {url}")).await;
     let mut cmd = tokio::process::Command::new("git");
     cmd.args(GIT_SAFE_CONFIG)
@@ -2290,6 +2305,7 @@ async fn clone_git_repo(
         "git clone failed. Check the repository URL and branch, and that the repository is \
          public or the GitHub App is installed on it",
     )?;
+    log.enter("detect");
 
     let checkout_for_check = checkout.to_path_buf();
     tokio::task::spawn_blocking(move || verify_no_symlinks(&checkout_for_check))
@@ -2397,6 +2413,7 @@ async fn build_from_git(
             build_env: &resolved_build_env,
         };
         crate::railpack::prepare_with(&bin, &checkout, &plan_dir, &prep_opts, log).await?;
+        log.enter("build");
         log.line("build", format!("Building {tag}")).await;
         return state
             .runtime
@@ -2416,6 +2433,7 @@ async fn build_from_git(
     };
 
     let resolved_build_env = resolve_env_entries(state, app, &app.build_env).await?;
+    log.enter("build");
     log.line("build", format!("Building {tag} ({dockerfile})"))
         .await;
     state

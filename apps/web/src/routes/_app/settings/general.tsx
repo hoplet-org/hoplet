@@ -6,6 +6,7 @@ import { api, unwrap, type Schemas } from '@/api/client'
 import { meQuery, setupStatusQuery } from '@/api/queries'
 import { CommandPill } from '@/components/app/command-pill'
 import { ImagePicker } from '@/components/app/image-picker'
+import { TelemetrySettings } from '@/components/app/telemetry'
 import { OrgMark } from '@hoplet/ui/app/logo'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { Badge } from '@hoplet/ui/badge'
@@ -279,6 +280,8 @@ function GeneralSettingsPage() {
           </div>
         </Panel>
       ) : null}
+
+      {isAdmin ? <TelemetrySettings /> : null}
     </Page>
   )
 }

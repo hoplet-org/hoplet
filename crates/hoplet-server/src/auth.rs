@@ -813,6 +813,7 @@ async fn audit_with_token(
     .bind(token.as_ref().map(|t| t.kind.as_str()))
     .execute(&state.db)
     .await?;
+    crate::telemetry::action(e.action, token.map(|t| t.kind));
     Ok(())
 }
 

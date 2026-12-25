@@ -2322,6 +2322,28 @@ impl Client {
         self.get("/api/v1/system/mcp-policy").await
     }
 
+    pub async fn telemetry(&self) -> ClientResult<hoplet_api::TelemetryInfo> {
+        self.get("/api/v1/system/telemetry").await
+    }
+
+    pub async fn set_telemetry(&self, enabled: bool) -> ClientResult<hoplet_api::TelemetryInfo> {
+        self.put(
+            "/api/v1/system/telemetry",
+            &hoplet_api::UpdateTelemetryRequest { enabled },
+        )
+        .await
+    }
+
+    /// Records that an admin has read the telemetry notice.
+    pub async fn telemetry_notice_shown(&self) -> ClientResult<hoplet_api::TelemetryInfo> {
+        self.post("/api/v1/system/telemetry/notice", None::<&()>)
+            .await
+    }
+
+    pub async fn telemetry_preview(&self) -> ClientResult<hoplet_api::TelemetryPreview> {
+        self.get("/api/v1/system/telemetry/preview").await
+    }
+
     /// Whether remote MCP is on, its URL, and what blocks chat apps from connecting.
     pub async fn remote_mcp_status(&self) -> ClientResult<hoplet_api::RemoteMcpStatus> {
         self.get("/api/v1/mcp").await

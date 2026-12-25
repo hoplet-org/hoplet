@@ -65,6 +65,13 @@ export const mcpPolicyQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/api/v1/system/mcp-policy')),
 })
 
+/** Admins only. */
+export const telemetryQuery = queryOptions({
+  queryKey: ['system', 'telemetry'],
+  queryFn: () => unwrap(api.GET('/api/v1/system/telemetry')),
+  staleTime: 60_000,
+})
+
 export const remoteMcpQuery = queryOptions({
   queryKey: ['mcp', 'status'],
   queryFn: () => unwrap(api.GET('/api/v1/mcp')),

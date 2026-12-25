@@ -30,6 +30,7 @@ mkdir -p target/bookworm/cargo-home
 "$ENGINE" run --rm \
   "${user_flags[@]}" \
   -e CARGO_HOME=/cargo -e HOME=/tmp \
+  -e HOPLET_TELEMETRY_URL="${HOPLET_TELEMETRY_URL:-}" \
   -v "$PWD:/src" -w /src \
   -v "$PWD/target/bookworm/cargo-home:/cargo" \
   "$RUST_IMAGE" \

@@ -1,0 +1,139 @@
+---
+title: Telemetry and privacy
+description: What Hoplet sends about how it's used, what it never sends, and how to turn it off.
+---
+
+Hoplet sends anonymous usage counts and error codes so its developers can see what people use and what breaks. It's on by default. You see a notice first, and nothing is sent for the next 24 hours.
+
+If you build Hoplet from source, it sends nothing.
+
+## Turn it off
+
+| Where | How |
+| --- | --- |
+| During install | `sudo ./install.sh --no-telemetry` |
+| A running server | **Settings → General → Telemetry**, or set `HOPLET_TELEMETRY=off` in `/etc/hoplet/hoplet.env` and restart Hoplet |
+| The CLI | `hoplet telemetry off` |
+| Hoplet Desktop | **App Settings → Telemetry** |
+
+The server, the CLI and Hoplet Desktop each have their own setting. To turn off all three on one machine, set `HOPLET_TELEMETRY=off` or `DO_NOT_TRACK=1` in its environment. These override the settings above.
+
+Once it's off, Hoplet stops counting, deletes the counts it hasn't sent, and sends nothing more, including the fact that you turned it off.
+
+## See what would be sent
+
+- **Server:** open **Settings → General → Telemetry** and choose **View data**.
+- **CLI:** run `hoplet telemetry show`.
+- **Hoplet Desktop:** open **App Settings → Telemetry** and choose **View data**.
+
+## What's never sent
+
+- Names of your apps, projects, databases, servers or people
+- Domains, email addresses, IP addresses or hostnames
+- Repository addresses, image names, branches or commits
+- Environment variables, secrets, file paths, or the values you give to commands
+- Logs, or the text of error messages
+
+## What's sent
+
+Each server, CLI and Hoplet Desktop sends at most one report a day. A report has a random ID that's used once, so two reports from the same server can't be linked by it. Sizes and totals are sent as ranges, such as `2-5` apps.
+
+{/* fields:begin */}
+
+### About the installation
+
+| Field | Sent by | What it is |
+| --- | --- | --- |
+| `version` | All | Hoplet version |
+| `upgraded_from` | All | Previous Hoplet version |
+| `os` | All | Operating system |
+| `arch` | All | Processor type |
+| `days` | All | Days the report covers |
+| `engine` | Server | Container engine |
+| `engine_major` | Server | Container engine major version |
+| `cpus` | Server | Processor count, as a range |
+| `memory` | Server | Memory, as a range |
+| `disk` | Server | Disk size, as a range |
+| `mode` | Server | Install mode |
+| `access` | Server | Who may open the dashboard |
+| `dashboard_domain` | Server | Whether the dashboard has its own domain |
+| `dashboard_tls` | Server | How the dashboard gets its certificate |
+| `remote_mcp` | Server | Whether remote MCP is on |
+| `installed` | Server | Month the server was set up |
+| `startup` | Server | Start-up time, as a range |
+| `projects` | Server | Number of projects, as a range |
+| `apps` | Server | Number of apps, as a range |
+| `databases` | Server | Number of databases, as a range |
+| `domains` | Server | Number of domains, as a range |
+| `members` | Server | Number of members, as a range |
+| `devices` | Server | Number of paired devices, as a range |
+| `previews` | Server | Number of preview apps, as a range |
+| `github` | Server | Whether a GitHub App is connected |
+| `offsite_backups` | Server | Whether off-site backups are connected |
+| `first_app` | Server | Time from setup to the first app |
+| `first_deploy` | Server | Time from setup to the first successful deploy |
+| `first_domain` | Server | Time from setup to the first domain |
+| `first_database` | Server | Time from setup to the first database |
+| `first_backup` | Server | Time from setup to the first backup |
+| `first_teammate` | Server | Time from setup to the second member |
+| `first_device` | Server | Time from setup to the first paired device |
+| `package` | Desktop | How Desktop was packaged |
+| `servers` | Desktop | Number of paired servers, as a range |
+
+### Counts
+
+| Counter | Sent by | What it counts |
+| --- | --- | --- |
+| `apps.source` | Server | Apps by source |
+| `apps.build` | Server | Apps by build type |
+| `apps.framework` | Server | Apps by detected framework |
+| `apps.feature` | Server | Apps using each feature |
+| `apps.template` | Server | Apps from each template in Hoplet's catalog |
+| `databases.engine` | Server | Databases by engine and major version |
+| `domains.tls` | Server | Domains by certificate type |
+| `deploy.result` | Server | Deploys by result |
+| `deploy.trigger` | Server | Deploys by what started them |
+| `deploy.time` | Server | Successful deploys by duration |
+| `backup.result` | Server | Backups by result |
+| `backup.kind` | Server | Backups by how they started |
+| `crash` | Server | App crashes by kind |
+| `action.dashboard` | Server | Actions taken in the dashboard, by audit log action |
+| `action.device` | Server | Actions from Desktop or a paired CLI |
+| `action.api` | Server | Actions with an API token |
+| `action.oauth` | Server | Actions from a connected AI app |
+| `view` | Server, Desktop | Screens opened |
+| `mcp.call` | Server, CLI | MCP tool calls, by tool |
+| `mcp.failed` | Server, CLI | Failed MCP tool calls, by tool |
+| `api.time` | Server | API requests by response time |
+| `api.slow` | Server | Requests over 2 seconds, by API area |
+| `command` | CLI | Commands run |
+| `command.failed` | CLI | Commands that failed, with the exit code |
+| `command.time` | CLI | Commands by duration |
+| `flag` | CLI | Flags and arguments given, by name, without their values |
+| `terminal` | CLI | Whether output went to a terminal |
+| `connection` | Desktop | Changes in server connection state |
+
+### Errors
+
+| Counter | Sent by | What it counts |
+| --- | --- | --- |
+| `error.deploy` | Server | Failed deploys: the stage and a reason code |
+| `error.api` | Server | Server errors: the API route and kind of error |
+| `error.log` | Server, Desktop | Errors and warnings Hoplet logged: the line of Hoplet's code, not the message |
+| `error.panic` | All | Crashes of Hoplet itself: the line of code |
+| `error.ui` | Desktop | Desktop screen errors: the error class and place in Hoplet's code |
+| `error.command` | Desktop | Desktop actions that failed, by name |
+
+{/* fields:end */}
+
+## Where it goes
+
+Reports go to a Cloudflare Worker that Hoplet runs. It doesn't log or pass on your IP address. It checks each report against the list above, rejects anything else, and sends the rest to PostHog in the EU.
+
+The Worker also counts reports by country. Cloudflare works out the country from the connection, and it's stored apart from the rest of the report.
+
+Reports aren't sold, or used for advertising.
+
+## Delete data you've already sent
+
+Reports don't say which server they came from, so one server's reports can't be found and deleted. For any other privacy question, [open an issue](https://github.com/ksaurav24/hoplet/issues).

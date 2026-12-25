@@ -247,7 +247,7 @@ pub async fn run(
     let ctx_name = args
         .context_name
         .unwrap_or_else(|| url.host_str().unwrap_or("default").to_string());
-    config.contexts.insert(ctx_name.clone(), ctx);
+    config.contexts.insert(ctx_name.clone(), ctx.clone());
     config.current = Some(ctx_name.clone());
     config.save()?;
 
@@ -269,5 +269,8 @@ pub async fn run(
         me.user.email,
         label(&me.role)
     );
+    if let Ok(api) = crate::api::Client::with_options(ctx, verbose, false) {
+        crate::telemetry::show_server_notice(&api).await;
+    }
     Ok(())
 }

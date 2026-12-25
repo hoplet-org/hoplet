@@ -30,6 +30,7 @@ pub mod snapshot;
 pub mod spec;
 pub mod status;
 pub mod storage;
+pub mod telemetry;
 pub mod tokens;
 pub mod up;
 pub mod webhook;
@@ -138,6 +139,8 @@ pub enum Command {
     Webhook(webhook::WebhookArgs),
     /// Inspect the organization's GitHub App and repositories.
     Github(github::GithubArgs),
+    /// See or change whether this CLI sends anonymous usage reports (`status`, `on`, `off`, `show`).
+    Telemetry(telemetry::TelemetryArgs),
     /// Generate shell completion scripts.
     Completions(completions::CompletionsArgs),
     /// Run a Model Context Protocol server on stdio, or manage remote MCP (`remote`).

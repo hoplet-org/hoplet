@@ -113,6 +113,8 @@ jobs:
       - name: Build server release bundle
         env:
           RUST_IMAGE: docker.io/library/rust:1.95-bookworm
+          # Unset means the release has no telemetry.
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
         run: scripts/package.sh
 
       - name: Smoke-test release tarball in systemd VM container

@@ -6579,6 +6579,125 @@
         }
       }
     },
+    "/api/v1/system/telemetry": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Whether this server sends anonymous usage reports.",
+        "operationId": "get_telemetry",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Turn anonymous usage reports on or off. Off also deletes counts not sent yet.",
+        "operationId": "set_telemetry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelemetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/telemetry/notice": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Record that an admin has seen the telemetry notice. Reports start a day later at the earliest.",
+        "operationId": "telemetry_notice_shown",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/telemetry/preview": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The usage report this server would send now.",
+        "operationId": "preview_telemetry",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/telemetry/views": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Count a dashboard screen being opened. Does nothing while telemetry is off.",
+        "operationId": "telemetry_view",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {}
+        }
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "tags": [
@@ -13188,6 +13307,70 @@
           }
         }
       },
+      "TelemetryInfo": {
+        "type": "object",
+        "description": "Whether this server sends anonymous usage reports.",
+        "required": [
+          "available",
+          "enabled",
+          "notice_due"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False in builds that cannot send reports."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_sent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The environment variable that keeps it off, if one does."
+          },
+          "notice_due": {
+            "type": "boolean",
+            "description": "The notice has not been shown on this server yet."
+          },
+          "sends_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "No report is sent before this time."
+          }
+        }
+      },
+      "TelemetryPreview": {
+        "type": "object",
+        "description": "The report that would be sent now, exactly as it would be sent.",
+        "required": [
+          "report"
+        ],
+        "properties": {
+          "report": {}
+        }
+      },
+      "TelemetryViewRequest": {
+        "type": "object",
+        "required": [
+          "view"
+        ],
+        "properties": {
+          "view": {
+            "type": "string",
+            "description": "The dashboard screen's own name, such as `apps.logs`. Never an address."
+          }
+        }
+      },
       "TlsMode": {
         "type": "string",
         "description": "How a domain is served.",
@@ -13605,6 +13788,17 @@
         }
       },
       "UpdateRemoteMcpRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UpdateTelemetryRequest": {
         "type": "object",
         "required": [
           "enabled"

@@ -6,7 +6,12 @@
 
 pub mod docker;
 
-use std::{collections::HashMap, path::PathBuf, pin::Pin};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -49,11 +54,27 @@ impl Default for LogOptions {
 /// Sending never fails the operation: if the receiver is gone the output is
 /// dropped, since nobody is left to read it.
 #[derive(Clone)]
-pub struct LogSink(mpsc::Sender<LogMsg>);
+pub struct LogSink {
+    tx: mpsc::Sender<LogMsg>,
+    stage: Arc<Mutex<&'static str>>,
+}
 
 impl LogSink {
     pub fn new(tx: mpsc::Sender<LogMsg>) -> Self {
-        Self(tx)
+        Self {
+            tx,
+            stage: Arc::new(Mutex::new("prepare")),
+        }
+    }
+
+    /// Notes which part of a deploy is running, so a failure can be put down to it. One of
+    /// `hoplet_telemetry::schema::STAGES`.
+    pub fn enter(&self, stage: &'static str) {
+        *self.stage.lock().unwrap_or_else(PoisonError::into_inner) = stage;
+    }
+
+    pub fn stage(&self) -> &'static str {
+        *self.stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub async fn line(&self, stream: &'static str, text: impl AsRef<str>) {
@@ -63,7 +84,7 @@ impl LogSink {
                 continue;
             }
             let _ = self
-                .0
+                .tx
                 .send(LogMsg {
                     stream,
                     line: truncate(line, MAX_LINE),

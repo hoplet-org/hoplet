@@ -33,6 +33,7 @@ mod snapshot;
 mod spec_service;
 mod state;
 mod static_site;
+mod telemetry;
 mod totp;
 mod uploads;
 mod watch;
@@ -228,6 +229,12 @@ enum Command {
         #[arg(long, conflicts_with = "host")]
         clear: bool,
     },
+    /// Turn anonymous usage reports on or off, or see whether they are. Applied
+    /// within a minute by a running server.
+    Telemetry {
+        #[arg(value_parser = ["status", "on", "off", "notice-shown"], default_value = "status", hide_possible_values = true)]
+        action: String,
+    },
     /// Remove the dashboard route from the proxy while keeping every running
     /// application route active. Invoked by `install.sh --uninstall`.
     #[command(hide = true)]
@@ -236,6 +243,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let started = std::time::Instant::now();
     let cli = Cli::parse();
     if matches!(cli.command, Some(Command::Openapi)) {
         println!("{}", serde_json::to_string_pretty(&routes::openapi())?);
@@ -248,16 +256,26 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tower_http=warn,sqlx=warn".into()),
+    use tracing_subscriber::{Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer().with_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "info,tower_http=warn,sqlx=warn".into()),
+            ),
+        )
+        .with(
+            hoplet_telemetry::ErrorLayer.with_filter(tracing_subscriber::filter::LevelFilter::WARN),
         )
         .init();
 
     std::fs::create_dir_all(&cli.data_dir)
         .with_context(|| format!("creating data directory {}", cli.data_dir.display()))?;
     std::fs::set_permissions(&cli.data_dir, std::fs::Permissions::from_mode(0o700))?;
+
+    if let Some(Command::Telemetry { action }) = &cli.command {
+        return telemetry::run_command(&cli.data_dir, action);
+    }
 
     let db_path = cli.data_dir.join("hoplet.db");
     let db = state::open_db(&format!("sqlite://{}", db_path.display())).await?;
@@ -398,6 +416,7 @@ async fn main() -> Result<()> {
         }),
     };
 
+    telemetry::init(&state);
     if let Some(token) = setup::issue_token_if_needed(&state.db).await? {
         let url = cli
             .public_url
@@ -440,11 +459,13 @@ async fn main() -> Result<()> {
     tokio::spawn(previews::ttl_sweeper(state.clone()));
     tokio::spawn(backups::scheduler(state.clone()));
     tokio::spawn(offsite::worker(state.clone()));
+    tokio::spawn(telemetry::worker(state.clone()));
 
     let listener = tokio::net::TcpListener::bind(cli.listen)
         .await
         .with_context(|| format!("binding {}", cli.listen))?;
     tracing::info!(addr = %cli.listen, "hoplet listening");
+    telemetry::started_in(started.elapsed());
     let shutdown_state = state.clone();
     axum::serve(
         listener,
@@ -453,6 +474,7 @@ async fn main() -> Result<()> {
     .with_graceful_shutdown(shutdown())
     .await?;
     shutdown_state.deploys.shutdown().await;
+    telemetry::flush(&shutdown_state);
     let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
         .execute(&shutdown_state.db)
         .await;
