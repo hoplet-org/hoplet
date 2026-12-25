@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion, useSpring, useTransform } from 'motion/react';
 import { Plus, RotateCcw } from 'lucide-react';
-import { HopletIcon } from '@/components/hoplet-mark';
+import { HopletMark } from '@/components/hoplet-mark';
 import { cn } from '@/lib/cn';
 import { Section, SectionTitle } from './section';
 
@@ -102,7 +102,7 @@ export function Memory() {
           style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, auto)` }}
         >
           {Array.from({ length: count }, (_, i) => {
-            if (i === 0) return <span key={i} className="memory-hoplet"><HopletIcon /></span>;
+            if (i === 0) return <span key={i} className="memory-hoplet"><HopletMark /></span>;
             const cell = cells[i - 1];
             const reserved = i >= reserveFrom;
             return (

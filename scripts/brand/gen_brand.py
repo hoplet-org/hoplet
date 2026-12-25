@@ -1,9 +1,9 @@
-"""Generate every Hoplet brand asset from the two grasshopper drawings below.
+"""Generate every Hoplet brand asset from the original navbar grasshopper.
 
-Usage: pip install fonttools brotli pillow && python scripts/brand/gen_brand.py  (needs resvg)
-Then:  pnpm --dir apps/desktop tauri icon <printed path> -o src-tauri/icons
+Usage: uv run --with fonttools --with brotli --with pillow scripts/brand/gen_brand.py
+Requires resvg and installed desktop and docs dependencies.
 """
-import glob, io, os, subprocess, tempfile
+import glob, io, os, shutil, subprocess, tempfile
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
@@ -12,13 +12,14 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-TMP = tempfile.mkdtemp()
+workdir = tempfile.TemporaryDirectory()
+TMP = workdir.name
 BLACK, WHITE = '#0A0A0A', '#FFFFFF'
 BRAND = ROOT + '/docs/public/brand'
 os.makedirs(BRAND, exist_ok=True)
 os.makedirs(ROOT + '/docs/assets', exist_ok=True)
 
-# Full mark, 112x58, for anything wider than about 40px.
+# Full mark, 112x58, shared by the navbar, UI and launchers.
 THIGH = 'M29.6 3C38 9.5 48.5 18 54.3 24.8C59.5 31 62 37 60 40C57.5 43.2 50 38.5 44.8 32.3C38 24.5 30.5 14 26.4 6.8C25 3.2 27.2 1 29.600 3Z'
 MARK = {
     'box': (0, -2, 112, 58),
@@ -29,16 +30,6 @@ MARK = {
     'solid': THIGH + 'M26 4.8L30 5.6L23.2 49.5Q22.8 52.8 19.5 52.8H13.8A1.5 1.5 0 0 1 13.8 49.8H17Q18.900 49.8 19.3 47.8Z',
     'lines': [('3.2', 'M69 41.5L62.5 45L59.5 51.2H54.5M78.5 40L85 43.5L89 51.2H94.5'),
               ('1.9', 'M90 16.3C92.5 10 96 5 101 1.5M93.3 18.2C97.5 13 102.5 10 109 8.8')],
-}
-# Compact mark, 64x64, for favicons, app icons and small square slots.
-SMALL_THIGH = 'M20.5 8.5C27.5 14.5 33.5 21.5 37 28C41 35.5 42.5 41.5 39.8 44.3C36.5 47 30.5 42.3 26.5 35.8C22 28.5 18 20 15 12.5C13.8 8 17.5 5.6 20.5 8.5Z'
-SMALL = {
-    'box': (0, 0, 64, 64),
-    'cut': f'<path d="{SMALL_THIGH}" stroke="#000" strokeWidth="5.2" /><ellipse cx="57.5" cy="31" rx="2.3" ry="2.9" fill="#000" />',
-    'body': 'M17 47.5C23 37 32 28.5 47 27L48 45.5C38 48.5 27 49 17 47.5Z'
-            'M50 27.5C51 22 62.5 22 63 30C63.400 38 60 47 55.5 47C51 47 49.5 38 50 27.5Z',
-    'solid': SMALL_THIGH,
-    'lines': [('5', 'M17 10L9.5 57.5M46 47L51.5 57.5'), ('3.6', 'M54.5 21.5C54 14.5 57 9 62 6.5')],
 }
 
 
@@ -89,22 +80,12 @@ import {{ useId }} from 'react'
 
 const maskId = (id: string) => `hoplet-${{id.replace(/[^a-zA-Z0-9_-]/g, '')}}`
 
-/** The full grasshopper. Use it anywhere wider than about 40px. */
+/** The navbar grasshopper, shared by every in-product logo. */
 export function HopletMark({{ className }}: {{ className?: string }}) {{
   const id = maskId(useId())
   return (
     <svg viewBox="0 -2 112 58" aria-hidden="true" fill="currentColor" className={{className}}>
       {jsx(MARK, '{id}')}
-    </svg>
-  )
-}}
-
-/** The compact grasshopper for small square slots. */
-export function HopletIcon({{ className }}: {{ className?: string }}) {{
-  const id = maskId(useId())
-  return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" fill="currentColor" className={{className}}>
-      {jsx(SMALL, '{id}')}
     </svg>
   )
 }}
@@ -115,18 +96,27 @@ for folder in ('packages/ui/src/app', 'docs/components'):
 # --- marks and app icon -------------------------------------------------------
 write(f'{BRAND}/hoplet-mark.svg', svg(112, 58, raw(MARK, BLACK)))
 write(f'{BRAND}/hoplet-mark-inverse.svg', svg(112, 58, raw(MARK, WHITE)))
-tile = lambda r, pad: svg(64, 64, f'<rect width="64" height="64" rx="{r}" fill="{BLACK}"/>' + raw(SMALL, WHITE, pad, pad, (64 - 2 * pad) / 64))
-APP_ICON = tile(14, 9)
+
+
+def tile(radius, pad):
+    background = f'<rect width="64" height="64" rx="{radius}" fill="{BLACK}"/>'
+    _, _, width, height = MARK["box"]
+    scale = (64 - 2 * pad) / width
+    return svg(64, 64, background + raw(MARK, WHITE, pad, (64 - height * scale) / 2, scale))
+
+
+APP_ICON = tile(14, 4)
+FAVICON = tile(12, 1)
 write(f'{BRAND}/hoplet-app-icon.svg', APP_ICON)
-write(f'{BRAND}/hoplet-icon-square.svg', tile(0, 12))
+write(f'{BRAND}/hoplet-icon-square.svg', tile(0, 8))
 
 # --- lockups: full mark and "hoplet" in Schibsted Grotesk, as outlines --------
 woff = glob.glob(ROOT + '/docs/node_modules/@fontsource-variable/schibsted-grotesk/files/*-latin-wght-normal.woff2')[0]
-font = TTFont(woff)
+font = TTFont(woff, recalcTimestamp=False)
 font.flavor = None
 buf = io.BytesIO()
 font.save(buf)
-font = instantiateVariableFont(TTFont(io.BytesIO(buf.getvalue())), {'wght': 750})
+font = instantiateVariableFont(TTFont(io.BytesIO(buf.getvalue()), recalcTimestamp=False), {'wght': 750})
 font.flavor = 'woff'
 font.save(ROOT + '/docs/assets/schibsted-grotesk-750.woff')  # og-font: next/og cannot read variable fonts
 glyphs, cmap, upm = font.getGlyphSet(), font.getBestCmap(), font['head'].unitsPerEm
@@ -154,23 +144,27 @@ for name, color in {'hoplet-lockup': BLACK, 'hoplet-lockup-inverse': WHITE}.item
 app, square, pub = f'{BRAND}/hoplet-app-icon.svg', f'{BRAND}/hoplet-icon-square.svg', ROOT + '/docs/public'
 for n in (256, 512, 1024):
     png(app, f'{BRAND}/hoplet-app-icon-{n}.png', n)
-write(ROOT + '/docs/app/icon.svg', APP_ICON)
+write(ROOT + '/docs/app/icon.svg', FAVICON)
 png(square, ROOT + '/docs/app/apple-icon.png', 180)
 png(app, f'{pub}/icon-192.png', 192)
 png(app, f'{pub}/icon-512.png', 512)
 png(square, f'{pub}/icon-maskable-512.png', 512)
-write(ROOT + '/apps/web/public/favicon.svg', APP_ICON)
+write(ROOT + '/apps/web/public/favicon.svg', FAVICON)
 png(square, ROOT + '/apps/web/public/apple-touch-icon.png', 180)
 
 frames = []
+write(f'{TMP}/fav.svg', FAVICON)
 for n in (16, 32, 48):
-    # Tighter padding at 16px, where every pixel of the drawing counts.
-    write(f'{TMP}/fav.svg', tile(12, 5 if n == 16 else 8))
     subprocess.run(['resvg', '-w', str(n), f'{TMP}/fav.svg', f'{TMP}/fav-{n}.png'], check=True)
     frames.append(Image.open(f'{TMP}/fav-{n}.png').convert('RGBA'))
 for target in (ROOT + '/docs/app/favicon.ico', ROOT + '/apps/web/public/favicon.ico'):
     frames[-1].save(target, format='ICO', sizes=[(16, 16), (32, 32), (48, 48)], append_images=frames[:-1])
     print('wrote', os.path.relpath(target, ROOT))
 
-png(app, f'{TMP}/desktop-1024.png', 1024)
-print('desktop source icon:', f'{TMP}/desktop-1024.png')
+# Tauri also emits mobile assets. Only install the desktop files.
+native = f'{TMP}/native'
+subprocess.run(['pnpm', 'exec', 'tauri', 'icon', f'{BRAND}/hoplet-app-icon-1024.png',
+                '-o', native], cwd=ROOT + '/apps/desktop', check=True)
+for path in glob.glob(f'{native}/*'):
+    if os.path.isfile(path):
+        shutil.copyfile(path, ROOT + '/apps/desktop/src-tauri/icons/' + os.path.basename(path))

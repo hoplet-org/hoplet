@@ -3,7 +3,7 @@ import { useId } from 'react'
 
 const maskId = (id: string) => `hoplet-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`
 
-/** The full grasshopper. Use it anywhere wider than about 40px. */
+/** The navbar grasshopper, shared by every in-product logo. */
 export function HopletMark({ className }: { className?: string }) {
   const id = maskId(useId())
   return (
@@ -17,25 +17,6 @@ export function HopletMark({ className }: { className?: string }) {
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
         <path strokeWidth="3.2" d="M69 41.5L62.5 45L59.5 51.2H54.5M78.5 40L85 43.5L89 51.2H94.5" />
         <path strokeWidth="1.9" d="M90 16.3C92.5 10 96 5 101 1.5M93.3 18.2C97.5 13 102.5 10 109 8.8" />
-      </g>
-    </svg>
-  )
-}
-
-/** The compact grasshopper for small square slots. */
-export function HopletIcon({ className }: { className?: string }) {
-  const id = maskId(useId())
-  return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" fill="currentColor" className={className}>
-      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
-        <rect x="0" y="0" width="64" height="64" fill="#fff" />
-        <path d="M20.5 8.5C27.5 14.5 33.5 21.5 37 28C41 35.5 42.5 41.5 39.8 44.3C36.5 47 30.5 42.3 26.5 35.8C22 28.5 18 20 15 12.5C13.8 8 17.5 5.6 20.5 8.5Z" stroke="#000" strokeWidth="5.2" /><ellipse cx="57.5" cy="31" rx="2.3" ry="2.9" fill="#000" />
-      </mask>
-      <path mask={`url(#${id})`} d="M17 47.5C23 37 32 28.5 47 27L48 45.5C38 48.5 27 49 17 47.5ZM50 27.5C51 22 62.5 22 63 30C63.400 38 60 47 55.5 47C51 47 49.5 38 50 27.5Z" />
-      <path d="M20.5 8.5C27.5 14.5 33.5 21.5 37 28C41 35.5 42.5 41.5 39.8 44.3C36.5 47 30.5 42.3 26.5 35.8C22 28.5 18 20 15 12.5C13.8 8 17.5 5.6 20.5 8.5Z" />
-      <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-        <path strokeWidth="5" d="M17 10L9.5 57.5M46 47L51.5 57.5" />
-        <path strokeWidth="3.6" d="M54.5 21.5C54 14.5 57 9 62 6.5" />
       </g>
     </svg>
   )

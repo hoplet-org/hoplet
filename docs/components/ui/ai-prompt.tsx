@@ -4,7 +4,7 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUp, Plus } from 'lucide-react';
-import { HopletIcon } from '@/components/hoplet-mark';
+import { HopletMark } from '@/components/hoplet-mark';
 import { cn } from '@/lib/cn';
 
 export function AIPrompt({ text, placeholder, responding, pressed }: { text: string; placeholder: string; responding: boolean; pressed: boolean }) {
@@ -30,7 +30,7 @@ export function AIPrompt({ text, placeholder, responding, pressed }: { text: str
             <Plus size={15} />
           </span>
           <span className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] text-ash-300 ring-1 ring-white/15">
-            <HopletIcon className="size-4" /> Hoplet MCP
+            <HopletMark className="w-6" /> Hoplet MCP
           </span>
           <motion.span
             animate={{ scale: pressed ? 0.86 : 1 }}

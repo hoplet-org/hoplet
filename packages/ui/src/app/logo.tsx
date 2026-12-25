@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { cn } from '../lib/utils'
-import { HopletIcon } from './hoplet-mark'
+import { HopletMark } from './hoplet-mark'
 
-/** The compact Hoplet mark on a tile that inverts with the theme. */
+/** The Hoplet navbar mark on a tile that inverts with the theme. */
 export function Logo({ className }: { className?: string }) {
   return (
     <span
@@ -12,7 +12,7 @@ export function Logo({ className }: { className?: string }) {
         className,
       )}
     >
-      <HopletIcon className="size-[74%]" />
+      <HopletMark className="w-[87.5%]" />
     </span>
   )
 }

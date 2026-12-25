@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { useInView, useReducedMotion } from 'motion/react';
 import { ArrowRight, Boxes, Container, Database, FileCode, Folder, GitBranch, Globe, Layers, PanelsTopLeft, Share2 } from 'lucide-react';
-import { HopletIcon } from '@/components/hoplet-mark';
+import { HopletMark } from '@/components/hoplet-mark';
 import { AnimatedBeam } from '@/components/ui/animated-beam';
 import { FlipWords } from '@/components/ui/flip-words';
 import { Section, SectionTitle } from './section';
@@ -162,7 +162,7 @@ export function Sources() {
           ))}
         </ul>
         <div ref={hub} className="source-hub">
-          <HopletIcon className="w-[58%]" />
+          <HopletMark className="w-[80%]" />
         </div>
         <ul className="source-results" aria-label="What you get">
           {results.map(({ label, icon: Icon }, i) => (
