@@ -163,7 +163,7 @@ jobs:
       - name: Build server release bundle
         env:
           RUST_IMAGE: docker.io/library/rust:1.95-bookworm
-          # Unset means the release has no telemetry. See services/telemetry/README.md.
+          # Unset means the release has no telemetry.
           HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
         run: scripts/package.sh
 
@@ -243,7 +243,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           ARCHIVE: ${{ matrix.archive }}
           RUST_IMAGE: docker.io/library/rust:1.95-alpine
-          # Unset means the release has no telemetry. See services/telemetry/README.md.
+          # Unset means the release has no telemetry.
           HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
         run: |
           mkdir -p target/musl/cargo-home dist stage-cli
