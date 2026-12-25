@@ -445,10 +445,23 @@ impl ConnectionManager {
         error: Option<String>,
         meta: Option<ServerMeta>,
     ) {
-        self.health
+        let before = self
+            .health
             .write()
             .await
             .insert(server_id.to_owned(), (health, error.clone()));
+        if before.is_none_or(|(h, _)| h != health) {
+            let name = match health {
+                ServerHealth::Online => Some("online"),
+                ServerHealth::Offline => Some("offline"),
+                ServerHealth::Unauthorized => Some("unauthorized"),
+                ServerHealth::TlsMismatch => Some("tls_pin_mismatch"),
+                _ => None,
+            };
+            if let Some(name) = name {
+                hoplet_telemetry::count("connection", name);
+            }
+        }
         let _ = app.emit(
             "hoplet://server-status",
             ServerStatusPayload {

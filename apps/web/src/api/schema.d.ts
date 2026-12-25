@@ -2204,6 +2204,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this server sends anonymous usage reports. */
+        get: operations["get_telemetry"];
+        /** Turn anonymous usage reports on or off. Off also deletes counts not sent yet. */
+        put: operations["set_telemetry"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/telemetry/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that an admin has seen the telemetry notice. Reports start a day later at the earliest. */
+        post: operations["telemetry_notice_shown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/telemetry/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The usage report this server would send now. */
+        get: operations["preview_telemetry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/telemetry/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count a dashboard screen being opened. Does nothing while telemetry is off. */
+        post: operations["telemetry_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens": {
         parameters: {
             query?: never;
@@ -4122,6 +4191,27 @@ export interface components {
             /** @description The machine's MagicDNS name, e.g. `box.tail1234.ts.net`. */
             dns_name?: string | null;
         };
+        /** @description Whether this server sends anonymous usage reports. */
+        TelemetryInfo: {
+            /** @description False in builds that cannot send reports. */
+            available: boolean;
+            enabled: boolean;
+            last_sent?: string | null;
+            /** @description The environment variable that keeps it off, if one does. */
+            locked_by?: string | null;
+            /** @description The notice has not been shown on this server yet. */
+            notice_due: boolean;
+            /** @description No report is sent before this time. */
+            sends_from?: string | null;
+        };
+        /** @description The report that would be sent now, exactly as it would be sent. */
+        TelemetryPreview: {
+            report: unknown;
+        };
+        TelemetryViewRequest: {
+            /** @description The dashboard screen's own name, such as `apps.logs`. Never an address. */
+            view: string;
+        };
         /**
          * @description How a domain is served.
          * @enum {string}
@@ -4252,6 +4342,9 @@ export interface components {
             name?: string | null;
         };
         UpdateRemoteMcpRequest: {
+            enabled: boolean;
+        };
+        UpdateTelemetryRequest: {
             enabled: boolean;
         };
         /** @description Upload an image (PNG, JPEG, WebP, GIF, or SVG) encoded as base64. */
@@ -9288,6 +9381,115 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    get_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryInfo"];
+                };
+            };
+        };
+    };
+    set_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTelemetryRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryInfo"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    telemetry_notice_shown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryInfo"];
+                };
+            };
+        };
+    };
+    preview_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryPreview"];
+                };
+            };
+        };
+    };
+    telemetry_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelemetryViewRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

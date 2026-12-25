@@ -31,6 +31,7 @@
     "operations/snapshots",
     "operations/server-cli-and-config",
     "operations/podman-and-docker",
+    "operations/telemetry",
     "---Reference---",
     "cli",
     "api",

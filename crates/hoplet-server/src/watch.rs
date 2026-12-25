@@ -158,6 +158,8 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
             Verdict::Healthy => {}
             Verdict::Crashed { reason, restarts } => {
                 tracing::warn!("app {name} crashed: {reason}");
+                let oom = health.as_ref().is_some_and(|h| h.oom_killed);
+                hoplet_telemetry::count("crash", if oom { "oom" } else { "exit" });
                 // Guarded on the status and count read above, so a deploy
                 // that swapped the container meanwhile is not overwritten.
                 sqlx::query(
@@ -184,6 +186,7 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
             }
             Verdict::Failed { reason } => {
                 tracing::warn!("app {name} is down: {reason}");
+                hoplet_telemetry::count("crash", "gave_up");
                 let ts = now();
                 sqlx::query(
                     "UPDATE apps SET status = 'failed', last_crash_at = ?, last_crash_reason = ?,

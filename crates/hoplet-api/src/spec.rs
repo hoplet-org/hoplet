@@ -774,6 +774,45 @@ pub struct McpPolicySetting {
     pub mcp_apply: String,
 }
 
+/// Whether this server sends anonymous usage reports.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct TelemetryInfo {
+    /// False in builds that cannot send reports.
+    pub available: bool,
+    pub enabled: bool,
+    /// The environment variable that keeps it off, if one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_by: Option<String>,
+    /// The notice has not been shown on this server yet.
+    pub notice_due: bool,
+    /// No report is sent before this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct UpdateTelemetryRequest {
+    pub enabled: bool,
+}
+
+/// The report that would be sent now, exactly as it would be sent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct TelemetryPreview {
+    pub report: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct TelemetryViewRequest {
+    /// The dashboard screen's own name, such as `apps.logs`. Never an address.
+    pub view: String,
+}
+
 // ------------------------------------------------------------ Vault Secrets
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

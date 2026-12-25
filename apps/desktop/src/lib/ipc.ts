@@ -6,7 +6,9 @@
  * buffering happen in Rust.
  */
 import type { BackupStorageInfo, ConnectStorageInput, OffsiteCopyInfo } from '@hoplet/ui/app/backup-storage'
-import { Channel, invoke } from '@tauri-apps/api/core'
+import type { TelemetryInfo } from '@hoplet/ui/app/telemetry'
+import { Channel, invoke as tauriInvoke } from '@tauri-apps/api/core'
+import type { InvokeArgs } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import type {
@@ -118,6 +120,20 @@ import type {
   User,
 } from './types'
 
+/** Counts something by name. Rust drops it while telemetry is off, or if it isn't on the list. */
+export function countTelemetry(group: 'view' | 'error.ui' | 'error.command', name: string) {
+  void tauriInvoke('telemetry_count', { group, name }).catch(() => {})
+}
+
+async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
+  try {
+    return await tauriInvoke<T>(command, args)
+  } catch (e) {
+    countTelemetry('error.command', command)
+    throw e
+  }
+}
+
 export const desktopApi = {
   // ---- Server Registry ----
   listServers: () => invoke<ServersStatePayload>('list_servers'),
@@ -171,6 +187,12 @@ export const desktopApi = {
   reconnectServer: (serverId: string) => invoke<void>('reconnect_server', { serverId }),
   setNotificationsEnabled: (enabled: boolean) =>
     invoke<void>('set_notifications_enabled', { enabled }),
+
+  // ---- Telemetry ----
+  getTelemetry: () => invoke<TelemetryInfo>('get_telemetry'),
+  setTelemetry: (enabled: boolean) => invoke<TelemetryInfo>('set_telemetry', { enabled }),
+  telemetryNoticeShown: () => invoke<TelemetryInfo>('telemetry_notice_shown'),
+  previewTelemetry: () => invoke<unknown>('preview_telemetry'),
 
   // ---- Projects & Apps ----
   getServerSnapshot: (serverId: string) =>

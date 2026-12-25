@@ -70,7 +70,7 @@ pub struct ResolveOptions<'a> {
     pub insecure: bool,
 }
 
-fn path() -> CliResult<PathBuf> {
+pub(crate) fn path() -> CliResult<PathBuf> {
     if let Some(explicit) = std::env::var_os("HOPLET_CONFIG") {
         return Ok(PathBuf::from(explicit));
     }

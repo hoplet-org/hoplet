@@ -5,6 +5,7 @@ members = [
     "crates/hoplet-config",
     "crates/hoplet-client",
     "crates/hoplet-mcp",
+    "crates/hoplet-telemetry",
     "crates/hoplet-server",
     "crates/hoplet-cli",
     "apps/desktop/src-tauri",
@@ -14,6 +15,7 @@ default-members = [
     "crates/hoplet-config",
     "crates/hoplet-client",
     "crates/hoplet-mcp",
+    "crates/hoplet-telemetry",
     "crates/hoplet-server",
     "crates/hoplet-cli",
 ]

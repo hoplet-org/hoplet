@@ -143,6 +143,12 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
                         Err(e) => (Value::String(e.to_string()), true),
                     };
 
+                    hoplet_telemetry::count("mcp.call", tool.name);
+                    if is_error {
+                        hoplet_telemetry::count("mcp.failed", tool.name);
+                    }
+                    crate::telemetry::save();
+
                     // Only send the reply if the request was not already cancelled.
                     let still_active = active_task
                         .lock()

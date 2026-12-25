@@ -21,6 +21,7 @@ sudo systemctl restart hoplet
 | `HOPLET_ENABLE_API_DOCS` | `false` | Serve an API explorer at `/api/docs` |
 | `HOPLET_PUBLIC_URL` | From the installer | The address shown in the setup message |
 | `HOPLET_GITHUB_API`, `HOPLET_GITHUB_WEB` | `https://api.github.com`, `https://github.com` | Set both for GitHub Enterprise |
+| `HOPLET_TELEMETRY` | On | `off` stops [anonymous usage reports](/docs/operations/telemetry/). `DO_NOT_TRACK=1` does the same |
 | `RUST_LOG` | `info,tower_http=warn,sqlx=warn` | How much `hoplet-server` logs |
 
 You'll rarely need these, which the installer sets for you (standalone `hoplet-server` defaults to `./data` and `HOPLET_PROXY_DASHBOARD=false`):

@@ -57,6 +57,8 @@ Options:
   --version <ver>                  Release version to download, e.g. 0.0.1 (env: HOPLET_VERSION)
   --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/hoplet, env: HOPLET_REPO)
   --uninstall                      Stop and remove Hoplet (keeps /var/lib/hoplet and /etc/hoplet)
+  --no-telemetry                   Never send anonymous usage reports (env: HOPLET_TELEMETRY=off
+                                   or DO_NOT_TRACK=1)
   -h, --help                       Show this help and exit
 
 Recovery commands (after install):
@@ -77,6 +79,7 @@ OPT_ACCESS=""
 OPT_VERSION=""
 OPT_REPO=""
 NON_INTERACTIVE=0
+NO_TELEMETRY=0
 DO_UNINSTALL=0
 
 set_engine_opt() {
@@ -97,6 +100,7 @@ while [ $# -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --uninstall) DO_UNINSTALL=1; shift ;;
     -y | --yes | --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --no-telemetry) NO_TELEMETRY=1; shift ;;
     --podman) set_engine_opt podman; shift ;;
     --docker) set_engine_opt docker; shift ;;
     --engine) need_val "$@"; set_engine_opt "$2"; shift 2 ;;
@@ -127,6 +131,8 @@ OPT_ACCESS=${OPT_ACCESS:-${HOPLET_ACCESS:-}}
 OPT_VERSION=${OPT_VERSION:-${HOPLET_VERSION:-}}
 OPT_REPO=${OPT_REPO:-${HOPLET_REPO:-$DEFAULT_REPO}}
 [ "${HOPLET_YES:-0}" = 1 ] && NON_INTERACTIVE=1
+case "${HOPLET_TELEMETRY:-}" in off | OFF | 0 | false | no | disabled) NO_TELEMETRY=1 ;; esac
+case "${DO_NOT_TRACK:-}" in "" | 0 | false) ;; *) NO_TELEMETRY=1 ;; esac
 
 if [ -n "$OPT_MODE" ]; then
   case "$OPT_MODE" in
@@ -636,6 +642,12 @@ fi
 grep -q '^HOPLET_ENGINE=' "$ENV_FILE" || echo "HOPLET_ENGINE=$ENGINE" >> "$ENV_FILE"
 grep -q '^HOPLET_ENGINE_SOCKET=' "$ENV_FILE" || echo "HOPLET_ENGINE_SOCKET=unix://$SOCKET" >> "$ENV_FILE"
 
+# Before the first start, so an opted-out server never counts anything.
+if [ "$NO_TELEMETRY" = 1 ]; then
+  sed -i '/^HOPLET_TELEMETRY=/d' "$ENV_FILE"
+  echo "HOPLET_TELEMETRY=off" >> "$ENV_FILE"
+fi
+
 # Apply fresh-install domain/TLS and access preferences directly to Hoplet's DB
 # before starting the service, so Caddy serves HTTPS from the very first request.
 if [ "$existing_install" = 0 ]; then
@@ -847,3 +859,21 @@ cat <<EOF
     Reset access:      sudo -u hoplet hoplet-server --data-dir $DATA_DIR dashboard-access public
 
 EOF
+
+telemetry() {
+  runuser -u hoplet -- env "HOPLET_TELEMETRY=$(sed -n 's/^HOPLET_TELEMETRY=//p' "$ENV_FILE" | tail -1)" \
+    "DO_NOT_TRACK=$(sed -n 's/^DO_NOT_TRACK=//p' "$ENV_FILE" | tail -1)" \
+    "$BIN_DIR/hoplet-server" --data-dir "$DATA_DIR" telemetry "$@" 2>/dev/null
+}
+case "$(telemetry status || true)" in
+  "Telemetry is on."*)
+    cat <<EOF
+  Hoplet sends anonymous usage counts and error codes to help improve it.
+  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://hoplet.sauravcodes.in/docs/operations/telemetry/
+
+EOF
+    # Reports start a day after someone could read this. In an unattended install nobody did, so
+    # the dashboard or CLI shows it later.
+    if [ "$NON_INTERACTIVE" = 0 ] && [ -t 1 ]; then telemetry notice-shown || true; fi
+    ;;
+esac

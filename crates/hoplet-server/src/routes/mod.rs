@@ -4,7 +4,7 @@ mod alerts;
 pub mod apps;
 pub mod auth;
 mod backup_storage;
-mod catalog;
+pub(crate) mod catalog;
 mod databases;
 pub mod devices;
 mod events;
@@ -210,6 +210,7 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             hsts_middleware,
         ))
+        .layer(axum::middleware::from_fn(crate::telemetry::observe))
         .with_state(state)
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,

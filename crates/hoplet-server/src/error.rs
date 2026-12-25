@@ -5,6 +5,8 @@ use axum::{
 };
 use hoplet_api::{ErrorBody, ErrorDetail};
 
+use crate::telemetry::{self, InternalError};
+
 /// An error that is safe to return to a client.
 ///
 /// Internal failures are logged with their cause and returned as an opaque
@@ -100,6 +102,11 @@ impl IntoResponse for ApiError {
                 challenge_token,
             },
         };
-        (status, Json(body)).into_response()
+        let mut res = (status, Json(body)).into_response();
+        if let Self::Internal(e) = &self {
+            res.extensions_mut()
+                .insert(InternalError(telemetry::error_kind(e)));
+        }
+        res
     }
 }

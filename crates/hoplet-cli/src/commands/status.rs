@@ -25,6 +25,7 @@ pub async fn run(api: &Client, out: OutputOpts) -> CliResult<()> {
         println!("{}", snap.me.org.name);
         return Ok(());
     }
+    crate::telemetry::show_server_notice(api).await;
     let me = snap.me;
     let sys = snap.system;
     println!(

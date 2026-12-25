@@ -63,6 +63,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(system_info))
         .routes(routes!(system_budget))
         .routes(routes!(get_mcp_policy, set_mcp_policy))
+        .routes(routes!(get_telemetry, set_telemetry))
+        .routes(routes!(telemetry_notice_shown))
+        .routes(routes!(preview_telemetry))
+        .routes(routes!(telemetry_view))
         .routes(routes!(network_info))
         .routes(routes!(set_dashboard_access))
         .routes(routes!(set_dashboard_domain))
@@ -128,6 +132,106 @@ async fn set_mcp_policy(
     auth.audit(&state, "system.mcp_policy", None, Some(&policy))
         .await?;
     Ok(Json(hoplet_api::McpPolicySetting { mcp_apply: policy }))
+}
+
+fn telemetry_info(state: &AppState) -> hoplet_api::TelemetryInfo {
+    let s = crate::telemetry::store(state).status();
+    hoplet_api::TelemetryInfo {
+        available: s.available,
+        enabled: s.enabled,
+        locked_by: s.locked_by.map(str::to_owned),
+        notice_due: s.notice_due,
+        sends_from: s.sends_from.map(crate::state::ts),
+        last_sent: s.last_sent.map(crate::state::ts),
+    }
+}
+
+/// Whether this server sends anonymous usage reports.
+#[utoipa::path(get, path = "/api/v1/system/telemetry", tag = "system",
+    responses((status = 200, body = hoplet_api::TelemetryInfo)))]
+async fn get_telemetry(
+    State(state): State<AppState>,
+    _auth: Auth<crate::auth::Admin>,
+) -> Json<hoplet_api::TelemetryInfo> {
+    Json(telemetry_info(&state))
+}
+
+/// Turn anonymous usage reports on or off. Off also deletes counts not sent yet.
+#[utoipa::path(put, path = "/api/v1/system/telemetry", tag = "system",
+    request_body = hoplet_api::UpdateTelemetryRequest,
+    responses((status = 200, body = hoplet_api::TelemetryInfo), (status = 409, body = ErrorBody)))]
+async fn set_telemetry(
+    State(state): State<AppState>,
+    auth: Auth<crate::auth::Admin>,
+    Json(req): Json<hoplet_api::UpdateTelemetryRequest>,
+) -> ApiResult<Json<hoplet_api::TelemetryInfo>> {
+    auth.require_interactive("change telemetry from the dashboard or Hoplet Desktop")?;
+    let store = crate::telemetry::store(&state);
+    if req.enabled {
+        let status = store.status();
+        if let Some(var) = status.locked_by {
+            return Err(ApiError::Conflict(format!(
+                "{var} keeps telemetry off on this server"
+            )));
+        }
+        if !status.available {
+            return Err(ApiError::Conflict(
+                "this build of Hoplet has no telemetry".into(),
+            ));
+        }
+    }
+    store
+        .set_enabled(req.enabled)
+        .map_err(|e| ApiError::Internal(e.into()))?;
+    // Before the audit entry, so turning it off is never counted.
+    crate::telemetry::refresh(&state);
+    let choice = if req.enabled { "on" } else { "off" };
+    auth.audit(&state, "system.telemetry", None, Some(choice))
+        .await?;
+    Ok(Json(telemetry_info(&state)))
+}
+
+/// Record that an admin has seen the telemetry notice. Reports start a day later at the earliest.
+#[utoipa::path(post, path = "/api/v1/system/telemetry/notice", tag = "system",
+    responses((status = 200, body = hoplet_api::TelemetryInfo)))]
+async fn telemetry_notice_shown(
+    State(state): State<AppState>,
+    auth: Auth<crate::auth::Admin>,
+) -> ApiResult<Json<hoplet_api::TelemetryInfo>> {
+    auth.require_interactive("read the telemetry notice in the dashboard or Hoplet Desktop")?;
+    let store = crate::telemetry::store(&state);
+    if store.status().notice_due {
+        store
+            .notice_shown()
+            .map_err(|e| ApiError::Internal(e.into()))?;
+        crate::telemetry::refresh(&state);
+    }
+    Ok(Json(telemetry_info(&state)))
+}
+
+/// The usage report this server would send now.
+#[utoipa::path(get, path = "/api/v1/system/telemetry/preview", tag = "system",
+    responses((status = 200, body = hoplet_api::TelemetryPreview)))]
+async fn preview_telemetry(
+    State(state): State<AppState>,
+    _auth: Auth<crate::auth::Admin>,
+) -> ApiResult<Json<hoplet_api::TelemetryPreview>> {
+    let report = crate::telemetry::preview(&state).await?;
+    Ok(Json(hoplet_api::TelemetryPreview {
+        report: serde_json::to_value(report).map_err(|e| ApiError::Internal(e.into()))?,
+    }))
+}
+
+/// Count a dashboard screen being opened. Does nothing while telemetry is off.
+#[utoipa::path(post, path = "/api/v1/system/telemetry/views", tag = "system",
+    request_body = hoplet_api::TelemetryViewRequest,
+    responses((status = 204)))]
+async fn telemetry_view(
+    _auth: Auth<Viewer>,
+    Json(req): Json<hoplet_api::TelemetryViewRequest>,
+) -> axum::http::StatusCode {
+    hoplet_telemetry::count("view", &req.view);
+    axum::http::StatusCode::NO_CONTENT
 }
 
 /// Health of the server Hoplet runs on: engine, proxy and resource usage.

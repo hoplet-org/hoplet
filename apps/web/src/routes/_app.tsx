@@ -9,6 +9,7 @@ import { CommandMenu } from '@/components/app/command-menu'
 import { DiskBanner } from '@/components/app/disk-banner'
 import { ForcePasswordChange } from '@/components/app/force-password-change'
 import { JobIsland } from '@/components/app/job-island'
+import { TelemetryBar, useCountScreens } from '@/components/app/telemetry'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import {
   Breadcrumb,
@@ -25,6 +26,7 @@ import {
   useSidebar,
 } from '@hoplet/ui/sidebar'
 import { useSyncBranding } from '@/lib/branding'
+import { hasRole } from '@/lib/nav'
 import { usePreferences } from '@/lib/preferences'
 import { useServerEvents } from '@/hooks/use-server-events'
 
@@ -142,6 +144,7 @@ function AppLayout() {
     logoUrl: me.org.logo_url,
   })
   useServerEvents(!me.must_change_password)
+  useCountScreens(!me.must_change_password)
 
   // Apply preferred default home once per browser tab session when opening `/`,
   // while still letting the user click Overview in the sidebar anytime.
@@ -183,6 +186,7 @@ function AppLayout() {
         </header>
         <div id="main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
           <DiskBanner />
+          {hasRole(me.role, 'admin') ? <TelemetryBar /> : null}
           <Outlet />
         </div>
       </SidebarInset>

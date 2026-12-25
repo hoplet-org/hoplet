@@ -48,6 +48,7 @@
     "./app/logo": "./src/app/logo.tsx",
     "./app/page": "./src/app/page.tsx",
     "./app/state": "./src/app/state.tsx",
+    "./app/telemetry": "./src/app/telemetry.tsx",
     "./hooks/use-fluid-hover": "./src/hooks/use-fluid-hover.ts",
     "./hooks/use-keyboard-nav-gate": "./src/hooks/use-keyboard-nav-gate.ts",
     "./hooks/use-merge-split": "./src/hooks/use-merge-split.tsx",

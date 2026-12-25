@@ -10,6 +10,7 @@ pub mod link;
 pub mod mcp;
 pub mod ops;
 pub mod output;
+pub mod telemetry;
 
 use clap::Parser;
 
@@ -79,6 +80,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
             commands::completions::run(args);
             Ok(())
         }
+        Command::Telemetry(args) => commands::telemetry::run(args, out).await,
         Command::Config(args) => commands::spec::run_config(args, out),
         Command::Export(args) => commands::spec::run_export(args, out),
         Command::Cache(args) => commands::spec::run_cache(args, out),
@@ -191,6 +193,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 | Command::Logout(_)
                 | Command::Context(_)
                 | Command::Completions(_)
+                | Command::Telemetry(_)
                 | Command::Config(_)
                 | Command::Export(_)
                 | Command::Cache(_) => unreachable!(),

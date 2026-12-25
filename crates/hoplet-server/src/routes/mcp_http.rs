@@ -641,6 +641,10 @@ async fn run_tool_call(
         ),
     };
 
+    hoplet_telemetry::count("mcp.call", tool.name);
+    if is_error {
+        hoplet_telemetry::count("mcp.failed", tool.name);
+    }
     tracing::info!(
         tool = tool.name,
         connection = %conn_name,

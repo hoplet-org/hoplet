@@ -52,6 +52,7 @@ import {
   MOD_KEY,
   relativeTime,
 } from '@/lib/format'
+import { TelemetrySettings } from '../components/Telemetry'
 import { desktopApi } from '@/lib/ipc'
 import { summarizeTokenStorage } from '@/lib/tokenStorage'
 import {
@@ -591,6 +592,7 @@ export function DesktopSettingsView({
               </Button>
             </div>
           </Panel>
+          <TelemetrySettings />
         </div>
       )}
 
