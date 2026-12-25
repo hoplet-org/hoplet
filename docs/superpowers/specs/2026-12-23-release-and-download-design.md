@@ -23,7 +23,7 @@ repositories, running `hoplet-server` on macOS or Windows (it needs Linux and sy
 | Scripts | `install.sh`, `install-cli.sh`, `install-cli.ps1`, `SHA256SUMS` (covers every other asset) |
 
 CLI and desktop names carry no version, so
-`https://github.com/ksaurav24/hoplet/releases/latest/download/<name>` is a permanent link.
+`https://github.com/hoplet-org/hoplet/releases/latest/download/<name>` is a permanent link.
 
 ## Workflow
 One `.github/workflows/release.yml` replaces `release-server.yml` and `release-desktop.yml`:
@@ -34,9 +34,9 @@ manual run makes a draft; a pull request touching release files builds without p
 macOS is ad-hoc signed unless Apple secrets exist; Windows is unsigned.
 
 ## Commands
-- Server: `curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash`
-- CLI, macOS/Linux: `curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh`
-- CLI, Windows: `irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex`
+- Server: `curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash`
+- CLI, macOS/Linux: `curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh`
+- CLI, Windows: `irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex`
 
 CLI installers need no root, verify against `SHA256SUMS`, install to `~/.local/bin`
 (`%LOCALAPPDATA%\Programs\Hoplet` on Windows), honour `HOPLET_VERSION` and `HOPLET_INSTALL_DIR`.

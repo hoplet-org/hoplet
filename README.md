@@ -14,7 +14,7 @@
   <a href="#install-hoplet"><strong>Install Hoplet</strong></a> ·
   <a href="docs/content/docs/quickstart.mdx">Deploy your first app</a> ·
   <a href="https://hoplet.sauravcodes.in">Website</a> ·
-  <a href="https://github.com/ksaurav24/hoplet/discussions">Discussions</a>
+  <a href="https://github.com/hoplet-org/hoplet/discussions">Discussions</a>
 </p>
 
 ![Hoplet dashboard showing running apps, their domains, and server resource usage](docs/public/product/dashboard.webp)
@@ -38,19 +38,19 @@ Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to s
 **Server** (`x86_64` or ARM64 Linux with systemd, Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+):
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 **CLI** (macOS, Linux, or Windows; no root needed):
 
 ```sh
 # macOS and Linux
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
 ```
 
 **Hoplet Desktop** installers for macOS, Windows, and Linux are on the [download page](https://hoplet.sauravcodes.in/download/#desktop) (see [first-launch steps](docs/content/docs/desktop.mdx)).
@@ -89,6 +89,6 @@ Run `hoplet plan` to review the changes, then `hoplet apply` to make them. You c
 
 ## Contributing
 
-See the [development guide](CONTRIBUTING.md) for local setup and tests, or read the [architecture overview](docs/content/docs/architecture.mdx). [Report a bug](https://github.com/ksaurav24/hoplet/issues/new/choose) or [report a vulnerability privately](SECURITY.md).
+See the [development guide](CONTRIBUTING.md) for local setup and tests, or read the [architecture overview](docs/content/docs/architecture.mdx). [Report a bug](https://github.com/hoplet-org/hoplet/issues/new/choose) or [report a vulnerability privately](SECURITY.md).
 
 Hoplet is source-available under the [Functional Source License 1.1 with Apache 2.0 as the future license](LICENSE).

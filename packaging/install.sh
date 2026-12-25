@@ -25,7 +25,7 @@ CADDY_NAME=hoplet-caddy
 # Spelled out in full: Podman refuses short image names.
 CADDY_IMAGE=${HOPLET_CADDY_IMAGE:-docker.io/library/caddy:2.11.9-alpine}
 LISTEN=127.0.0.1:7460
-DEFAULT_REPO=ksaurav24/hoplet
+DEFAULT_REPO=hoplet-org/hoplet
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -37,8 +37,8 @@ Hoplet installer — installs or upgrades Hoplet on a Linux server.
 
 Usage:
   sudo ./install.sh [options]
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash -s -- [options]
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- [options]
 
 Options:
   --podman                         Use rootless Podman as the container engine
@@ -57,7 +57,7 @@ Options:
                                    Who may reach the API/dashboard (env: HOPLET_ACCESS)
   -y, --yes, --non-interactive     Skip interactive wizard; use flags & defaults (env: HOPLET_YES=1)
   --version <ver>                  Release version to download, e.g. 0.0.1 (env: HOPLET_VERSION)
-  --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/hoplet, env: HOPLET_REPO)
+  --repo <owner/repo>              GitHub repo for releases (default: hoplet-org/hoplet, env: HOPLET_REPO)
   --uninstall                      Stop and remove Hoplet (keeps /var/lib/hoplet and /etc/hoplet)
   --no-telemetry                   Never send anonymous usage reports (env: HOPLET_TELEMETRY=off
                                    or DO_NOT_TRACK=1)
@@ -306,7 +306,7 @@ if [ -z "$HERE" ]; then
     effective=${meta#* }
     tag=${effective##*/}
     if [ "$http_code" = 404 ] || [ -z "$tag" ] || [ "$tag" = "latest" ] || [ "$tag" = "releases" ]; then
-      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx"
+      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/installation.mdx"
     fi
     if [ "$http_code" != 200 ]; then
       die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest (HTTP $http_code)"
@@ -884,7 +884,7 @@ case "$(telemetry status || true)" in
   "Telemetry is on."*)
     cat <<EOF
   Hoplet sends anonymous usage counts and error codes to help improve it.
-  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/operations/telemetry.mdx
+  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/operations/telemetry.mdx
 
 EOF
     # Reports start a day after someone could read this. In an unattended install nobody did, so

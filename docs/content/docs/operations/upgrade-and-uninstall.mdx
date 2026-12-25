@@ -8,13 +8,13 @@ description: Update Hoplet server, CLI, and Desktop in place, or remove the serv
 Run the same install command again:
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 To pin a specific version:
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash -s -- --version 0.0.1
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --version 0.0.1
 ```
 
 The installer sees the existing install, skips the questions, and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
@@ -32,12 +32,12 @@ Run the same CLI install command again. It replaces the binary in place:
 <Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
   <Tab value="macOS and Linux">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
     ```
   </Tab>
   <Tab value="Windows (PowerShell)">
     ```powershell
-    irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+    irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
     ```
   </Tab>
 </Tabs>
@@ -51,7 +51,7 @@ On Windows, macOS and the Linux AppImage, choose **Update to v…** in the heade
 ## Uninstall the server
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash -s -- --uninstall
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --uninstall
 ```
 
 From an unpacked bundle, run `sudo ./install.sh --uninstall`.
@@ -66,5 +66,5 @@ You can no longer deploy or change anything through Hoplet after this. The insta
 
 ## Uninstall the CLI
 
-- **macOS and Linux:** `curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall`
+- **macOS and Linux:** `curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall`
 - **Windows:** run `.\install-cli.ps1 -Uninstall` if you saved the script, or delete `hoplet.exe` from `%LOCALAPPDATA%\Programs\Hoplet` (or the directory set in `HOPLET_INSTALL_DIR`).

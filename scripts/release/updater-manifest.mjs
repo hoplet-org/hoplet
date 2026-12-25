@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const REPO = 'https://github.com/ksaurav24/hoplet'
+const REPO = 'https://github.com/hoplet-org/hoplet'
 const CONF = fileURLToPath(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url))
 
 // .deb and .rpm are left out: they belong to the system package manager.

@@ -47,7 +47,7 @@ test('lists signed files under the release tag and skips system packages', () =>
     const { version, platforms } = buildManifest(dir, '0.2.0', LINUX, key.pubkey)
     assert.equal(version, '0.2.0')
     assert.deepEqual(Object.keys(platforms), LINUX)
-    assert.equal(platforms[LINUX[0]].url, `https://github.com/ksaurav24/hoplet/releases/download/v0.2.0/${app}`)
+    assert.equal(platforms[LINUX[0]].url, `https://github.com/hoplet-org/hoplet/releases/download/v0.2.0/${app}`)
   })
 })
 

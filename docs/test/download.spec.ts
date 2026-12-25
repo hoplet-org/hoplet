@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-const RELEASE_API = 'https://api.github.com/repos/ksaurav24/hoplet/releases/latest';
-const DL_BASE = 'https://github.com/ksaurav24/hoplet/releases/latest/download';
-const TAG_BASE = 'https://github.com/ksaurav24/hoplet/releases/download/v0.4.0';
+const RELEASE_API = 'https://api.github.com/repos/hoplet-org/hoplet/releases/latest';
+const DL_BASE = 'https://github.com/hoplet-org/hoplet/releases/latest/download';
+const TAG_BASE = 'https://github.com/hoplet-org/hoplet/releases/download/v0.4.0';
 const SHA = 'ab'.repeat(32);
 const MB = 1024 * 1024;
 
@@ -25,7 +25,7 @@ const SIZES: Record<string, number> = {
 const MOCK_RELEASE = {
   tag_name: 'v0.4.0',
   published_at: '2026-12-23T12:00:00Z',
-  html_url: 'https://github.com/ksaurav24/hoplet/releases/tag/v0.4.0',
+  html_url: 'https://github.com/hoplet-org/hoplet/releases/tag/v0.4.0',
   assets: RELEASE_FILES.map((name) => ({
     name,
     size: SIZES[name] ?? 20 * MB,
@@ -123,7 +123,7 @@ test('download page keeps permanent links when GitHub API fails', async ({ page 
 
   await page.goto('/download/');
   await expect(page.locator('#server')).toContainText(
-    'curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash',
+    'curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash',
   );
   await expect(page.locator('main header')).not.toContainText('Latest release:');
   await expect(page.locator('main header')).not.toContainText('not out yet');

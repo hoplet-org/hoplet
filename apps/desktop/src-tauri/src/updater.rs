@@ -14,11 +14,11 @@ use tokio::sync::Mutex;
 
 use crate::commands::{DesktopState, parse_semver};
 
-const RELEASES_URL: &str = "https://github.com/ksaurav24/hoplet/releases";
+const RELEASES_URL: &str = "https://github.com/hoplet-org/hoplet/releases";
 /// Overridable at build time only, to rehearse an update against a local server.
 const LATEST_RELEASE_API: &str = match option_env!("HOPLET_DESKTOP_RELEASE_API") {
     Some(url) => url,
-    None => "https://api.github.com/repos/ksaurav24/hoplet/releases/latest",
+    None => "https://api.github.com/repos/hoplet-org/hoplet/releases/latest",
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,7 +304,7 @@ mod tests {
                 endpoint
                     .as_str()
                     .unwrap()
-                    .starts_with("https://github.com/ksaurav24/hoplet/releases/")
+                    .starts_with("https://github.com/hoplet-org/hoplet/releases/")
             );
         }
         use base64::Engine;

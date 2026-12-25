@@ -24,8 +24,8 @@ default-members = [
 version = "0.0.1"
 edition = "2024"
 license = "FSL-1.1-ALv2"
-repository = "https://github.com/ksaurav24/hoplet"
-homepage = "https://github.com/ksaurav24/hoplet"
+repository = "https://github.com/hoplet-org/hoplet"
+homepage = "https://github.com/hoplet-org/hoplet"
 readme = "README.md"
 
 [workspace.dependencies]

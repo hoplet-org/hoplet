@@ -89,7 +89,7 @@ function parseRelease(payload: unknown): LatestReleaseData | null {
   const htmlUrl =
     typeof data.html_url === 'string' && data.html_url.startsWith('https://')
       ? data.html_url
-      : `https://github.com/ksaurav24/hoplet/releases/tag/${encodeURIComponent(tag)}`;
+      : `https://github.com/hoplet-org/hoplet/releases/tag/${encodeURIComponent(tag)}`;
   const publishedAt = typeof data.published_at === 'string' ? data.published_at : null;
   const assets: Record<string, ReleaseAssetInfo> = {};
 

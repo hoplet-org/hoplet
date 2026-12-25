@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Have an idea for Hoplet? Share the problem you are trying to solve and how you envision it working.
-        For open-ended questions or design brainstorming, consider starting a [GitHub Discussion](https://github.com/ksaurav24/hoplet/discussions).
+        For open-ended questions or design brainstorming, consider starting a [GitHub Discussion](https://github.com/hoplet-org/hoplet/discussions).
 
   - type: textarea
     id: problem

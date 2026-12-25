@@ -60,7 +60,7 @@ event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement via
-<https://github.com/ksaurav24/hoplet> (use GitHub Private Vulnerability
+<https://github.com/hoplet-org/hoplet> (use GitHub Private Vulnerability
 Reporting under the **Security** tab for sensitive reports, or open a private
 contact request to the repository maintainers). All complaints will be reviewed
 and investigated promptly and fairly.

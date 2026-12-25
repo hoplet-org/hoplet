@@ -1,11 +1,11 @@
 # Installs (or uninstalls) the Hoplet CLI on Windows (PowerShell 5.1 and 7+).
 #
-#   irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+#   irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
 #
 # Environment variables:
 #   HOPLET_VERSION        Version to install (e.g. 0.0.1 or v0.0.1; default: latest)
 #   HOPLET_INSTALL_DIR    Install directory (default: %LOCALAPPDATA%\Programs\Hoplet)
-#   HOPLET_REPO           GitHub repository (default: ksaurav24/hoplet)
+#   HOPLET_REPO           GitHub repository (default: hoplet-org/hoplet)
 #   HOPLET_DOWNLOAD_BASE  Override release download base URL (for testing/mirrors)
 #
 # Wrapped in a scriptblock so nothing runs if a piped download is truncated,
@@ -28,13 +28,13 @@
 Hoplet CLI installer for Windows (x64 and arm64; PowerShell 5.1 and 7+).
 
 Usage:
-  irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+  irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
   .\install-cli.ps1 [-Version <ver>] [-InstallDir <path>] [-Uninstall] [-Help]
 
 Environment variables:
   HOPLET_VERSION        Version to install (e.g. 0.0.1 or v0.0.1; default: latest)
   HOPLET_INSTALL_DIR    Install directory (default: %LOCALAPPDATA%\Programs\Hoplet)
-  HOPLET_REPO           GitHub repository (default: ksaurav24/hoplet)
+  HOPLET_REPO           GitHub repository (default: hoplet-org/hoplet)
   HOPLET_DOWNLOAD_BASE  Override base URL for archive and SHA256SUMS
 '@ | Write-Host
         return
@@ -127,7 +127,7 @@ Environment variables:
                 $status = [int]$_.Exception.Response.StatusCode
             }
             if ($status -eq 404 -and $IsLatest) {
-                throw 'No published Hoplet release exists yet. To build from source, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx'
+                throw 'No published Hoplet release exists yet. To build from source, see https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/installation.mdx'
             }
             if ($status -eq 404) {
                 throw "File not found (HTTP 404): $Uri"
@@ -157,7 +157,7 @@ Environment variables:
     if ([string]::IsNullOrWhiteSpace($Version)) { $Version = $env:HOPLET_VERSION }
     if ([string]::IsNullOrWhiteSpace($InstallDir)) { $InstallDir = $env:HOPLET_INSTALL_DIR }
     if ([string]::IsNullOrWhiteSpace($DownloadBase)) { $DownloadBase = $env:HOPLET_DOWNLOAD_BASE }
-    $repo = if (-not [string]::IsNullOrWhiteSpace($env:HOPLET_REPO)) { $env:HOPLET_REPO } else { 'ksaurav24/hoplet' }
+    $repo = if (-not [string]::IsNullOrWhiteSpace($env:HOPLET_REPO)) { $env:HOPLET_REPO } else { 'hoplet-org/hoplet' }
 
     if ([string]::IsNullOrWhiteSpace($InstallDir)) {
         if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {

@@ -825,7 +825,7 @@ pub fn migrate_v1_to_v2(input: &str) -> Result<String> {
     };
 
     let mut out = String::new();
-    out.push_str("#:schema https://hoplet.sauravcodes.in/schema/hoplet.v2.json\n");
+    out.push_str("#:schema https://raw.githubusercontent.com/hoplet-org/hoplet/main/docs/public/schema/hoplet.v2.json\n");
     out.push_str("version = 2\n\n");
 
     let proj_comment = key_comments("project");
@@ -916,7 +916,7 @@ pub fn migrate_v1_to_v2(input: &str) -> Result<String> {
 /// Render a clean human-readable `hoplet.toml` v2 file from a [`ProjectSpec`].
 pub fn render_v2(spec: &ProjectSpec) -> String {
     let mut out = String::new();
-    out.push_str("#:schema https://hoplet.sauravcodes.in/schema/hoplet.v2.json\n");
+    out.push_str("#:schema https://raw.githubusercontent.com/hoplet-org/hoplet/main/docs/public/schema/hoplet.v2.json\n");
     out.push_str("version = 2\n\n");
 
     out.push_str("[project]\n");

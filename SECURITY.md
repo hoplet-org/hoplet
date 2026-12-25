@@ -14,7 +14,7 @@ Hoplet is pre-1.0. Fixes land on the latest 0.0.x release.
 Please report vulnerabilities **privately** through GitHub Private Vulnerability
 Reporting:
 
-1. Open <https://github.com/ksaurav24/hoplet>.
+1. Open <https://github.com/hoplet-org/hoplet>.
 2. Go to the **Security** tab.
 3. Choose **Report a vulnerability** and fill in the form.
 

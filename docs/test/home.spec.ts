@@ -151,7 +151,7 @@ test('homepage fits narrow screens and honors reduced motion', async ({ page }) 
 });
 
 test('get hoplet navigates to the download page with live install options', async ({ page }) => {
-  await page.route('https://api.github.com/repos/ksaurav24/hoplet/releases/latest', (route) =>
+  await page.route('https://api.github.com/repos/hoplet-org/hoplet/releases/latest', (route) =>
     route.fulfill({ status: 500, body: 'error' }),
   );
   await page.goto('/');
@@ -164,7 +164,7 @@ test('get hoplet navigates to the download page with live install options', asyn
 });
 
 test('release pages fit narrow screens', async ({ page }) => {
-  await page.route('https://api.github.com/repos/ksaurav24/hoplet/releases/latest', (route) =>
+  await page.route('https://api.github.com/repos/hoplet-org/hoplet/releases/latest', (route) =>
     route.fulfill({ status: 500, body: 'error' }),
   );
   for (const path of ['/changelog/', '/download/']) {

@@ -20,7 +20,7 @@ export interface DownloadAssetSpec {
   format: string;
 }
 
-export const GITHUB_REPO = 'ksaurav24/hoplet';
+export const GITHUB_REPO = 'hoplet-org/hoplet';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
@@ -49,7 +49,7 @@ export const SETUP_TOKEN_COMMAND =
 export const SOURCE_VERSION = '0.0.1';
 const SOURCE_BUNDLE = `hoplet-${SOURCE_VERSION}-x86_64-linux`;
 export const SOURCE_CLONE_AND_PACKAGE =
-  'git clone https://github.com/ksaurav24/hoplet.git && cd hoplet && scripts/package.sh';
+  'git clone https://github.com/hoplet-org/hoplet.git && cd hoplet && scripts/package.sh';
 export const SOURCE_UPLOAD_BUNDLE =
   `scp dist/${SOURCE_BUNDLE}.tar.gz dist/${SOURCE_BUNDLE}.tar.gz.sha256 you@your-server:`;
 export const SOURCE_SERVER_INSTALL =

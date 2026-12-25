@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow};
 
-const SERVICE_NAME: &str = "in.sauravcodes.hoplet";
+const SERVICE_NAME: &str = "io.github.hoplet-org.hoplet";
 pub const BACKEND_OS_KEYCHAIN: &str = "os_keychain";
 pub const BACKEND_SESSION_MEMORY: &str = "session_memory";
 

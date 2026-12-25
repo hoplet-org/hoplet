@@ -24,13 +24,13 @@ For automatic HTTPS, point a domain at the server first. You can also use Tailsc
 Run this on your Linux server:
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 Pass flags after `bash -s --` to skip prompts or pin a version:
 
 ```sh
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh \
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --yes
 ```
 
@@ -41,7 +41,7 @@ When it finishes, the installer prints a dashboard address and a one-time setup 
 To read the script before running it:
 
 ```sh
-curl -fsSLo install.sh https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh
+curl -fsSLo install.sh https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh
 less install.sh
 sudo bash install.sh
 ```
@@ -52,7 +52,7 @@ To download, verify, and unpack a release bundle yourself (replace `<version>` a
 ver=<version>
 arch=$(uname -m) # x86_64 or aarch64
 bundle="hoplet-${ver}-${arch}-linux"
-base="https://github.com/ksaurav24/hoplet/releases/download/v${ver}"
+base="https://github.com/hoplet-org/hoplet/releases/download/v${ver}"
 
 curl -fsSLo "${bundle}.tar.gz" "${base}/${bundle}.tar.gz"
 curl -fsSLo "${bundle}.tar.gz.sha256" "${base}/${bundle}.tar.gz.sha256"
@@ -118,7 +118,7 @@ Pass `--yes` and the choices as flags. With the one-command installer, put them 
 | `--access <public\|lan\|tailscale\|local>` | `HOPLET_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
 | `--mode <full\|headless>`, `--headless` | `HOPLET_MODE` | `full` |
 | `--version <ver>` | `HOPLET_VERSION` | Latest release |
-| `--repo <owner/repo>` | `HOPLET_REPO` | `ksaurav24/hoplet` |
+| `--repo <owner/repo>` | `HOPLET_REPO` | `hoplet-org/hoplet` |
 | `-y`, `--yes`, `--non-interactive` | `HOPLET_YES=1` | Off |
 | `--no-telemetry` | `HOPLET_TELEMETRY=off` | [Anonymous usage reports](/docs/operations/telemetry/) are on |
 | `--uninstall` | | [Removes Hoplet, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
@@ -134,7 +134,7 @@ Use this before the first release is published, or to run a local checkout.
     ### Build the bundle
 
     ```sh
-    git clone https://github.com/ksaurav24/hoplet.git
+    git clone https://github.com/hoplet-org/hoplet.git
     cd hoplet
     scripts/package.sh
     ```

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Installs (or uninstalls) the Hoplet CLI on macOS or Linux without root.
 #
-#   curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
-#   curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- --version 0.0.1
+#   curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+#   curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --version 0.0.1
 #
 # Environment variables:
 #   HOPLET_VERSION        Version to install (e.g. 0.0.1 or v0.0.1; default: latest)
 #   HOPLET_INSTALL_DIR    Install directory (default: $HOME/.local/bin)
-#   HOPLET_REPO           GitHub repository (default: ksaurav24/hoplet)
+#   HOPLET_REPO           GitHub repository (default: hoplet-org/hoplet)
 #   HOPLET_DOWNLOAD_BASE  Override release download base URL (for testing/mirrors)
 #
 # Everything is wrapped in functions with a final `main "$@"` so nothing runs
@@ -31,8 +31,8 @@ ic_usage() {
 Hoplet CLI installer (macOS and Linux, x64 and arm64; no root required).
 
 Usage:
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- [options]
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- [options]
 
 Options:
   --version <ver>   Install a specific release (e.g. 0.0.1 or v0.0.1)
@@ -43,7 +43,7 @@ Options:
 Environment variables:
   HOPLET_VERSION        Same as --version
   HOPLET_INSTALL_DIR    Same as --dir
-  HOPLET_REPO           GitHub repository (default: ksaurav24/hoplet)
+  HOPLET_REPO           GitHub repository (default: hoplet-org/hoplet)
   HOPLET_DOWNLOAD_BASE  Override base URL for archive and SHA256SUMS
 EOF
 }
@@ -113,7 +113,7 @@ ic_download() {
     }
     if [ "$ic_http_code" = "404" ]; then
       if [ "$ic_kind" = "latest" ]; then
-        ic_die "no published Hoplet release exists yet. To build from source, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx"
+        ic_die "no published Hoplet release exists yet. To build from source, see https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/installation.mdx"
       fi
       ic_die "file not found (HTTP 404): $ic_url"
     fi
@@ -124,7 +124,7 @@ ic_download() {
   else
     if ! wget -qO "$ic_dest" "$ic_url"; then
       if [ "$ic_kind" = "latest" ]; then
-        ic_die "failed to download $ic_url (if no release exists yet, see https://github.com/ksaurav24/hoplet/blob/main/docs/content/docs/installation.mdx)"
+        ic_die "failed to download $ic_url (if no release exists yet, see https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/installation.mdx)"
       fi
       ic_die "failed to download $ic_url"
     fi
@@ -227,7 +227,7 @@ main() {
 
   ic_version=${HOPLET_VERSION:-}
   ic_dir=${HOPLET_INSTALL_DIR:-}
-  ic_repo=${HOPLET_REPO:-ksaurav24/hoplet}
+  ic_repo=${HOPLET_REPO:-hoplet-org/hoplet}
   ic_base=${HOPLET_DOWNLOAD_BASE:-}
   ic_do_uninstall=0
   ic_tmp=""

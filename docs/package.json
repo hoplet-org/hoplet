@@ -2,8 +2,8 @@
   "name": "hoplet-docs",
   "private": true,
   "version": "0.0.1",
-  "repository": "https://github.com/ksaurav24/hoplet",
-  "homepage": "https://github.com/ksaurav24/hoplet",
+  "repository": "https://github.com/hoplet-org/hoplet",
+  "homepage": "https://github.com/hoplet-org/hoplet",
   "type": "module",
   "scripts": {
     "agent-docs": "node scripts/agent-docs.mjs",

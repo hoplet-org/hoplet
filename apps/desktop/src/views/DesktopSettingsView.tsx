@@ -1120,7 +1120,7 @@ export function DesktopSettingsView({
               />
               <CopyableCodeRow
                 label="Install or upgrade Hoplet on a Linux host"
-                command="curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash"
+                command="curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash"
               />
             </div>
           </Panel>
@@ -1194,7 +1194,7 @@ export function DesktopSettingsView({
                   leadingIcon={ExternalLink}
                   onClick={() =>
                     void desktopApi.openExternalUrl(
-                      update.result?.release_url ?? 'https://github.com/ksaurav24/hoplet/releases',
+                      update.result?.release_url ?? 'https://github.com/hoplet-org/hoplet/releases',
                     )
                   }
                 >

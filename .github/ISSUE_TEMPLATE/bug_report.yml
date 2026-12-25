@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug in Hoplet! Please fill out the details below so we can reproduce and fix it quickly.
-        For security vulnerabilities, please use [GitHub Security Advisories](https://github.com/ksaurav24/hoplet/security/advisories/new) instead.
+        For security vulnerabilities, please use [GitHub Security Advisories](https://github.com/hoplet-org/hoplet/security/advisories/new) instead.
 
   - type: textarea
     id: summary

@@ -110,7 +110,7 @@ pub fn json_schema_v2() -> Value {
 
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://hoplet.sauravcodes.in/schema/hoplet.v2.json",
+        "$id": "https://raw.githubusercontent.com/hoplet-org/hoplet/main/docs/public/schema/hoplet.v2.json",
         "title": "Hoplet Project Topology (hoplet.toml v2)",
         "type": "object",
         "required": ["version"],

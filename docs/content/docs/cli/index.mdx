@@ -10,14 +10,14 @@ No root access is needed. Both installers verify the archive against `SHA256SUMS
 <Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
   <Tab value="macOS and Linux">
     ```sh
-    curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
     ```
 
     Installs to `~/.local/bin` by default.
   </Tab>
   <Tab value="Windows (PowerShell)">
     ```powershell
-    irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+    irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
     ```
 
     Installs to `%LOCALAPPDATA%\Programs\Hoplet` by default.
@@ -43,12 +43,12 @@ Set these environment variables before running the installer:
 
 ```sh
 # macOS and Linux
-curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | HOPLET_VERSION=0.0.1 sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | HOPLET_VERSION=0.0.1 sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-$env:HOPLET_VERSION="0.0.1"; irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+$env:HOPLET_VERSION="0.0.1"; irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
 ```
 
 ### Update or uninstall
@@ -57,7 +57,7 @@ $env:HOPLET_VERSION="0.0.1"; irm https://github.com/ksaurav24/hoplet/releases/la
 - **Uninstall on macOS and Linux:**
 
   ```sh
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall
   ```
 
 - **Uninstall on Windows:** run `.\install-cli.ps1 -Uninstall` if you saved the script, or delete `hoplet.exe` from `%LOCALAPPDATA%\Programs\Hoplet` (or the directory you set with `HOPLET_INSTALL_DIR`).
@@ -68,21 +68,21 @@ Every CLI archive is also available on the [download page](/download/) and under
 
 | Platform | Archive |
 | --- | --- |
-| Linux (`x86_64`) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-linux-x64.tar.gz` |
-| Linux (ARM64) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-linux-arm64.tar.gz` |
-| macOS (Intel) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-macos-x64.tar.gz` |
-| macOS (Apple Silicon) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-macos-arm64.tar.gz` |
-| Windows (`x86_64`) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-windows-x64.zip` |
-| Windows (ARM64) | `https://github.com/ksaurav24/hoplet/releases/latest/download/hoplet-cli-windows-arm64.zip` |
+| Linux (`x86_64`) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-linux-x64.tar.gz` |
+| Linux (ARM64) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-linux-arm64.tar.gz` |
+| macOS (Intel) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-macos-x64.tar.gz` |
+| macOS (Apple Silicon) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-macos-arm64.tar.gz` |
+| Windows (`x86_64`) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-windows-x64.zip` |
+| Windows (ARM64) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-windows-arm64.zip` |
 
-Verify downloads against `https://github.com/ksaurav24/hoplet/releases/latest/download/SHA256SUMS`.
+Verify downloads against `https://github.com/hoplet-org/hoplet/releases/latest/download/SHA256SUMS`.
 
 ### Build from source
 
 If there is no release for your platform yet, build from a checkout with Cargo:
 
 ```sh
-git clone https://github.com/ksaurav24/hoplet.git
+git clone https://github.com/hoplet-org/hoplet.git
 cd hoplet
 cargo install --path crates/hoplet-cli
 ```

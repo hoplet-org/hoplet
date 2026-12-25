@@ -18,15 +18,15 @@ cat <<EOF
 
 - **Server (Linux, systemd):**
   \`\`\`sh
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
   \`\`\`
 - **CLI (macOS and Linux, no root):**
   \`\`\`sh
-  curl -fsSL https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.sh | sh
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
   \`\`\`
 - **CLI (Windows, PowerShell):**
   \`\`\`powershell
-  irm https://github.com/ksaurav24/hoplet/releases/latest/download/install-cli.ps1 | iex
+  irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
   \`\`\`
 
 ## Downloads
