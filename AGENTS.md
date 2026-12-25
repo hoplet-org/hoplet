@@ -15,7 +15,7 @@
 - `docs` — Standalone Next.js + Fumadocs public website and documentation (`app/`, `components/`, `content/docs/`, `scripts/validate-docs.mjs`, own `pnpm-lock.yaml`). Also houses long-lived public engineering docs (`deploy-on-a-server.md`, `security-audit-2026-11-22.md`, `performance-optimization-2026-11-24.md`).
 - `packaging` — Linux server installer (`install.sh`), CLI installers (`install-cli.sh`, `install-cli.ps1`), and hardened systemd unit (`hoplet.service`).
 - `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`, `test-install-cli.sh`), release asset checks and notes (`scripts/release/`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
-- Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
+- Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md` (how to contribute; build and test steps are in `docs/development.md`, release steps in `docs/releasing.md`), `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
 
 ## Where to Look (Agent Navigation)
 
