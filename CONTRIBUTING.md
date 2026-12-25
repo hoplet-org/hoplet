@@ -89,6 +89,17 @@ Fix installer interactive mode selection, local/headless UX, and VM test asserti
 Harden security across auth, SSRF, Git builds, proxy, containers, and backups
 ```
 
+## Desktop update signing key
+
+Installed copies of Hoplet Desktop only accept updates signed by one key. Its public half is `plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`. The release workflow reads the private half from two GitHub Actions secrets and refuses to run without them:
+
+```sh
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/hoplet.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/hoplet.key.password
+```
+
+Keep an offline backup of both files. If the key is lost, or the public key is changed, installed copies cannot update again and people have to reinstall by hand. Local builds don't need the key.
+
 ## Reporting security issues
 
 Do not open a public issue for vulnerabilities. See [SECURITY.md](SECURITY.md).

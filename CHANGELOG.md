@@ -56,6 +56,7 @@ First release (0.0.1). Not yet tagged.
 - Tauri 2 multi-server desktop app for Linux, macOS, and Windows.
 - OS keychain token storage, native Rust networking (no direct HTTP from the webview), and pinned TLS certificates with in-place re-pinning.
 - Topology view with 3-way conflict resolution, MCP approval inbox, previews, vault secrets, app catalog, local repository discovery, cancellable local builds, metrics charts, interactive terminal, and snapshot backup with periodic reminders.
+- Signed updates from inside the app (Windows, macOS, and Linux AppImage), with automatic checks that can be turned off.
 
 #### Shared libraries and docs
 

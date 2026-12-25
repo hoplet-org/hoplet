@@ -29,6 +29,7 @@
 | Edit embedded web dashboard screens/routes | `apps/web/src/routes/`, `apps/web/src/components/app/`, `apps/web/src/api/` |
 | Edit Hoplet Desktop UI or native Rust IPC | `apps/desktop/src/{views,panels,modals,components,lib}/`, `apps/desktop/src-tauri/src/` |
 | Edit shared UI primitives or App Catalog templates | `packages/ui/src/components/`, `packages/ui/src/app/`, `packages/ui/src/lib/catalog.json` |
+| Change Desktop self-update or its manifest | `apps/desktop/src-tauri/src/updater.rs`, `apps/desktop/src/lib/{updates,updateStatus}.ts`, `scripts/release/updater-manifest.mjs`, `.github/workflows/release-desktop.yml` |
 | Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/hoplet.service`, `scripts/package.sh` |
 | Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` (sidebar order in `meta.json`). `api/endpoints.mdx` and `mcp/tools-reference.mdx` are generated: run `node docs/scripts/sync-api-reference.mjs` or `sync-mcp-reference.mjs` after changing routes or tools. `docs/scripts/agent-docs.mjs` writes `llms.txt` and the Markdown copy of each page at build time |
 

@@ -112,6 +112,7 @@ import type {
   TotpStatus,
   UpdateAppRequest,
   UpdateCheckResult,
+  UpdateProgress,
   UpdateProfileRequest,
   UploadImageRequest,
   User,
@@ -479,6 +480,12 @@ export const desktopApi = {
   getPerfDiagnostics: () => invoke<PerfDiagnostics>('get_perf_diagnostics'),
   getAppInfo: () => invoke<DesktopAppInfo>('get_app_info'),
   checkDesktopUpdates: () => invoke<UpdateCheckResult>('check_desktop_updates'),
+  downloadDesktopUpdate: (onProgress: (progress: UpdateProgress) => void) => {
+    const channel = new Channel<UpdateProgress>()
+    channel.onmessage = onProgress
+    return invoke<void>('download_desktop_update', { onProgress: channel })
+  },
+  installDesktopUpdate: () => invoke<void>('install_desktop_update'),
   openExternalUrl: async (url: string) => {
     try {
       await openUrl(url)

@@ -45,6 +45,7 @@ export interface DesktopPreferences {
   logFontSize: LogFontSize
   logWrap: boolean
   notificationsEnabled: boolean
+  autoCheckUpdates: boolean
 }
 
 export const DEFAULT_PREFS: DesktopPreferences = {
@@ -61,6 +62,7 @@ export const DEFAULT_PREFS: DesktopPreferences = {
   logFontSize: 13,
   logWrap: false,
   notificationsEnabled: true,
+  autoCheckUpdates: true,
 }
 
 export const SURFACE_PRESETS: {
@@ -136,6 +138,8 @@ function loadPrefs(): DesktopPreferences {
         typeof p.notificationsEnabled === 'boolean'
           ? p.notificationsEnabled
           : DEFAULT_PREFS.notificationsEnabled,
+      autoCheckUpdates:
+        typeof p.autoCheckUpdates === 'boolean' ? p.autoCheckUpdates : DEFAULT_PREFS.autoCheckUpdates,
     }
   } catch {
     return DEFAULT_PREFS

@@ -4,6 +4,7 @@ import {
   Box,
   ChevronRight,
   Database,
+  Download,
   FolderGit2,
   Keyboard,
   KeyRound,
@@ -63,6 +64,8 @@ import { desktopApi } from './lib/ipc'
 import { healthDotClass, MOD_KEY } from './lib/format'
 import { canDeployWorkloads } from './lib/team'
 import { stageLabel, useLocalBuildJobs, type LocalBuildJob } from './lib/localBuilds'
+import { checkForUpdatesQuietly, useDesktopUpdate } from './lib/updates'
+import { CHECK_INTERVAL_MS, updatePercent, updatePillLabel } from './lib/updateStatus'
 import { KeyCaps } from '@hoplet/ui/lib/key-cap'
 import { usePreferences } from './lib/preferences'
 import { useShape } from '@hoplet/ui/lib/shape-context'
@@ -618,6 +621,20 @@ export default function App() {
   }, [canDeploy])
 
   const localBuildJobs = useLocalBuildJobs()
+  const update = useDesktopUpdate()
+  const updateLabel = updatePillLabel(update)
+
+  useEffect(() => {
+    if (!prefs.autoCheckUpdates) return
+    // Leave startup to the servers.
+    const first = window.setTimeout(() => void checkForUpdatesQuietly(), 10_000)
+    const repeat = window.setInterval(() => void checkForUpdatesQuietly(), CHECK_INTERVAL_MS)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(repeat)
+    }
+  }, [prefs.autoCheckUpdates])
+
   // Dismissal only hides a job from the header; its logs stay in the store.
   const [dismissedJobs, setDismissedJobs] = useState<ReadonlySet<string>>(() => new Set())
   const primaryAppsCount = useMemo(
@@ -718,6 +735,16 @@ export default function App() {
       finishedAt: job.finishedAt,
       onOpen: () => openBuildJob(job),
     }))
+  if (update.phase === 'downloading') {
+    islandTasks.push({
+      id: 'desktop-update',
+      label: `Hoplet Desktop v${update.result?.latest_version}`,
+      detail: 'Downloading update',
+      status: 'running',
+      progress: updatePercent(update.progress),
+      onOpen: () => openAppSettings('updates'),
+    })
+  }
 
   const accountName = activeMe?.user.name || activeServer?.user_email || 'Account'
   const accountAvatar = (className: string) =>
@@ -947,6 +974,18 @@ export default function App() {
               tasks={islandTasks}
               onDismiss={(id) => setDismissedJobs((prev) => new Set(prev).add(id))}
             />
+
+            {updateLabel && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                leadingIcon={Download}
+                onClick={() => openAppSettings('updates')}
+              >
+                {updateLabel}
+              </Button>
+            )}
 
             {/* Show a subtle reset pill only when zoomed away from 100% */}
             {prefs.zoom !== 1 && (

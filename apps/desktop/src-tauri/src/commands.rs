@@ -174,18 +174,6 @@ pub struct DesktopAppInfo {
     pub cli: CliInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UpdateCheckResult {
-    pub current_version: String,
-    pub latest_version: Option<String>,
-    pub update_available: bool,
-    pub release_url: String,
-    pub published_at: Option<String>,
-    pub notes: Option<String>,
-    pub checked_at: String,
-    pub error: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SectionResult {
@@ -2102,7 +2090,7 @@ impl PartialOrd for PrereleaseId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Semver {
+pub(crate) struct Semver {
     major: u64,
     minor: u64,
     patch: u64,
@@ -2133,7 +2121,7 @@ impl PartialOrd for Semver {
     }
 }
 
-fn parse_semver(raw: &str) -> Option<Semver> {
+pub(crate) fn parse_semver(raw: &str) -> Option<Semver> {
     let trimmed = raw.trim();
     let without_v = trimmed.strip_prefix('v').unwrap_or(trimmed);
     // Strip build metadata (+...); ignored for precedence per SemVer 2.0.0.
@@ -2178,114 +2166,6 @@ fn parse_semver(raw: &str) -> Option<Semver> {
         minor,
         patch,
         pre,
-    })
-}
-
-#[tauri::command]
-pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
-    let current = env!("CARGO_PKG_VERSION").to_owned();
-    let checked_at = hoplet_api::timestamp(time::OffsetDateTime::now_utc());
-    let fallback_url = "https://github.com/ksaurav24/hoplet/releases".to_owned();
-
-    let http = reqwest::Client::builder()
-        .user_agent(concat!("hoplet-desktop/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let resp = match http
-        .get("https://api.github.com/repos/ksaurav24/hoplet/releases/latest")
-        .header("accept", "application/vnd.github+json")
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            return Ok(UpdateCheckResult {
-                current_version: current,
-                latest_version: None,
-                update_available: false,
-                release_url: fallback_url,
-                published_at: None,
-                notes: None,
-                checked_at,
-                error: Some(format!(
-                    "Could not reach GitHub Releases: {}",
-                    e.without_url()
-                )),
-            });
-        }
-    };
-
-    if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(UpdateCheckResult {
-            current_version: current.clone(),
-            latest_version: Some(current),
-            update_available: false,
-            release_url: fallback_url,
-            published_at: None,
-            notes: None,
-            checked_at,
-            error: None,
-        });
-    }
-
-    if !resp.status().is_success() {
-        return Ok(UpdateCheckResult {
-            current_version: current,
-            latest_version: None,
-            update_available: false,
-            release_url: fallback_url,
-            published_at: None,
-            notes: None,
-            checked_at,
-            error: Some(format!(
-                "GitHub Releases returned HTTP {}",
-                resp.status().as_u16()
-            )),
-        });
-    }
-
-    #[derive(Deserialize)]
-    struct GhRelease {
-        tag_name: String,
-        html_url: Option<String>,
-        published_at: Option<String>,
-        body: Option<String>,
-    }
-
-    let rel: GhRelease = match resp.json().await {
-        Ok(r) => r,
-        Err(e) => {
-            return Ok(UpdateCheckResult {
-                current_version: current,
-                latest_version: None,
-                update_available: false,
-                release_url: fallback_url,
-                published_at: None,
-                notes: None,
-                checked_at,
-                error: Some(format!("Unexpected release payload: {e}")),
-            });
-        }
-    };
-
-    let latest = rel.tag_name.trim_start_matches('v').to_owned();
-    let update_available = match (parse_semver(&current), parse_semver(&latest)) {
-        (Some(cur), Some(lat)) => lat > cur,
-        _ => latest != current,
-    };
-
-    Ok(UpdateCheckResult {
-        current_version: current,
-        latest_version: Some(latest),
-        update_available,
-        release_url: rel.html_url.unwrap_or(fallback_url),
-        published_at: rel.published_at,
-        notes: rel.body.map(|b| b.chars().take(600).collect()),
-        checked_at,
-        error: None,
     })
 }
 

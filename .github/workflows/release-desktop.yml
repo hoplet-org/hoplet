@@ -73,6 +73,16 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+      # Without the key, installed apps could never update to this release.
+      - name: Require the update signing key
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::error::Add the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets. See CONTRIBUTING.md."
+            exit 1
+          fi
+
   ci:
     name: CI Gate
     needs: verify
@@ -143,8 +153,12 @@ jobs:
       - name: Build desktop bundles
         id: tauri
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
+          args: --config src-tauri/tauri.release.conf.json
           includeUpdaterJson: false
 
       - name: Stage desktop release artifacts
@@ -162,7 +176,14 @@ jobs:
           const seen = new Set();
           let count = 0;
 
+          // GitHub turns spaces into dots on upload, and the macOS update bundle has no
+          // architecture in its name. The update manifest needs the final name.
+          const arch = { arm64: "aarch64", x64: "x64" }[process.arch];
+          const finalName = (src) =>
+            path.basename(src).replaceAll(" ", ".").replace(/\.app\.tar\.gz$/, `_${arch}.app.tar.gz`);
+
           for (const entry of raw) {
+            if (entry.endsWith(".sig")) continue; // Staged with the file it signs.
             let src = entry;
             if (!fs.existsSync(src)) {
               throw new Error(`Artifact listed by tauri-action does not exist: ${src}`);
@@ -183,11 +204,12 @@ jobs:
             const resolved = path.resolve(src);
             if (seen.has(resolved)) continue;
             seen.add(resolved);
-            const dest = path.join(outDir, path.basename(src));
+            const dest = path.join(outDir, finalName(src));
             if (fs.existsSync(dest)) {
               throw new Error(`Duplicate desktop artifact filename: ${dest}`);
             }
             fs.copyFileSync(src, dest);
+            if (fs.existsSync(`${src}.sig`)) fs.copyFileSync(`${src}.sig`, `${dest}.sig`);
             console.log(`Staged ${dest}`);
             count++;
           }
@@ -218,6 +240,10 @@ jobs:
       contents: write
       attestations: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
       - name: Download desktop release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -253,6 +279,13 @@ jobs:
             exit 1
           fi
           echo "Verified and staged $found desktop release artifact(s)"
+
+      - name: Write the update manifest
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node scripts/release/updater-manifest.mjs release-assets "$VERSION" \
+            linux-x86_64-appimage darwin-aarch64-app windows-x86_64-nsis
 
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
