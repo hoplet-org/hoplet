@@ -47,6 +47,7 @@ cat <<EOF
 | Desktop | Windows arm64 | \`hoplet-desktop-windows-arm64-setup.exe\` |
 | Desktop | Linux x64 | \`hoplet-desktop-linux-x64.{AppImage,deb,rpm}\` |
 | Desktop | Linux arm64 | \`hoplet-desktop-linux-arm64.{AppImage,deb,rpm}\` |
+| Desktop updates | Used by the app, not for installing | \`hoplet-desktop-macos-{arm64,x64}.app.tar.gz\`, \`latest.json\` |
 | Scripts | Linux / macOS / Windows | \`install.sh\`, \`install-cli.sh\`, \`install-cli.ps1\` |
 | Checksums | All assets above | \`SHA256SUMS\` |
 
