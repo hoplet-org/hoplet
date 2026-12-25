@@ -26,6 +26,9 @@ repository = "https://github.com/ksaurav24/hoplet"
 homepage = "https://github.com/ksaurav24/hoplet"
 readme = "README.md"
 
+[workspace.dependencies]
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+
 [profile.release]
 opt-level = "z"
 lto = "thin"
@@ -52,3 +55,7 @@ opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 1
+
+# GTK 3 requires glib 0.18. See vendor/glib/HOPLET.md for the upstream fix.
+[patch.crates-io]
+glib = { path = "vendor/glib" }

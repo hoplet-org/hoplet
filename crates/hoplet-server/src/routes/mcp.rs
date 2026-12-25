@@ -246,7 +246,8 @@ async fn approve_oauth_request(
 
     let current = now();
     let code = crypto::random_token(32);
-    let code_expires = ts(chrono::Utc::now() + chrono::Duration::seconds(oauth::CODE_TTL_SECS));
+    let code_expires =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(oauth::CODE_TTL_SECS));
 
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let consumed = sqlx::query(

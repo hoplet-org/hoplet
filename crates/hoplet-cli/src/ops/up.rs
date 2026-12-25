@@ -1081,7 +1081,7 @@ async fn run_local_railpack_mode(
     label: &str,
     on_status: &mut (dyn FnMut(&str) + Send),
 ) -> CliResult<UpSummary> {
-    let ts = chrono::Utc::now().timestamp();
+    let ts = time::OffsetDateTime::now_utc().unix_timestamp();
     let tag = format!("hoplet/{}:up-{ts}", app.slug);
     let plan_dir = tempfile::tempdir().context("creating temp dir for railpack plan")?;
     let plan_out = plan_dir.path().join("railpack-plan.json");
@@ -1157,7 +1157,7 @@ async fn run_local_image_mode(
     label: &str,
     on_status: &mut (dyn FnMut(&str) + Send),
 ) -> CliResult<UpSummary> {
-    let ts = chrono::Utc::now().timestamp();
+    let ts = time::OffsetDateTime::now_utc().unix_timestamp();
     let tag = format!("hoplet/{}:up-{ts}", app.slug);
     let tmp_dir = tempfile::tempdir().context("creating temp dir for image export")?;
     let saved_tar = tmp_dir.path().join("image.tar");
@@ -1593,7 +1593,7 @@ async fn run_remote_source_mode(
             tree_sha: tree_hash,
             spec_hash: spec_hash_now,
             deployment_id: Some(deployment.id.clone()),
-            updated_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: hoplet_api::timestamp(time::OffsetDateTime::now_utc()),
         },
     );
 

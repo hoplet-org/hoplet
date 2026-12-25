@@ -49,13 +49,69 @@ struct CachedClient {
     client: Client,
 }
 
+#[derive(Default)]
+struct ClientCache {
+    entries: HashMap<String, CachedClient>,
+    generations: HashMap<String, u64>,
+}
+
+impl ClientCache {
+    fn get_matching(&self, entry: &ServerEntry) -> Option<Client> {
+        let cached = self.entries.get(&entry.id)?;
+        if cached.url == entry.url && cached.pinned_tls_sha256 == entry.pinned_tls_sha256 {
+            Some(cached.client.clone())
+        } else {
+            None
+        }
+    }
+
+    fn generation(&self, server_id: &str) -> u64 {
+        self.generations.get(server_id).copied().unwrap_or(0)
+    }
+
+    fn insert_if_current(
+        &mut self,
+        entry: &ServerEntry,
+        expected_gen: u64,
+        client: Client,
+    ) -> bool {
+        if self.generation(&entry.id) != expected_gen {
+            return false;
+        }
+        self.entries.insert(
+            entry.id.clone(),
+            CachedClient {
+                url: entry.url.clone(),
+                pinned_tls_sha256: entry.pinned_tls_sha256.clone(),
+                client,
+            },
+        );
+        true
+    }
+
+    fn invalidate(&mut self, server_id: &str) {
+        self.entries.remove(server_id);
+        let generation = self.generations.entry(server_id.to_owned()).or_insert(0);
+        *generation = generation.wrapping_add(1);
+    }
+}
+
+fn health_for_client_error(err: &str) -> ServerHealth {
+    if err.contains("missing from OS keychain") || err.contains("OS keychain unavailable") {
+        ServerHealth::Unauthorized
+    } else {
+        ServerHealth::Offline
+    }
+}
+
 pub struct ConnectionManager {
     watchers: RwLock<HashMap<String, watch::Sender<bool>>>,
     health: RwLock<HashMap<String, (ServerHealth, Option<String>)>>,
     recent_events: RwLock<HashMap<String, VecDeque<ServerEvent>>>,
     /// Per-server cached HTTP/TLS clients so IPC commands reuse warm TCP/TLS pools
-    /// and avoid hitting the OS keychain on every single request.
-    clients: RwLock<HashMap<String, CachedClient>>,
+    /// and avoid hitting the OS keychain on every single request. Generation counters
+    /// prevent in-flight builds from repopulating stale tokens after invalidation.
+    clients: RwLock<ClientCache>,
     /// Mirrors the user's "Event Notifications" desktop preference so muting
     /// notifications silences native OS notifications as well as in-app toasts.
     notifications_enabled: AtomicBool,
@@ -106,41 +162,41 @@ impl ConnectionManager {
         entry: &ServerEntry,
         tokens: &Arc<TokenStore>,
     ) -> Result<Client, String> {
-        {
+        let expected_gen = {
             let guard = self.clients.read().await;
-            if let Some(cached) = guard.get(&entry.id)
-                && cached.url == entry.url
-                && cached.pinned_tls_sha256 == entry.pinned_tls_sha256
-            {
-                return Ok(cached.client.clone());
+            if let Some(client) = guard.get_matching(entry) {
+                return Ok(client);
             }
-        }
+            guard.generation(&entry.id)
+        };
         let entry_owned = entry.clone();
         let tokens_owned = Arc::clone(tokens);
         let client =
             tokio::task::spawn_blocking(move || Self::build_client(&entry_owned, &tokens_owned))
                 .await
                 .map_err(|e| format!("building client: {e}"))??;
-        self.clients.write().await.insert(
-            entry.id.clone(),
-            CachedClient {
-                url: entry.url.clone(),
-                pinned_tls_sha256: entry.pinned_tls_sha256.clone(),
-                client: client.clone(),
-            },
-        );
+        let inserted =
+            self.clients
+                .write()
+                .await
+                .insert_if_current(entry, expected_gen, client.clone());
+        if !inserted {
+            return Err("server credentials changed; retry request".to_string());
+        }
         Ok(client)
     }
 
     pub async fn invalidate_client(&self, server_id: &str) {
-        self.clients.write().await.remove(server_id);
+        self.clients.write().await.invalidate(server_id);
     }
 
     pub fn build_client(entry: &ServerEntry, tokens: &TokenStore) -> Result<Client, String> {
         let token = tokens
             .get(&entry.id)
-            .map_err(|e| format!("reading keychain token: {e}"))?
-            .ok_or_else(|| "device token missing from keychain; re-pair this server".to_string())?;
+            .map_err(|e| format!("{e}; re-authenticate for a session-only token"))?
+            .ok_or_else(|| {
+                "device token missing from OS keychain; re-pair this server".to_string()
+            })?;
         Client::build(ClientOptions {
             base_url: entry.url.clone(),
             token: Some(token),
@@ -179,11 +235,7 @@ impl ConnectionManager {
                 let client = match mgr.get_client(&entry, &tokens).await {
                     Ok(c) => c,
                     Err(err) => {
-                        let health = if err.contains("missing from keychain") {
-                            ServerHealth::Unauthorized
-                        } else {
-                            ServerHealth::Offline
-                        };
+                        let health = health_for_client_error(&err);
                         mgr.set_health(&app, &entry.id, health, Some(err), None)
                             .await;
                         break;
@@ -475,5 +527,75 @@ impl ConnectionManager {
                 .body(body)
                 .show();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::{BackupReminder, CachedServerSnapshot};
+
+    fn sample_entry(id: &str) -> ServerEntry {
+        ServerEntry {
+            id: id.to_owned(),
+            name: "Test".to_owned(),
+            url: "https://hoplet.example.com".to_owned(),
+            accent: "emerald".to_owned(),
+            pinned_tls_sha256: None,
+            user_email: None,
+            org_name: None,
+            meta: None,
+            cache: CachedServerSnapshot::default(),
+            backup_reminder: BackupReminder::default(),
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
+        }
+    }
+
+    fn sample_client(token: &str) -> Client {
+        Client::build(ClientOptions {
+            base_url: "https://hoplet.example.com".to_owned(),
+            token: Some(token.to_owned()),
+            pinned_tls_sha256: None,
+            user_agent: "hoplet-desktop-test/0.0.1".into(),
+            verbose: false,
+            warn_skew: false,
+            extra_headers: Vec::new(),
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn client_cache_rejects_stale_insert_after_invalidation() {
+        let mut cache = ClientCache::default();
+        let entry = sample_entry("srv1");
+        let stale_gen = cache.generation("srv1");
+
+        // Simulates reauth or remove racing with an in-flight build_client call.
+        cache.invalidate("srv1");
+        assert!(!cache.insert_if_current(&entry, stale_gen, sample_client("old_token")));
+        assert!(cache.get_matching(&entry).is_none());
+
+        // A build started after invalidation succeeds and caches cleanly.
+        let current_gen = cache.generation("srv1");
+        assert!(cache.insert_if_current(&entry, current_gen, sample_client("new_token")));
+        assert_eq!(cache.get_matching(&entry).unwrap().token(), "new_token");
+    }
+
+    #[test]
+    fn health_for_client_error_maps_keychain_states_to_unauthorized() {
+        assert_eq!(
+            health_for_client_error("device token missing from OS keychain; re-pair this server"),
+            ServerHealth::Unauthorized
+        );
+        assert_eq!(
+            health_for_client_error(
+                "OS keychain unavailable: no service; re-authenticate for a session-only token"
+            ),
+            ServerHealth::Unauthorized
+        );
+        assert_eq!(
+            health_for_client_error("server credentials changed; retry request"),
+            ServerHealth::Offline
+        );
     }
 }

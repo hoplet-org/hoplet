@@ -42,6 +42,12 @@ hoplet devices                    # list paired devices
 hoplet devices revoke old-laptop  # sign one out
 ```
 
+### Desktop token storage
+
+Hoplet Desktop saves device tokens in the operating system keychain. If the keychain is unavailable when you pair a server, the new token stays in memory until you quit Desktop. Unlock or enable your keychain before you pair again to keep the connection across restarts. Check **Device Token Storage** in Desktop settings.
+
+If Desktop reports a legacy `tokens.fallback.json` file, earlier versions saved tokens there as plain text. Desktop ignores that file. Revoke the old device on each affected server, delete the file at the path shown in settings, then pair again. Keep the file out of support messages and backups.
+
 ## See who did what
 
 Deploys, reveals, sign-ins and settings changes are recorded under **Settings → Audit log**. Admins can search it from the terminal:

@@ -1016,8 +1016,9 @@ export interface DesktopAppInfo {
   os: string
   arch: string
   registry_path: string
-  token_storage_backend: 'os_keychain' | 'file_fallback' | string
-  token_fallback_path?: string | null
+  token_storage_backend: 'os_keychain' | 'session_memory' | string
+  session_token_count: number
+  legacy_token_file_path?: string | null
   registry_recovery_notice?: string | null
   repository_url: string
   cli: CliInfo

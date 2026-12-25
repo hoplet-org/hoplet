@@ -346,10 +346,9 @@ async fn age_backups(state: &AppState, hours: i64) {
         .await
         .unwrap();
     for (id, at) in rows {
-        let at =
-            chrono::DateTime::parse_from_rfc3339(&at).unwrap() - chrono::Duration::hours(hours);
+        let at = hoplet_api::parse_timestamp(&at).unwrap() - time::Duration::hours(hours);
         sqlx::query("UPDATE backups SET created_at = ? WHERE id = ?")
-            .bind(ts(at.with_timezone(&chrono::Utc)))
+            .bind(ts(at))
             .bind(id)
             .execute(&state.db)
             .await

@@ -2634,3 +2634,33 @@ pub struct SnapshotRestoreReport {
     pub completed_steps: Vec<String>,
     pub warnings: Vec<String>,
 }
+
+/// UTC with fixed millisecond precision so stored timestamps sort lexically.
+pub fn timestamp(value: time::OffsetDateTime) -> String {
+    value
+        .to_offset(time::UtcOffset::UTC)
+        .format(time::macros::format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))
+        .expect("valid UTC timestamp")
+}
+
+pub fn parse_timestamp(value: &str) -> Result<time::OffsetDateTime, time::error::Parse> {
+    let parsed =
+        time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)?;
+    // A local date near the supported year boundary may be out of range in UTC.
+    time::OffsetDateTime::from_unix_timestamp(parsed.unix_timestamp())
+        .map_err(time::error::TryFromParsed::from)?;
+    Ok(parsed)
+}
+
+#[test]
+fn timestamps_preserve_sort_order_and_normalize_offsets() {
+    let before = parse_timestamp("2026-12-26T00:59:59.999999+01:00").unwrap();
+    let after = parse_timestamp("2026-12-26T00:00:00Z").unwrap();
+    assert_eq!(timestamp(before), "2026-12-25T23:59:59.999Z");
+    assert_eq!(timestamp(after), "2026-12-26T00:00:00.000Z");
+    assert!(timestamp(before) < timestamp(after));
+    assert!(parse_timestamp("2026-12-26T00:00:00").is_err());
+    assert!(parse_timestamp("9999-12-31T23:59:59-01:00").is_err());
+}

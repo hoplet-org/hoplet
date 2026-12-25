@@ -2468,8 +2468,8 @@ fn parse_since(raw: &str) -> ApiResult<i64> {
     if let Ok(secs) = raw.parse::<i64>() {
         return Ok(secs);
     }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(raw) {
-        return Ok(dt.timestamp());
+    if let Ok(dt) = hoplet_api::parse_timestamp(raw) {
+        return Ok(dt.unix_timestamp());
     }
     if raw.len() >= 2 {
         let (num, unit) = raw.split_at(raw.len() - 1);
@@ -2484,7 +2484,7 @@ fn parse_since(raw: &str) -> ApiResult<i64> {
                 _ => None,
             };
             if let Some(delta) = secs {
-                return Ok((chrono::Utc::now().timestamp() - delta).max(0));
+                return Ok((time::OffsetDateTime::now_utc().unix_timestamp() - delta).max(0));
             }
         }
     }
@@ -4657,7 +4657,7 @@ mod tests {
             "{:06}",
             crate::totp::code_at(
                 &raw_key,
-                crate::totp::step_of(chrono::Utc::now().timestamp())
+                crate::totp::step_of(time::OffsetDateTime::now_utc().unix_timestamp())
             )
         );
         let step2 = http

@@ -55,6 +55,12 @@ pub fn run() {
     let initial_servers = registry.list().to_vec();
     let registry = Arc::new(RwLock::new(registry));
     let tokens = Arc::new(TokenStore::default());
+    if let Some(legacy_path) = tokens.storage_status().legacy_fallback_path {
+        tracing::warn!(
+            path = %legacy_path,
+            "Legacy plaintext token file detected; Hoplet Desktop no longer reads or writes it. Revoke old device tokens on your server and delete the file manually."
+        );
+    }
     let connections = ConnectionManager::new();
     let logs = LogEngine::new();
     let terminals = TerminalManager::new();
@@ -183,7 +189,7 @@ pub fn run() {
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     ticker.tick().await;
-                    let now = chrono::Utc::now();
+                    let now = time::OffsetDateTime::now_utc();
                     let due_servers: Vec<(String, String, u32, Option<String>)> = {
                         let reg = reminder_registry.read().await;
                         reg.list()

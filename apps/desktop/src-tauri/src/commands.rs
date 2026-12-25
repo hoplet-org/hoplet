@@ -167,7 +167,8 @@ pub struct DesktopAppInfo {
     pub arch: String,
     pub registry_path: String,
     pub token_storage_backend: String,
-    pub token_fallback_path: Option<String>,
+    pub session_token_count: usize,
+    pub legacy_token_file_path: Option<String>,
     pub registry_recovery_notice: Option<String>,
     pub repository_url: String,
     pub cli: CliInfo,
@@ -624,10 +625,14 @@ async fn finish_add_server(
     replace_server_id: Option<String>,
 ) -> Result<ServerView, String> {
     let entry = if let Some(existing_id) = replace_server_id.filter(|s| !s.trim().is_empty()) {
+        if state.registry.read().await.get(&existing_id).is_none() {
+            return Err("Server not found".to_string());
+        }
         state
             .tokens
             .set(&existing_id, &paired.secret)
-            .map_err(|e| format!("saving device token to keychain: {e}"))?;
+            .map_err(|e| format!("saving device token: {e}"))?;
+        state.connections.invalidate_client(&existing_id).await;
         let updated = state
             .registry
             .write()
@@ -640,14 +645,13 @@ async fn finish_add_server(
             )
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "Server not found".to_string())?;
-        state.connections.invalidate_client(&existing_id).await;
         updated
     } else {
         let id = uuid::Uuid::now_v7().to_string();
         state
             .tokens
             .set(&id, &paired.secret)
-            .map_err(|e| format!("saving device token to keychain: {e}"))?;
+            .map_err(|e| format!("saving device token: {e}"))?;
 
         let display_name = server_name
             .as_deref()
@@ -683,15 +687,13 @@ async fn finish_add_server(
             meta: None,
             cache: CachedServerSnapshot::default(),
             backup_reminder: BackupReminder::default(),
-            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            created_at: hoplet_api::timestamp(time::OffsetDateTime::now_utc()),
         };
 
-        state
-            .registry
-            .write()
-            .await
-            .add(entry.clone())
-            .map_err(|e| e.to_string())?;
+        if let Err(err) = state.registry.write().await.add(entry.clone()) {
+            let _ = state.tokens.delete(&id);
+            return Err(err.to_string());
+        }
         entry
     };
 
@@ -763,7 +765,13 @@ pub async fn remove_server(
     state.connections.stop_watcher(&server_id).await;
     state.logs.stop_all();
     state.terminals.close_all().await;
-    let _ = state.tokens.delete(&server_id);
+    if let Err(err) = state.tokens.delete(&server_id) {
+        tracing::warn!(
+            server_id = %server_id,
+            error = %err,
+            "removed server from registry, but failed to delete its OS keychain token"
+        );
+    }
     state
         .registry
         .write()
@@ -934,9 +942,7 @@ pub async fn get_server_snapshot(
             projects: projects.clone(),
             apps: apps.clone(),
             databases: databases.clone(),
-            cached_at: Some(
-                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            ),
+            cached_at: Some(hoplet_api::timestamp(time::OffsetDateTime::now_utc())),
         };
         let staged = {
             let mut reg = state.registry.write().await;
@@ -2052,7 +2058,7 @@ fn detect_cli_info_sync() -> CliInfo {
 #[tauri::command]
 pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppInfo, String> {
     let registry_path = state.registry.read().await.path().display().to_string();
-    let (token_storage_backend, token_fallback_path) = state.tokens.storage_status();
+    let storage = state.tokens.storage_status();
     let cli = tokio::task::spawn_blocking(detect_cli_info_sync)
         .await
         .map_err(|e| e.to_string())?;
@@ -2062,8 +2068,9 @@ pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppIn
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         registry_path,
-        token_storage_backend: token_storage_backend.to_owned(),
-        token_fallback_path,
+        token_storage_backend: storage.backend.to_owned(),
+        session_token_count: storage.session_token_count,
+        legacy_token_file_path: storage.legacy_fallback_path,
         registry_recovery_notice: state.registry_recovery_notice.clone(),
         repository_url: "https://github.com/ksaurav24/hoplet".to_owned(),
         cli,
@@ -2177,7 +2184,7 @@ fn parse_semver(raw: &str) -> Option<Semver> {
 #[tauri::command]
 pub async fn check_desktop_updates() -> Result<UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_owned();
-    let checked_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let checked_at = hoplet_api::timestamp(time::OffsetDateTime::now_utc());
     let fallback_url = "https://github.com/ksaurav24/hoplet/releases".to_owned();
 
     let http = reqwest::Client::builder()

@@ -1049,7 +1049,9 @@ pub async fn export_snapshot(
     .map_err(|e| anyhow!("snapshot packaging task failed: {e}"))??;
 
     let size_bytes = fs::metadata(&final_path)?.len();
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let stamp = time::OffsetDateTime::now_utc().format(time::macros::format_description!(
+        "[year][month][day]-[hour][minute][second]"
+    ))?;
     let ext = if encrypted {
         "hoplet-snapshot.enc"
     } else {

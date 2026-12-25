@@ -2,7 +2,7 @@
 //!
 //! Stores non-secret server metadata, display order, pinned TLS certificate
 //! fingerprints, and read-only cached snapshots in `<config_dir>/hoplet-desktop/servers.json`.
-//! Bearer tokens NEVER touch this file — they live exclusively in the OS keychain.
+//! Bearer tokens NEVER touch this file — only the OS keychain can persist them.
 
 use std::path::{Path, PathBuf};
 
@@ -73,53 +73,49 @@ impl Default for BackupReminder {
 impl BackupReminder {
     /// Returns true if the periodic reminder is enabled, not currently snoozed,
     /// and either no snapshot has been downloaded yet or `interval_days` have elapsed.
-    pub fn is_due(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+    pub fn is_due(&self, now: time::OffsetDateTime) -> bool {
         if !self.enabled {
             return false;
         }
         if let Some(snoozed) = self
             .snoozed_until
             .as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            && snoozed.with_timezone(&chrono::Utc) > now
+            .and_then(|s| hoplet_api::parse_timestamp(s).ok())
+            && snoozed > now
         {
             return false;
         }
         let Some(last) = self
             .last_snapshot_at
             .as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .and_then(|s| hoplet_api::parse_timestamp(s).ok())
         else {
             return true;
         };
         let days = self.interval_days.clamp(1, 365) as i64;
-        now >= last.with_timezone(&chrono::Utc) + chrono::Duration::days(days)
+        now >= last.saturating_add(time::Duration::days(days))
     }
 
     /// Returns the effective next due timestamp accounting for active snooze state.
     /// When enabled and snoozed into the future, returns the later of `snoozed_until`
     /// and the regular cadence date so the UI never displays "Due now" while snoozed.
-    pub fn effective_next_due_at(
-        &self,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Option<chrono::DateTime<chrono::Utc>> {
+    pub fn effective_next_due_at(&self, now: time::OffsetDateTime) -> Option<time::OffsetDateTime> {
         if !self.enabled {
             return None;
         }
         let scheduled = self
             .last_snapshot_at
             .as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .and_then(|s| hoplet_api::parse_timestamp(s).ok())
             .map(|last| {
                 let days = self.interval_days.clamp(1, 365) as i64;
-                last.with_timezone(&chrono::Utc) + chrono::Duration::days(days)
+                last.saturating_add(time::Duration::days(days))
             })
             .unwrap_or(now);
         if let Some(snoozed) = self
             .snoozed_until
             .as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|dt| dt.with_timezone(&chrono::Utc))
+            .and_then(|s| hoplet_api::parse_timestamp(s).ok())
             && snoozed > now
         {
             return Some(snoozed.max(scheduled));
@@ -128,15 +124,15 @@ impl BackupReminder {
     }
 
     /// Returns true if a native OS notification should be sent now (throttled to at most once every 12h).
-    pub fn should_notify(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+    pub fn should_notify(&self, now: time::OffsetDateTime) -> bool {
         if !self.is_due(now) {
             return false;
         }
         if let Some(last_n) = self
             .last_notified_at
             .as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            && now < last_n.with_timezone(&chrono::Utc) + chrono::Duration::hours(12)
+            .and_then(|s| hoplet_api::parse_timestamp(s).ok())
+            && now < last_n.saturating_add(time::Duration::hours(12))
         {
             return false;
         }
@@ -216,7 +212,7 @@ impl ServerRegistry {
                     path.display()
                 );
                 if path.exists() {
-                    let ts = chrono::Utc::now().timestamp();
+                    let ts = time::OffsetDateTime::now_utc().unix_timestamp();
                     let mut bak_os = path.as_os_str().to_os_string();
                     bak_os.push(format!(".corrupt-{ts}.bak"));
                     let bak_path = PathBuf::from(bak_os);
@@ -500,7 +496,7 @@ impl ServerRegistry {
         let Some(s) = self.get_mut(id) else {
             return Ok(None);
         };
-        let ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let ts = hoplet_api::timestamp(time::OffsetDateTime::now_utc());
         s.backup_reminder.last_snapshot_at = Some(ts);
         s.backup_reminder.last_snapshot_path = Some(path);
         s.backup_reminder.last_snapshot_bytes = Some(bytes);
@@ -519,9 +515,9 @@ impl ServerRegistry {
         let Some(s) = self.get_mut(id) else {
             return Ok(None);
         };
-        let until = chrono::Utc::now() + chrono::Duration::hours(hours.clamp(1, 720) as i64);
-        s.backup_reminder.snoozed_until =
-            Some(until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        let until =
+            time::OffsetDateTime::now_utc() + time::Duration::hours(hours.clamp(1, 720) as i64);
+        s.backup_reminder.snoozed_until = Some(hoplet_api::timestamp(until));
         let reminder = s.backup_reminder.clone();
         self.save()?;
         Ok(Some(reminder))
@@ -530,7 +526,7 @@ impl ServerRegistry {
     pub fn mark_reminder_notified(&mut self, id: &str) -> Result<()> {
         if let Some(s) = self.get_mut(id) {
             s.backup_reminder.last_notified_at =
-                Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+                Some(hoplet_api::timestamp(time::OffsetDateTime::now_utc()));
             self.save()?;
         }
         Ok(())
@@ -582,7 +578,7 @@ mod tests {
 
     #[test]
     fn backup_reminder_due_and_snooze_logic() {
-        let now = chrono::Utc::now();
+        let now = time::macros::datetime!(2026-12-25 12:00:00.123 UTC);
         let mut rem = BackupReminder::default();
         assert!(!rem.is_due(now));
 
@@ -592,16 +588,16 @@ mod tests {
         assert!(rem.should_notify(now));
 
         // After snapshot just now, not due.
-        rem.last_snapshot_at = Some(now.to_rfc3339());
+        rem.last_snapshot_at = Some(hoplet_api::timestamp(now));
         assert!(!rem.is_due(now));
 
         // 8 days ago -> due again.
-        rem.last_snapshot_at = Some((now - chrono::Duration::days(8)).to_rfc3339());
+        rem.last_snapshot_at = Some(hoplet_api::timestamp(now - time::Duration::days(8)));
         assert!(rem.is_due(now));
 
         // Snoozed for 24h -> not due.
-        let snooze_until = now + chrono::Duration::hours(24);
-        rem.snoozed_until = Some(snooze_until.to_rfc3339());
+        let snooze_until = now + time::Duration::hours(24);
+        rem.snoozed_until = Some(hoplet_api::timestamp(snooze_until));
         assert!(!rem.is_due(now));
         assert_eq!(rem.effective_next_due_at(now), Some(snooze_until));
 
@@ -609,7 +605,7 @@ mod tests {
         let mut first_rem = BackupReminder {
             enabled: true,
             interval_days: 1,
-            snoozed_until: Some(snooze_until.to_rfc3339()),
+            snoozed_until: Some(hoplet_api::timestamp(snooze_until)),
             ..Default::default()
         };
         assert!(!first_rem.is_due(now));
@@ -619,7 +615,7 @@ mod tests {
 
         // Snooze expired, but notified 2h ago -> due for UI banner, throttled for OS notification.
         rem.snoozed_until = None;
-        rem.last_notified_at = Some((now - chrono::Duration::hours(2)).to_rfc3339());
+        rem.last_notified_at = Some(hoplet_api::timestamp(now - time::Duration::hours(2)));
         assert!(rem.is_due(now));
         assert!(!rem.should_notify(now));
     }

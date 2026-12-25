@@ -237,7 +237,7 @@ pub async fn system_poller(state: AppState) {
 }
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    time::OffsetDateTime::now_utc().unix_timestamp()
 }
 
 /// Samples the host and every running container until the process exits.

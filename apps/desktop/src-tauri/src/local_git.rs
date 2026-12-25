@@ -1664,7 +1664,7 @@ where
         .get_app(app_id)
         .await
         .map_err(|e| anyhow::anyhow!("loading app metadata: {e}"))?;
-    let ts = chrono::Utc::now().timestamp();
+    let ts = time::OffsetDateTime::now_utc().unix_timestamp();
     let tag = format!("hoplet/{}:local-{ts}", app.slug);
     let label = root.file_name().and_then(|n| n.to_str()).map(str::to_owned);
 

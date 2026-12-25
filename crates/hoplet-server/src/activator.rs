@@ -285,13 +285,9 @@ pub async fn sweep_once(state: &AppState) -> Result<usize> {
             None => {
                 // Fall back to `updated_at` when no request has hit since server start.
                 let updated: String = r.get("updated_at");
-                chrono::DateTime::parse_from_rfc3339(&updated)
+                hoplet_api::parse_timestamp(&updated)
                     .ok()
-                    .and_then(|dt| {
-                        (chrono::Utc::now() - dt.with_timezone(&chrono::Utc))
-                            .to_std()
-                            .ok()
-                    })
+                    .and_then(|dt| (time::OffsetDateTime::now_utc() - dt).try_into().ok())
                     .unwrap_or_default()
             }
         };

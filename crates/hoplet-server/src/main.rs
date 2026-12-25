@@ -527,7 +527,8 @@ async fn reset_password(db: &sqlx::SqlitePool, email: &str) -> Result<String> {
         .await
         .context("hashing password")??;
     let temp_expires = state::ts(
-        chrono::Utc::now() + chrono::Duration::days(routes::members::TEMP_PASSWORD_TTL_DAYS),
+        time::OffsetDateTime::now_utc()
+            + time::Duration::days(routes::members::TEMP_PASSWORD_TTL_DAYS),
     );
 
     let mut tx = db.begin().await?;

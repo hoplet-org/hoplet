@@ -167,7 +167,8 @@ async fn add_member(
     let temporary_password = crypto::random_token(15);
     let password_hash = hash(temporary_password.clone()).await?;
     let (user_id, created_at) = (new_id(), now());
-    let temp_expires = ts(chrono::Utc::now() + chrono::Duration::days(TEMP_PASSWORD_TTL_DAYS));
+    let temp_expires =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::days(TEMP_PASSWORD_TTL_DAYS));
 
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let actor_role = actor_role_tx(&mut tx, &auth.org_id, &auth.user_id).await?;
@@ -354,7 +355,8 @@ async fn reset_password(
 
     let temporary_password = crypto::random_token(15);
     let password_hash = hash(temporary_password.clone()).await?;
-    let temp_expires = ts(chrono::Utc::now() + chrono::Duration::days(TEMP_PASSWORD_TTL_DAYS));
+    let temp_expires =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::days(TEMP_PASSWORD_TTL_DAYS));
 
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let actor_role = actor_role_tx(&mut tx, &auth.org_id, &auth.user_id).await?;

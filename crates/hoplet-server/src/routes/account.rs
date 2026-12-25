@@ -206,7 +206,12 @@ pub(crate) async fn check_code(
         .bind(user_id)
         .fetch_one(&state.db)
         .await?;
-    if let Some(step) = totp::verify(&secret, code, chrono::Utc::now().timestamp(), last) {
+    if let Some(step) = totp::verify(
+        &secret,
+        code,
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+        last,
+    ) {
         // The condition makes two concurrent logins with the same code race
         // for one row update; only one wins.
         let won = sqlx::query(
@@ -418,7 +423,8 @@ async fn totp_setup(
         ));
     }
     let secret = totp::new_secret();
-    let expires = ts(chrono::Utc::now() + chrono::Duration::minutes(TOTP_PENDING_TTL_MINS));
+    let expires =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::minutes(TOTP_PENDING_TTL_MINS));
     sqlx::query("UPDATE users SET totp_pending = ?, totp_pending_expires_at = ? WHERE id = ?")
         .bind(state.vault.encrypt(&secret)?)
         .bind(&expires)
@@ -479,7 +485,12 @@ async fn totp_enable(
         ));
     }
     let secret = state.vault.decrypt(&pending)?;
-    let Some(step) = totp::verify(&secret, &req.code, chrono::Utc::now().timestamp(), None) else {
+    let Some(step) = totp::verify(
+        &secret,
+        &req.code,
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+        None,
+    ) else {
         auth::record_failure(&state, &key).await?;
         return Err(ApiError::validation(
             "that code did not match; check the time on your phone and try the next code",

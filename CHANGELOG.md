@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First release (0.0.1). Not yet tagged.
 
+### Security
+
+- Desktop keeps new device tokens in memory when the OS keychain is unavailable. Users of the previous file fallback should [revoke old pairings and remove the legacy file](docs/content/docs/platform/dashboard-and-rbac.mdx#desktop-token-storage).
+- Server and Desktop releases require CI and dependency checks on the release revision. Publication verifies provenance for the staged files.
+- Removed the dashboard’s shadcn CLI dependency, replaced direct Chrono usage with time, updated yanked Rust dependencies and backported the GLib string iterator fix for Linux Desktop.
+
 ### Changed
 
 - New grasshopper logo and a black, white and grey look. The command is `hoplet`, the project file is `hoplet.toml` and the server binary is `hoplet-server`.

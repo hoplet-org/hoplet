@@ -16,7 +16,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
-use chrono::{DateTime, NaiveDateTime, Utc};
 use hoplet_api::{
     BackupStorage, BackupStorageCheck, BackupStorageStatus, ConnectBackupStorageRequest,
     ConnectedBackupStorage, DatabaseEngine, OffsiteCopy,
@@ -121,13 +120,14 @@ pub struct ObjectName {
     pub project: String,
     pub database: String,
     pub engine: DatabaseEngine,
-    pub created_at: DateTime<Utc>,
+    pub created_at: time::OffsetDateTime,
     pub backup_id: String,
     /// The dump format, such as `dump` or `sql`.
     pub extension: String,
 }
 
-const STAMP: &str = "%Y%m%dT%H%M%SZ";
+const STAMP: &[time::format_description::FormatItem<'static>] =
+    time::macros::format_description!("[year][month][day]T[hour][minute][second]Z");
 
 impl ObjectName {
     fn key(&self, prefix: &str) -> String {
@@ -136,7 +136,10 @@ impl ObjectName {
             segment(&self.project),
             segment(&self.database),
             self.engine.as_str(),
-            self.created_at.format(STAMP),
+            self.created_at
+                .to_offset(time::UtcOffset::UTC)
+                .format(STAMP)
+                .expect("valid UTC object timestamp"),
             self.backup_id,
             self.extension,
         )
@@ -159,7 +162,9 @@ impl ObjectName {
             project: project.to_owned(),
             database: database.to_owned(),
             engine: DatabaseEngine::parse(engine)?,
-            created_at: NaiveDateTime::parse_from_str(stamp, STAMP).ok()?.and_utc(),
+            created_at: time::PrimitiveDateTime::parse(stamp, STAMP)
+                .ok()?
+                .assume_utc(),
             backup_id: backup_id.to_owned(),
             extension: extension.to_owned(),
         })
@@ -981,9 +986,9 @@ async fn copy_next(state: &AppState, storage: &Storage) -> Result<Step> {
         project: r.get("project"),
         database: r.get("slug"),
         engine: DatabaseEngine::parse(&engine).context("unknown engine")?,
-        created_at: DateTime::parse_from_rfc3339(r.get("taken_at"))
+        created_at: hoplet_api::parse_timestamp(r.get("taken_at"))
             .context("reading the backup time")?
-            .to_utc(),
+            .to_offset(time::UtcOffset::UTC),
         backup_id: id.clone(),
         extension: path
             .extension()
@@ -1187,7 +1192,7 @@ async fn record_success(state: &AppState, storage: &Storage) -> Result<()> {
 
 async fn record_failure(state: &AppState, storage: &Storage, e: &S3Error) -> Result<()> {
     tracing::warn!(org = %storage.org_id, error = %e, "backup storage failed");
-    let at = Utc::now();
+    let at = time::OffsetDateTime::now_utc();
     let failures = storage.failures + 1;
     let wait = BACKOFF_SECS
         .0
@@ -1196,8 +1201,8 @@ async fn record_failure(state: &AppState, storage: &Storage, e: &S3Error) -> Res
     let quiet_until = storage
         .alerted_at
         .as_deref()
-        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-        .map(|t| t.to_utc() + chrono::Duration::hours(ALERT_EVERY_HOURS));
+        .and_then(|t| hoplet_api::parse_timestamp(t).ok())
+        .map(|t| t.to_offset(time::UtcOffset::UTC) + time::Duration::hours(ALERT_EVERY_HOURS));
     let alert = (failures >= ALERT_AFTER || e.kind != ErrorKind::Transient)
         && quiet_until.is_none_or(|t| at >= t);
     let updated = sqlx::query(
@@ -1209,7 +1214,7 @@ async fn record_failure(state: &AppState, storage: &Storage, e: &S3Error) -> Res
     .bind(failures)
     .bind(ts(at))
     .bind(&e.message)
-    .bind(ts(at + chrono::Duration::seconds(wait)))
+    .bind(ts(at + time::Duration::seconds(wait)))
     .bind(alert)
     .bind(&storage.org_id)
     .bind(&storage.created_at)
@@ -1232,4 +1237,13 @@ async fn record_failure(state: &AppState, storage: &Storage, e: &S3Error) -> Res
         );
     }
     Ok(())
+}
+
+#[test]
+fn legacy_object_name_round_trips_in_utc() {
+    let key = "bucket/databases/site/db/postgres/20261225T233000Z-018f0000-0000-7000-8000-000000000001.dump.hopbk";
+    let mut name = ObjectName::parse("bucket/", key).unwrap();
+    assert_eq!(name.key("bucket/"), key);
+    name.created_at = hoplet_api::parse_timestamp("2026-12-26T05:00:00+05:30").unwrap();
+    assert_eq!(name.key("bucket/"), key);
 }

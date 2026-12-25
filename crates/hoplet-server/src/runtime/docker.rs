@@ -1961,7 +1961,7 @@ fn pack_context(dir: &Path, dockerfile: &str) -> Result<std::fs::File> {
 /// `(Some(ts), message)` when present.
 fn split_log_timestamp(raw: &str) -> (Option<String>, String) {
     if let Some((head, rest)) = raw.split_once(' ')
-        && chrono::DateTime::parse_from_rfc3339(head).is_ok()
+        && hoplet_api::parse_timestamp(head).is_ok()
     {
         return (Some(head.to_string()), rest.to_string());
     }

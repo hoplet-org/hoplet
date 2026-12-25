@@ -461,6 +461,7 @@ export default function App() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['desktop', 'servers'] }),
         qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', activeServerId] }),
+        qc.invalidateQueries({ queryKey: ['desktop', 'app-info'] }),
       ])
       toast.success(`Reconnecting to ${activeServer?.name ?? 'server'}…`)
     } catch (e) {
@@ -475,7 +476,10 @@ export default function App() {
       await desktopApi.removeServer(id)
       toast.success('Server removed from Hoplet Desktop')
       setSelectedAppId(null)
-      await qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['desktop', 'servers'] }),
+        qc.invalidateQueries({ queryKey: ['desktop', 'app-info'] }),
+      ])
     },
     [qc],
   )
@@ -1297,6 +1301,7 @@ export default function App() {
             setSection(prefs.defaultSection)
           }
           void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', 'app-info'] })
           void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', srv.id] })
           void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'me'] })
           void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'settings'] })
@@ -1308,6 +1313,7 @@ export default function App() {
         onClose={() => setVerifyTlsServer(null)}
         onUpdated={(srv) => {
           void qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+          void qc.invalidateQueries({ queryKey: ['desktop', 'app-info'] })
           void qc.invalidateQueries({ queryKey: ['desktop', 'snapshot', srv.id] })
           void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'me'] })
           void qc.invalidateQueries({ queryKey: ['desktop', srv.id, 'settings'] })

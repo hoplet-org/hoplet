@@ -156,11 +156,11 @@ pub async fn open_db(url: &str) -> Result<SqlitePool> {
 /// RFC 3339 UTC with millisecond precision. Fixed width, so stored
 /// timestamps compare correctly as strings.
 pub fn now() -> String {
-    ts(chrono::Utc::now())
+    ts(time::OffsetDateTime::now_utc())
 }
 
-pub fn ts(t: chrono::DateTime<chrono::Utc>) -> String {
-    t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+pub fn ts(t: time::OffsetDateTime) -> String {
+    hoplet_api::timestamp(t)
 }
 
 pub fn new_id() -> String {

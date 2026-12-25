@@ -473,7 +473,8 @@ pub(crate) async fn verify_login_credentials(
             let Some(code) = req.code.as_deref().map(str::trim).filter(|c| !c.is_empty()) else {
                 let challenge_token = crypto::random_token(32);
                 let expires =
-                    ts(chrono::Utc::now() + chrono::Duration::minutes(CHALLENGE_TTL_MINS));
+                    ts(time::OffsetDateTime::now_utc()
+                        + time::Duration::minutes(CHALLENGE_TTL_MINS));
                 sqlx::query(
                     "INSERT INTO pending_2fa (token_hash, user_id, ip, user_agent, expires_at)
                          VALUES (?, ?, ?, ?, ?)",
@@ -760,7 +761,9 @@ async fn create_token(
                 "expiry must be between 1 and 3650 days",
             ));
         }
-        Some(d) => Some(ts(chrono::Utc::now() + chrono::Duration::days(d.into()))),
+        Some(d) => Some(ts(
+            time::OffsetDateTime::now_utc() + time::Duration::days(d.into())
+        )),
         None => None,
     };
     let secret = format!("{TOKEN_PREFIX}{}", crypto::random_token(32));
@@ -906,7 +909,7 @@ fn escape_like(raw: &str) -> String {
     out
 }
 
-fn parse_relative_duration(raw: &str) -> Option<chrono::Duration> {
+fn parse_relative_duration(raw: &str) -> Option<time::Duration> {
     if raw.len() < 2 {
         return None;
     }
@@ -916,10 +919,10 @@ fn parse_relative_duration(raw: &str) -> Option<chrono::Duration> {
         return None;
     }
     match unit {
-        "s" => chrono::Duration::try_seconds(n),
-        "m" => chrono::Duration::try_minutes(n),
-        "h" => chrono::Duration::try_hours(n),
-        "d" => chrono::Duration::try_days(n),
+        "s" => Some(time::Duration::seconds(n)),
+        "m" => n.checked_mul(60).map(time::Duration::seconds),
+        "h" => n.checked_mul(3600).map(time::Duration::seconds),
+        "d" => n.checked_mul(86400).map(time::Duration::seconds),
         _ => None,
     }
 }
@@ -929,20 +932,23 @@ fn parse_audit_bound(raw: &str, end_of_day: bool, field: &str) -> ApiResult<Stri
     if trimmed.is_empty() {
         return Err(ApiError::validation(format!("{field} cannot be empty")));
     }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+    if let Ok(date) = time::Date::parse(
+        trimmed,
+        time::macros::format_description!("[year]-[month]-[day]"),
+    ) {
         let dt = if end_of_day {
-            date.and_hms_milli_opt(23, 59, 59, 999)
+            date.with_hms_milli(23, 59, 59, 999)
         } else {
-            date.and_hms_milli_opt(0, 0, 0, 0)
+            date.with_hms_milli(0, 0, 0, 0)
         }
-        .ok_or_else(|| ApiError::validation(format!("invalid {field} date")))?;
-        return Ok(ts(dt.and_utc()));
+        .map_err(|_| ApiError::validation(format!("invalid {field} date")))?;
+        return Ok(ts(dt.assume_utc()));
     }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
-        return Ok(ts(dt.with_timezone(&chrono::Utc)));
+    if let Ok(dt) = hoplet_api::parse_timestamp(trimmed) {
+        return Ok(ts(dt));
     }
     if !end_of_day && let Some(dur) = parse_relative_duration(trimmed) {
-        if let Some(bound) = chrono::Utc::now().checked_sub_signed(dur) {
+        if let Some(bound) = time::OffsetDateTime::now_utc().checked_sub(dur) {
             return Ok(ts(bound));
         }
     }
@@ -965,12 +971,9 @@ fn parse_composite_cursor(raw: &str) -> ApiResult<Option<(String, String)>> {
     if ts_str.is_empty() || id_str.is_empty() {
         return Err(ApiError::validation("invalid `before` cursor"));
     }
-    let dt = chrono::DateTime::parse_from_rfc3339(ts_str)
+    let dt = hoplet_api::parse_timestamp(ts_str)
         .map_err(|_| ApiError::validation("invalid `before` cursor timestamp"))?;
-    Ok(Some((
-        ts(dt.with_timezone(&chrono::Utc)),
-        id_str.to_string(),
-    )))
+    Ok(Some((ts(dt), id_str.to_string())))
 }
 
 /// Paginated, filterable audit log entries for the organization.
@@ -1238,9 +1241,7 @@ mod tests {
         .unwrap();
 
         // Seed 206 audit entries: an early marker followed by 205 later updates.
-        let base_time = chrono::DateTime::parse_from_rfc3339("2026-11-01T00:00:00.000Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let base_time = hoplet_api::parse_timestamp("2026-11-01T00:00:00.000Z").unwrap();
         sqlx::query(
             "INSERT INTO audit_log (id, org_id, actor, action, target, detail, ip, created_at)
              VALUES ('aud-marker', 'org', 'owner@example.test', 'org.update', 'M14 History Marker', 'name: Acme -> M14 History Marker', '127.0.0.1', ?)",
@@ -1251,7 +1252,7 @@ mod tests {
         .unwrap();
 
         for i in 1..=205i64 {
-            let entry_ts = ts(base_time + chrono::Duration::minutes(i));
+            let entry_ts = ts(base_time + time::Duration::minutes(i));
             sqlx::query(
                 "INSERT INTO audit_log (id, org_id, actor, action, target, detail, ip, created_at)
                  VALUES (?, 'org', 'owner@example.test', 'org.update', 'Acme', ?, '127.0.0.1', ?)",

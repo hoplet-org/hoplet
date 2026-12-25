@@ -231,7 +231,7 @@ pub async fn create_or_update_preview(
         .map(|b| hoplet_config::units::bytes_to_mb(b) as i64)
         .unwrap_or(DEFAULT_PREVIEW_MEMORY_MB);
 
-    let expires_at = ts(chrono::Utc::now() + chrono::Duration::seconds(ttl_secs));
+    let expires_at = ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(ttl_secs));
     let git_branch = req
         .git_branch
         .clone()

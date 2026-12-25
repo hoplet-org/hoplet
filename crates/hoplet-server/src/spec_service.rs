@@ -919,7 +919,7 @@ pub async fn create_plan<M: crate::auth::MinRole>(
     let rendered_diff = render_diff(&changes);
     let plan_id = format!("pln_{}", new_id());
     let created_at = now();
-    let expires_at = ts(chrono::Utc::now() + chrono::Duration::seconds(PLAN_TTL_SECS));
+    let expires_at = ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(PLAN_TTL_SECS));
     let target_revision = if changes.is_empty() && rebuild_services.is_empty() {
         head.revision
     } else {

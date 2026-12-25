@@ -217,7 +217,7 @@ pub async fn is_authenticated_request(state: &AppState, headers: &HeaderMap) -> 
     };
     let hash = crypto::hash_token(token);
     let current_now = now();
-    let idle_cutoff = ts(chrono::Utc::now() - chrono::Duration::days(SESSION_IDLE_DAYS));
+    let idle_cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::days(SESSION_IDLE_DAYS));
     sqlx::query_scalar::<_, i64>(
         "SELECT 1 FROM sessions s
          JOIN users u ON u.id = s.user_id AND u.disabled = 0
@@ -321,7 +321,7 @@ async fn from_api_token(
     let id: String = row.get("id");
 
     // Coarse last-used + last-ip tracking: at most one write per token per minute.
-    let cutoff = ts(chrono::Utc::now() - chrono::Duration::minutes(1));
+    let cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::minutes(1));
     let last_used: Option<String> = row.get("last_used_at");
     if last_used.as_deref().is_none_or(|t| t < cutoff.as_str()) {
         let _ = sqlx::query(
@@ -361,7 +361,7 @@ async fn from_session(state: &AppState, parts: &Parts) -> ApiResult<Auth<Viewer>
         .ok_or(ApiError::Unauthorized)?;
     let hash = crypto::hash_token(token);
     let current_now = now();
-    let idle_cutoff = ts(chrono::Utc::now() - chrono::Duration::days(SESSION_IDLE_DAYS));
+    let idle_cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::days(SESSION_IDLE_DAYS));
     let row = sqlx::query(
         "SELECT s.user_id, s.org_id, s.csrf_token, s.last_active_at, m.role,
                 u.email, u.must_change_password
@@ -393,7 +393,7 @@ async fn from_session(state: &AppState, parts: &Parts) -> ApiResult<Auth<Viewer>
     }
 
     // Coarse last-active tracking: at most one write per session every 5 minutes.
-    let touch_cutoff = ts(chrono::Utc::now() - chrono::Duration::minutes(5));
+    let touch_cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::minutes(5));
     let last_active: Option<String> = row.get("last_active_at");
     if last_active
         .as_deref()
@@ -429,7 +429,8 @@ pub async fn verify_still_valid(state: &AppState, snap: &AuthSnapshot, min_role:
     let current_now = now();
     match snap.via {
         Via::Session => {
-            let idle_cutoff = ts(chrono::Utc::now() - chrono::Duration::days(SESSION_IDLE_DAYS));
+            let idle_cutoff =
+                ts(time::OffsetDateTime::now_utc() - time::Duration::days(SESSION_IDLE_DAYS));
             let role: Option<String> = sqlx::query_scalar(
                 "SELECT m.role
                  FROM sessions s
@@ -616,7 +617,7 @@ pub async fn create_session(
     let token = crypto::random_token(32);
     let csrf = crypto::random_token(24);
     let current = now();
-    let expires = chrono::Utc::now() + chrono::Duration::days(SESSION_DAYS);
+    let expires = time::OffsetDateTime::now_utc() + time::Duration::days(SESSION_DAYS);
     sqlx::query(
         "INSERT INTO sessions (token_hash, user_id, org_id, csrf_token, user_agent, ip, last_active_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -647,7 +648,7 @@ pub async fn rotate_sessions(
     let token = crypto::random_token(32);
     let csrf = crypto::random_token(24);
     let current = now();
-    let expires = chrono::Utc::now() + chrono::Duration::days(SESSION_DAYS);
+    let expires = time::OffsetDateTime::now_utc() + time::Duration::days(SESSION_DAYS);
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(user_id)
@@ -703,7 +704,7 @@ const WINDOW_SECS: i64 = 15 * 60;
 
 /// Fails once `key` has `max` failures recorded inside the window.
 pub async fn check_rate(state: &AppState, key: &str, max: i64) -> ApiResult<()> {
-    let since = chrono::Utc::now().timestamp() - WINDOW_SECS;
+    let since = time::OffsetDateTime::now_utc().unix_timestamp() - WINDOW_SECS;
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM login_attempts WHERE key = ? AND ts > ?")
         .bind(key)
         .bind(since)
@@ -719,7 +720,7 @@ pub async fn check_rate(state: &AppState, key: &str, max: i64) -> ApiResult<()> 
 pub async fn record_failure(state: &AppState, key: &str) -> ApiResult<()> {
     sqlx::query("INSERT INTO login_attempts (key, ts) VALUES (?, ?)")
         .bind(key)
-        .bind(chrono::Utc::now().timestamp())
+        .bind(time::OffsetDateTime::now_utc().unix_timestamp())
         .execute(&state.db)
         .await?;
     Ok(())
@@ -737,8 +738,8 @@ pub async fn clear_failures(state: &AppState, key: &str) -> ApiResult<()> {
 /// challenges so unauthenticated traffic cannot grow `hoplet.db` unboundedly.
 pub async fn prune_expired(db: &sqlx::SqlitePool) {
     let current = now();
-    let idle_cutoff = ts(chrono::Utc::now() - chrono::Duration::days(SESSION_IDLE_DAYS));
-    let attempts_cutoff = chrono::Utc::now().timestamp() - WINDOW_SECS;
+    let idle_cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::days(SESSION_IDLE_DAYS));
+    let attempts_cutoff = time::OffsetDateTime::now_utc().unix_timestamp() - WINDOW_SECS;
     if let Err(e) = sqlx::query(
         "DELETE FROM sessions WHERE expires_at <= ? OR (last_active_at IS NOT NULL AND last_active_at <= ?)",
     )

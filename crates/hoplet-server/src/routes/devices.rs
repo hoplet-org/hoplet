@@ -111,7 +111,8 @@ pub async fn issue_pairing_code(
     let code = generate_pairing_code();
     let normalized = normalize_pairing_code(&code);
     let code_hash = crypto::hash_token(&normalized);
-    let expires_at = ts(chrono::Utc::now() + chrono::Duration::seconds(i64::from(ttl_secs)));
+    let expires_at =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(i64::from(ttl_secs)));
 
     // Opportunistically clean up expired/used codes.
     let _ = sqlx::query("DELETE FROM device_pairings WHERE expires_at <= ? OR used_at IS NOT NULL")

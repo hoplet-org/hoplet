@@ -151,7 +151,7 @@ pub async fn status(state: &AppState) -> ApiResult<RemoteMcpStatus> {
 /// long enough for reuse detection.
 pub async fn prune_expired(db: &sqlx::SqlitePool) {
     let current = now();
-    let hour_ago = ts(chrono::Utc::now() - chrono::Duration::hours(1));
+    let hour_ago = ts(time::OffsetDateTime::now_utc() - time::Duration::hours(1));
     if let Err(e) = sqlx::query("DELETE FROM oauth_requests WHERE expires_at <= ?")
         .bind(&current)
         .execute(db)
@@ -177,7 +177,7 @@ pub async fn prune_expired(db: &sqlx::SqlitePool) {
         tracing::warn!("pruning expired oauth tokens: {e}");
     }
     // Metadata documents are only a cache; drop the ones nobody finished connecting with.
-    let day_ago = ts(chrono::Utc::now() - chrono::Duration::days(1));
+    let day_ago = ts(time::OffsetDateTime::now_utc() - time::Duration::days(1));
     if let Err(e) = sqlx::query(
         "DELETE FROM oauth_clients
          WHERE source = 'metadata' AND last_used_at IS NULL AND created_at <= ?",

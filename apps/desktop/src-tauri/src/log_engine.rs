@@ -438,8 +438,7 @@ impl LogEngine {
                         let mut batch = Vec::new();
                         let mut total_buf = 0usize;
                         let mut dropped = 0u64;
-                        let now_ts = chrono::Utc::now()
-                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                        let now_ts = hoplet_api::timestamp(time::OffsetDateTime::now_utc());
 
                         while seq <= desired_total && batch.len() < MAX_LINES_PER_BATCH {
                             let path = sample_paths[(seq as usize) % sample_paths.len()];

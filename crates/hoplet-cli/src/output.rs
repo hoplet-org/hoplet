@@ -3,7 +3,6 @@
 
 use std::io::{IsTerminal, Write};
 
-use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use console::Style;
 use hoplet_api::LogLine;
@@ -210,15 +209,15 @@ pub fn bytes(n: u64) -> String {
 /// Formats an RFC 3339 timestamp relative to now (`3m ago`, `2h ago`, `5d ago`).
 /// Falls back to the raw string if it cannot be parsed.
 pub fn relative_time(rfc3339: &str) -> String {
-    relative_time_from(rfc3339, Utc::now())
+    relative_time_from(rfc3339, time::OffsetDateTime::now_utc())
 }
 
-pub fn relative_time_from(rfc3339: &str, now: DateTime<Utc>) -> String {
-    let Ok(parsed) = DateTime::parse_from_rfc3339(rfc3339) else {
+pub fn relative_time_from(rfc3339: &str, now: time::OffsetDateTime) -> String {
+    let Ok(parsed) = hoplet_api::parse_timestamp(rfc3339) else {
         return rfc3339.to_string();
     };
-    let delta = now.signed_duration_since(parsed.with_timezone(&Utc));
-    let secs = delta.num_seconds();
+    let delta = now - parsed;
+    let secs = delta.whole_seconds();
     if secs < 0 {
         return rfc3339.chars().take(10).collect();
     }
@@ -233,7 +232,7 @@ pub fn relative_time_from(rfc3339: &str, now: DateTime<Utc>) -> String {
     } else if secs < 30 * 86_400 {
         format!("{}d ago", secs / 86_400)
     } else {
-        parsed.format("%Y-%m-%d").to_string()
+        parsed.date().to_string()
     }
 }
 
@@ -534,9 +533,7 @@ mod tests {
 
     #[test]
     fn relative_timestamps_and_durations() {
-        let now = DateTime::parse_from_rfc3339("2026-11-22T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let now = hoplet_api::parse_timestamp("2026-11-22T12:00:00Z").unwrap();
         assert_eq!(relative_time_from("2026-11-22T11:59:55Z", now), "just now");
         assert_eq!(relative_time_from("2026-11-22T11:59:20Z", now), "40s ago");
         assert_eq!(relative_time_from("2026-11-22T11:55:00Z", now), "5m ago");

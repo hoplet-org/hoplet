@@ -409,7 +409,8 @@ async fn authorize(
 
     let requested_role = oauth::scopes_to_requested_role(params.get("scope").map(String::as_str));
     let req_id = crypto::random_token(32);
-    let expires_at = ts(chrono::Utc::now() + chrono::Duration::seconds(oauth::REQUEST_TTL_SECS));
+    let expires_at =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(oauth::REQUEST_TTL_SECS));
 
     if let Err(e) = sqlx::query(
         "INSERT INTO oauth_requests (id_hash, client_id, redirect_uri, state, code_challenge, resource, issuer, requested_role, expires_at)
@@ -1158,7 +1159,7 @@ mod tests {
         assert_eq!(r1_grace.status(), StatusCode::OK);
 
         // Late reuse (>60 s after rotation) revokes the whole connection.
-        let old_ts = ts(chrono::Utc::now() - chrono::Duration::seconds(120));
+        let old_ts = ts(time::OffsetDateTime::now_utc() - time::Duration::seconds(120));
         sqlx::query("UPDATE oauth_tokens SET used_at = ? WHERE token_hash = ?")
             .bind(&old_ts)
             .bind(crypto::hash_token(&refresh1))
@@ -1336,7 +1337,7 @@ mod tests {
         // Insert a cached CIMD client directly into oauth_clients.
         let cimd_id = "https://claude.ai/oauth/mcp-oauth-client-metadata";
         let cimd_redirect = "https://claude.ai/api/mcp/auth_callback";
-        let future = ts(chrono::Utc::now() + chrono::Duration::hours(2));
+        let future = ts(time::OffsetDateTime::now_utc() + time::Duration::hours(2));
         sqlx::query(
             "INSERT INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, metadata_expires_at, created_at)
              VALUES (?, 'metadata', 'Claude', ?, 'none', ?, ?)",
@@ -1569,8 +1570,8 @@ mod tests {
         assert_eq!(st.issue, None);
 
         // Verify prune_expired cleans dead oauth rows while keeping recently rotated refresh tokens.
-        let past = ts(chrono::Utc::now() - chrono::Duration::hours(2));
-        let recent = ts(chrono::Utc::now() - chrono::Duration::minutes(5));
+        let past = ts(time::OffsetDateTime::now_utc() - time::Duration::hours(2));
+        let recent = ts(time::OffsetDateTime::now_utc() - time::Duration::minutes(5));
         sqlx::query(
             "INSERT INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, created_at)
              VALUES ('c1', 'dynamic', 'Test', '[\"https://example.com/cb\"]', 'none', ?)",
@@ -1589,7 +1590,7 @@ mod tests {
         .execute(&state.db)
         .await
         .unwrap();
-        let future = ts(chrono::Utc::now() + chrono::Duration::days(10));
+        let future = ts(time::OffsetDateTime::now_utc() + time::Duration::days(10));
         sqlx::query(
             "INSERT INTO oauth_tokens (token_hash, token_id, kind, expires_at, used_at, created_at)
              VALUES ('dead_tok', 'dead', 'access', ?, NULL, ?),

@@ -1029,7 +1029,7 @@ mod tests {
     ) -> String {
         let client_id = format!("client_{conn_id}");
         let access_tok = format!("hoplet_oa_{}", crypto::random_token(16));
-        let exp = ts(chrono::Utc::now() + chrono::Duration::hours(1));
+        let exp = ts(time::OffsetDateTime::now_utc() + time::Duration::hours(1));
         let created = now();
         sqlx::query(
             "INSERT OR IGNORE INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, created_at)

@@ -31,7 +31,7 @@ pub async fn issue_token_if_needed(db: &sqlx::SqlitePool) -> Result<Option<Strin
         return Ok(None);
     }
     let token = crypto::random_token(24);
-    let expires = ts(chrono::Utc::now() + chrono::Duration::minutes(TOKEN_MINUTES));
+    let expires = ts(time::OffsetDateTime::now_utc() + time::Duration::minutes(TOKEN_MINUTES));
     let mut tx = db.begin().await?;
     for (k, v) in [
         ("setup_token_hash", crypto::hash_token(&token)),

@@ -698,7 +698,8 @@ pub async fn resolve_client(
             Ok((doc, ttl_secs)) => {
                 let uris_json =
                     serde_json::to_string(&doc.redirect_uris).map_err(|_| "invalid uris")?;
-                let expires_at = ts(chrono::Utc::now() + chrono::Duration::seconds(ttl_secs));
+                let expires_at =
+                    ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(ttl_secs));
                 sqlx::query(
                     "INSERT INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, secret_hash, metadata_expires_at, created_at)
                      VALUES (?, 'metadata', ?, ?, 'none', NULL, ?, ?)
@@ -728,9 +729,8 @@ pub async fn resolve_client(
             Err(err) => {
                 // Keep serving a recently expired metadata row if the upstream is temporarily down.
                 if let Some(row) = cached {
-                    let stale_floor =
-                        ts(chrono::Utc::now()
-                            - chrono::Duration::seconds(CIMD_STALE_FALLBACK_SECS));
+                    let stale_floor = ts(time::OffsetDateTime::now_utc()
+                        - time::Duration::seconds(CIMD_STALE_FALLBACK_SECS));
                     let exp: Option<String> = row.get("metadata_expires_at");
                     if exp.as_deref().is_some_and(|e| e >= stale_floor.as_str()) {
                         return Ok(client_from_row(&row));
@@ -788,8 +788,8 @@ pub async fn register_dynamic_client(
         (Some(secret), Some(hash), Some(0))
     };
     let created_at = now();
-    let issued_at = chrono::Utc::now().timestamp();
-    let stale_unused_cutoff = ts(chrono::Utc::now() - chrono::Duration::days(1));
+    let issued_at = time::OffsetDateTime::now_utc().unix_timestamp();
+    let stale_unused_cutoff = ts(time::OffsetDateTime::now_utc() - time::Duration::days(1));
 
     let mut tx = db
         .begin_with("BEGIN IMMEDIATE")
@@ -1049,8 +1049,10 @@ pub async fn exchange_authorization_code(
 
     let access_token = format!("{TOKEN_PREFIX}{}", crypto::random_token(32));
     let refresh_token = format!("{TOKEN_PREFIX}{}", crypto::random_token(32));
-    let access_exp = ts(chrono::Utc::now() + chrono::Duration::seconds(ACCESS_TOKEN_TTL_SECS));
-    let refresh_exp = ts(chrono::Utc::now() + chrono::Duration::days(REFRESH_TOKEN_TTL_DAYS));
+    let access_exp =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(ACCESS_TOKEN_TTL_SECS));
+    let refresh_exp =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::days(REFRESH_TOKEN_TTL_DAYS));
 
     sqlx::query(
         "INSERT INTO oauth_tokens (token_hash, token_id, kind, expires_at, created_at)
@@ -1181,8 +1183,11 @@ pub async fn exchange_refresh_token(
 
     let used_at: Option<String> = row.get("used_at");
     if let Some(used_str) = used_at {
-        let elapsed_secs = chrono::DateTime::parse_from_rfc3339(&used_str)
-            .map(|dt| (chrono::Utc::now() - dt.to_utc()).num_seconds())
+        let elapsed_secs = hoplet_api::parse_timestamp(&used_str)
+            .map(|dt| {
+                (time::OffsetDateTime::now_utc() - dt.to_offset(time::UtcOffset::UTC))
+                    .whole_seconds()
+            })
             .unwrap_or(i64::MAX);
         if elapsed_secs > REFRESH_GRACE_SECS {
             sqlx::query("DELETE FROM api_tokens WHERE id = ? AND kind = 'oauth'")
@@ -1241,8 +1246,10 @@ pub async fn exchange_refresh_token(
 
     let new_access = format!("{TOKEN_PREFIX}{}", crypto::random_token(32));
     let new_refresh = format!("{TOKEN_PREFIX}{}", crypto::random_token(32));
-    let access_exp = ts(chrono::Utc::now() + chrono::Duration::seconds(ACCESS_TOKEN_TTL_SECS));
-    let refresh_exp = ts(chrono::Utc::now() + chrono::Duration::days(REFRESH_TOKEN_TTL_DAYS));
+    let access_exp =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(ACCESS_TOKEN_TTL_SECS));
+    let refresh_exp =
+        ts(time::OffsetDateTime::now_utc() + time::Duration::days(REFRESH_TOKEN_TTL_DAYS));
 
     sqlx::query(
         "INSERT INTO oauth_tokens (token_hash, token_id, kind, expires_at, created_at)

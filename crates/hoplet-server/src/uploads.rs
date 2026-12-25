@@ -680,7 +680,7 @@ pub fn build_scratch_binary_tar(
     let mut cfg = json!({
         "architecture": arch,
         "os": "linux",
-        "created": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "created": time::OffsetDateTime::now_utc().replace_nanosecond(0)?.format(&time::format_description::well_known::Rfc3339)?,
         "config": {
             "Entrypoint": ["/app"],
             "Env": [

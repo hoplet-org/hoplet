@@ -266,9 +266,9 @@ async fn run_if_due(
         } else {
             interval
         };
-        let at = chrono::DateTime::parse_from_rfc3339(&created_at)
-            .context("reading the last backup time")?;
-        if chrono::Utc::now().signed_duration_since(at) < chrono::Duration::seconds(wait) {
+        let at =
+            hoplet_api::parse_timestamp(&created_at).context("reading the last backup time")?;
+        if time::OffsetDateTime::now_utc() - at < time::Duration::seconds(wait) {
             return Ok(());
         }
     }

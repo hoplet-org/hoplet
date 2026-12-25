@@ -12,8 +12,7 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release-desktop-${{ github.ref }}
@@ -23,25 +22,34 @@ jobs:
   verify:
     name: Verify version metadata
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       draft: ${{ steps.meta.outputs.draft }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Verify tag matches tauri.conf.json
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_DRAFT: ${{ inputs.draft }}
         run: |
+          set -euo pipefail
           desktop_ver=$(jq -r '.version' apps/desktop/src-tauri/tauri.conf.json)
           if [ -z "$desktop_ver" ] || [ "$desktop_ver" = "null" ]; then
             echo "::error::Could not read version from apps/desktop/src-tauri/tauri.conf.json"
             exit 1
           fi
 
-          if [ "${{ github.event_name }}" = "push" ]; then
-            tag="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
             expected="v${desktop_ver}"
             if [ "$tag" != "$expected" ]; then
               echo "::error::Git tag '$tag' does not match apps/desktop/src-tauri/tauri.conf.json version '$expected'"
@@ -50,7 +58,7 @@ jobs:
             draft=false
           else
             tag="v${desktop_ver}"
-            draft="${{ inputs.draft }}"
+            draft="$INPUT_DRAFT"
           fi
 
           prerelease=false
@@ -65,9 +73,27 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+  ci:
+    name: CI Gate
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  security:
+    name: Security Gate
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security.yml
+
   build:
     name: Build (${{ matrix.os }})
-    needs: verify
+    needs: [verify, ci, security]
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -77,7 +103,9 @@ jobs:
           - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Tauri Linux dependencies
         if: runner.os == 'Linux'
@@ -92,35 +120,148 @@ jobs:
             libssl-dev \
             pkg-config
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 12
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: "1.95.0"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: desktop-release-${{ matrix.os }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and upload desktop bundles
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build desktop bundles
+        id: tauri
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         with:
           projectPath: apps/desktop
-          tagName: ${{ needs.verify.outputs.tag }}
-          releaseName: Hoplet Desktop ${{ needs.verify.outputs.tag }}
-          releaseBody: See the Hoplet server release notes for details and checksums.
-          releaseDraft: ${{ needs.verify.outputs.draft == 'true' }}
-          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
           includeUpdaterJson: false
+
+      - name: Stage desktop release artifacts
+        shell: bash
+        env:
+          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          node - <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const outDir = "desktop-dist";
+          fs.mkdirSync(outDir, { recursive: true });
+          const raw = JSON.parse(process.env.ARTIFACT_PATHS || "[]");
+          const seen = new Set();
+          let count = 0;
+
+          for (const entry of raw) {
+            let src = entry;
+            if (!fs.existsSync(src)) {
+              throw new Error(`Artifact listed by tauri-action does not exist: ${src}`);
+            }
+            if (fs.statSync(src).isDirectory()) {
+              if (src.endsWith(".app") && process.platform === "darwin") {
+                const archive = `${src}.tar.gz`;
+                if (!fs.existsSync(archive)) {
+                  require("node:child_process").execFileSync("tar", [
+                    "-czf", archive, "-C", path.dirname(src), path.basename(src)
+                  ]);
+                }
+                src = archive;
+              } else {
+                throw new Error(`Unsupported directory artifact: ${src}`);
+              }
+            }
+            const resolved = path.resolve(src);
+            if (seen.has(resolved)) continue;
+            seen.add(resolved);
+            const dest = path.join(outDir, path.basename(src));
+            if (fs.existsSync(dest)) {
+              throw new Error(`Duplicate desktop artifact filename: ${dest}`);
+            }
+            fs.copyFileSync(src, dest);
+            console.log(`Staged ${dest}`);
+            count++;
+          }
+
+          if (count === 0) {
+            throw new Error("No desktop release artifacts were staged");
+          }
+          EOF
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: desktop-dist/*
+
+      - name: Upload desktop release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: desktop-dist/*
+
+  publish:
+    name: Verify Provenance and Publish Desktop Release
+    needs: [verify, ci, security, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - name: Download desktop release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: desktop-*
+          path: desktop-artifacts
+
+      - name: Verify build provenance and stage release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          found=0
+          while IFS= read -r -d '' file; do
+            base=$(basename "$file")
+            if [ -e "release-assets/$base" ]; then
+              echo "::error::Duplicate desktop release asset filename: $base"
+              exit 1
+            fi
+            echo "Verifying provenance for $file"
+            gh attestation verify "$file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-desktop.yml" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+            cp "$file" "release-assets/$base"
+            found=$((found + 1))
+          done < <(find desktop-artifacts -type f -print0 | sort -z)
+
+          if [ "$found" -eq 0 ]; then
+            echo "::error::No desktop release artifacts found to publish"
+            exit 1
+          fi
+          echo "Verified and staged $found desktop release artifact(s)"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ needs.verify.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Hoplet Desktop ${{ needs.verify.outputs.tag }}
+          body: See the Hoplet server release notes for details and checksums.
+          draft: ${{ needs.verify.outputs.draft == 'true' }}
+          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: release-assets/*

@@ -54,6 +54,7 @@ import {
   relativeTime,
 } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
+import { summarizeTokenStorage } from '@/lib/tokenStorage'
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -290,6 +291,7 @@ export function DesktopSettingsView({
   const sampleIso = new Date(Date.now() - 4 * 60_000).toISOString()
   const zoomPercent = Math.round(prefs.zoom * 100)
   const appInfo = appInfoQuery.data
+  const tokenStorage = summarizeTokenStorage(appInfo)
 
   const tabs: {
     id: DesktopSettingsTab
@@ -406,6 +408,17 @@ export function DesktopSettingsView({
         <Banner role="alert" status="warning" contrast="high" size="compact">
           <BannerTitle>Server registry recovered</BannerTitle>
           <BannerDescription>{appInfo.registry_recovery_notice}</BannerDescription>
+        </Banner>
+      )}
+
+      {tokenStorage.legacyFilePath && (
+        <Banner role="alert" status="warning" contrast="high" size="compact">
+          <BannerTitle>Legacy plaintext token file found</BannerTitle>
+          <BannerDescription>
+            Hoplet Desktop no longer reads or writes this file. Revoke old device tokens on your
+            server, then delete{' '}
+            <span className="break-all font-mono">{tokenStorage.legacyFilePath}</span> manually.
+          </BannerDescription>
         </Banner>
       )}
 
@@ -989,6 +1002,18 @@ export function DesktopSettingsView({
                 Local Storage &amp; Keychain
               </>
             }
+            actions={
+              <Button
+                type="button"
+                variant="tertiary"
+                size="compact"
+                leadingIcon={RefreshCw}
+                loading={appInfoQuery.isFetching}
+                onClick={() => void appInfoQuery.refetch()}
+              >
+                Refresh
+              </Button>
+            }
             flush
           >
             <dl className="divide-y divide-border/70 text-body">
@@ -998,20 +1023,29 @@ export function DesktopSettingsView({
                   {appInfo?.registry_path ?? '—'}
                 </dd>
               </div>
-              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-center sm:gap-4">
-                <dt className="text-caption text-muted-foreground">Device Token Storage</dt>
-                <dd className="flex flex-wrap items-center gap-2 text-foreground">
-                  {appInfo?.token_storage_backend === 'file_fallback' ? (
+              <div className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[168px_minmax(0,1fr)] sm:items-start sm:gap-4">
+                <dt className="text-caption text-muted-foreground sm:pt-0.5">
+                  Device Token Storage
+                </dt>
+                <dd className="space-y-1 text-foreground">
+                  {tokenStorage.backend === 'session_memory' ? (
                     <>
-                      <Badge variant="solid" color="amber" size="compact">
-                        Local file fallback (0600)
-                      </Badge>
-                      <span className="break-all font-mono text-caption text-muted-foreground">
-                        {appInfo.token_fallback_path ?? 'tokens.fallback.json'}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="solid" color="amber" size="compact">
+                          {tokenStorage.label}
+                        </Badge>
+                        {tokenStorage.sessionTokenLabel && (
+                          <span className="font-mono text-caption text-muted-foreground tabular-nums">
+                            {tokenStorage.sessionTokenLabel}
+                          </span>
+                        )}
+                      </div>
+                      {tokenStorage.detail && (
+                        <p className="text-caption text-muted-foreground">{tokenStorage.detail}</p>
+                      )}
                     </>
                   ) : (
-                    <span>Operating system keychain</span>
+                    <span>{tokenStorage.label}</span>
                   )}
                 </dd>
               </div>
