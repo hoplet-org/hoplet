@@ -1,72 +1,72 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/public/brand/hoplet-lockup-inverse.png">
-    <img src="docs/public/brand/hoplet-lockup.png" alt="Hoplet" width="260">
-  </picture>
-</h1>
+<div align="center">
 
-<p align="center">
-  Deploy apps and manage databases on your own Linux servers.<br>
-  Hoplet runs containers with Docker or Podman and handles domains and HTTPS with Caddy.
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/brand/hoplet-lockup-inverse.png">
+  <img src="docs/public/brand/hoplet-lockup.png" alt="Hoplet" width="280">
+</picture>
 
-<p align="center">
-  <a href="#install-hoplet"><strong>Install Hoplet</strong></a> ·
-  <a href="docs/content/docs/quickstart.mdx">Deploy your first app</a> ·
-  <a href="https://hoplet.sauravcodes.in">Website</a> ·
-  <a href="https://github.com/ksaurav24/hoplet/discussions">Discussions</a>
-</p>
+<h3>Deploy to your own server, light and fast</h3>
 
-![Hoplet dashboard showing running apps, their domains, and server resource usage](docs/public/product/dashboard.webp)
+Push to Git or run `hoplet up`. Hoplet builds your app, sets up HTTPS and keeps it running.<br>
+Hoplet itself starts at [about 17 MB of memory](docs/performance-optimization-2026-11-24.md), so the rest of your server is for your apps.
 
-## From code to a running app
+[![Latest version](https://img.shields.io/github/v/release/hoplet-org/hoplet?include_prereleases&style=flat-square&label=version&labelColor=0a0a0a&color=525252)](https://github.com/hoplet-org/hoplet/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/hoplet-org/hoplet/ci.yml?branch=main&style=flat-square&label=checks&labelColor=0a0a0a)](https://github.com/hoplet-org/hoplet/actions/workflows/ci.yml)
+[![Apache 2.0 license](https://img.shields.io/badge/license-Apache_2.0-525252?style=flat-square&labelColor=0a0a0a)](LICENSE)
 
-Start with a Git repository, a container image, or a Compose file. If your code is still on your laptop, run [`hoplet up`](docs/content/docs/platform/local-deploys.mdx) from the project folder. You can also pick a ready-made app from the [catalog](docs/content/docs/platform/catalog.mdx).
+[**Install**](#install) &nbsp;·&nbsp; [**Quickstart**](docs/content/docs/quickstart.mdx) &nbsp;·&nbsp; [**Docs**](https://hoplet.sauravcodes.in/docs/) &nbsp;·&nbsp; [**Discussions**](https://github.com/hoplet-org/hoplet/discussions) &nbsp;·&nbsp; [**Contribute**](CONTRIBUTING.md)
 
-| What you want to do | Where to start |
-| --- | --- |
-| Give an app a public URL | [Connect a domain and configure HTTPS](docs/content/docs/platform/domains-and-networking.mdx) |
-| Keep a database private | [Create a database and schedule backups](docs/content/docs/platform/databases-and-backups.mdx) |
-| Try a change before merging | [Create a temporary preview](docs/content/docs/platform/previews-and-sleep.mdx) |
-| Find out why an app stopped | [Check logs, resource usage, and alerts](docs/content/docs/platform/monitoring-and-alerts.mdx) |
-| Move to another server | [Export and restore a server snapshot](docs/content/docs/operations/snapshots.mdx) |
+<br>
 
-Use the built-in dashboard for one server or [Hoplet Desktop](apps/desktop) to switch between servers. For automation, use the [CLI](docs/content/docs/cli/index.mdx) or connect an AI assistant via [remote MCP](docs/content/docs/mcp/remote.mdx) (ChatGPT, Gemini, Claude) or [local `hoplet mcp`](docs/content/docs/mcp/client-setup.mdx).
+<img src="docs/public/product/dashboard.webp" alt="Hoplet dashboard with five running apps, server CPU, memory and disk use, and usage charts. Sample data." width="900">
 
-## Install Hoplet
+</div>
 
-Build the server bundle from source until the first prebuilt release is available.
+<br>
 
-**On your laptop**, install Git, Node.js, pnpm, and Docker or Podman. Replace `you@your-server` with your SSH destination. For Podman, run `ENGINE=podman scripts/package.sh` in the build step.
+## One command from folder to live app
 
 ```sh
-git clone https://github.com/ksaurav24/hoplet.git
-cd hoplet
-scripts/package.sh
-bundle=hoplet-0.0.1-x86_64-linux.tar.gz
-scp "dist/$bundle" "dist/$bundle.sha256" you@your-server:
-ssh you@your-server
+cd my-app
+hoplet up
 ```
 
-**On the server**, use x86_64 Linux with systemd, internet access, and sudo. Allow 1 GB of RAM and 10 GB of free disk space, plus room for your apps. For public HTTPS, point a domain at the server and open ports 80 and 443.
+You don't need a Dockerfile for most projects. You can also deploy from a Git repository, a container image, a Compose file or a compiled binary.
 
-```sh
-bundle=hoplet-0.0.1-x86_64-linux
-sha256sum -c "$bundle.tar.gz.sha256" &&
-  tar xzf "$bundle.tar.gz" &&
-  cd "$bundle" &&
-  sudo ./install.sh
-```
+## What you get
 
-**Claim your server within 30 minutes.** Open the address the installer prints and enter the one-time setup token to create your owner account. For a headless install, run `hoplet setup <url>` with the CLI.
+- **Safe deploys.** Hoplet checks that a new version responds before sending it traffic. If the check fails, visitors stay on the old one.
+- **Domains and HTTPS.** Point a domain at your server and Hoplet gets the certificate. [Tailscale and LAN](docs/content/docs/platform/domains-and-networking.mdx) work too.
+- **Databases with backups.** Run PostgreSQL, MySQL, MariaDB, Redis or MongoDB. [Schedule backups](docs/content/docs/platform/databases-and-backups.mdx) and keep encrypted copies in S3-compatible storage.
+- **Previews.** [Share a link](docs/content/docs/platform/previews-and-sleep.mdx) to a branch or a local build before you merge it.
+- **Sleeping apps.** Let staging sleep when nobody's using it. The next visit wakes it up.
+- **Crash alerts.** Hear about it in Slack or Discord, then [see what caused the crash](docs/content/docs/platform/monitoring-and-alerts.mdx).
+- **Team access.** Give people roles, use two-factor sign-in, and check the audit log to see who changed what.
+- **Docker or Podman.** Use the engine you prefer. Podman runs without root.
 
-For local-only access, open an SSH tunnel from your laptop with `ssh -L 7460:127.0.0.1:7460 you@your-server` and use `http://127.0.0.1:7460`.
+Every feature is free, and [if you uninstall Hoplet, your running apps keep going](docs/content/docs/operations/upgrade-and-uninstall.mdx#uninstall-the-server).
 
-[Installation options](docs/content/docs/installation.mdx) · [First deployment](docs/content/docs/quickstart.mdx) · [Troubleshooting](docs/content/docs/operations/troubleshooting.mdx)
+<table>
+<tr>
+<td width="50%"><img src="docs/public/product/catalog.webp" alt="Hoplet app catalog with Uptime Kuma, Grafana, n8n and other apps"></td>
+<td width="50%"><img src="docs/public/product/overview.webp" alt="Hoplet overview showing that an app failed because it ran out of memory"></td>
+</tr>
+<tr>
+<td align="center"><b>Start from 33 ready-made apps</b><br><a href="docs/content/docs/platform/catalog.mdx">Browse the catalog</a></td>
+<td align="center"><b>See why an app stopped</b><br><a href="docs/content/docs/operations/troubleshooting.mdx">Fix a crashing app</a></td>
+</tr>
+</table>
 
-## Review changes in Git
+## Use it your way
 
-An optional [`hoplet.toml`](docs/content/docs/platform/hoplet-toml.mdx) file keeps services, databases, and resource limits together. For example, this project connects a web app to PostgreSQL and keeps seven daily backups.
+- **In the browser.** The dashboard is built in.
+- **On your desktop.** [Hoplet Desktop](docs/content/docs/desktop.mdx) manages several servers from one window on macOS, Windows and Linux.
+- **In your terminal.** The [`hoplet` command](docs/content/docs/cli/index.mdx) deploys, reads logs, rolls back and more.
+- **With an AI assistant.** Connect [ChatGPT, Gemini, Claude](docs/content/docs/mcp/remote.mdx) or a [local coding agent](docs/content/docs/mcp/client-setup.mdx), and choose [which changes need your approval](docs/content/docs/mcp/security-and-guardrails.mdx).
+
+## Keep your setup in Git
+
+Describe a project in one file. This one connects a web app to PostgreSQL and keeps seven daily backups:
 
 ```toml
 version = 2
@@ -86,10 +86,43 @@ version = "16"
 backups = { schedule = "daily", keep = 7 }
 ```
 
-Run `hoplet plan` to review the changes, then `hoplet apply` to make them. You can also [require human approval for MCP plans](docs/content/docs/mcp/security-and-guardrails.mdx).
+`hoplet plan` shows what would change. `hoplet apply` makes the change. [Read about `hoplet.toml`](docs/content/docs/platform/hoplet-toml.mdx).
 
-## Contributing
+## Install
 
-See the [development guide](CONTRIBUTING.md) for local setup and tests, or read the [architecture overview](docs/content/docs/architecture.mdx). [Report a bug](https://github.com/ksaurav24/hoplet/issues/new/choose) or [report a vulnerability privately](SECURITY.md).
+> [!NOTE]
+> Hoplet is in early testing. These commands install the test version `0.0.1-pre.1`, so don't rely on it for anything important yet.
 
-Hoplet is source-available under the [Functional Source License 1.1 with Apache 2.0 as the future license](LICENSE).
+**On your server.** You need Linux with systemd on `x86_64` or ARM64: Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+.
+
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh | sudo bash -s -- --version 0.0.1-pre.1
+```
+
+The installer prints an address and a setup token. Open the address within 30 minutes and enter the token to create your account.
+
+**On your computer.** Install the `hoplet` command. It doesn't need root.
+
+```sh
+# macOS and Linux
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.sh | sh -s -- --version 0.0.1-pre.1
+```
+
+```powershell
+# Windows (PowerShell)
+$env:HOPLET_VERSION="0.0.1-pre.1"; irm https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.ps1 | iex
+```
+
+**Prefer an app?** Download Hoplet Desktop from the [release page](https://github.com/hoplet-org/hoplet/releases/tag/v0.0.1-pre.1), then follow the [first-launch steps](docs/content/docs/desktop.mdx).
+
+Next, [deploy your first app](docs/content/docs/quickstart.mdx). Stuck? See [installation options](docs/content/docs/installation.mdx) or [troubleshooting](docs/content/docs/operations/troubleshooting.mdx).
+
+## Contribute
+
+Found a bug or have an idea? [Open an issue](https://github.com/hoplet-org/hoplet/issues/new/choose), or read the [contributing guide](CONTRIBUTING.md) to send a fix. Please [report security problems privately](SECURITY.md).
+
+Hoplet sends anonymous usage counts to help improve it. [See what's sent and how to turn it off](docs/content/docs/operations/telemetry.mdx).
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Saurav K.

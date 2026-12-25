@@ -13,9 +13,9 @@
 - `crates/hoplet-cli` — `hoplet` CLI (`src/commands/`, `src/ops/`), `hoplet mcp` stdio MCP server (`src/mcp/`), and `hoplet mcp remote` management commands, thin adapter over `hoplet-client`, `hoplet-config`, and `hoplet-mcp`.
 - `crates/hoplet-telemetry` — Anonymous usage and error reports shared by server, CLI and Desktop: the public field list (`src/schema.rs`), on/off and notice rules, local store, sender. The Cloudflare Worker that receives reports is in the private `hoplet-org/telemetry` repository and copies the generated `schema.json`, so deploy it before releasing new fields.
 - `docs` — Standalone Next.js + Fumadocs public website and documentation (`app/`, `components/`, `content/docs/`, `scripts/validate-docs.mjs`, own `pnpm-lock.yaml`). Also houses long-lived public engineering docs (`deploy-on-a-server.md`, `security-audit-2026-11-22.md`, `performance-optimization-2026-11-24.md`).
-- `packaging` — Linux server installer (`install.sh`) and hardened systemd unit (`hoplet.service`).
-- `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
-- Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
+- `packaging` — Linux server installer (`install.sh`), CLI installers (`install-cli.sh`, `install-cli.ps1`), and hardened systemd unit (`hoplet.service`).
+- `scripts` — Top-level dev/test/release entrypoints (`dev.sh`, `e2e.sh`, `package.sh`, `vm-test.sh`, `test-install-cli.sh`), release asset checks and notes (`scripts/release/`), E2E mock helpers (`scripts/e2e/`), and brand asset generator (`scripts/brand/`).
+- Root specs & policies — `HOPLET.md` (architecture & product spec), `PRODUCT.md` (product context), `CONTRIBUTING.md` (how to contribute; build and test steps are in `docs/development.md`, release steps in `docs/releasing.md`), `SECURITY.md`, `CHANGELOG.md`, `package.json` (root JS/TS workspace scripts).
 
 ## Where to Look (Agent Navigation)
 
@@ -31,8 +31,8 @@
 | Edit embedded web dashboard screens/routes | `apps/web/src/routes/`, `apps/web/src/components/app/`, `apps/web/src/api/` |
 | Edit Hoplet Desktop UI or native Rust IPC | `apps/desktop/src/{views,panels,modals,components,lib}/`, `apps/desktop/src-tauri/src/` |
 | Edit shared UI primitives or App Catalog templates | `packages/ui/src/components/`, `packages/ui/src/app/`, `packages/ui/src/lib/catalog.json` |
-| Change Desktop self-update or its manifest | `apps/desktop/src-tauri/src/updater.rs`, `apps/desktop/src/lib/{updates,updateStatus}.ts`, `scripts/release/updater-manifest.mjs`, `.github/workflows/release-desktop.yml` |
-| Edit Linux installer, systemd unit, or release bundle | `packaging/install.sh`, `packaging/hoplet.service`, `scripts/package.sh` |
+| Change Desktop self-update or its manifest | `apps/desktop/src-tauri/src/updater.rs`, `apps/desktop/src/lib/{updates,updateStatus}.ts`, `scripts/release/updater-manifest.mjs`, `.github/workflows/release.yml` |
+| Edit installers, systemd unit, or release workflow | `packaging/install.sh`, `packaging/install-cli.{sh,ps1}`, `packaging/hoplet.service`, `.github/workflows/release.yml`, `scripts/package.sh` |
 | Edit public site or documentation | `docs/app/`, `docs/components/`, `docs/content/docs/` (sidebar order in `meta.json`). `api/endpoints.mdx` and `mcp/tools-reference.mdx` are generated: run `node docs/scripts/sync-api-reference.mjs` or `sync-mcp-reference.mjs` after changing routes or tools. `docs/scripts/agent-docs.mjs` writes `llms.txt` and the Markdown copy of each page at build time |
 
 ## Key Invariants
@@ -46,6 +46,8 @@
 - **Portable server snapshots (`server_snapshot` capability)**: `POST /api/v1/system/snapshot/{export,inspect,restore}` stream zstd tarballs (optionally wrapped in the `HOPSNAP1` Argon2id + XChaCha20-Poly1305 envelope) without buffering large archives in browser memory. Export decrypts app/alert/GitHub secrets for cross-server portability; restore re-encrypts them under the target server's `master.key` while preserving target users, sessions, and paired devices.
 - **Off-site backups (`backup_storage` capability)**: A backup is done once it is on the server's disk. One worker (`crates/hoplet-server/src/offsite.rs`, S3 client in `src/s3.rs`) then makes the bucket match, so storage trouble backs off the destination and never fails a backup. Copies are encrypted under the recovery key, never `master.key`. Object keys and the `HOPBK1` format are a recovery contract with other servers: do not change them without a new format. Connecting, disconnecting and revealing the key require `auth.require_interactive(...)`; MCP tools never carry storage secrets. Real-service check: `scripts/e2e/offsite-backups.sh`.
 - **Telemetry**: Only fields in `crates/hoplet-telemetry/src/schema.rs` can be sent; the Worker allowlist and docs page are generated from it. Never send names, addresses, messages or anything a person typed: map to a fixed list or drop it. Nothing is counted before the notice is shown or sent for 24 h after; a new kind of data raises `NOTICE_VERSION`. There is no install ID; do not add one. Reports only exist in builds with `HOPLET_TELEMETRY_URL` set at compile time (debug builds also read it at run time).
+- **Installers come from GitHub only**: Install commands use `https://github.com/hoplet-org/hoplet/releases/latest/download/<script>`, and the scripts in `packaging/` link only to GitHub. The website's domain may change, so never put it in either.
+- **Addresses that ship to users**: `docs/public/schema/hoplet.v2.json` is linked from every generated `hoplet.toml`, so never move or rename it. The Desktop identifier `io.github.hoplet-org.hoplet` (`tauri.conf.json`, and `SERVICE_NAME` in `keychain.rs`) must not change after the first release: saved tokens and preferences are stored under it.
 - **CSP-safe media in Desktop**: Server-uploaded org logos, user avatars (`/api/v1/media/{id}`), and validated external `https://` avatars/logos are fetched through native Rust IPC (`fetch_media_data_url`) so strict Tauri CSP (`img-src 'self' data: blob:`) and pinned LAN TLS certificates are always honored.
 
 ## Shared UI Components: One per Job
@@ -107,5 +109,5 @@ pnpm dev:desktop
 pnpm validate:docs && pnpm typecheck:docs
 
 # Installer & shell scripts syntax check
-(for script in packaging/install.sh scripts/*.sh; do bash -n "$script" || exit 1; done)
+(for script in packaging/install.sh scripts/*.sh scripts/release/*.sh; do bash -n "$script" || exit 1; done)
 ```

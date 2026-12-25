@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plug, Trash2 } from 'lucide-react'
-import { useState } from 'react'
-import { SegmentedControl } from '../components/SegmentedControl'
+import { useId, useState } from 'react'
 import { SkeletonRows } from '../components/SkeletonRows'
+import { McpClientSetup } from '@hoplet/ui/app/mcp-client-setup'
 import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState } from '@hoplet/ui/app/state'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
@@ -15,11 +15,10 @@ import { toast } from '@hoplet/ui/toast'
 import { relativeTime } from '@/lib/format'
 import { desktopApi } from '@/lib/ipc'
 import {
-  MCP_CLIENTS,
   MCP_ROLE_LABELS,
   REMOTE_MCP_ISSUES,
-  formatMcpClientCommand,
   grantableMcpRoles,
+  isHttpMcpInstallUrl,
   remoteMcpIssueAction,
   shouldConfirmDisableRemoteMcp,
   type McpClientId,
@@ -43,7 +42,8 @@ function focusControl(targetId: string) {
 
 export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps) {
   const qc = useQueryClient()
-  const [selectedClient, setSelectedClient] = useState<McpClientId>('chatgpt')
+  const issueBannerId = useId()
+  const [selectedClient, setSelectedClient] = useState<McpClientId>('cursor')
   const [toggling, setToggling] = useState(false)
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null)
   const [confirmDisableOpen, setConfirmDisableOpen] = useState(false)
@@ -94,8 +94,6 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
   const status = statusQuery.data
   const connections = connectionsQuery.data ?? []
   const allowedRoles = grantableMcpRoles(role)
-  const activeClient = MCP_CLIENTS.find((c) => c.id === selectedClient) ?? MCP_CLIENTS[0]
-  const clientCommand = formatMcpClientCommand(activeClient, status.url ?? '<url>')
   const issueCopy = status.issue ? REMOTE_MCP_ISSUES[status.issue] : null
   const issueAction = status.issue ? remoteMcpIssueAction(status.issue) : null
   const showConnectionsSection =
@@ -168,7 +166,7 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
         {status.enabled && (
           <div className="space-y-4 px-4 py-3.5">
             {issueCopy && (
-              <Banner role="alert" status="warning" contrast="high" size="compact">
+              <Banner id={issueBannerId} role="alert" status="warning" contrast="high" size="compact">
                 <BannerTitle>{issueCopy.problem}</BannerTitle>
                 <BannerDescription>{issueCopy.fix}</BannerDescription>
                 {issueAction && (
@@ -190,39 +188,23 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
               />
             )}
 
-            <div className="space-y-2.5">
-              <div className="scroll-fade-x overflow-x-auto scrollbar-hide">
-                <SegmentedControl<McpClientId>
-                  aria-label="Chat app setup instructions"
-                  value={selectedClient}
-                  onChange={setSelectedClient}
-                  options={MCP_CLIENTS.map((client) => ({
-                    value: client.id,
-                    label: client.label,
-                  }))}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <ol className="list-decimal space-y-1 pl-4 text-caption text-muted-foreground">
-                  {activeClient.steps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-                {clientCommand && (
-                  <InputCopy
-                    value={clientCommand}
-                    size="compact"
-                    variant="button"
-                  />
-                )}
-                {activeClient.note && (
-                  <p className="text-caption text-muted-foreground">
-                    Note: {activeClient.note}
-                  </p>
-                )}
-              </div>
-            </div>
+            <McpClientSetup
+              url={status.url}
+              issue={status.issue}
+              issueDescriptionId={issueCopy ? issueBannerId : undefined}
+              selectedClientId={selectedClient}
+              onSelectedClientChange={setSelectedClient}
+              size="compact"
+              onOpenLink={(link) => {
+                void desktopApi.openMcpInstallLink(link.href).catch(() => {
+                  toast.error(
+                    isHttpMcpInstallUrl(link.href)
+                      ? `Could not open ${link.label}`
+                      : `Could not open ${link.label}. Make sure it is installed.`,
+                  )
+                })
+              }}
+            />
           </div>
         )}
 

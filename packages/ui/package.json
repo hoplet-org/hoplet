@@ -1,9 +1,9 @@
 {
   "name": "@hoplet/ui",
   "private": true,
-  "version": "0.0.1",
-  "repository": "https://github.com/ksaurav24/hoplet",
-  "homepage": "https://github.com/ksaurav24/hoplet",
+  "version": "0.0.1-pre.1",
+  "repository": "https://github.com/hoplet-org/hoplet",
+  "homepage": "https://github.com/hoplet-org/hoplet",
   "type": "module",
   "exports": {
     "./styles.css": "./src/styles.css",
@@ -46,6 +46,7 @@
     "./app/database": "./src/app/database.ts",
     "./app/domain": "./src/app/domain.ts",
     "./app/logo": "./src/app/logo.tsx",
+    "./app/mcp-client-setup": "./src/app/mcp-client-setup.tsx",
     "./app/page": "./src/app/page.tsx",
     "./app/state": "./src/app/state.tsx",
     "./app/telemetry": "./src/app/telemetry.tsx",
@@ -62,6 +63,7 @@
     "./lib/icon-context": "./src/lib/icon-context.tsx",
     "./lib/key-cap": "./src/lib/key-cap.tsx",
     "./lib/mcp-clients": "./src/lib/mcp-clients.ts",
+    "./lib/mcp-install": "./src/lib/mcp-install.ts",
     "./lib/link-context": "./src/lib/link-context.tsx",
     "./lib/omit": "./src/lib/omit.ts",
     "./lib/popup": "./src/lib/popup.ts",

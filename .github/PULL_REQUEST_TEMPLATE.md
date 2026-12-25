@@ -1,19 +1,15 @@
-## Summary
+## What changed and why
 
-<!-- Briefly describe what this PR changes and why. -->
+<!-- A sentence or two is fine. -->
 
-## Linked Issue
+Closes #
 
-<!-- e.g. Closes #123 -->
+## How you tested it
 
-## Verification Checklist
+<!-- Commands you ran or steps you tried. Add a screenshot if the change is visible. -->
 
-Run the checks relevant to the areas you changed (see `AGENTS.md`):
+## Before you submit
 
-- [ ] `cargo test`
-- [ ] `pnpm build:web && pnpm lint:web`
-- [ ] `pnpm build:desktop`
-- [ ] `cargo test -p hoplet-desktop`
-- [ ] `pnpm validate:docs`
-- [ ] If routes or MCP tools changed: ran `node docs/scripts/sync-api-reference.mjs` / `node docs/scripts/sync-mcp-reference.mjs`
-- [ ] If shell scripts changed: `for script in packaging/install.sh scripts/*.sh; do bash -n "$script" || exit 1; done`
+- [ ] This does one thing
+- [ ] My commits are [signed](https://github.com/hoplet-org/hoplet/blob/main/CONTRIBUTING.md#4-sign-your-commits)
+- [ ] I added or updated tests and docs where needed

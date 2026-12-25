@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a release bundle for Linux servers:
 #
-#   scripts/package.sh   ->  dist/hoplet-<version>-x86_64-linux.tar.gz
+#   scripts/package.sh   ->  dist/hoplet-<version>-<arch>-linux.tar.gz
 #
 # The binaries are built inside Debian 12 so they link against an old glibc
 # and run on every supported distribution (Debian 12+, Ubuntu 24.04+,
@@ -12,8 +12,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-version=$(awk -F'"' '/^version/ { print $2; exit }' Cargo.toml)
-name=hoplet-$version-x86_64-linux
+machine=$(uname -m)
+case "$machine" in
+  x86_64 | amd64) arch=x86_64 ;;
+  aarch64 | arm64) arch=aarch64 ;;
+  *)
+    echo "error: unsupported architecture '$machine' (expected x86_64 or aarch64)" >&2
+    exit 1
+    ;;
+esac
+
+version=$(awk '/^\[workspace\.package\]/{s=1;next} /^\[/{s=0} s && /^version *=/{sub(/^[^"]*"/,""); sub(/".*$/,""); print; exit}' Cargo.toml)
+name=hoplet-$version-$arch-linux
 RUST_IMAGE="${RUST_IMAGE:-docker.io/library/rust:1.95-bookworm}"
 ENGINE=${ENGINE:-docker}
 # Rootless Podman maps the container's users onto subordinate IDs; keep-id

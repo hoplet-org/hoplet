@@ -5,7 +5,7 @@ first app. It takes about five minutes.
 
 ## What you need
 
-- A 64-bit x86 VM running Debian 12+, Ubuntu 24.04+ or Fedora 40+ / RHEL 9+,
+- A 64-bit x86 (`x86_64`) or ARM64 (`aarch64`) VM running Debian 12+, Ubuntu 24.04+ or Fedora 40+ / RHEL 9+,
   with 1 GB of memory or more and 10 GB of free disk.
 - Root access (`sudo`).
 - Ports **80** and **443** open in the provider's firewall. Nothing else
@@ -15,39 +15,34 @@ first app. It takes about five minutes.
 
 ## 1. Install on your server
 
-Prebuilt GitHub Releases are not published yet. Until `v0.0.1` is tagged, build
-a bundle from source and copy the tarball to your server:
-
-### Build a bundle from source (recommended until `v0.0.1` is tagged)
+Run the interactive installer from `https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh` (it downloads and verifies the matching release bundle from GitHub Releases):
 
 ```sh
-git clone https://github.com/ksaurav24/hoplet.git
-cd hoplet
-scripts/package.sh
-# -> dist/hoplet-0.0.1-x86_64-linux.tar.gz and dist/install.sh
-scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-vm:
-ssh you@your-vm
-sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
-  tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
-  cd hoplet-0.0.1-x86_64-linux &&
-  sudo ./install.sh
-```
-
-### One-liner installer (needs a published GitHub Release)
-
-Once prebuilt releases are published on GitHub Releases, you can run the
-interactive installer from `https://hoplet.sauravcodes.in/install.sh` (it
-downloads the matching release bundle from GitHub Releases):
-
-```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
 Or pass flags directly (for scripted installs or to skip prompts):
 
 ```sh
-curl -fsSL https://hoplet.sauravcodes.in/install.sh \
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh \
   | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --access public
+```
+
+Until version 0.0.1 is out, these links return "404 Not Found". To try a test version, copy the commands from its notes on the [Releases page](https://github.com/hoplet-org/hoplet/releases). Or build from source. Build a bundle from source and copy the tarball to your server:
+
+### Build a bundle from source
+
+```sh
+git clone https://github.com/hoplet-org/hoplet.git
+cd hoplet
+scripts/package.sh
+# -> dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz and dist/install.sh
+scp dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 you@your-vm:
+ssh you@your-vm
+sha256sum -c hoplet-0.0.1-pre.1-x86_64-linux.tar.gz.sha256 &&
+  tar xzf hoplet-0.0.1-pre.1-x86_64-linux.tar.gz &&
+  cd hoplet-0.0.1-pre.1-x86_64-linux &&
+  sudo ./install.sh
 ```
 
 The interactive wizard clears the terminal and walks you through:
@@ -194,7 +189,8 @@ hoplet snapshot restore ./my-org-snapshot-20261125-120000.hoplet-snapshot.enc \
   LAN and Tailscale access checks.
 - Database backups written to `/var/lib/hoplet/backups/` are encrypted at rest with
   chunked XChaCha20-Poly1305 using `master.key` and decrypted on the fly during
-  download or restore.
+  download or restore. Off-site copies (`hoplet storage connect`) are encrypted
+  with a separate recovery key. Keep that key somewhere other than the server.
 - The installer mounts `/run/tailscale` into `hoplet-caddy` only when Tailscale
   TLS or Tailscale access mode is selected.
 - The systemd unit runs Hoplet without capabilities, with a read-only system

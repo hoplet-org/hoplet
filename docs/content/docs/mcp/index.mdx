@@ -3,24 +3,38 @@ title: Use Hoplet with an AI assistant
 description: Connect ChatGPT, Gemini, Claude, Cursor or another agent so it can deploy, read logs and fix problems on your server.
 ---
 
-There are two ways to connect an assistant to Hoplet:
-
-- **Remote URL** (`https://your-server/mcp`) — for [ChatGPT, Gemini, Claude and HTTP clients](/docs/mcp/remote/). Nothing to install on your computer.
-- **Local stdio** (`hoplet mcp`) — for coding agents on your computer that also need local files. Follow the steps below or see [Set up your client](/docs/mcp/client-setup/).
+Hosted MCP (`https://your-server/mcp`) connects over HTTPS with OAuth sign-in, so there is nothing to install on your computer. Local MCP (`hoplet mcp`) runs on your computer over stdio so coding agents can also read local files and `hoplet.toml`.
 
 Either way, the assistant runs the same tools, and its role decides how much it's allowed to do.
 
-## Connect in two minutes
+## Connect with one click
+
+Enter your server address to get one-click links for Cursor, VS Code, VS Code Insiders, LM Studio, and Claude, or copy the command for your CLI agent. One-click links never carry tokens; you sign in or configure a token in the client itself.
+
+<McpInstall />
+
+## Set up local stdio manually
+
+Use this when your agent needs local files (`deploy_local`, `hoplet.toml`, or snapshots) or when you want to give it a scoped API token instead of OAuth sign-in.
 
 <Steps>
   <Step>
     ### Install the CLI
 
-    From a checkout of the Hoplet repository:
+    <Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
+      <Tab value="macOS and Linux">
+        ```sh
+        curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+        ```
+      </Tab>
+      <Tab value="Windows (PowerShell)">
+        ```powershell
+        irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+        ```
+      </Tab>
+    </Tabs>
 
-    ```sh
-    cargo install --path crates/hoplet-cli
-    ```
+    See [CLI install options](/docs/cli/#install) for pinning a version or building from source.
   </Step>
 
   <Step>
@@ -75,7 +89,7 @@ Read [Keep agents safe](/docs/mcp/security-and-guardrails/) before you hand out 
 
 <Cards>
   <Card href="/docs/mcp/remote/" title="Connect ChatGPT, Gemini and Claude" description="Paste one HTTPS URL into a chat app or HTTP MCP client." />
-  <Card href="/docs/mcp/client-setup/" title="Set up your client" description="Local stdio config for Claude Code, Claude Desktop, Cursor, Windsurf and VS Code." />
+  <Card href="/docs/mcp/client-setup/" title="Set up your client" description="One-click links and local stdio config for Claude Code, Claude Desktop, Cursor, Windsurf and VS Code." />
   <Card href="/docs/mcp/security-and-guardrails/" title="Keep agents safe" description="Roles, remote connections, approvals and untrusted logs." />
   <Card href="/docs/mcp/tools-reference/" title="MCP tools" description="Every tool, its arguments and the role it needs." />
 </Cards>

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Hoplet Desktop",
-  "version": "0.0.1",
-  "identifier": "in.sauravcodes.hoplet",
+  "version": "0.0.1-pre.1",
+  "identifier": "io.github.hoplet-org.hoplet",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -31,7 +31,7 @@
     "active": true,
     "targets": "all",
     "publisher": "Hoplet",
-    "homepage": "https://github.com/ksaurav24/hoplet",
+    "homepage": "https://github.com/hoplet-org/hoplet",
     "shortDescription": "Multi-server desktop control app for Hoplet",
     "longDescription": "Manage Hoplet self-hosted servers, deployments, logs, and databases from a native desktop app.",
     "copyright": "Copyright 2026 Saurav K.",
@@ -49,7 +49,7 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDExMjQ3MkRDNUM0MUI5RkYKUldUL3VVRmMzSElrRVRObjdGOTU4czcwV3NQR1dPWXFqaHlsZjRBdU93eDE4TCtFL2J0K0FWWjYK",
       "requireSignedVersion": true,
       "endpoints": [
-        "https://github.com/ksaurav24/hoplet/releases/latest/download/latest.json"
+        "https://github.com/hoplet-org/hoplet/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

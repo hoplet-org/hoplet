@@ -515,6 +515,10 @@ export const desktopApi = {
       window.open(url, '_blank', 'noopener,noreferrer')
     }
   },
+  /** Opens a scoped MCP install link without falling back to window.open. */
+  openMcpInstallLink: async (url: string) => {
+    await openUrl(url)
+  },
 
   // ---- Env Vars (Full CRUD + Local .env Diff) ----
   setEnvVar: (serverId: string, appId: string, req: SetEnvVarRequest) =>

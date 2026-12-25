@@ -1,6 +1,6 @@
 [Unit]
 Description=Hoplet self-hosted deploy platform
-Documentation=https://github.com/ksaurav24/hoplet
+Documentation=https://github.com/hoplet-org/hoplet
 After=network-online.target
 Wants=network-online.target
 # The engine (Docker or Podman) is wired in by install.sh in

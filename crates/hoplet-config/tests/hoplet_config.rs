@@ -151,7 +151,7 @@ fn detects_all_framework_fixtures() {
     assert!(django.start_cmd.as_deref().unwrap().contains("acme.wsgi"));
 }
 
-const SAMPLE_V2: &str = r#"#:schema https://hoplet.sauravcodes.in/schema/hoplet.v2.json
+const SAMPLE_V2: &str = r#"#:schema https://raw.githubusercontent.com/hoplet-org/hoplet/main/docs/public/schema/hoplet.v2.json
 version = 2
 
 [project]
@@ -270,7 +270,7 @@ fn parses_normalizes_validates_and_exports_full_v2_spec() {
     let schema = json_schema_v2();
     assert_eq!(
         schema["$id"],
-        "https://hoplet.sauravcodes.in/schema/hoplet.v2.json"
+        "https://raw.githubusercontent.com/hoplet-org/hoplet/main/docs/public/schema/hoplet.v2.json"
     );
 }
 

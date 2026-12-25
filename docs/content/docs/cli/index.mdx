@@ -5,14 +5,87 @@ description: Install hoplet, set global flags, read its output from scripts, and
 
 ## Install
 
-Run this in a checkout of the Hoplet repository:
+No root access is needed. Both installers verify the archive against `SHA256SUMS` before placing the binary.
+
+<Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
+  <Tab value="macOS and Linux">
+    ```sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+    ```
+
+    Installs to `~/.local/bin` by default.
+  </Tab>
+  <Tab value="Windows (PowerShell)">
+    ```powershell
+    irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+    ```
+
+    Installs to `%LOCALAPPDATA%\Programs\Hoplet` by default.
+  </Tab>
+</Tabs>
+
+Then sign in to your server:
 
 ```sh
-cargo install --path crates/hoplet-cli
 hoplet login https://hoplet.example.com --email you@example.com
 ```
 
-Your server already has it: the installer puts `hoplet` in `/usr/local/bin`.
+Your server already has `hoplet`: the server installer puts it in `/usr/local/bin`.
+
+### Version and install directory
+
+Set these environment variables before running the installer:
+
+| Variable | Flag (sh / ps1) | What it does | Default |
+| --- | --- | --- | --- |
+| `HOPLET_VERSION` | `--version` / `-Version` | Pin a release version, such as `0.0.1` | Latest release |
+| `HOPLET_INSTALL_DIR` | `--dir` / `-InstallDir` | Change where `hoplet` is installed | `~/.local/bin` (macOS/Linux) or `%LOCALAPPDATA%\Programs\Hoplet` (Windows) |
+
+```sh
+# macOS and Linux
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | HOPLET_VERSION=0.0.1 sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:HOPLET_VERSION="0.0.1"; irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+```
+
+### Update or uninstall
+
+- **Update:** run the same install command again. It replaces the binary in place.
+- **Uninstall on macOS and Linux:**
+
+  ```sh
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall
+  ```
+
+- **Uninstall on Windows:** run `.\install-cli.ps1 -Uninstall` if you saved the script, or delete `hoplet.exe` from `%LOCALAPPDATA%\Programs\Hoplet` (or the directory you set with `HOPLET_INSTALL_DIR`).
+
+### Direct downloads
+
+Every CLI archive is also available on the [download page](/download/) and under permanent links on GitHub Releases:
+
+| Platform | Archive |
+| --- | --- |
+| Linux (`x86_64`) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-linux-x64.tar.gz` |
+| Linux (ARM64) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-linux-arm64.tar.gz` |
+| macOS (Intel) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-macos-x64.tar.gz` |
+| macOS (Apple Silicon) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-macos-arm64.tar.gz` |
+| Windows (`x86_64`) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-windows-x64.zip` |
+| Windows (ARM64) | `https://github.com/hoplet-org/hoplet/releases/latest/download/hoplet-cli-windows-arm64.zip` |
+
+Verify downloads against `https://github.com/hoplet-org/hoplet/releases/latest/download/SHA256SUMS`.
+
+### Build from source
+
+If there is no release for your platform yet, build from a checkout with Cargo:
+
+```sh
+git clone https://github.com/hoplet-org/hoplet.git
+cd hoplet
+cargo install --path crates/hoplet-cli
+```
 
 ## Commands
 
@@ -22,7 +95,7 @@ Your server already has it: the installer puts `hoplet` in `/usr/local/bin`.
 | Work from a file | [`hoplet link`, `hoplet init`, `hoplet plan`, `hoplet apply`, `hoplet pull`, `hoplet drift`, `hoplet plans`, `hoplet revisions`, `hoplet config`, `hoplet export`, `hoplet cache`](/docs/cli/auth-and-contexts/#work-with-hoplettoml) |
 | Manage apps | [`hoplet projects`, `hoplet apps`, `hoplet catalog`, `hoplet domains`, `hoplet previews`, `hoplet open`](/docs/cli/projects-and-apps/) |
 | Deploy and debug | [`hoplet up`, `hoplet deploy`, `hoplet rollback`, `hoplet start`, `hoplet stop`, `hoplet restart`, `hoplet wake`, `hoplet adopt`, `hoplet deployments`, `hoplet logs`, `hoplet exec`](/docs/cli/deployments-and-logs/) |
-| Manage data | [`hoplet env`, `hoplet secrets`, `hoplet db`, `hoplet backup`, `hoplet snapshot`](/docs/cli/env-and-databases/) |
+| Manage data | [`hoplet env`, `hoplet secrets`, `hoplet db`, `hoplet backup`, `hoplet storage`, `hoplet snapshot`](/docs/cli/env-and-databases/) |
 | Run the server | [`hoplet status`, `hoplet network`, `hoplet top`, `hoplet metrics`, `hoplet alerts`, `hoplet members`, `hoplet tokens`, `hoplet devices`, `hoplet audit`, `hoplet webhook`, `hoplet github`](/docs/cli/admin-and-monitoring/) |
 | Connect an AI assistant | [`hoplet mcp`, `hoplet mcp remote`](/docs/mcp/) |
 

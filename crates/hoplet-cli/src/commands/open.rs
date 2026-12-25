@@ -69,7 +69,7 @@ pub async fn run(api: &Client, args: OpenArgs, out: OutputOpts) -> CliResult<()>
     Ok(())
 }
 
-fn open_in_browser(url: &str) -> CliResult<()> {
+pub(super) fn open_in_browser(url: &str) -> CliResult<()> {
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = std::process::Command::new("open");

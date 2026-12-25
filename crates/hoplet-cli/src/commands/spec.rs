@@ -780,13 +780,7 @@ pub async fn run_previews(api: &Client, args: PreviewsArgs, out: OutputOpts) -> 
                 .url
                 .ok_or_else(|| CliError::message("this preview has no domain configured"))?;
             println!("{url}");
-            let _ = std::process::Command::new(if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            })
-            .arg(&url)
-            .spawn();
+            let _ = super::open::open_in_browser(&url);
             Ok(())
         }
         PreviewsCommand::Rm { name, app } => {

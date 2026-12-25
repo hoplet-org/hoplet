@@ -1,9 +1,9 @@
 {
   "name": "hoplet-web",
   "private": true,
-  "version": "0.0.1",
-  "repository": "https://github.com/ksaurav24/hoplet",
-  "homepage": "https://github.com/ksaurav24/hoplet",
+  "version": "0.0.1-pre.1",
+  "repository": "https://github.com/hoplet-org/hoplet",
+  "homepage": "https://github.com/hoplet-org/hoplet",
   "type": "module",
   "scripts": {
     "dev": "vite",

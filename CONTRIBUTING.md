@@ -1,105 +1,85 @@
 # Contributing to Hoplet
 
-Thanks for helping out. Hoplet is source-available under the
-[Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
-(FSL-1.1-ALv2). It is not OSI open source; see [HOPLET.md](HOPLET.md#15-license)
-for the reasoning.
+Thanks for helping make Hoplet better. Bug reports, fixes, docs and ideas are all welcome.
 
-## Licensing of contributions
+**Found a security problem?** Please don't open a public issue. [Report it privately](SECURITY.md).
 
-By submitting a pull request you agree that your contribution is provided
-under the same license as the repository (FSL-1.1-ALv2). There is no CLA yet.
+## 1. Find or open an issue
 
-## Prerequisites
+[Search the existing issues](https://github.com/hoplet-org/hoplet/issues) first.
 
-- Rust (stable, edition 2024) with `cargo`
-- Node.js and [pnpm](https://pnpm.io)
-- Podman (4.9+) or Docker, for the dev server and end-to-end scripts
-- `curl` and `jq`
-- For Hoplet Desktop only: the [Tauri 2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS
+- **Already there?** Add any details that are missing, or comment that you'd like to work on it.
+- **Not there?** [Open a new issue](https://github.com/hoplet-org/hoplet/issues/new/choose) and describe what happened, or what you'd like to change.
+- **Just a question?** Ask in [Discussions](https://github.com/hoplet-org/hoplet/discussions).
 
-## Repository layout
+For anything bigger than a small fix, wait for a reply before you start, so you don't spend time on something we can't merge. Typos and small docs fixes don't need an issue.
 
-| Path | What lives there |
-| --- | --- |
-| `crates/hoplet-api` | Shared wire types and OpenAPI schemas |
-| `crates/hoplet-config` | `hoplet.toml` v2 parser, differ, merger, detector |
-| `crates/hoplet-client` | Typed HTTP/SSE/WebSocket client, TLS pinning, sealed-box |
-| `crates/hoplet-server` | Axum + SQLite control plane |
-| `crates/hoplet-cli` | `hoplet` CLI and `hoplet mcp` stdio MCP server |
-| `crates/hoplet-mcp` | MCP protocol and tools shared by the CLI and the server's remote `/mcp` endpoint |
-| `packages/ui` | Shared `@hoplet/ui` components and design tokens |
-| `apps/desktop` | Tauri 2 desktop app |
-| `apps/web` | Embedded React dashboard |
-| `docs` | Fumadocs documentation site and engineering reports |
-| `packaging` | Linux server installer (`install.sh`) and systemd unit |
-| `scripts` | Dev, E2E (`scripts/e2e/`), VM, brand, and release scripts |
+New here? Look for issues labelled [good first issue](https://github.com/hoplet-org/hoplet/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
-[AGENTS.md](AGENTS.md) documents the key invariants (single client transport,
-desktop security boundary, single `hoplet.toml` write path through `SpecService`,
-and so on). Please read it before changing those areas.
+## 2. Fork the repository and create a branch
 
-## Build and run
+[Fork Hoplet](https://github.com/hoplet-org/hoplet/fork), then clone your fork and branch from `main`:
 
 ```sh
-pnpm install                      # from the repo root (workspace: apps/*, packages/*)
-pnpm build:web                    # hoplet-server embeds apps/web/dist at build time
-cargo build
-
-scripts/dev.sh                    # Hoplet + Caddy container + Vite dev server (ENGINE=podman for Podman)
-pnpm dev:desktop                  # Hoplet Desktop with hot reload
+git clone https://github.com/<your-username>/hoplet.git
+cd hoplet
+git switch -c fix/preview-cleanup
 ```
 
-The docs site is a separate pnpm project: `cd docs && pnpm install && pnpm dev`.
+Give the branch a short name that says what it does, such as `fix/preview-cleanup` or `docs/backup-guide`.
 
-## Test
+## 3. Make your change
 
-Run what matches your change:
+- Keep it to one fix or feature. Two small pull requests are easier to review than one big one.
+- Add a test when you change how something behaves.
+- Update the docs when people will notice the difference.
+- Never commit passwords, tokens or `.env` files.
+
+The [development guide](docs/development.md) explains how to build, run and test Hoplet.
+
+## 4. Sign your commits
+
+**We only accept signed commits.** A signature shows that a commit really came from you. GitHub marks signed commits as **Verified**.
+
+If you already use an SSH key with GitHub, you can sign with it:
 
 ```sh
-cargo test                                            # hoplet-api, hoplet-config, hoplet-client, hoplet-server, hoplet-cli
-pnpm build:desktop                                    # Desktop typecheck + bundle
-cargo test -p hoplet-desktop                             # Desktop native Rust core
-bash -n packaging/install.sh                          # installer syntax check
-pnpm typecheck:web && pnpm lint:web                   # dashboard
-pnpm test:web                                         # Playwright flows against a built dashboard
-scripts/e2e.sh                                        # end-to-end API checks (OFFLINE=1, ENGINE=podman)
-pnpm validate:docs && pnpm typecheck:docs             # docs
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519.pub
+git config --global commit.gpgsign true
 ```
 
-If you change an API type, regenerate the dashboard types with
-`pnpm gen:api`.
+Then [add the same key to GitHub](https://github.com/settings/ssh/new) again, this time with **Signing Key** as the key type. You can also [sign with GPG](https://docs.github.com/en/authentication/managing-commit-signature-verification).
 
-## Branches and pull requests
+<details>
+<summary>Already made commits without signing them?</summary>
 
-- Branch from `main`; use a short descriptive name (for example `fix/preview-cleanup`).
-- Keep PRs focused, and describe what changed and how you tested it.
-- Include tests for behavior changes, and update `docs/` when user-facing behavior changes.
-- Make sure the relevant commands above pass before requesting review.
-- Do not commit secrets, `.env` files or `master.key`.
-
-## Commit messages
-
-History uses a single imperative, sentence-case summary line that starts with
-a verb, for example:
-
-```
-Add hoplet-config crate and declarative hoplet.toml v2 / source-deploy wire types
-Fix installer interactive mode selection, local/headless UX, and VM test assertions
-Harden security across auth, SSRF, Git builds, proxy, containers, and backups
-```
-
-## Desktop update signing key
-
-Installed copies of Hoplet Desktop only accept updates signed by one key. Its public half is `plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`. The release workflow reads the private half from two GitHub Actions secrets and refuses to run without them:
+Sign every commit on your branch, then update your fork:
 
 ```sh
-gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/hoplet.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/hoplet.key.password
+git fetch https://github.com/hoplet-org/hoplet.git main
+git rebase --exec 'git commit --amend --no-edit -S' FETCH_HEAD
+git push --force-with-lease
 ```
 
-Keep an offline backup of both files. If the key is lost, or the public key is changed, installed copies cannot update again and people have to reinstall by hand. Local builds don't need the key.
+</details>
 
-## Reporting security issues
+Start each commit message with a verb and say what it does: `Fix preview cleanup after a failed build`.
 
-Do not open a public issue for vulnerabilities. See [SECURITY.md](SECURITY.md).
+## 5. Open a pull request
+
+Push your branch and [open a pull request](https://github.com/hoplet-org/hoplet/compare) against `main`. In the description:
+
+- Link the issue, for example `Closes #123`.
+- Say what changed and why.
+- Say how you tested it. Add a screenshot if the change is visible.
+
+Automatic checks run on every pull request. If one fails, push a fix to the same branch.
+
+## 6. Review
+
+A maintainer will review your pull request and may ask for changes. Push them to the same branch and the pull request updates itself. Once it's approved and the checks pass, we'll merge it.
+
+## License
+
+Hoplet uses the [Apache License 2.0](LICENSE). By opening a pull request, you agree to share your contribution under the same license.

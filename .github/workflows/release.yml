@@ -1,0 +1,635 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package.sh
+      - scripts/vm-test.sh
+      - scripts/test-install-cli.sh
+      - scripts/release/**
+      - packaging/**
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/tauri.release.conf.json
+      - Cargo.toml
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Verify version metadata
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Verify Cargo.toml, tauri.conf.json, and tag match
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          cargo_ver=$(awk '/^\[workspace\.package\]/{s=1;next} /^\[/{s=0} s && /^version *=/{sub(/^[^"]*"/,""); sub(/".*$/,""); print; exit}' Cargo.toml)
+          desktop_ver=$(jq -r '.version' apps/desktop/src-tauri/tauri.conf.json)
+
+          if [ -z "$cargo_ver" ]; then
+            echo "::error::Could not read [workspace.package].version from Cargo.toml"
+            exit 1
+          fi
+          if [ -z "$desktop_ver" ] || [ "$desktop_ver" = "null" ]; then
+            echo "::error::Could not read version from apps/desktop/src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          if [ "$cargo_ver" != "$desktop_ver" ]; then
+            echo "::error::Version mismatch: Cargo.toml has '$cargo_ver' but apps/desktop/src-tauri/tauri.conf.json has '$desktop_ver'"
+            exit 1
+          fi
+
+          expected_tag="v${cargo_ver}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
+            if [ "$tag" != "$expected_tag" ]; then
+              echo "::error::Git tag '$tag' does not match version '$expected_tag'"
+              exit 1
+            fi
+            draft=false
+          else
+            tag="$expected_tag"
+            draft=true
+          fi
+
+          prerelease=false
+          case "$cargo_ver" in
+            *-*) prerelease=true ;;
+          esac
+
+          {
+            echo "version=$cargo_ver"
+            echo "tag=$tag"
+            echo "draft=$draft"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      # action-gh-release updates an existing release in place, so without this a manual run
+      # would turn a published release back into a draft and swap its files.
+      - name: Refuse to replace a published release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if printf '%s\n' "$published" | grep -Fxq -- "$TAG"; then
+            echo "::error::$TAG is already published. Bump the version first."
+            exit 1
+          fi
+
+      # Without the key, installed apps could never update to this release.
+      - name: Require the update signing key
+        if: github.event_name != 'pull_request'
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::error::Add the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets. See docs/releasing.md."
+            exit 1
+          fi
+
+  # Pull requests already run both of these on their own.
+  ci:
+    name: CI Gate
+    needs: verify
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  security:
+    name: Security Gate
+    needs: verify
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security.yml
+
+  server:
+    name: Server (${{ matrix.arch }})
+    needs: [verify, ci, security]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Build server release bundle
+        env:
+          RUST_IMAGE: docker.io/library/rust:1.95-bookworm
+          # Unset means the release has no telemetry.
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+        run: scripts/package.sh
+
+      - name: Smoke-test release tarball in systemd VM container
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: scripts/vm-test.sh "dist/hoplet-${VERSION}-${ARCH}-linux.tar.gz"
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz*
+
+      - name: Upload server bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: server-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz
+            dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz.sha256
+
+  cli:
+    name: CLI (${{ matrix.name }})
+    needs: [verify, ci, security]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            mode: docker-musl
+            archive: hoplet-cli-linux-x64.tar.gz
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            mode: docker-musl
+            archive: hoplet-cli-linux-arm64.tar.gz
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            mode: native
+            archive: hoplet-cli-macos-x64.tar.gz
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            mode: native
+            archive: hoplet-cli-macos-arm64.tar.gz
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            mode: native
+            archive: hoplet-cli-windows-x64.zip
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            mode: native
+            archive: hoplet-cli-windows-arm64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build static musl CLI in Alpine container
+        if: matrix.mode == 'docker-musl'
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+          RUST_IMAGE: docker.io/library/rust:1.95-alpine
+          # Unset means the release has no telemetry.
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+        run: |
+          mkdir -p target/musl/cargo-home dist stage-cli
+          docker run --rm \
+            -e CARGO_HOME=/cargo \
+            -e HOME=/tmp \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e TARGET="$TARGET" \
+            -e HOPLET_TELEMETRY_URL="$HOPLET_TELEMETRY_URL" \
+            -e RUSTFLAGS='-C target-feature=+crt-static' \
+            -v "$PWD:/src" -w /src \
+            -v "$PWD/target/musl/cargo-home:/cargo" \
+            "$RUST_IMAGE" \
+            sh -eu -c '
+              apk add --no-cache musl-dev gcc g++ cmake make perl
+              cargo build --release --locked --target "$TARGET" --target-dir target/musl -p hoplet-cli
+              chown -R "$HOST_UID:$HOST_GID" target/musl
+            '
+          bin="target/musl/$TARGET/release/hoplet"
+          "$bin" --version
+          cp "$bin" LICENSE stage-cli/
+          tar -C stage-cli -czf "dist/$ARCHIVE" hoplet LICENSE
+
+      - name: Install Rust toolchain
+        if: matrix.mode == 'native'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.95.0"
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust dependencies
+        if: matrix.mode == 'native'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: cli-${{ matrix.name }}
+
+      - name: Build and package macOS CLI
+        if: matrix.mode == 'native' && runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          cargo build --release --locked --target "$TARGET" -p hoplet-cli
+          "target/$TARGET/release/hoplet" --version
+          rm -rf dist stage-cli
+          mkdir -p dist stage-cli
+          cp "target/$TARGET/release/hoplet" LICENSE stage-cli/
+          tar -C stage-cli -czf "dist/$ARCHIVE" hoplet LICENSE
+
+      - name: Build and package Windows CLI
+        if: matrix.mode == 'native' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+          # Link the C runtime in, so hoplet.exe runs without the VC++ redistributable.
+          RUSTFLAGS: -C target-feature=+crt-static
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --locked --target $env:TARGET -p hoplet-cli
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
+          $bin = "target/$env:TARGET/release/hoplet.exe"
+          & $bin --version
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed with exit code $LASTEXITCODE" }
+          Remove-Item -Recurse -Force dist, stage-cli -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force dist, stage-cli | Out-Null
+          Copy-Item -LiteralPath $bin -Destination stage-cli/hoplet.exe
+          Copy-Item -LiteralPath LICENSE -Destination stage-cli/LICENSE
+          Compress-Archive -Path stage-cli/hoplet.exe, stage-cli/LICENSE -DestinationPath "dist/$env:ARCHIVE" -Force
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/${{ matrix.archive }}
+
+      - name: Upload CLI archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.name }}
+          if-no-files-found: error
+          path: dist/${{ matrix.archive }}
+
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    needs: [verify, ci, security]
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            platform: macos
+            arch: arm64
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            platform: macos
+            arch: x64
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows
+            arch: x64
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            platform: windows
+            arch: arm64
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            platform: linux
+            arch: x64
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            platform: linux
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Tauri Linux dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libsecret-1-dev \
+            libxdo-dev \
+            libssl-dev \
+            pkg-config \
+            xdg-utils \
+            file \
+            cmake
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.95.0"
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop-release-${{ matrix.name }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and collect macOS desktop DMG
+        if: matrix.platform == 'macos'
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+          SIGN_UPDATES: ${{ github.event_name != 'pull_request' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null || brew install cmake
+
+          extra_args=() # macOS bash 3.2 treats an empty array as unset
+          if [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
+            [ -n "$SECRET_APPLE_CERTIFICATE_PASSWORD" ] && export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+            [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ] && export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"
+            [ -n "$SECRET_APPLE_ID" ] && export APPLE_ID="$SECRET_APPLE_ID"
+            [ -n "$SECRET_APPLE_PASSWORD" ] && export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"
+            [ -n "$SECRET_APPLE_TEAM_ID" ] && export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"
+          else
+            # Ad-hoc sign so Apple Silicon does not report the app as "damaged".
+            # Do not export empty APPLE_* variables because Tauri fails on them.
+            extra_args+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
+          fi
+
+          # The app bundle is what installed copies download to update themselves.
+          [ "$SIGN_UPDATES" = true ] && extra_args+=(--config src-tauri/tauri.release.conf.json)
+
+          pnpm --dir apps/desktop tauri build --target "$TARGET" --bundles app,dmg ${extra_args[@]+"${extra_args[@]}"}
+
+          mkdir -p dist
+          collect_one() {
+            local dir=$1 pattern=$2 dest=$3
+            local matches=()
+            while IFS= read -r -d '' f; do
+              matches+=("$f")
+            done < <(find "$dir" -maxdepth 1 -name "$pattern" -print0)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected 1 file matching $pattern in $dir, found ${#matches[@]}"
+              exit 1
+            fi
+            cp "${matches[0]}" "$dest"
+          }
+
+          bundle="target/$TARGET/release/bundle"
+          collect_one "$bundle/dmg" '*.dmg' "dist/hoplet-desktop-macos-${ARCH}.dmg"
+          if [ "$SIGN_UPDATES" = true ]; then
+            collect_one "$bundle/macos" '*.app.tar.gz' "dist/hoplet-desktop-macos-${ARCH}.app.tar.gz"
+            collect_one "$bundle/macos" '*.app.tar.gz.sig' "dist/hoplet-desktop-macos-${ARCH}.app.tar.gz.sig"
+          fi
+
+      - name: Build and collect Windows desktop NSIS installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+          SIGN_UPDATES: ${{ github.event_name != 'pull_request' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $extraArgs = @()
+          if ($env:SIGN_UPDATES -eq 'true') { $extraArgs += '--config', 'src-tauri/tauri.release.conf.json' }
+          pnpm --dir apps/desktop tauri build --target $env:TARGET --bundles nsis @extraArgs
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+
+          $bundleDir = "target/$env:TARGET/release/bundle/nsis"
+          $matches = @(Get-ChildItem -LiteralPath $bundleDir -Filter '*-setup.exe' -File)
+          if ($matches.Count -ne 1) {
+            throw "Expected 1 NSIS setup exe in $bundleDir, found $($matches.Count)"
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -LiteralPath $matches[0].FullName -Destination "dist/hoplet-desktop-windows-$env:ARCH-setup.exe" -Force
+          if ($env:SIGN_UPDATES -eq 'true') {
+            Copy-Item -LiteralPath "$($matches[0].FullName).sig" -Destination "dist/hoplet-desktop-windows-$env:ARCH-setup.exe.sig" -Force
+          }
+
+      - name: Build and collect Linux desktop bundles
+        if: matrix.platform == 'linux'
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
+          SIGN_UPDATES: ${{ github.event_name != 'pull_request' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          [ "$SIGN_UPDATES" = true ] && extra_args+=(--config src-tauri/tauri.release.conf.json)
+          pnpm --dir apps/desktop tauri build --target "$TARGET" --bundles appimage,deb,rpm "${extra_args[@]}"
+
+          mkdir -p dist
+          collect_one() {
+            local dir=$1 pattern=$2 dest=$3
+            local matches=()
+            while IFS= read -r -d '' f; do
+              matches+=("$f")
+            done < <(find "$dir" -maxdepth 1 -name "$pattern" -print0)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected 1 file matching $pattern in $dir, found ${#matches[@]}"
+              exit 1
+            fi
+            cp "${matches[0]}" "$dest"
+          }
+
+          collect_one "target/$TARGET/release/bundle/appimage" '*.AppImage' "dist/hoplet-desktop-linux-${ARCH}.AppImage"
+          if [ "$SIGN_UPDATES" = true ]; then
+            collect_one "target/$TARGET/release/bundle/appimage" '*.AppImage.sig' "dist/hoplet-desktop-linux-${ARCH}.AppImage.sig"
+          fi
+          collect_one "target/$TARGET/release/bundle/deb" '*.deb' "dist/hoplet-desktop-linux-${ARCH}.deb"
+          collect_one "target/$TARGET/release/bundle/rpm" '*.rpm' "dist/hoplet-desktop-linux-${ARCH}.rpm"
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/hoplet-desktop-*
+
+      - name: Upload desktop bundles
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-${{ matrix.name }}
+          if-no-files-found: error
+          path: dist/hoplet-desktop-*
+
+  publish:
+    name: Verify assets and publish release
+    if: github.event_name != 'pull_request'
+    needs: [verify, ci, security, server, cli, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in release-assets/*; do
+            echo "Verifying provenance for $file"
+            gh attestation verify "$file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
+
+      # The manifest holds the signatures, so the .sig files are not published.
+      - name: Write the update manifest
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node scripts/release/updater-manifest.mjs release-assets "$VERSION" \
+            linux-x86_64-appimage linux-aarch64-appimage \
+            darwin-x86_64-app darwin-aarch64-app \
+            windows-x86_64-nsis windows-aarch64-nsis
+          rm release-assets/*.sig
+
+      - name: Copy installer scripts and verify complete asset set
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          MACOS_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          cp packaging/install.sh packaging/install-cli.sh packaging/install-cli.ps1 release-assets/
+          chmod 0755 release-assets/install.sh release-assets/install-cli.sh
+          scripts/release/check-assets.sh release-assets "$VERSION"
+          scripts/release/notes.sh "$VERSION" "$MACOS_SIGNED" > release-notes.md
+
+      - name: Attest the files added here
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            release-assets/SHA256SUMS
+            release-assets/latest.json
+            release-assets/install*
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ needs.verify.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Hoplet ${{ needs.verify.outputs.tag }}
+          draft: ${{ needs.verify.outputs.draft == 'true' }}
+          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          files: release-assets/*
+          fail_on_unmatched_files: true

@@ -66,8 +66,8 @@ test('the hero words speed up on hover and ease back without a jump', async ({ p
 
 test('the changelog timeline links headings to their release', async ({ page }) => {
   await page.goto('/changelog/');
-  const release = page.locator('#unreleased');
-  await expect(release.getByRole('heading', { level: 2 })).toHaveText('Unreleased');
+  const release = page.locator('[id="0.0.1-pre.1"]');
+  await expect(release.getByRole('heading', { level: 2 })).toContainText('0.0.1-pre.1');
   await expect(release.getByRole('heading', { level: 3, name: 'Known limitations' })).toBeVisible();
   await expect(release.getByRole('heading', { level: 3, name: 'Added' })).toHaveCount(0);
 });
@@ -143,37 +143,42 @@ test('homepage fits narrow screens and honors reduced motion', async ({ page }) 
     await page.setViewportSize({ width, height: 850 });
     // Chromium can report the old layout for one frame after a resize.
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: String(width) }).toBeLessThanOrEqual(width);
-    const lines = await page.locator('#hero-title').evaluate((heading) =>
+    // Hydration can replace the heading mid-measurement, which reads as NaN, so retry.
+    await expect.poll(() => page.locator('#hero-title').evaluate((heading) =>
       Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)),
-    );
-    expect(lines, `Hero at ${width}px`).toBeLessThanOrEqual(4);
+    ), { message: `Hero at ${width}px` }).toBeLessThanOrEqual(4);
   }
 });
 
-test('source setup is reachable and no unavailable installer is advertised', async ({ page }) => {
-  for (const path of ['/', '/download/', '/docs/', '/docs/installation/']) {
-    await page.goto(path);
-    await expect(page.locator('body')).not.toContainText('releases/latest/download/install.sh');
-  }
+test('get hoplet navigates to the download page with live install options', async ({ page }) => {
+  await page.route('https://api.github.com/repos/hoplet-org/hoplet/releases/latest', (route) =>
+    route.fulfill({ status: 500, body: 'error' }),
+  );
   await page.goto('/');
   await page.locator('.launch .launch-actions').getByRole('link', { name: 'Get Hoplet' }).click();
   await expect(page).toHaveURL(/\/download\/$/);
-  await page.getByRole('button', { name: 'Podman' }).click();
-  await expect(page.locator('main')).toContainText('ENGINE=podman scripts/package.sh');
-  await page.getByRole('link', { name: 'Build from source guide' }).click();
+  await page.getByRole('radio', { name: 'Podman' }).click();
+  await expect(page.locator('#server')).toContainText('--podman');
+  await page.getByRole('link', { name: 'Build from source' }).click();
   await expect(page.locator('#build-and-install-from-source')).toBeInViewport();
 });
 
 test('release pages fit narrow screens', async ({ page }) => {
+  await page.route('https://api.github.com/repos/hoplet-org/hoplet/releases/latest', (route) =>
+    route.fulfill({ status: 500, body: 'error' }),
+  );
   for (const path of ['/changelog/', '/download/']) {
     await page.goto(path);
     await page.evaluate(() => document.fonts.ready);
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
-      for (const code of await page.locator('main code').all()) {
-        expect(await code.evaluate(el => el.scrollWidth <= el.clientWidth + 1), path).toBe(true);
-      }
+      const overflowing = await page.evaluate(() =>
+        [...document.querySelectorAll('main code')]
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.textContent?.slice(0, 60)),
+      );
+      expect(overflowing, `${path} at ${width}px`).toEqual([]);
     }
   }
 });

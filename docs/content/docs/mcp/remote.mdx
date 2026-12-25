@@ -3,7 +3,7 @@ title: Connect ChatGPT, Gemini and Claude
 description: Paste one HTTPS URL into a chat app or HTTP MCP client, sign in, and pick how much access to give.
 ---
 
-Remote MCP lets you use Hoplet from ChatGPT, Gemini, Claude, Claude Code, and other HTTP MCP clients without installing the CLI on your computer.
+Remote MCP lets you use Hoplet from ChatGPT, Gemini, Claude, Cursor, VS Code, Claude Code, and other HTTP MCP clients without installing the CLI on your computer. Local MCP (`hoplet mcp`) runs on your computer over stdio when a coding agent also needs local files or `hoplet.toml`.
 
 ## Before you start
 
@@ -15,7 +15,9 @@ Headless servers don't have the dashboard approval page. Use an [API token](#cli
 
 ## Connect an app
 
-Copy your URL from **Settings → Connections** (or `hoplet mcp remote status`). It looks like `https://hoplet.example.com/mcp`.
+For Cursor, VS Code, VS Code Insiders, LM Studio, and Claude, use the one-click links in **Settings → Connections** in the dashboard, Hoplet Desktop, or the [client setup page](/docs/mcp/client-setup/#add-with-one-click). One-click links never include tokens; you sign in with OAuth after the client opens.
+
+To connect by hand, copy your URL from **Settings → Connections** (or `hoplet mcp remote status`). It looks like `https://hoplet.example.com/mcp`.
 
 ### ChatGPT
 

@@ -1,0 +1,103 @@
+---
+title: Install Hoplet Desktop
+description: Download, verify, install, and connect Hoplet Desktop on macOS, Windows, and Linux.
+---
+
+Hoplet Desktop manages one or more Hoplet servers from a native app on your laptop. It keeps bearer tokens in your OS keychain and verifies TLS certificates directly.
+
+## Download
+
+Pick the installer for your OS and architecture on the [download page](/download/#desktop):
+
+| OS | Architecture | File |
+| --- | --- | --- |
+| macOS | Apple Silicon | `hoplet-desktop-macos-arm64.dmg` |
+| macOS | Intel | `hoplet-desktop-macos-x64.dmg` |
+| Windows | `x86_64` | `hoplet-desktop-windows-x64-setup.exe` |
+| Windows | ARM64 | `hoplet-desktop-windows-arm64-setup.exe` |
+| Linux | `x86_64` | `hoplet-desktop-linux-x64.AppImage`, `.deb`, `.rpm` |
+| Linux | ARM64 | `hoplet-desktop-linux-arm64.AppImage`, `.deb`, `.rpm` |
+
+## Verify the checksum
+
+Download `SHA256SUMS` from the same release and compare the hash before running the installer.
+
+<Tabs items={['Linux', 'macOS', 'Windows (PowerShell)']}>
+  <Tab value="Linux">
+    ```sh
+    sha256sum -c SHA256SUMS --ignore-missing
+    ```
+  </Tab>
+  <Tab value="macOS">
+    ```sh
+    shasum -a 256 -c SHA256SUMS --ignore-missing
+    ```
+  </Tab>
+  <Tab value="Windows (PowerShell)">
+    ```powershell
+    Get-FileHash .\hoplet-desktop-windows-x64-setup.exe -Algorithm SHA256
+    Select-String "hoplet-desktop-windows-x64-setup.exe" .\SHA256SUMS
+    ```
+
+    Check that the two hashes match (case does not matter). Replace `x64` with `arm64` for ARM64 Windows.
+  </Tab>
+</Tabs>
+
+## First launch
+
+Builds are not code-signed by default (macOS uses ad-hoc signing unless Apple signing credentials are configured; Windows installers are unsigned). Your OS warns you the first time you open the app.
+
+<Tabs items={['macOS', 'Windows', 'Linux']}>
+  <Tab value="macOS">
+    1. Open the `.dmg` and drag **Hoplet Desktop** into **Applications**.
+    2. Open **Hoplet Desktop**. When macOS blocks it, dismiss the dialog.
+    3. Open **System Settings → Privacy & Security**, scroll down to the Hoplet Desktop notice, and choose **Open Anyway**.
+    4. Confirm in the dialog. You only need to do this once per installed version.
+  </Tab>
+  <Tab value="Windows">
+    1. Run `hoplet-desktop-windows-x64-setup.exe` (or `arm64`).
+    2. When Microsoft Defender SmartScreen appears, click **More info**.
+    3. Click **Run anyway** to finish installing.
+  </Tab>
+  <Tab value="Linux">
+    **AppImage**
+
+    ```sh
+    chmod +x hoplet-desktop-linux-x64.AppImage
+    ./hoplet-desktop-linux-x64.AppImage
+    ```
+
+    **Debian / Ubuntu (`.deb`)**
+
+    ```sh
+    sudo apt install ./hoplet-desktop-linux-x64.deb
+    ```
+
+    **Fedora / RHEL (`.rpm`)**
+
+    ```sh
+    sudo dnf install ./hoplet-desktop-linux-x64.rpm
+    ```
+
+    Replace `x64` with `arm64` on ARM64 Linux.
+  </Tab>
+</Tabs>
+
+## Connect to a server
+
+Open Hoplet Desktop and add your first server:
+
+1. **Enter the server URL** (for example `https://hoplet.example.com` or `http://127.0.0.1:7460` over an SSH tunnel), plus an optional **Display Name**, then click **Continue**.
+2. **Verify self-signed certificates (LAN / internal CA only).** If the server uses a self-signed or private CA certificate, Hoplet Desktop shows the leaf certificate's SHA-256 fingerprint and an `openssl` command to compare it against the server. Click **Trust & Pin Certificate** once it matches.
+3. **Authenticate.** For a server that is already set up, pick one of two tabs:
+   - **Pair Code:** enter the 8-character one-time code generated in the web dashboard, with `hoplet devices pair`, or on the server with `sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet devices pair`. Click **Pair Device**.
+   - **Password:** sign in with your email and password. If two-factor sign-in is on, enter the 6-digit authenticator code (or switch to a recovery code) and click **Verify & Pair**. If the account has a temporary password, Hoplet Desktop prompts you to set a permanent one first.
+4. **Fresh server setup.** If the server has not been initialized yet, the dialog shows the setup form instead. Enter the one-time **Setup Token**, **Organization**, **Owner Name**, **Owner Email**, and **Owner Password** (10+ characters), then click **Initialize & Connect**.
+
+## Update
+
+Hoplet Desktop checks for new releases in the background. When there is one, choose **Update to v…** in the header, then **Restart to update** once it has downloaded. Every update must carry Hoplet's signature or it isn't installed.
+
+This works on Windows, macOS and the Linux AppImage. If you installed the `.deb` or `.rpm`, or built from source, download the new version from the [download page](/download/#desktop) and install it over your existing copy.
+
+To check yourself or turn off automatic checks, open Desktop settings → **Versions & Updates**. Your saved servers and preferences stay in place.

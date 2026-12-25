@@ -1,37 +1,60 @@
 ---
 title: Upgrade or uninstall
-description: Update Hoplet in place, or remove it and leave your apps running.
+description: Update Hoplet server, CLI, and Desktop in place, or remove the server and leave your apps running.
 ---
 
-## Upgrade
+## Upgrade the server
 
-Build a new bundle on your laptop and copy it over:
-
-```sh
-git pull && scripts/package.sh
-scp dist/hoplet-0.0.1-x86_64-linux.tar.gz dist/hoplet-0.0.1-x86_64-linux.tar.gz.sha256 you@your-server:
-```
-
-Then run the installer on the server, the same way as the first time:
+Run the same install command again:
 
 ```sh
-sha256sum -c hoplet-0.0.1-x86_64-linux.tar.gz.sha256 &&
-  tar xzf hoplet-0.0.1-x86_64-linux.tar.gz &&
-  cd hoplet-0.0.1-x86_64-linux &&
-  sudo ./install.sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
 ```
 
-It sees the existing install, skips the questions and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
+To pin a specific version:
+
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --version 0.0.1
+```
+
+The installer sees the existing install, skips the questions, and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
 
 Before it switches versions, the installer copies the database to `/var/lib/hoplet/hoplet.db.pre-upgrade-<timestamp>`.
 
 Don't pass `--domain`, `--tls` or `--access` when upgrading. [Change those in Hoplet](/docs/platform/domains-and-networking/#change-the-dashboards-address) instead.
 
-## Uninstall
+If you installed from a local bundle, build the new bundle with `scripts/package.sh`, copy it over, verify `sha256sum -c`, unpack it, and run `sudo ./install.sh`.
+
+## Upgrade the CLI
+
+Run the same CLI install command again. It replaces the binary in place:
+
+<Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
+  <Tab value="macOS and Linux">
+    ```sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+    ```
+  </Tab>
+  <Tab value="Windows (PowerShell)">
+    ```powershell
+    irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+    ```
+  </Tab>
+</Tabs>
+
+Set `HOPLET_VERSION=<version>` to pin a release. See [CLI install options](/docs/cli/#install).
+
+## Upgrade Hoplet Desktop
+
+On Windows, macOS and the Linux AppImage, choose **Update to v…** in the header when a new release appears, then **Restart to update**. For the `.deb`, `.rpm` or a source build, install the new version from the [download page](/download/#desktop) over your existing copy. See [Update Hoplet Desktop](/docs/desktop/#update).
+
+## Uninstall the server
 
 ```sh
-sudo ./install.sh --uninstall
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --uninstall
 ```
+
+From an unpacked bundle, run `sudo ./install.sh --uninstall`.
 
 This removes `hoplet-server`, the `hoplet` command and the service. Your apps, databases and HTTPS keep working, because the containers and Caddy stay in place. Your data stays in `/var/lib/hoplet` and your settings in `/etc/hoplet`.
 
@@ -40,3 +63,8 @@ This removes `hoplet-server`, the `hoplet` command and the service. Your apps, d
 </Callout>
 
 You can no longer deploy or change anything through Hoplet after this. The installer prints the commands for removing the containers and data too, if that's what you want.
+
+## Uninstall the CLI
+
+- **macOS and Linux:** `curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall`
+- **Windows:** run `.\install-cli.ps1 -Uninstall` if you saved the script, or delete `hoplet.exe` from `%LOCALAPPDATA%\Programs\Hoplet` (or the directory set in `HOPLET_INSTALL_DIR`).

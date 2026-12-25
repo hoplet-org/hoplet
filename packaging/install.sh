@@ -8,7 +8,9 @@
 #   sudo ./install.sh --uninstall          stop and remove Hoplet (keeps /var/lib/hoplet)
 #   ./install.sh --help                    show all flags and environment variables
 #
-# Supported: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64).
+# Supported: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64, aarch64).
+# Wrapped in main() so nothing runs if a piped download is truncated.
+main() {
 set -euo pipefail
 
 BIN_DIR=/usr/local/bin
@@ -23,7 +25,7 @@ CADDY_NAME=hoplet-caddy
 # Spelled out in full: Podman refuses short image names.
 CADDY_IMAGE=${HOPLET_CADDY_IMAGE:-docker.io/library/caddy:2.11.9-alpine}
 LISTEN=127.0.0.1:7460
-DEFAULT_REPO=ksaurav24/hoplet
+DEFAULT_REPO=hoplet-org/hoplet
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -35,8 +37,8 @@ Hoplet installer — installs or upgrades Hoplet on a Linux server.
 
 Usage:
   sudo ./install.sh [options]
-  curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash
-  curl -fsSL https://hoplet.sauravcodes.in/install.sh | sudo bash -s -- [options]
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
+  curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- [options]
 
 Options:
   --podman                         Use rootless Podman as the container engine
@@ -55,11 +57,13 @@ Options:
                                    Who may reach the API/dashboard (env: HOPLET_ACCESS)
   -y, --yes, --non-interactive     Skip interactive wizard; use flags & defaults (env: HOPLET_YES=1)
   --version <ver>                  Release version to download, e.g. 0.0.1 (env: HOPLET_VERSION)
-  --repo <owner/repo>              GitHub repo for releases (default: ksaurav24/hoplet, env: HOPLET_REPO)
+  --repo <owner/repo>              GitHub repo for releases (default: hoplet-org/hoplet, env: HOPLET_REPO)
   --uninstall                      Stop and remove Hoplet (keeps /var/lib/hoplet and /etc/hoplet)
   --no-telemetry                   Never send anonymous usage reports (env: HOPLET_TELEMETRY=off
                                    or DO_NOT_TRACK=1)
   -h, --help                       Show this help and exit
+
+Supported platforms: Debian 12+, Ubuntu 24.04+, Fedora 40+ / RHEL 9+ (x86_64, aarch64).
 
 Recovery commands (after install):
   sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
@@ -282,7 +286,12 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
 fi
 
 if [ -z "$HERE" ]; then
-  [ "$(uname -m)" = x86_64 ] || die "GitHub release bundles are currently built for x86_64, not $(uname -m) (run from a locally built bundle for $(uname -m))"
+  machine=$(uname -m)
+  case "$machine" in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=aarch64 ;;
+    *) die "GitHub release bundles are built for x86_64 and aarch64, not $machine (run from a locally built bundle for $machine)" ;;
+  esac
   for tool in curl tar; do
     command -v "$tool" >/dev/null || { say "installing $tool"; install_pkgs "$tool" ca-certificates; }
   done
@@ -291,14 +300,20 @@ if [ -z "$HERE" ]; then
     tag="v$ver"
   else
     say "finding latest Hoplet release from github.com/$OPT_REPO"
-    effective=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$OPT_REPO/releases/latest") \
+    meta=$(curl -sSL -o /dev/null -w '%{http_code} %{url_effective}' "https://github.com/$OPT_REPO/releases/latest") \
       || die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest"
+    http_code=${meta%% *}
+    effective=${meta#* }
     tag=${effective##*/}
-    [ -n "$tag" ] && [ "$tag" != "latest" ] && [ "$tag" != "releases" ] \
-      || die "no published releases found in $OPT_REPO (pass --version <ver> or run from an unpacked release bundle)"
+    if [ "$http_code" = 404 ] || [ -z "$tag" ] || [ "$tag" = "latest" ] || [ "$tag" = "releases" ]; then
+      die "no published Hoplet release exists yet in $OPT_REPO. To build from source, see https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/installation.mdx"
+    fi
+    if [ "$http_code" != 200 ]; then
+      die "could not look up latest release from https://github.com/$OPT_REPO/releases/latest (HTTP $http_code)"
+    fi
     ver=${tag#v}
   fi
-  tarball="hoplet-${ver}-x86_64-linux.tar.gz"
+  tarball="hoplet-${ver}-${arch}-linux.tar.gz"
   base_url="https://github.com/$OPT_REPO/releases/download/$tag"
   dl_dir=$(mktemp -d)
   TMP_CLEANUP+=("$dl_dir")
@@ -310,7 +325,7 @@ if [ -z "$HERE" ]; then
   (cd "$dl_dir" && sha256sum -c "$tarball.sha256" >/dev/null) \
     || die "SHA-256 verification failed for $tarball"
   tar -xzf "$dl_dir/$tarball" -C "$dl_dir"
-  HERE="$dl_dir/hoplet-${ver}-x86_64-linux"
+  HERE="$dl_dir/hoplet-${ver}-${arch}-linux"
 fi
 
 for f in hoplet-server hoplet hoplet.service; do
@@ -869,7 +884,7 @@ case "$(telemetry status || true)" in
   "Telemetry is on."*)
     cat <<EOF
   Hoplet sends anonymous usage counts and error codes to help improve it.
-  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://hoplet.sauravcodes.in/docs/operations/telemetry/
+  Turn off: HOPLET_TELEMETRY=off in $ENV_FILE  ·  What's sent: https://github.com/hoplet-org/hoplet/blob/main/docs/content/docs/operations/telemetry.mdx
 
 EOF
     # Reports start a day after someone could read this. In an unattended install nobody did, so
@@ -877,3 +892,6 @@ EOF
     if [ "$NON_INTERACTIVE" = 0 ] && [ -t 1 ]; then telemetry notice-shown || true; fi
     ;;
 esac
+}
+
+main "$@"

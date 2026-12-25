@@ -2060,7 +2060,7 @@ pub async fn get_app_info(state: State<'_, DesktopState>) -> Result<DesktopAppIn
         session_token_count: storage.session_token_count,
         legacy_token_file_path: storage.legacy_fallback_path,
         registry_recovery_notice: state.registry_recovery_notice.clone(),
-        repository_url: "https://github.com/ksaurav24/hoplet".to_owned(),
+        repository_url: "https://github.com/hoplet-org/hoplet".to_owned(),
         cli,
     })
 }

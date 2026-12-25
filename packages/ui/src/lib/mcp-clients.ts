@@ -1,3 +1,5 @@
+import type { McpInstallClientId } from './mcp-install.ts'
+
 export type RemoteMcpIssue =
   | 'no_domain'
   | 'no_https'
@@ -8,15 +10,26 @@ export type RemoteMcpIssue =
 export type McpConnectionRole = 'viewer' | 'developer' | 'admin'
 
 export type McpClientId =
+  | 'cursor'
+  | 'vscode'
+  | 'lmstudio'
+  | 'claude'
   | 'chatgpt'
   | 'gemini'
-  | 'claude'
   | 'claude-code'
+  | 'codex'
+  | 'gemini-cli'
   | 'other'
 
 export interface McpClientGuide {
   id: McpClientId
   label: string
+  /** Install link client ID from `mcpInstallLinks` when one-click setup is available. */
+  installClientId?: McpInstallClientId
+  /** Secondary one-click install links shown alongside the primary action. */
+  extraInstallClientIds?: readonly McpInstallClientId[]
+  /** True when the client connects from a cloud service rather than this machine. */
+  cloud?: boolean
   steps: readonly string[]
   /** Template command containing `<url>` when setup uses a CLI command. */
   commandTemplate?: string
@@ -36,8 +49,46 @@ export interface McpRoleOption {
 
 export const MCP_CLIENTS: readonly McpClientGuide[] = [
   {
+    id: 'cursor',
+    label: 'Cursor',
+    installClientId: 'cursor',
+    steps: [
+      'In Cursor, open Settings → Tools & MCP and add the URL.',
+      'Confirm the server entry and complete sign-in.',
+    ],
+  },
+  {
+    id: 'vscode',
+    label: 'VS Code',
+    installClientId: 'vscode',
+    extraInstallClientIds: ['vscode-insiders'],
+    steps: [
+      'In VS Code, run MCP: Add Server from the Command Palette.',
+      'Choose HTTP, paste the URL, and complete sign-in.',
+    ],
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio',
+    installClientId: 'lmstudio',
+    steps: [
+      'In LM Studio, add the URL in mcp.json under Program → Install → Edit mcp.json.',
+      'Confirm the server entry and complete sign-in.',
+    ],
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    installClientId: 'claude',
+    cloud: true,
+    steps: [
+      'Go to Settings → Connectors → Add custom connector and paste the URL.',
+    ],
+  },
+  {
     id: 'chatgpt',
     label: 'ChatGPT',
+    cloud: true,
     steps: [
       'Turn on Developer mode in Settings → Security and login.',
       'In Settings → Plugins, add an app, paste the URL, and choose OAuth.',
@@ -46,18 +97,12 @@ export const MCP_CLIENTS: readonly McpClientGuide[] = [
   {
     id: 'gemini',
     label: 'Gemini',
+    cloud: true,
     steps: [
       'Open gemini.google.com on a computer.',
       'Go to Settings → Connected Apps → Custom apps → Add a custom app and paste the URL.',
     ],
     note: 'Personal Google accounts in the US, 18+, with History turned on.',
-  },
-  {
-    id: 'claude',
-    label: 'Claude',
-    steps: [
-      'Go to Settings → Connectors → Add custom connector and paste the URL.',
-    ],
   },
   {
     id: 'claude-code',
@@ -66,6 +111,24 @@ export const MCP_CLIENTS: readonly McpClientGuide[] = [
     steps: [
       'Run the command below.',
       'Run /mcp to sign in.',
+    ],
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    commandTemplate: 'codex mcp add hoplet --url <url>',
+    steps: [
+      'Run the command below.',
+      'Run codex mcp login hoplet to sign in.',
+    ],
+  },
+  {
+    id: 'gemini-cli',
+    label: 'Gemini CLI',
+    commandTemplate: 'gemini mcp add --transport http hoplet <url>',
+    steps: [
+      'Run the command below.',
+      'Run /mcp auth hoplet in Gemini CLI to sign in.',
     ],
   },
   {
@@ -81,6 +144,20 @@ export const MCP_CLIENTS: readonly McpClientGuide[] = [
 export function formatMcpClientCommand(client: McpClientGuide, url: string): string | null {
   if (!client.commandTemplate) return null
   return client.commandTemplate.replace('<url>', url)
+}
+
+/** True when a server remote-MCP issue prevents this client's one-click setup from working. */
+export function isMcpClientBlockedByIssue(
+  client: Pick<McpClientGuide, 'cloud'>,
+  issue: RemoteMcpIssue | null | undefined,
+): boolean {
+  if (!issue || !client.cloud) return false
+  return issue in REMOTE_MCP_ISSUES
+}
+
+/** True for http(s) links (opened in a new browser tab); false for custom app schemes. */
+export function isHttpMcpInstallUrl(href: string): boolean {
+  return /^https?:\/\//i.test(href)
 }
 
 export const REMOTE_MCP_ISSUES: Record<RemoteMcpIssue, RemoteMcpIssueCopy> = {

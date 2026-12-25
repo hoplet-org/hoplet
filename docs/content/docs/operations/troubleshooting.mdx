@@ -45,6 +45,27 @@ The first prints a temporary password and also clears "too many attempts" lockou
 sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
 ```
 
+## Install problems
+
+**`hoplet: command not found` after installing the CLI.** The install directory isn't in your `PATH`.
+
+- **macOS and Linux:** add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile (`.zshrc` or `.bashrc`), then open a new terminal.
+- **Windows:** open a new PowerShell window so it reloads `PATH`, or add `%LOCALAPPDATA%\Programs\Hoplet` to your user `PATH` in Environment Variables.
+
+If you set `HOPLET_INSTALL_DIR`, add that directory instead.
+
+**Checksum mismatch during install or manual verification.** The download was cut short, corrupted, or doesn't match the `SHA256SUMS` file from the same release. Delete the downloaded file and download both the archive and `SHA256SUMS` (or `.sha256`) again from the same release tag. Do not run an archive whose checksum does not match.
+
+**Unsupported distro or architecture.** The server installer supports Debian 12+, Ubuntu 24.04+, Fedora 40+, and RHEL 9+ on `x86_64` and ARM64 (`aarch64`) Linux with systemd. Hoplet Server doesn't run on macOS or Windows; install the CLI or Hoplet Desktop there instead.
+
+**Port 80 or 443 is already in use.** Another web server or proxy (such as nginx or Apache) is bound to port 80 or 443. Stop or disable it, or move it off those ports, then run the installer again. Check what owns them with `sudo ss -ltnp '( sport = :80 or sport = :443 )'`.
+
+**macOS says Hoplet Desktop can't be opened or is damaged.** Release builds use ad-hoc signing unless Apple signing credentials are configured. Open **System Settings → Privacy & Security**, find the Hoplet Desktop notice, and choose **Open Anyway**. See [First launch](/docs/desktop/#first-launch).
+
+**Windows SmartScreen warns about an unrecognized app.** Windows Desktop builds are unsigned. Click **More info**, then **Run anyway**. See [First launch](/docs/desktop/#first-launch).
+
+**"Add to Cursor / VS Code / LM Studio" button does nothing.** The link uses a custom URL scheme handled by the desktop client. Make sure the client is installed on the computer where you clicked the link, or copy the JSON config or CLI command from the [client setup page](/docs/mcp/client-setup/) and paste it into the client's config file.
+
 ## The deploy fails its health check
 
 The container started, but Hoplet got no good answer within 90 seconds. Your previous version is still running. Check, in this order:

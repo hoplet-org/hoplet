@@ -1,8 +1,8 @@
 {
   "name": "hoplet-monorepo",
   "private": true,
-  "repository": "https://github.com/ksaurav24/hoplet",
-  "homepage": "https://github.com/ksaurav24/hoplet",
+  "repository": "https://github.com/hoplet-org/hoplet",
+  "homepage": "https://github.com/hoplet-org/hoplet",
   "scripts": {
     "build:web": "pnpm --filter hoplet-web build",
     "build:desktop": "pnpm --filter hoplet-desktop build",

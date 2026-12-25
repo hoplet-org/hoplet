@@ -144,7 +144,7 @@ export function Memory() {
 
         <p className="memory-note">
           The striped squares are {RESERVE_MB} MB that Hoplet sets aside for Linux when it adds up your limits. App sizes are examples.{' '}
-          <a href="https://github.com/ksaurav24/hoplet/blob/main/docs/performance-optimization-2026-11-24.md">
+          <a href="https://github.com/hoplet-org/hoplet/blob/main/docs/performance-optimization-2026-11-24.md">
             hoplet-server measured {HOPLET_MB} MiB after startup
           </a>
           , and it uses more while it works.

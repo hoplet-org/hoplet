@@ -5,9 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.0.1-pre.1] - 2026-12-25
 
-First release (0.0.1). Not yet tagged.
+First pre-release, for testing before 0.0.1.
 
 ### Security
 
@@ -32,7 +32,7 @@ First release (0.0.1). Not yet tagged.
 - Five build types: `auto`, `dockerfile`, `railpack`, `spa` (pre-compressed static files served directly by Caddy), and `compose` (multi-service stacks with service-targeted domain routing).
 - Git and GitHub App deploys, deploy webhooks, health-checked zero-downtime deployments with rollback, and scale-to-zero for idle apps.
 - Ephemeral preview environments.
-- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups and restore. `backups = { schedule, keep }` in `hoplet.toml` takes backups on a schedule and prunes old ones.
+- Managed databases (PostgreSQL, MySQL, MariaDB, Redis, MongoDB) with local backups, encrypted off-site copies to S3-compatible storage (`hoplet storage`), and restore. `backups = { schedule, keep }` in `hoplet.toml` takes backups on a schedule and prunes old ones.
 - Project vault secrets, per-app environment variables, domains, persistent volumes, CPU and RAM limits, alerts, and metrics history.
 - Local-folder and binary deploys (`hoplet up`) and one-click adoption of running containers (`hoplet adopt`) with Podman Quadlet export.
 - Data in paths an image declares with `VOLUME`, and in unnamed volumes of adopted containers, survives deploys, stops and restarts.
@@ -64,9 +64,17 @@ First release (0.0.1). Not yet tagged.
 - `hoplet-api` wire types and OpenAPI schemas, `hoplet-client` typed HTTP/SSE/WebSocket client, and `@hoplet/ui` component library.
 - Fumadocs documentation site, an installer (`install.sh`) with an interactive wizard and flags, and a release-bundle script (`scripts/package.sh`).
 
+#### Releases, installers and MCP install links
+
+- ARM64 (`aarch64`) Linux server bundles alongside `x86_64`.
+- Prebuilt CLI and Hoplet Desktop builds for macOS, Windows, and Linux (`x64` and `arm64`).
+- CLI installers (`install-cli.sh` for macOS/Linux and `install-cli.ps1` for Windows) with checksum verification, `HOPLET_VERSION`, `HOPLET_INSTALL_DIR`, and no root required.
+- One-click MCP install links (Cursor, VS Code, VS Code Insiders, LM Studio, Claude) without tokens in URLs, shared across the website, docs, web dashboard, and Hoplet Desktop.
+- Single `.github/workflows/release.yml` workflow replacing separate server and desktop release workflows, publishing all assets and `SHA256SUMS` atomically.
+
 #### Licensing
 
-- Source-available under FSL-1.1-ALv2 (Functional Source License 1.1, Apache 2.0 future license).
+- Open source under the Apache License 2.0.
 
 ### Known limitations
 

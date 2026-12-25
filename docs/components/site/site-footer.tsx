@@ -14,7 +14,7 @@ const columns = [
   {
     title: 'Docs',
     links: [
-      { href: '/docs/installation/#build-and-install-from-source', label: 'Build from source' },
+      { href: '/docs/installation/', label: 'Install Hoplet' },
       { href: '/docs/quickstart/', label: 'Quickstart' },
       { href: '/docs/cli/', label: 'CLI' },
       { href: '/docs/mcp/', label: 'Coding agents' },
@@ -74,7 +74,7 @@ export function SiteFooter() {
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
         <div className="flex flex-col gap-2 border-t border-ink-800 py-6 text-[13px] text-ash-400 sm:flex-row sm:justify-between">
           <p>© 2026 Saurav K.</p>
-          <p className="tabular-nums">{site.publishedRelease ? `v${site.version}` : 'Unreleased'}</p>
+          <p className="tabular-nums">Open source</p>
         </div>
       </div>
     </footer>

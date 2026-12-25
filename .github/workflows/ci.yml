@@ -129,7 +129,7 @@ jobs:
         run: cargo test --locked -p hoplet-desktop
 
   shell:
-    name: Shell Scripts
+    name: Shell & Installer Scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -138,9 +138,57 @@ jobs:
 
       - name: Check syntax with bash -n
         run: |
-          for script in packaging/install.sh scripts/*.sh; do
+          for script in packaging/install.sh scripts/*.sh scripts/release/*.sh; do
             bash -n "$script" || exit 1
           done
 
+      - name: Check install-cli.sh with sh -n and dash -n
+        run: |
+          sh -n packaging/install-cli.sh
+          command -v dash >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends dash; }
+          dash -n packaging/install-cli.sh
+
       - name: Lint with shellcheck (errors only)
-        run: shellcheck -S error packaging/install.sh scripts/*.sh
+        run: shellcheck -S error packaging/install.sh packaging/install-cli.sh scripts/*.sh scripts/release/*.sh
+
+      - name: Parse-check PowerShell installer
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'packaging/install-cli.ps1').Path,
+            [ref]$null,
+            [ref]$errors
+          )
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+
+      - name: Test install-cli.sh against local server
+        run: scripts/test-install-cli.sh
+
+  cli-check:
+    name: CLI Compile Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.95.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: cli-check-${{ matrix.os }}
+
+      - name: Check hoplet-cli compilation
+        run: cargo check --locked -p hoplet-cli

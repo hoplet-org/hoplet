@@ -9,7 +9,7 @@ const result = (patch: Partial<UpdateCheckResult> = {}): UpdateCheckResult => ({
   update_available: true,
   can_install: true,
   downloaded: false,
-  release_url: 'https://github.com/ksaurav24/hoplet/releases',
+  release_url: 'https://github.com/hoplet-org/hoplet/releases',
   checked_at: '2026-12-25T10:00:00Z',
   ...patch,
 })

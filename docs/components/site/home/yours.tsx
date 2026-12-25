@@ -41,7 +41,7 @@ export function Yours() {
               Your containers, databases and HTTPS stay in place, and your data stays on disk. Wake any sleeping apps first, because they can’t wake up without Hoplet.
             </Lede>
             <div>
-              <Link href="/docs/operations/upgrade-and-uninstall/#uninstall" className={linkCls}>
+              <Link href="/docs/operations/upgrade-and-uninstall/#uninstall-the-server" className={linkCls}>
                 Uninstall instructions
                 <ArrowRight size={14} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5" />
               </Link>
