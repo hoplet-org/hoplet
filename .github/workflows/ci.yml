@@ -31,8 +31,8 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust || 'true' }}
       web: ${{ steps.filter.outputs.web || 'true' }}
-      desktop: ${{ steps.filter.outputs.desktop || 'true' }}
-      release_scripts: ${{ steps.filter.outputs.release_scripts || 'true' }}
+      desktop_web: ${{ steps.filter.outputs.desktop_web || 'true' }}
+      desktop_rust: ${{ steps.filter.outputs.desktop_rust || 'true' }}
       shell: ${{ steps.filter.outputs.shell || 'true' }}
       cli_check: ${{ steps.filter.outputs.cli_check || 'true' }}
     steps:
@@ -53,24 +53,28 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - '.github/workflows/ci.yml'
-            desktop:
-              - 'crates/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'apps/desktop/**'
+            desktop_web:
+              # paths-filter ORs patterns, so exclude src-tauri inside the desktop glob.
+              - 'apps/desktop/(?!src-tauri/)**'
               - 'packages/ui/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-              - '.github/workflows/ci.yml'
-            release_scripts:
               - 'scripts/release/**'
+              - '.github/workflows/ci.yml'
+            desktop_rust:
+              - 'apps/desktop/src-tauri/**'
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
             shell:
               - 'scripts/**'
               - '**/*.sh'
               - 'packaging/install-cli.ps1'
               - '.github/workflows/ci.yml'
             cli_check:
+              - 'crates/hoplet-api/**'
               - 'crates/hoplet-cli/**'
               - 'crates/hoplet-client/**'
               - 'crates/hoplet-config/**'
@@ -157,7 +161,7 @@ jobs:
   desktop-web:
     name: Desktop Web (unit tests, build)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true' || needs.changes.outputs.release_scripts == 'true'
+    if: needs.changes.outputs.desktop_web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -185,7 +189,7 @@ jobs:
   desktop-rust:
     name: Desktop Rust (format, clippy, test)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: needs.changes.outputs.desktop_rust == 'true'
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
@@ -222,7 +226,7 @@ jobs:
         run: mkdir -p apps/desktop/dist
 
       - name: Check formatting
-        run: cargo fmt -p hoplet-desktop --check
+        run: cargo fmt -p hoplet-desktop -- --check
 
       - name: Run clippy (correctness)
         run: cargo clippy --profile ci --locked -p hoplet-desktop --all-targets -- -D clippy::correctness
@@ -322,5 +326,13 @@ jobs:
     steps:
       - name: Require every job to succeed or be skipped
         env:
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: test "$FAILED" = false
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          failed=$(printf '%s' "$NEEDS_JSON" | jq -r \
+            'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "\(.key): \(.value.result)"')
+          if [ -n "$failed" ]; then
+            echo "Jobs that failed or were cancelled:"
+            echo "$failed"
+            exit 1
+          fi
+          echo "All required jobs succeeded or were skipped."
