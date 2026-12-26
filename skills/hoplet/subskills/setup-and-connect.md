@@ -143,3 +143,4 @@ Key remote MCP differences:
 - Config tools require `project`: `hoplet_read_config`, `hoplet_check_drift`, `hoplet_apply_config` (and `hoplet_plan_config` unless `[project].name` is present in `toml`).
 - Remote OAuth tokens expire after 1 hour, cannot hold `owner`, and cannot approve `pending_approval` plans.
 - Synchronous deploy waits stop after 45 seconds and return an in-progress status with the deployment id.
+- For longer deploys, send `task: {}` in the 2025-11-25 tool call or declare the 2026 tasks extension. Check `tasks/get` with the returned task ID before retrying.

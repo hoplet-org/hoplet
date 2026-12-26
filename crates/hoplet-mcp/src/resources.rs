@@ -598,6 +598,7 @@ async fn read_project_spec(api: &Client, project_ref: &str) -> CliResult<Value> 
         "hash": head.hash,
         "service_hashes": head.service_hashes,
         "env_values_redacted": true,
+        "command_note":"Build, start and release commands are hidden because they can contain inline credentials. Inspect the local project file.",
         "spec": redacted_spec,
     });
     Ok(cap_json_value(payload, MAX_RESOURCE_BYTES))
@@ -1145,7 +1146,8 @@ pub fn scrub_url_credentials(input: &str) -> String {
 
 /// Defense-in-depth scrubbing of URL credentials, PEM blocks, and high-confidence token formats.
 pub fn scrub_text(input: &str) -> String {
-    if input.contains("-----BEGIN ") && input.contains("KEY-----") {
+    if (input.contains("-----BEGIN ") || input.contains("-----END ")) && input.contains("KEY-----")
+    {
         return "[REDACTED PEM KEY]".to_string();
     }
     let s = scrub_url_credentials(input);

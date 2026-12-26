@@ -242,10 +242,23 @@ const schemaRefPattern =
   /(?:https:\/\/raw\.githubusercontent\.com\/hoplet-org\/hoplet\/main\/)?(docs\/public\/schema\/[A-Za-z0-9._-]+)/g;
 const relMdLinkPattern = /\]\((?!https?:\/\/|\/|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g;
 
+const promptNames = new Set(mcpCatalog.prompts.map(p => p.name));
+const resourcePatterns = [
+  ...mcpCatalog.resources.map(r => r.uri),
+  ...mcpCatalog.resourceTemplates.map(r => r.uriTemplate),
+].map(uri => new RegExp('^' + uri.replace('{?tail}', '(?:\\?tail=[1-9][0-9]{0,2}|\\?tail=1000)?')
+  .replace(/\{[a-z_]+\}/g, '[^/?#]+') + '$'));
 const skillErrors = [];
 for (const file of skillFiles) {
   const rel = path.relative(repoRoot, file);
   const text = fs.readFileSync(file, 'utf8');
+
+  for (const [, uri] of text.matchAll(/`(hoplet:\/\/[^`]+)`/g)) {
+    if (!resourcePatterns.some(pattern => pattern.test(uri))) skillErrors.push(`${rel}: unknown resource ${uri}`);
+  }
+  for (const [, name] of text.matchAll(/(?:prompt\s+`([a-z0-9-]+)`)/gi)) {
+    if (!promptNames.has(name)) skillErrors.push(`${rel}: unknown prompt ${name}`);
+  }
 
   // Relative markdown links inside skills/hoplet/
   for (const m of text.matchAll(relMdLinkPattern)) {

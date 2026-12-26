@@ -1,6 +1,6 @@
 # Debug and Operate
 
-Start with `diagnose_app` or read `hoplet://apps/{app_id}/incidents/latest`. Check the incident time, OOM state and deployment before following a hint. If the server lacks bundles, use the individual checks below.
+Use the prompt `diagnose-crash` for a guided investigation. Start with `diagnose_app` or read `hoplet://apps/{app_id}/incidents/latest`. Check the incident time, OOM state and deployment before following a hint. If the server lacks bundles, use the individual checks below.
 
 Use this sub-skill when diagnosing crashing apps, OOM kills, healthcheck failures, or failed builds; executing rollbacks; handling `pending_approval` plans; and exporting or restoring server snapshots.
 

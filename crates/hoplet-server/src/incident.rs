@@ -303,10 +303,19 @@ pub async fn build(state: &AppState, org_id: &str, app_id: &str) -> ApiResult<In
             deployment
                 .as_ref()
                 .filter(|d| d.status == DeploymentStatus::Failed)
-                .and_then(|d| d.finished_at.as_deref()),
+                .map(|d| d.finished_at.as_deref().unwrap_or(&d.created_at)),
         )
         .filter_map(|t| hoplet_api::parse_timestamp(t).ok())
-        .max();
+        .max()
+        .filter(|t| {
+            let age = time::OffsetDateTime::now_utc() - *t;
+            let limit = if matches!(container.state.as_str(), "exited" | "missing") {
+                60
+            } else {
+                900
+            };
+            (0..=limit).contains(&age.whole_seconds())
+        });
     let container_lines = match container_id.as_deref() {
         Some(cid) if !parked => {
             read_container_lines(
@@ -441,7 +450,11 @@ async fn inventory(
     let head = crate::spec_service::load_head_spec_optional(state, &app.project_id)
         .await
         .map_err(ApiError::Internal)?;
-    let service = head.as_ref().and_then(|h| h.services.get(&app.name));
+    let service = head.as_ref().and_then(|h| {
+        h.services
+            .get(&app.slug)
+            .or_else(|| h.services.get(&app.name))
+    });
     for r in &env_rows {
         let is_secret = r.get::<i64, _>("is_secret") != 0;
         let key: String = r.get("key");
@@ -572,10 +585,9 @@ pub async fn redacted_logs(
     .await?
     .flatten();
     let Some(cid) = cid else { return Ok(vec![]) };
-    Ok(read_container_lines(state, &cid, tail, None)
-        .await
-        .into_iter()
-        .map(|line| clip(&redact_line(&line, &secrets)))
+    let lines = read_container_lines(state, &cid, tail, None).await;
+    Ok(redact_lines(&lines, &secrets)
+        .map(|line| clip(&line))
         .collect())
 }
 
@@ -639,7 +651,7 @@ pub fn classify(b: &IncidentBundle) -> Option<IncidentTrigger> {
         && d.status == DeploymentStatus::Failed
         && b.crash
             .as_ref()
-            .is_none_or(|c| d.created_at.as_str() > c.at.as_str())
+            .is_none_or(|c| time_after(d.finished_at.as_deref().unwrap_or(&d.created_at), &c.at))
     {
         return Some(if mentions_health(d.error.as_deref()) {
             IncidentTrigger::HealthcheckFailed
@@ -874,8 +886,8 @@ pub fn compact_logs(raw: &[String], secrets: &SecretSet) -> IncidentLogs {
     // (redacted line, repeat count, is a signal). Signals are read from the raw
     // line, so a secret that contains a signal word cannot hide the line.
     let mut entries: Vec<(String, u32, bool)> = Vec::new();
-    for line in raw {
-        let clean = clip(&redact_line(line, secrets));
+    for (line, safe) in raw.iter().zip(redact_lines(raw, secrets)) {
+        let clean = clip(&safe);
         let signal = is_signal(line);
         match entries.last_mut() {
             Some((prev, n, sig)) if *prev == clean => {
@@ -966,7 +978,7 @@ pub fn redact_line(line: &str, secrets: &SecretSet) -> String {
             out.push_str(REDACTED);
         }
     }
-    redact_url_passwords(&redact_key_values(&out))
+    hoplet_mcp::resources::scrub_text(&redact_key_values(&out))
 }
 
 /// Hide short ordinary values only where they follow their own key.
@@ -1064,30 +1076,20 @@ fn token_end(bytes: &[u8], start: usize) -> usize {
     i
 }
 
-fn redact_url_passwords(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(p) = rest.find("://") {
-        let (head, tail) = rest.split_at(p + 3);
-        out.push_str(head);
-        let end = tail
-            .find(|c: char| matches!(c, '/' | '"' | '\'') || c.is_whitespace())
-            .unwrap_or(tail.len());
-        let (authority, remainder) = tail.split_at(end);
-        match authority.rfind('@') {
-            Some(at) if authority[..at].contains(':') => {
-                let colon = authority[..at].find(':').unwrap_or(0);
-                out.push_str(&authority[..colon]);
-                out.push(':');
-                out.push_str(REDACTED);
-                out.push_str(&authority[at..]);
-            }
-            _ => out.push_str(authority),
+// A PEM block can span several engine messages.
+fn redact_lines<'a>(
+    lines: &'a [String],
+    secrets: &'a SecretSet,
+) -> impl Iterator<Item = String> + 'a {
+    let mut pem = false;
+    lines.iter().map(move |line| {
+        pem |= line.contains("-----BEGIN ") && line.contains("KEY-----");
+        if pem {
+            pem = !(line.contains("-----END ") && line.contains("KEY-----"));
+            return "[REDACTED PEM KEY]".into();
         }
-        rest = remainder;
-    }
-    out.push_str(rest);
-    out
+        redact_line(line, secrets)
+    })
 }
 
 #[cfg(test)]
@@ -1224,10 +1226,25 @@ mod tests {
     }
 
     #[test]
+    fn shared_scrubbing_covers_unknown_tokens_and_multiline_keys() {
+        let lines = vec![
+            "https://token@host/path?sig=hidden ghp_123456789012".into(),
+            "-----BEGIN PRIVATE KEY-----".into(),
+            "sensitive".into(),
+            "-----END PRIVATE KEY-----".into(),
+            "normal".into(),
+        ];
+        let safe = redact_lines(&lines, &none()).collect::<Vec<_>>().join(" ");
+        for leak in ["token", "hidden", "123456789012", "sensitive", "PRIVATE"] {
+            assert!(!safe.contains(leak), "{safe}");
+        }
+        assert!(safe.ends_with("normal"));
+    }
+    #[test]
     fn redacts_url_passwords_and_sensitive_key_values() {
         assert_eq!(
             redact_line("connect postgres://app:s3cr3t@db:5432/x", &none()),
-            "connect postgres://app:[REDACTED]@db:5432/x"
+            "connect postgres://[REDACTED]@db:5432/x"
         );
         assert_eq!(
             redact_line("DATABASE_PASSWORD=abc123 started", &none()),
@@ -1533,11 +1550,11 @@ mod tests {
             Ok(())
         }
         fn logs_with(&self, _: &str, opts: LogOptions) -> crate::runtime::LogStream {
-            let at = hoplet_api::parse_timestamp("2026-12-26T10:05:00.000Z")
-                .unwrap()
-                .unix_timestamp();
-            assert_eq!(opts.since, Some(at - 300));
-            assert_eq!(opts.until, Some(at + 2));
+            assert_eq!(
+                (opts.since, opts.until),
+                (None, None),
+                "old crashes must not hide current logs"
+            );
             let items: Vec<_> = self
                 .lines
                 .iter()
@@ -1599,7 +1616,7 @@ mod tests {
         let db = state.db.clone();
         sqlx::query(
             "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, image, dockerfile_path, port, status, current_deployment_id, webhook_secret, created_at, updated_at, restart_count, last_crash_at, last_crash_reason)
-             VALUES ('inc-app', 'org', 'project', 'Web', 'web', 'image', 'app:1', 'Dockerfile', 3000, 'running', 'inc-dep', 'sec', '2026-12-26T09:00:00.000Z', '2026-12-26T09:30:00.000Z', 3, '2026-12-26T10:05:00.000Z', 'ran out of memory')",
+             VALUES ('inc-app', 'org', 'project', 'Web', 'web', 'image', 'app:1', 'Dockerfile', 3000, 'running', 'inc-dep', 'sec', '2026-12-26T09:00:00.000Z', '2026-12-26T09:30:00.000Z', 3, '2020-12-26T10:05:00.000Z', 'ran out of memory')",
         )
         .execute(&db)
         .await

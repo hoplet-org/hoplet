@@ -105,7 +105,11 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
             Step::Read { id, era, resource } => {
                 let tx = tx.clone();
                 let api = source.resolve(None);
-                tokio::spawn(async move {
+                let key = id_key(&id);
+                let active_task = Arc::clone(&active);
+                let mut guard = active.lock().expect("lock");
+                let key_inner = key.clone();
+                let join = tokio::spawn(async move {
                     let result = match api {
                         Ok(api) => {
                             hoplet_mcp::resources::response(&api, Profile::Local, id, era, resource)
@@ -113,8 +117,16 @@ pub async fn serve(source: ClientSource) -> CliResult<()> {
                         }
                         Err(_) => error(id, -32603, "Resource unavailable"),
                     };
-                    let _ = tx.send(result).await;
+                    if active_task
+                        .lock()
+                        .expect("lock")
+                        .remove(&key_inner)
+                        .is_some()
+                    {
+                        let _ = tx.send(result).await;
+                    }
                 });
+                guard.insert(key, join.abort_handle());
             }
             Step::Task {
                 id,

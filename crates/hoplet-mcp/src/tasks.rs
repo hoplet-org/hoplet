@@ -62,6 +62,29 @@ pub fn unavailable(id: Value) -> Value {
     )
 }
 
+fn task_error(id: Value, err: hoplet_client::ClientError) -> Value {
+    use hoplet_client::ClientError::*;
+    match err {
+        Conflict(reason) => protocol::error(id, -32009, &reason),
+        Auth(_) => protocol::error(
+            id,
+            -32001,
+            "Authentication expired or invalid. Reconnect before checking this task.",
+        ),
+        Api { status: 403, .. } => {
+            protocol::error(id, -32003, "Your role does not permit this task operation")
+        }
+        NotFound(_) => protocol::error(id, -32602, "Task not found for this credential"),
+        Network(_) | RateLimited(_) => protocol::error_with_data(
+            id,
+            -32000,
+            "Task service temporarily unavailable",
+            Some(json!({"retryable":true})),
+        ),
+        _ => protocol::error(id, -32603, "Task service request failed"),
+    }
+}
+
 pub async fn query(
     api: &Client,
     id: Value,
@@ -72,7 +95,8 @@ pub async fn query(
     let path = format!("{ROOT}/{}", req.task_id);
     let mut count = 0;
     loop {
-        let res: CliResult<Value> = match req.method.as_str() {
+        let api = api.inner();
+        let res: Result<Value, _> = match req.method.as_str() {
             "tasks/list" => {
                 api.get(
                     &req.cursor
@@ -85,8 +109,9 @@ pub async fn query(
             "tasks/cancel" => api.post(&format!("{path}/cancel"), Some(&json!({}))).await,
             _ => api.get(&path).await,
         };
-        let Ok(mut task) = res else {
-            return unavailable(id);
+        let mut task = match res {
+            Ok(t) => t,
+            Err(e) => return task_error(id, e),
         };
         if let Some(dep) = task.pointer("/result/deployment_id").cloned() {
             task["deployment_id"] = dep;
@@ -134,7 +159,19 @@ pub async fn query(
             return protocol::response(id, era, task);
         }
         match task["status"].as_str() {
-            Some("working" | "input_required") => {
+            Some("input_required") => {
+                return protocol::error_with_data(
+                    id,
+                    -32004,
+                    task["progress"]
+                        .as_str()
+                        .unwrap_or("Human approval required"),
+                    Some(
+                        json!({"taskId":req.task_id,"plan_id":task["plan_id"],"status":"input_required"}),
+                    ),
+                );
+            }
+            Some("working") => {
                 count += 1;
                 if let Some(sink) = &mut progress {
                     sink.notify(
@@ -287,8 +324,9 @@ pub async fn start<F: Future<Output = CliResult<Outcome>> + Send + 'static>(
     ledger: impl Ledger,
     make_work: impl FnOnce(oneshot::Sender<String>) -> F,
 ) -> Value {
-    let Ok(mut task) = api.post::<_, Value>(ROOT, Some(&body)).await else {
-        return unavailable(id);
+    let mut task = match api.inner().post::<_, Value>(ROOT, Some(&body)).await {
+        Ok(t) => t,
+        Err(e) => return task_error(id, e),
     };
     let Some(key) = task["taskId"].as_str().map(str::to_owned) else {
         return unavailable(id);
@@ -363,6 +401,56 @@ mod tests {
     };
     use hoplet_api::Role;
 
+    #[tokio::test]
+    async fn result_returns_control_when_waiting_for_a_person() {
+        use axum::{Json, Router, routing::get};
+        let router=Router::new().route("/api/v1/mcp/tasks/abc",get(||async{Json(json!({"taskId":"abc","status":"input_required","plan_id":"plan","progress":"Review in Hoplet"}))}));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut opts =
+            hoplet_client::ClientOptions::new(format!("http://{}", listener.local_addr().unwrap()));
+        opts.token = Some("test".into());
+        let api = Client::new(opts).unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let req = Request {
+            method: "tasks/result".into(),
+            task_id: "abc".into(),
+            cursor: None,
+            node: None,
+        };
+        let response = tokio::time::timeout(
+            Duration::from_secs(1),
+            query(&api, json!(1), Era::Legacy, req, None),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response["error"]["data"]["plan_id"], "plan");
+        assert_eq!(response["error"]["message"], "Review in Hoplet");
+        server.abort();
+    }
+
+    #[test]
+    fn task_errors_keep_distinct_remedies() {
+        use hoplet_client::ClientError::*;
+        for (err, code) in [
+            (Conflict("restore in progress".into()), -32009),
+            (Auth("expired".into()), -32001),
+            (
+                Api {
+                    status: 403,
+                    code: "forbidden".into(),
+                    message: "no".into(),
+                },
+                -32003,
+            ),
+            (NotFound("missing".into()), -32602),
+        ] {
+            let reply = task_error(json!(1), err);
+            assert_eq!(reply["error"]["code"], code);
+            if code == -32009 {
+                assert_eq!(reply["error"]["message"], "restore in progress");
+            }
+        }
+    }
     #[tokio::test]
     async fn stdio_writer_survives_eof_until_final_update() {
         use axum::{Json, Router, routing::post};

@@ -370,6 +370,12 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
         return Ok(row);
     }
     let now_ts = ts(now);
+    if row.expires_at <= now_ts {
+        row.status = McpTaskStatus::Failed;
+        row.progress = "task expired before completion".into();
+        row.result_json = None;
+        return Ok(row);
+    }
     // Read the engine-backed deployment phase instead of guessing progress
     // from elapsed time. Never follow an ID outside this organization.
     if row.tool == TaskTool::DeployApp
@@ -418,6 +424,7 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
         }
         state => state,
     };
+    let approved = matches!(plan, PlanState::ApprovedNotApplied);
     let (status, message) = match plan {
         PlanState::Missing => (McpTaskStatus::Failed, "plan not found"),
         PlanState::Applied => (McpTaskStatus::Completed, "plan applied"),
@@ -431,12 +438,8 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
             "awaiting human approval in Hoplet Desktop or the web dashboard",
         ),
         PlanState::ApprovedNotApplied => (
-            McpTaskStatus::InputRequired,
+            McpTaskStatus::Completed,
             "plan approved, reapply the approved plan with hoplet_apply_config",
-        ),
-        PlanState::Other if row.expires_at <= now_ts => (
-            McpTaskStatus::Failed,
-            "task expired before worker completed",
         ),
         PlanState::Other
             if row.last_updated_at <= ts(now - time::Duration::milliseconds(STALE_WORKER_MS)) =>
@@ -448,7 +451,11 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
     row.status = status;
     row.progress = message.into();
     if status.is_terminal() {
-        row.result_json = None;
+        row.result_json = if approved {
+            Some(serde_json::json!({"status":"approved","applied":false,"plan_id":row.plan_id,"message":message}).to_string())
+        } else {
+            None
+        };
     }
     Ok(row)
 }
@@ -499,6 +506,20 @@ pub async fn create_task<R: MinRole>(
     let cred_key = credential_key(auth);
     let progress = tool.initial_progress().to_owned();
 
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mcp_tasks WHERE org_id=? AND user_id=? AND credential_key=?",
+    )
+    .bind(&auth.org_id)
+    .bind(&auth.user_id)
+    .bind(&cred_key)
+    .fetch_one(&mut *tx)
+    .await?;
+    if count >= 1024 {
+        return Err(ApiError::Conflict(
+            "Task limit reached. Wait for older tasks to expire.".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO mcp_tasks
          (id, org_id, user_id, token_id, credential_key, tool, status, progress, result_json, plan_id, ttl_ms, created_at, last_updated_at, expires_at)
@@ -516,8 +537,9 @@ pub async fn create_task<R: MinRole>(
     .bind(&created_at)
     .bind(&created_at)
     .bind(&expires_at)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     Ok(McpTask {
         task_id: id,
@@ -669,7 +691,7 @@ pub async fn update_task<R: MinRole>(
         }
         None => projected.result_json.clone(),
     };
-    let next_expires_at = ts(now_dt + time::Duration::milliseconds(projected.ttl_ms as i64));
+    let next_expires_at = projected.expires_at;
 
     let updated = sqlx::query(
         "UPDATE mcp_tasks
@@ -808,6 +830,8 @@ pub async fn prune_expired(db: &SqlitePool) {
         tracing::warn!("pruning old mcp tasks: {e}");
     }
 
+    if let Err(e)=sqlx::query("UPDATE mcp_tasks SET status='failed',progress='task expired before completion',result_json=NULL,last_updated_at=? WHERE status IN ('working','input_required') AND expires_at<=?")
+        .bind(&now_ts).bind(&now_ts).execute(db).await{tracing::warn!("expiring MCP tasks: {e}");}
     // Reconcile non-terminal tasks linked to plans that have been applied, rejected, or expired.
     if let Err(e) = sqlx::query(
         "UPDATE mcp_tasks

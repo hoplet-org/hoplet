@@ -919,7 +919,22 @@ async fn handle_post(
             };
             let run = move |progress| async move {
                 let _permit = slot;
-                hoplet_mcp::tasks::query(&api, id, era, request, progress).await
+                let task_id = request.task_id.clone();
+                let wait = request.method == "tasks/result";
+                let query = hoplet_mcp::tasks::query(&api, id.clone(), era, request, progress);
+                if !wait {
+                    return query.await;
+                }
+                tokio::time::timeout(REMOTE_WAIT_LIMIT, query)
+                    .await
+                    .unwrap_or_else(|_| {
+                        protocol::error_with_data(
+                            id,
+                            -32000,
+                            "Task still running. Retry tasks/result with the same taskId.",
+                            Some(json!({"taskId":task_id,"retryable":true,"retryAfterMs":2000})),
+                        )
+                    })
             };
             if let Some(token) = progress_token
                 && wants_sse(&headers)

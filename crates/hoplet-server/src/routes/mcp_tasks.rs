@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(projected["status"], "input_required");
         assert!(projected["progress"].as_str().unwrap().contains("approval"));
 
-        // Approving the plan keeps input_required and tells caller to reapply.
+        // Approving the plan ends the wait and tells caller to reapply.
         sqlx::query("UPDATE spec_plans SET approval_status = 'approved' WHERE id = 'plan_pend'")
             .execute(&state.db)
             .await
@@ -827,7 +827,8 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
-        assert_eq!(approved["status"], "input_required");
+        assert_eq!(approved["status"], "completed");
+        assert_eq!(approved["result"]["applied"], false);
         let prog = approved["progress"].as_str().unwrap().to_ascii_lowercase();
         assert!(
             prog.contains("approved") && prog.contains("reapply"),
@@ -1182,6 +1183,13 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::CREATED);
         let short_id = short["taskId"].as_str().unwrap();
+        sqlx::query(
+            "UPDATE mcp_tasks SET result_json=json_object('deployment_id','queued-dep') WHERE id=?",
+        )
+        .bind(short_id)
+        .execute(&state.db)
+        .await
+        .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(70)).await;
         let (_, short_get) = req_bearer(
             &client,
@@ -1194,6 +1202,13 @@ mod tests {
         )
         .await;
         assert_eq!(short_get["status"], "failed");
+        crate::mcp_tasks::prune_expired(&state.db).await;
+        let status: String = sqlx::query_scalar("SELECT status FROM mcp_tasks WHERE id=?")
+            .bind(short_id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(status, "failed");
 
         // 2. Idle worker with long TTL is marked failed by prune_expired, while
         //    a task waiting on a pending spec_plan is NOT failed.
