@@ -6,6 +6,9 @@
   "scripts": {
     "build:web": "pnpm --filter hoplet-web build",
     "build:desktop": "pnpm --filter hoplet-desktop build",
+    "build:mobile": "pnpm --filter hoplet-mobile build",
+    "mobile:android": "pnpm --filter hoplet-mobile tauri android",
+    "mobile:ios": "pnpm --filter hoplet-mobile tauri ios",
     "build:docs": "pnpm --dir docs build",
     "dev:web": "pnpm --filter hoplet-web dev",
     "dev:desktop": "pnpm --filter hoplet-desktop tauri:dev",

@@ -20,3 +20,6 @@ apps/desktop/src-tauri/gen/
 *.tsbuildinfo
 __pycache__/
 *.py[cod]
+
+apps/mobile/src-tauri/gen/schemas/
+apps/mobile/src-tauri/gen/apple/

@@ -9,6 +9,7 @@ members = [
     "crates/hoplet-server",
     "crates/hoplet-cli",
     "apps/desktop/src-tauri",
+    "apps/mobile/src-tauri",
 ]
 default-members = [
     "crates/hoplet-api",

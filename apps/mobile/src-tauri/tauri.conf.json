@@ -1,0 +1,16 @@
+{
+  "productName": "Hoplet",
+  "version": "0.0.1",
+  "identifier": "org.hoplet.mobile",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1430",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{"title":"Hoplet"}],
+    "security": {"csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
+  },
+  "bundle": {"icon":["icons/icon.png"],"android":{"minSdkVersion":31},"iOS":{"minimumSystemVersion":"16.4"}}
+}

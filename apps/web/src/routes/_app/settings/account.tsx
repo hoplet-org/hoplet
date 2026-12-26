@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { api, unwrap, type Schemas } from '@/api/client'
 import { devicesQuery, membersQuery, meQuery, sessionsQuery, tokensQuery } from '@/api/queries'
 import { ImagePicker } from '@/components/app/image-picker'
+import { PairingQr } from '@/components/app/pairing-qr'
 import { SegmentedControl } from '@/components/app/segmented-control'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState } from '@/components/app/state'
@@ -653,19 +654,24 @@ function PairedDevicesPanel() {
                   Dismiss
                 </Button>
               </div>
-              <KeyReveal
-                key={pairing.code}
-                value={pairing.code}
-                defaultRevealed
-                label="Pairing code"
-              />
-              <KeyReveal
-                key={`cli-${pairing.code}`}
-                value={`hoplet login ${window.location.origin} --pair ${pairing.code}`}
-                defaultRevealed
-                wrap
-                label="CLI command"
-              />
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                <PairingQr key={`qr-${pairing.code}`} url={window.location.origin} code={pairing.code} />
+                <div className="min-w-0 flex-1 space-y-3">
+                  <KeyReveal
+                    key={pairing.code}
+                    value={pairing.code}
+                    defaultRevealed
+                    label="Pairing code"
+                  />
+                  <KeyReveal
+                    key={`cli-${pairing.code}`}
+                    value={`hoplet login ${window.location.origin} --pair ${pairing.code}`}
+                    defaultRevealed
+                    wrap
+                    label="CLI command"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         ) : null}

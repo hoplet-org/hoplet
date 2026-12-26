@@ -163,6 +163,11 @@ impl Client {
         }
 
         let mut tls_mismatch = None;
+        // Android has no platform-verifier JNI bootstrap here. Match the probe trust roots.
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            builder = builder.use_preconfigured_tls(tls::standard_tls_config()?);
+        }
         if let Some(fp) = opts
             .pinned_tls_sha256
             .as_deref()
@@ -2641,12 +2646,16 @@ async fn map_error_response(res: Response, base: &str, has_token: bool) -> Clien
                 ClientError::auth(message)
             }
         }
-        // Task clients distinguish insufficient role from credentials needing renewal.
-        StatusCode::FORBIDDEN if task_request => ClientError::Api {
-            status: 403,
-            code,
-            message,
-        },
+        // Task and mobile clients distinguish insufficient role from credentials needing renewal.
+        StatusCode::FORBIDDEN
+            if task_request || cfg!(any(target_os = "android", target_os = "ios")) =>
+        {
+            ClientError::Api {
+                status: 403,
+                code,
+                message,
+            }
+        }
         StatusCode::FORBIDDEN => ClientError::auth(message),
         StatusCode::NOT_FOUND => ClientError::not_found(message),
         StatusCode::CONFLICT => ClientError::conflict(message),
