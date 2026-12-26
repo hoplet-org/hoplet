@@ -6,6 +6,11 @@ on:
       - main
   pull_request:
   workflow_call:
+    inputs:
+      full_run:
+        description: Run every job and skip the path filter. Defaults to true so reusable callers always get the full suite.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -15,9 +20,77 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Pull requests get a path filter. Pushes to main and workflow_call run everything:
+  # the filter step is skipped there, so each output falls back to 'true'.
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust || 'true' }}
+      web: ${{ steps.filter.outputs.web || 'true' }}
+      desktop_web: ${{ steps.filter.outputs.desktop_web || 'true' }}
+      desktop_rust: ${{ steps.filter.outputs.desktop_rust || 'true' }}
+      shell: ${{ steps.filter.outputs.shell || 'true' }}
+      cli_check: ${{ steps.filter.outputs.cli_check || 'true' }}
+    steps:
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
+        id: filter
+        if: github.event_name == 'pull_request' && !inputs.full_run
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'apps/web/**'
+              - 'packages/ui/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/ci.yml'
+            desktop_web:
+              # paths-filter ORs patterns, so exclude src-tauri inside the desktop glob.
+              - 'apps/desktop/(?!src-tauri/)**'
+              - 'packages/ui/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'scripts/release/**'
+              - '.github/workflows/ci.yml'
+            desktop_rust:
+              - 'apps/desktop/src-tauri/**'
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            shell:
+              - 'scripts/**'
+              - '**/*.sh'
+              - 'packaging/install-cli.ps1'
+              - '.github/workflows/ci.yml'
+            cli_check:
+              - 'crates/hoplet-api/**'
+              - 'crates/hoplet-cli/**'
+              - 'crates/hoplet-client/**'
+              - 'crates/hoplet-config/**'
+              - 'crates/hoplet-mcp/**'
+              - 'crates/hoplet-telemetry/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+
   rust:
     name: Rust (format, clippy, test)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -26,7 +99,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake
+          sudo apt-get install -y --no-install-recommends cmake mold
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -37,14 +110,24 @@ jobs:
         with:
           shared-key: workspace
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
       - name: Run clippy (correctness)
-        run: cargo clippy --locked --workspace --exclude hoplet-desktop --all-targets -- -D clippy::correctness
+        run: cargo clippy --profile ci --locked --workspace --exclude hoplet-desktop --all-targets -- -D clippy::correctness
+
+      - uses: taiki-e/install-action@446e9b1100c19888818a8e094e7d3a486e00fc46 # nextest
 
       - name: Run tests
-        run: cargo test --locked
+        run: cargo nextest run --locked --cargo-profile ci
+
+      - name: Run doctests
+        run: cargo test --locked --profile ci --doc
 
   web:
     name: Web Dashboard
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -75,9 +158,41 @@ jobs:
       - name: Run unit tests
         run: pnpm test:web:unit
 
-  desktop:
-    name: Desktop App
+  desktop-web:
+    name: Desktop Web (unit tests, build)
+    needs: changes
+    if: needs.changes.outputs.desktop_web == 'true'
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend and update manifest unit tests
+        run: node --test apps/desktop/src/lib/*.test.ts scripts/release/*.test.mjs
+
+      - name: Build frontend
+        run: pnpm build:desktop
+
+  desktop-rust:
+    name: Desktop Rust (format, clippy, test)
+    needs: changes
+    if: needs.changes.outputs.desktop_rust == 'true'
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -93,43 +208,41 @@ jobs:
             libsecret-1-dev \
             libxdo-dev \
             libssl-dev \
-            pkg-config
-
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-        with:
-          version: 12
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: pnpm
+            pkg-config \
+            mold
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: "1.95.0"
-          components: clippy
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: desktop
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      # tauri::generate_context! only checks that frontendDist exists at compile time.
+      # The real frontend is built and tested in the desktop-web job.
+      - name: Create empty frontend dist for Tauri codegen
+        run: mkdir -p apps/desktop/dist
 
-      - name: Run frontend and update manifest unit tests
-        run: node --test apps/desktop/src/lib/*.test.ts scripts/release/*.test.mjs
-
-      - name: Build frontend
-        run: pnpm build:desktop
+      - name: Check formatting
+        run: cargo fmt -p hoplet-desktop -- --check
 
       - name: Run clippy (correctness)
-        run: cargo clippy --locked -p hoplet-desktop --all-targets -- -D clippy::correctness
+        run: cargo clippy --profile ci --locked -p hoplet-desktop --all-targets -- -D clippy::correctness
+
+      - uses: taiki-e/install-action@446e9b1100c19888818a8e094e7d3a486e00fc46 # nextest
 
       - name: Run tests
-        run: cargo test --locked -p hoplet-desktop
+        run: cargo nextest run --locked --cargo-profile ci -p hoplet-desktop
+
+      - name: Run doctests
+        run: cargo test --locked --profile ci -p hoplet-desktop --doc
 
   shell:
     name: Shell & Installer Scripts
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -170,6 +283,8 @@ jobs:
 
   cli-check:
     name: CLI Compile Check (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.cli_check == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -191,4 +306,33 @@ jobs:
           shared-key: cli-check-${{ matrix.os }}
 
       - name: Check hoplet-cli compilation
-        run: cargo check --locked -p hoplet-cli
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: ${{ runner.os == 'Windows' && '1' || '0' }}
+        run: cargo check --profile ci --locked -p hoplet-cli
+
+  # Single required check. Path-filtered jobs may be skipped; any failure or cancellation fails the gate.
+  ci-pass:
+    name: CI Pass
+    if: always()
+    needs:
+      - changes
+      - rust
+      - web
+      - desktop-web
+      - desktop-rust
+      - shell
+      - cli-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed or be skipped
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          failed=$(printf '%s' "$NEEDS_JSON" | jq -r \
+            'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "\(.key): \(.value.result)"')
+          if [ -n "$failed" ]; then
+            echo "Jobs that failed or were cancelled:"
+            echo "$failed"
+            exit 1
+          fi
+          echo "All required jobs succeeded or were skipped."

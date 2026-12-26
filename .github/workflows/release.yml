@@ -15,7 +15,6 @@ on:
       - packaging/**
       - apps/desktop/src-tauri/tauri.conf.json
       - apps/desktop/src-tauri/tauri.release.conf.json
-      - Cargo.toml
 
 permissions: {}
 
@@ -118,6 +117,7 @@ jobs:
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   security:
@@ -128,10 +128,10 @@ jobs:
       contents: read
     uses: ./.github/workflows/security.yml
 
+  # Builds start as soon as verify passes. publish waits for ci and security too.
   server:
     name: Server (${{ matrix.arch }})
-    needs: [verify, ci, security]
-    if: ${{ !failure() && !cancelled() }}
+    needs: verify
     permissions:
       contents: read
       id-token: write
@@ -160,12 +160,50 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # Only the cargo registry/git caches and the bookworm target outputs are cached.
+      # The container runs as this uid (package.sh passes -u), so entries owned by
+      # another uid cannot be used and are removed before the build.
+      - name: Restore bookworm Cargo caches
+        id: cargo-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            target/bookworm/cargo-home/registry/index
+            target/bookworm/cargo-home/registry/cache
+            target/bookworm/cargo-home/git/db
+            target/bookworm/release/deps
+            target/bookworm/release/build
+            target/bookworm/release/.fingerprint
+          key: server-bookworm-1.95-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'scripts/package.sh') }}
+          restore-keys: server-bookworm-1.95-${{ matrix.arch }}-
+
+      - name: Discard bookworm Cargo caches owned by another uid
+        run: |
+          dir=target/bookworm
+          if [ -d "$dir" ] && [ -n "$(sudo find "$dir" ! -uid "$(id -u)" -print -quit)" ]; then
+            echo "Discarding $dir because it contains files owned by another user"
+            sudo rm -rf -- "$dir"
+          fi
+
       - name: Build server release bundle
         env:
           RUST_IMAGE: docker.io/library/rust:1.95-bookworm
           # Unset means the release has no telemetry.
           HOPLET_TELEMETRY_URL: ${{ vars.HOPLET_TELEMETRY_URL }}
         run: scripts/package.sh
+
+      - name: Save bookworm Cargo caches
+        if: github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          path: |
+            target/bookworm/cargo-home/registry/index
+            target/bookworm/cargo-home/registry/cache
+            target/bookworm/cargo-home/git/db
+            target/bookworm/release/deps
+            target/bookworm/release/build
+            target/bookworm/release/.fingerprint
 
       - name: Smoke-test release tarball in systemd VM container
         env:
@@ -190,8 +228,7 @@ jobs:
 
   cli:
     name: CLI (${{ matrix.name }})
-    needs: [verify, ci, security]
-    if: ${{ !failure() && !cancelled() }}
+    needs: verify
     permissions:
       contents: read
       id-token: write
@@ -237,6 +274,35 @@ jobs:
         with:
           persist-credentials: false
 
+      # Container cargo-home plus host and musl-target outputs. The container writes as root
+      # and chowns target/musl on success, so entries left with another uid are removed first.
+      - name: Restore musl Cargo caches
+        if: matrix.mode == 'docker-musl'
+        id: cargo-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            target/musl/cargo-home/registry/index
+            target/musl/cargo-home/registry/cache
+            target/musl/cargo-home/git/db
+            target/musl/release/deps
+            target/musl/release/build
+            target/musl/release/.fingerprint
+            target/musl/${{ matrix.target }}/release/deps
+            target/musl/${{ matrix.target }}/release/build
+            target/musl/${{ matrix.target }}/release/.fingerprint
+          key: cli-musl-1.95-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: cli-musl-1.95-${{ matrix.target }}-
+
+      - name: Discard musl Cargo caches owned by another uid
+        if: matrix.mode == 'docker-musl'
+        run: |
+          dir=target/musl
+          if [ -d "$dir" ] && [ -n "$(sudo find "$dir" ! -uid "$(id -u)" -print -quit)" ]; then
+            echo "Discarding $dir because it contains files owned by another user"
+            sudo rm -rf -- "$dir"
+          fi
+
       - name: Build static musl CLI in Alpine container
         if: matrix.mode == 'docker-musl'
         env:
@@ -267,6 +333,22 @@ jobs:
           "$bin" --version
           cp "$bin" LICENSE stage-cli/
           tar -C stage-cli -czf "dist/$ARCHIVE" hoplet LICENSE
+
+      - name: Save musl Cargo caches
+        if: matrix.mode == 'docker-musl' && github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          path: |
+            target/musl/cargo-home/registry/index
+            target/musl/cargo-home/registry/cache
+            target/musl/cargo-home/git/db
+            target/musl/release/deps
+            target/musl/release/build
+            target/musl/release/.fingerprint
+            target/musl/${{ matrix.target }}/release/deps
+            target/musl/${{ matrix.target }}/release/build
+            target/musl/${{ matrix.target }}/release/.fingerprint
 
       - name: Install Rust toolchain
         if: matrix.mode == 'native'
@@ -334,8 +416,7 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.name }})
-    needs: [verify, ci, security]
-    if: ${{ !failure() && !cancelled() }}
+    needs: verify
     permissions:
       contents: read
       id-token: write
