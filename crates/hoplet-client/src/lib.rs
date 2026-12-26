@@ -31,7 +31,7 @@ use hoplet_api::{
     DashboardDomainRequest, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
     DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar, ErrorBody, ExchangePairingRequest,
     GithubBranch, GithubCloneToken, GithubManifest, GithubManifestComplete, GithubManifestRequest,
-    GithubRepo, GithubStatus, ImportBackupRequest, LocalImageDeployRequest,
+    GithubRepo, GithubStatus, ImportBackupRequest, IncidentBundle, LocalImageDeployRequest,
     LocalSourceDeployRequest, Me, Member, MemberWithPassword, MetricRange, MetricSeries,
     NetworkInfo, OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project,
     RecoveryCodes, RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest,
@@ -1484,6 +1484,12 @@ impl Client {
 
     pub async fn get_app(&self, app_id: &str) -> ClientResult<App> {
         self.get(&format!("/api/v1/apps/{}", segment(app_id))).await
+    }
+
+    /// The latest diagnostic snapshot of an app: crash, OOM, failed deploy or health check.
+    pub async fn app_incident_bundle(&self, app_id: &str) -> ClientResult<IncidentBundle> {
+        self.get(&format!("/api/v1/apps/{}/incident-bundle", segment(app_id)))
+            .await
     }
 
     pub async fn update_app(&self, app_id: &str, req: &UpdateAppRequest) -> ClientResult<App> {
