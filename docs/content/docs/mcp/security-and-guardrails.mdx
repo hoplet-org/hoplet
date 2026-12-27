@@ -14,6 +14,8 @@ description: Choose a role, decide when a person has to approve, and handle untr
 
 Give each agent its own token with an expiry date, so you can cancel one without affecting the others. The audit log shows which token did what: `hoplet audit --actor <token-name>` lists one agent's actions.
 
+For a connected chat app, a role is only the ceiling. A [scope policy](/docs/mcp/remote/#limit-what-a-connection-can-do) can also limit it to chosen projects, environments and permissions, with preview limits and an expiry date. Start with **Observer**, or **Preview sandbox** for coding agents, and widen it only when the work needs it.
+
 ## Approve project changes
 
 An agent changes `hoplet.toml` in two steps. It makes a plan, then applies that exact plan. Choose what happens in between under **Settings → General → MCP agent config policy**:
@@ -26,6 +28,16 @@ An agent changes `hoplet.toml` in two steps. It makes a plan, then applies that 
 
 An Admin approves plans in the dashboard, in Hoplet Desktop, or with `hoplet plans approve <id>` (pass `--project <name>` outside a folder with `hoplet.toml`). An API token can't approve anything.
 
+## Request a database restore
+
+With **Project developer**, a connected agent can request a restore for a backup in scope. Hoplet checks the database and the backup before it asks for a decision. The first `restore_backup` call returns `pending_approval` with a plan ID and an approval link. No restore starts at this point.
+
+1. Open the link in the dashboard or find the request in Desktop’s approval inbox. Check the requester, target database and backup. Restoring overwrites data.
+2. Approve or reject the request. The agent receives any rejection reason.
+3. After approval, the same connection calls `restore_backup` again with the original `backup_id` and the returned `plan_id` as `approval_id`. The decision authorizes one restore. It cannot be applied as a configuration change.
+
+Direct restores without an approval gate still require Admin. A policy set to **Block** prevents the restore altogether.
+
 ## Remote connections
 
 When you connect ChatGPT, Gemini, Claude, or another OAuth client over `/mcp`:
@@ -34,7 +46,9 @@ When you connect ChatGPT, Gemini, Claude, or another OAuth client over `/mcp`:
 - **Scoped to `/mcp`.** Access tokens issued to connected apps work only on `/mcp`, not on the REST API (`/api/v1/*`).
 - **Short-lived and revocable.** Access tokens expire after 1 hour. Refresh tokens last 60 days from last use and rotate on each refresh; reusing an old refresh token disconnects the app.
 - **Role ceiling.** A connected app can never have the **Owner** role and never has more access than the person who approved it.
-- **No self-approval.** Connected apps can't approve their own `hoplet.toml` plans.
+- **Scope denials are final.** A call the policy doesn't allow fails with `insufficient_scope`. The app should report it, not look for another way in.
+- **Expiry.** A connection can end on a set date. Plans also expire 15 minutes after they're made.
+- **No self-approval.** Connected apps can't approve their own `hoplet.toml` plans. A decision card link is for a person to open, not a grant for the app.
 - **Audited under the app's name.** Every change appears in the audit log with the connected app's name.
 
 <Callout type="warn" title="Tool output goes to the chat provider">
@@ -46,7 +60,7 @@ When you connect ChatGPT, Gemini, Claude, or another OAuth client over `/mcp`:
 </Callout>
 
 <Callout type="warn" title="Some direct tools bypass approval">
-  The policy covers `hoplet.toml` plans and the six direct tools listed above. Operational tools such as `deploy_app`, `stop_app`, `rollback_app`, `start_database`, `stop_database`, `restore_backup`, `delete_backup`, `delete_preview`, and `restore_server_snapshot` don't go through approval. The token's role is what limits those, along with any confirmation your agent asks you for.
+  The policy covers `hoplet.toml` plans and the six direct tools listed above. The server-wide config policy alone does not gate operational tools such as `restore_backup`, `delete_backup` and `rollback_app`. Check the token role and the connection’s approval rules before granting access.
 </Callout>
 
 ## Secrets stay on the server

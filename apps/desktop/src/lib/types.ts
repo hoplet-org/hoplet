@@ -6,6 +6,8 @@ export type ServerHealth =
   | 'offline'
   | 'unauthorized'
   | 'tls_mismatch'
+import type { McpScopePolicy } from '../../../../packages/ui/src/lib/mcp-policy.ts'
+
 export type ServerMode = 'full' | 'headless'
 export type AccessMode = 'public' | 'lan' | 'tailscale' | 'local'
 export type Access = AccessMode
@@ -1376,6 +1378,8 @@ export interface McpConnection {
   /** Host approvals are sent back to, e.g. `chatgpt.com`. */
   client_host: string
   role: Role
+  /** Absent for connections limited by role only. */
+  scope_policy?: McpScopePolicy | null
   last_ip?: string | null
   last_used_at?: string | null
   created_at: string
@@ -1413,6 +1417,12 @@ export interface PreviewInfo {
   memory_mb?: number | null
   sleep_after_secs?: number | null
   expires_at?: string | null
+  ttl_seconds?: number | null
+  created_by_connection_id?: string | null
+  created_by_client?: string | null
+  ephemeral_db_id?: string | null
+  database_engine?: string | null
+  database_status?: string | null
   created_at: string
   updated_at: string
 }
@@ -1424,6 +1434,10 @@ export interface CreatePreviewRequest {
   source_dir?: string | null
   pr_number?: number | null
   defer_deploy?: boolean
+  ttl_seconds?: number | null
+  sleep_after_idle_secs?: number | null
+  database?: string | null
+  memory_mb?: number | null
 }
 
 export interface LocalSyncState {

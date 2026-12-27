@@ -27,6 +27,9 @@ pub enum ApiError {
     PasswordChangeRequired,
     #[error("{0}")]
     Forbidden(&'static str),
+    /// A remote MCP connection's policy refused the call.
+    #[error("{0}")]
+    PolicyDenied(String),
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{0}")]
@@ -57,6 +60,7 @@ impl ApiError {
             Self::ChallengeExpired => (StatusCode::UNAUTHORIZED, "challenge_expired"),
             Self::PasswordChangeRequired => (StatusCode::FORBIDDEN, "password_change_required"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
+            Self::PolicyDenied(_) => (StatusCode::FORBIDDEN, "insufficient_scope"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Self::SpecConflict(_) => (StatusCode::CONFLICT, "spec_conflict"),

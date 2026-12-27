@@ -21,7 +21,7 @@ use crate::{
         save_state, spec_file_in,
     },
     ops,
-    output::OutputOpts,
+    output::{OutputOpts, parse_duration_secs},
 };
 
 // ------------------------------------------------------------------ hoplet init
@@ -721,6 +721,43 @@ pub struct PreviewsArgs {
 pub enum PreviewsCommand {
     /// List active previews for an app.
     Ls { app: Option<String> },
+    /// Create a preview deployment from a git branch or pull request.
+    Create {
+        /// Preview name (sanitized to a DNS label, e.g. `feat-login`).
+        name: String,
+        /// Parent app (defaults to the linked app).
+        #[arg(long)]
+        app: Option<String>,
+        /// Git branch to deploy.
+        #[arg(long, conflicts_with = "pr")]
+        branch: Option<String>,
+        /// Pull request number to deploy (from the app's GitHub repository).
+        #[arg(long, conflicts_with = "branch")]
+        pr: Option<u64>,
+        /// Destroy the preview after this long, such as 2h or 1d (60s to 30d).
+        #[arg(long, value_name = "DURATION")]
+        ttl: Option<String>,
+        /// Stop the preview after this long without requests; it wakes on the next one.
+        #[arg(long, value_name = "DURATION")]
+        sleep_after_idle: Option<String>,
+        /// Start an empty database that only this preview uses: postgres, mysql, mariadb, redis, or mongodb.
+        #[arg(long, value_name = "ENGINE")]
+        database: Option<String>,
+        /// RAM limit of the preview, in MB.
+        #[arg(long, value_name = "MB")]
+        memory_mb: Option<u32>,
+    },
+    /// Push a preview's expiry out so it lives at least this long from now.
+    Extend {
+        /// Preview name.
+        name: String,
+        /// Parent app (defaults to the linked app).
+        #[arg(long)]
+        app: Option<String>,
+        /// New lifetime from now, such as 2h or 1d (60s to 30d).
+        #[arg(long, value_name = "DURATION")]
+        ttl: String,
+    },
     /// Open a preview URL in the browser.
     Open {
         name: String,
@@ -733,6 +770,17 @@ pub enum PreviewsCommand {
         #[arg(long)]
         app: Option<String>,
     },
+}
+
+/// Preview lifetimes the server accepts: 60 seconds to 30 days.
+fn preview_ttl_secs(raw: &str) -> CliResult<u64> {
+    let secs = parse_duration_secs(raw)?.as_secs();
+    if !(60..=2_592_000).contains(&secs) {
+        return Err(CliError::message(format!(
+            "preview lifetime `{raw}` must be between 1m and 30d"
+        )));
+    }
+    Ok(secs)
 }
 
 pub async fn run_previews(api: &Client, args: PreviewsArgs, out: OutputOpts) -> CliResult<()> {
@@ -765,6 +813,87 @@ pub async fn run_previews(api: &Client, args: PreviewsArgs, out: OutputOpts) -> 
                     );
                 }
             }
+            Ok(())
+        }
+        PreviewsCommand::Create {
+            name,
+            app,
+            branch,
+            pr,
+            ttl,
+            sleep_after_idle,
+            database,
+            memory_mb,
+        } => {
+            let app_ref = resolve_app_ref(app.as_deref())?;
+            let resolved = ops::apps::resolve_app(api, &app_ref).await?;
+            let req = hoplet_api::CreatePreviewRequest {
+                preview_name: hoplet_api::spec::sanitize_preview_name(&name),
+                git_branch: branch,
+                image_ref: None,
+                source_dir: None,
+                pr_number: pr,
+                defer_deploy: false,
+                ttl_seconds: ttl.as_deref().map(preview_ttl_secs).transpose()?,
+                sleep_after_idle_secs: sleep_after_idle
+                    .as_deref()
+                    .map(|raw| parse_duration_secs(raw).map(|d| d.as_secs()))
+                    .transpose()?,
+                database: database
+                    .as_deref()
+                    .map(|raw| {
+                        crate::commands::parse_wire::<hoplet_api::DatabaseEngine>(
+                            "database engine",
+                            raw,
+                            "postgres, mysql, mariadb, redis, mongodb",
+                        )
+                    })
+                    .transpose()?,
+                memory_mb,
+            };
+            let created = api.create_app_preview(&resolved.id, &req).await?;
+            if out.is_structured() {
+                return out.print_value(&created);
+            }
+            if out.is_name() {
+                println!("{}", created.preview_name);
+                return Ok(());
+            }
+            println!(
+                "✔ Created preview {} for {}",
+                created.preview_name, created.parent_app_name
+            );
+            match created.url.as_deref() {
+                Some(url) => println!("  URL: {url}"),
+                None => {
+                    println!("  URL: not yet (deploy is queued; check with: hoplet previews ls)")
+                }
+            }
+            if let Some(expires) = created.expires_at.as_deref() {
+                println!("  Expires: {expires}");
+            }
+            Ok(())
+        }
+        PreviewsCommand::Extend { name, app, ttl } => {
+            let app_ref = resolve_app_ref(app.as_deref())?;
+            let resolved = ops::apps::resolve_app(api, &app_ref).await?;
+            let list = api.list_app_previews(&resolved.id).await?;
+            let normalized = hoplet_api::spec::sanitize_preview_name(&name);
+            let prev = list
+                .into_iter()
+                .find(|p| p.preview_name == normalized || p.preview_name == name)
+                .ok_or_else(|| CliError::not_found(format!("preview `{name}` not found")))?;
+            let updated = api
+                .extend_preview(&prev.id, preview_ttl_secs(&ttl)?)
+                .await?;
+            if out.is_structured() {
+                return out.print_value(&updated);
+            }
+            println!(
+                "✔ Extended preview {} until {}",
+                updated.preview_name,
+                updated.expires_at.as_deref().unwrap_or("-")
+            );
             Ok(())
         }
         PreviewsCommand::Open { name, app } => {

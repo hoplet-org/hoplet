@@ -807,6 +807,29 @@ fn reply_status(era: Era, body: &Value) -> StatusCode {
     }
 }
 
+/// Drop the tools and resources a policy never allows from a list reply.
+fn filter_listing(policy: &hoplet_api::McpScopePolicy, reply: &mut Value) {
+    let Some(result) = reply.get_mut("result") else {
+        return;
+    };
+    if let Some(tools) = result.get_mut("tools").and_then(Value::as_array_mut) {
+        tools.retain(|t| {
+            t["name"]
+                .as_str()
+                .is_some_and(|n| crate::scope::tool_allowed(policy, n))
+        });
+    }
+    for (list, key) in [("resources", "uri"), ("resourceTemplates", "uriTemplate")] {
+        if let Some(items) = result.get_mut(list).and_then(Value::as_array_mut) {
+            items.retain(|r| {
+                r[key]
+                    .as_str()
+                    .is_some_and(|u| crate::scope::resource_allowed(policy, u))
+            });
+        }
+    }
+}
+
 async fn handle_post(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -853,15 +876,32 @@ async fn handle_post(
         Err(res) => return res,
     };
 
-    let step = protocol::dispatch(
+    let policy = match crate::scope::policy_for(
+        &state,
+        caller.auth.token_kind,
+        caller.auth.token_id.as_deref(),
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(err) => return err.into_response(),
+    };
+
+    let step = protocol::dispatch_with_policy(
         text,
         Profile::Remote {
             role: caller.auth.role,
         },
+        policy.as_ref(),
     );
     match step {
         Step::Silent | Step::Cancel { .. } => no_store(StatusCode::ACCEPTED.into_response()),
-        Step::Reply(resp) => json_rpc_response(reply_status(era, &resp), resp),
+        Step::Reply(mut resp) => {
+            if let Some(policy) = &policy {
+                filter_listing(policy, &mut resp);
+            }
+            json_rpc_response(reply_status(era, &resp), resp)
+        }
         Step::Forbidden { id, tool } => handle_forbidden(&state, &caller, id, era, tool).await,
         Step::Read { id, era, resource } => {
             let profile = Profile::Remote {
@@ -953,6 +993,18 @@ async fn handle_post(
             args,
             progress_token,
         } => {
+            if let Some(policy) = &policy
+                && !crate::scope::tool_allowed(policy, tool.name)
+            {
+                return json_rpc_response(
+                    StatusCode::FORBIDDEN,
+                    protocol::error(
+                        id,
+                        INSUFFICIENT_SCOPE_CODE,
+                        &crate::scope::tool_denial(tool.name),
+                    ),
+                );
+            }
             let token_key = caller
                 .auth
                 .token_id

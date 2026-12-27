@@ -81,8 +81,23 @@ See [Domains and HTTPS](/docs/platform/domains-and-networking/) for which to pic
 
 ```sh
 hoplet previews ls production/web
+hoplet previews create fix-login --app production/web --branch fix/login --ttl 2h
+hoplet previews create pr-42 --app production/web --pr 42 --sleep-after-idle 30m
+hoplet previews create fix-db --app production/web --branch fix/db --database postgres --memory-mb 512
+hoplet previews extend fix-login --app production/web --ttl 1d
 hoplet previews open fix-login --app production/web
 hoplet previews rm fix-login --app production/web
+```
+
+- `--branch` and `--pr` are mutually exclusive. `--pr` uses the app's GitHub repository.
+- `--ttl` sets how long the preview lives, from 1 minute to 30 days. `extend --ttl` only pushes the expiry later.
+- `--sleep-after-idle` stops the preview after a quiet period. The next request wakes it.
+- `--database` starts an empty database that only this preview uses: `postgres`, `mysql`, `mariadb`, `redis` or `mongodb`.
+
+Deploy a branch as a preview in one step with `hoplet deploy --preview`; leave the name out to use your current Git branch.
+
+```sh
+hoplet deploy production/web --preview fix-login --branch fix/login
 ```
 
 ## Open an app in your browser

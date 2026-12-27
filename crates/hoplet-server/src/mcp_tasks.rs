@@ -87,6 +87,7 @@ enum FieldKind {
 fn allowed_field(tool: TaskTool, key: &str) -> Option<FieldKind> {
     match (tool, key) {
         (_, "code" | "stage" | "hint") => Some(FieldKind::Str),
+        (TaskTool::ApplyConfig, "approval_url") => Some(FieldKind::Str),
         (TaskTool::DeployApp, "deployment_id" | "app" | "status") => Some(FieldKind::Str),
         (TaskTool::DeployApp, "domains") => Some(FieldKind::StrArray),
         (TaskTool::DeployApp, "note") => Some(FieldKind::Msg),
@@ -100,7 +101,7 @@ fn allowed_field(tool: TaskTool, key: &str) -> Option<FieldKind> {
 
         (
             TaskTool::RestoreBackup,
-            "restored" | "backup_id" | "database" | "database_id" | "status",
+            "restored" | "backup_id" | "database" | "database_id" | "status" | "plan_id",
         ) => Some(FieldKind::Str),
         (TaskTool::RestoreBackup, "message") => Some(FieldKind::Msg),
 
@@ -208,11 +209,34 @@ pub fn credential_key<R: MinRole>(auth: &Auth<R>) -> String {
     }
 }
 
-fn ensure_tool_role<R: MinRole>(auth: &Auth<R>, tool: TaskTool) -> ApiResult<()> {
-    if auth.role < tool.min_role() {
+/// A developer's OAuth connection may track a restore only while its policy
+/// makes a person approve destructive actions.
+async fn restore_gated<R: MinRole>(state: &AppState, auth: &Auth<R>) -> ApiResult<bool> {
+    if auth.role != Role::Developer {
+        return Ok(false);
+    }
+    let policy = crate::scope::policy_for(state, auth.token_kind, auth.token_id.as_deref()).await?;
+    Ok(policy
+        .as_ref()
+        .is_some_and(hoplet_api::McpScopePolicy::can_request_restore))
+}
+
+fn may_use(role: Role, tool: TaskTool, restore_gated: bool) -> bool {
+    role >= tool.min_role() || (tool == TaskTool::RestoreBackup && restore_gated)
+}
+
+fn ensure_tool_role(role: Role, tool: TaskTool, restore_gated: bool) -> ApiResult<()> {
+    if !may_use(role, tool, restore_gated) {
         return Err(ApiError::Forbidden("your role does not allow this task"));
     }
     Ok(())
+}
+
+/// What an agent has to do once a person approves a restore.
+fn restore_retry_hint(backup_id: &str, plan_id: &str) -> String {
+    format!(
+        "Approval does not run the restore. Once approved, call restore_backup again with backup_id={backup_id} and approval_id={plan_id}."
+    )
 }
 
 fn validate_ttl(ttl: Option<u64>) -> ApiResult<u64> {
@@ -300,8 +324,58 @@ impl TaskRow {
             progress: self.progress,
             result,
             plan_id: self.plan_id,
+            approval_url: None,
+            reason: None,
         }
     }
+}
+
+/// Adds the decision link while a plan waits, and the reason when a person said no.
+async fn with_approval(state: &AppState, mut task: McpTask) -> ApiResult<McpTask> {
+    let Some(plan_id) = task.plan_id.as_deref() else {
+        return Ok(task);
+    };
+    match task.status {
+        McpTaskStatus::InputRequired => {
+            task.approval_url = crate::approvals::approval_url(state, plan_id).await;
+            let backup_id: Option<String> =
+                sqlx::query_scalar("SELECT backup_id FROM restore_approvals WHERE plan_id = ?")
+                    .bind(plan_id)
+                    .fetch_optional(&state.db)
+                    .await?;
+            if let Some(backup_id) = backup_id {
+                let link = task
+                    .approval_url
+                    .as_deref()
+                    .map(|url| format!(" at {url}"))
+                    .unwrap_or_default();
+                task.progress = format!(
+                    "awaiting human approval{link}. {}",
+                    restore_retry_hint(&backup_id, plan_id)
+                );
+            }
+        }
+        McpTaskStatus::Failed => {
+            task.reason = sqlx::query_scalar(
+                "SELECT reason FROM plan_approvals WHERE plan_id = ? AND decision = 'reject'",
+            )
+            .bind(plan_id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+            if let Some(reason) = &task.reason {
+                task.progress = format!("plan rejected: {reason}");
+            }
+        }
+        _ => {}
+    }
+    Ok(task)
+}
+
+/// A plan's state and, for a restore approval, the backup it is bound to.
+struct Plan {
+    state: PlanState,
+    backup_id: Option<String>,
 }
 
 enum PlanState {
@@ -319,14 +393,16 @@ async fn load_plan_state<'e, E>(
     org_id: &str,
     plan_id: &str,
     now_ts: &str,
-) -> ApiResult<PlanState>
+) -> ApiResult<Plan>
 where
     E: sqlx::Executor<'e, Database = Sqlite>,
 {
     let row = sqlx::query(
-        "SELECT sp.requires_approval, sp.approval_status, sp.expires_at, sp.applied_at
+        "SELECT sp.requires_approval, sp.approval_status, sp.expires_at, sp.applied_at,
+                ra.backup_id, ra.claimed_at
          FROM spec_plans sp
          JOIN projects p ON p.id = sp.project_id
+         LEFT JOIN restore_approvals ra ON ra.plan_id = sp.id
          WHERE sp.id = ? AND p.org_id = ?",
     )
     .bind(plan_id)
@@ -334,28 +410,40 @@ where
     .fetch_optional(executor)
     .await?;
     let Some(row) = row else {
-        return Ok(PlanState::Missing);
+        return Ok(Plan {
+            state: PlanState::Missing,
+            backup_id: None,
+        });
     };
+    Ok(Plan {
+        state: plan_state(&row, now_ts),
+        backup_id: row.get("backup_id"),
+    })
+}
+
+fn plan_state(row: &sqlx::sqlite::SqliteRow, now_ts: &str) -> PlanState {
     let applied_at: Option<String> = row.get("applied_at");
-    if applied_at.is_some() {
-        return Ok(PlanState::Applied);
+    // A restore approval is spent once claimed, however the restore ends.
+    let claimed_at: Option<String> = row.get("claimed_at");
+    if applied_at.is_some() || claimed_at.is_some() {
+        return PlanState::Applied;
     }
     let approval_status: String = row.get("approval_status");
     if approval_status == "rejected" {
-        return Ok(PlanState::Rejected);
+        return PlanState::Rejected;
     }
     let expires_at: String = row.get("expires_at");
     if expires_at.as_str() <= now_ts {
-        return Ok(PlanState::Expired);
+        return PlanState::Expired;
     }
     let requires_approval = row.get::<i64, _>("requires_approval") != 0;
     if requires_approval && approval_status == "pending" {
-        return Ok(PlanState::PendingApproval);
+        return PlanState::PendingApproval;
     }
     if requires_approval && approval_status == "approved" {
-        return Ok(PlanState::ApprovedNotApplied);
+        return PlanState::ApprovedNotApplied;
     }
-    Ok(PlanState::Other)
+    PlanState::Other
 }
 
 /// Reads project the current job state. The periodic sweeper persists
@@ -410,9 +498,15 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
         }
         return Ok(row);
     }
-    let plan = match row.plan_id.as_deref() {
+    let Plan {
+        state: plan,
+        backup_id,
+    } = match row.plan_id.as_deref() {
         Some(id) => load_plan_state(executor, org_id, id, &now_ts).await?,
-        None => PlanState::Other,
+        None => Plan {
+            state: PlanState::Other,
+            backup_id: None,
+        },
     };
     // Only a worker that has actually paused for input can be completed
     // by an external approval. applied_at precedes post-commit deployment work.
@@ -425,6 +519,8 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
         state => state,
     };
     let approved = matches!(plan, PlanState::ApprovedNotApplied);
+    let used = matches!(plan, PlanState::Applied);
+    let expired = matches!(plan, PlanState::Expired);
     let (status, message) = match plan {
         PlanState::Missing => (McpTaskStatus::Failed, "plan not found"),
         PlanState::Applied => (McpTaskStatus::Completed, "plan applied"),
@@ -450,6 +546,26 @@ async fn project_row<'e, E: sqlx::Executor<'e, Database = Sqlite>>(
     };
     row.status = status;
     row.progress = message.into();
+    if row.tool == TaskTool::RestoreBackup
+        && let Some(plan_id) = row.plan_id.as_deref()
+    {
+        if let (true, Some(backup)) = (approved, backup_id.as_deref()) {
+            row.progress = format!("restore approved. {}", restore_retry_hint(backup, plan_id));
+            row.result_json = Some(serde_json::json!({"status":"approved","applied":false,"plan_id":plan_id,"approval_id":plan_id,"backup_id":backup_id,"message":row.progress}).to_string());
+        } else if used {
+            row.progress =
+                "approval already used; check the database before restoring again".into();
+            row.result_json = Some(serde_json::json!({"status":"approval_used","plan_id":plan_id,"backup_id":backup_id,"message":row.progress}).to_string());
+        } else if status.is_terminal() {
+            if expired {
+                row.progress =
+                    "restore approval expired; call restore_backup again to request a new one"
+                        .into();
+            }
+            row.result_json = None;
+        }
+        return Ok(row);
+    }
     if status.is_terminal() {
         row.result_json = if approved {
             Some(serde_json::json!({"status":"approved","applied":false,"plan_id":row.plan_id,"message":message}).to_string())
@@ -467,7 +583,7 @@ pub async fn create_task<R: MinRole>(
 ) -> ApiResult<McpTask> {
     let tool = TaskTool::parse(req.tool.trim())
         .ok_or_else(|| ApiError::validation("unsupported MCP task tool"))?;
-    ensure_tool_role(auth, tool)?;
+    ensure_tool_role(auth.role, tool, restore_gated(state, auth).await?)?;
     let ttl_ms = validate_ttl(req.ttl)?;
 
     let plan_id = match req
@@ -550,6 +666,8 @@ pub async fn create_task<R: MinRole>(
         progress,
         result: None,
         plan_id,
+        approval_url: None,
+        reason: None,
     })
 }
 
@@ -559,6 +677,7 @@ pub async fn list_tasks<R: MinRole>(
     cursor: Option<&str>,
 ) -> ApiResult<hoplet_api::McpTaskList> {
     let cred_key = credential_key(auth);
+    let restore_gated = restore_gated(state, auth).await?;
     let rows = sqlx::query(
         "SELECT id, tool, status, progress, result_json, plan_id, ttl_ms, created_at, last_updated_at, expires_at
          FROM mcp_tasks
@@ -572,7 +691,8 @@ pub async fn list_tasks<R: MinRole>(
     .bind(&auth.user_id)
     .bind(&cred_key)
     .bind(cursor).bind(cursor)
-    .bind(auth.role>=Role::Admin).bind(auth.role>=Role::Owner)
+    .bind(may_use(auth.role, TaskTool::RestoreBackup, restore_gated))
+    .bind(auth.role >= Role::Owner)
     .bind(LIST_LIMIT+1)
     .fetch_all(&state.db)
     .await?;
@@ -581,11 +701,11 @@ pub async fn list_tasks<R: MinRole>(
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let task = TaskRow::from_sqlite(&r)?;
-        if task.tool.min_role() > auth.role {
+        if !may_use(auth.role, task.tool, restore_gated) {
             continue;
         }
         let projected = project_row(&state.db, &auth.org_id, task, now_dt).await?;
-        out.push(projected.into_api());
+        out.push(with_approval(state, projected.into_api()).await?);
     }
     let next_cursor = if out.len() > LIST_LIMIT as usize {
         out.pop();
@@ -619,7 +739,7 @@ pub async fn get_task<R: MinRole>(
     .ok_or(ApiError::NotFound("task"))?;
 
     let task = TaskRow::from_sqlite(&row)?;
-    ensure_tool_role(auth, task.tool)?;
+    ensure_tool_role(auth.role, task.tool, restore_gated(state, auth).await?)?;
     let projected = project_row(
         &state.db,
         &auth.org_id,
@@ -627,7 +747,7 @@ pub async fn get_task<R: MinRole>(
         time::OffsetDateTime::now_utc(),
     )
     .await?;
-    Ok(projected.into_api())
+    with_approval(state, projected.into_api()).await
 }
 
 pub async fn update_task<R: MinRole>(
@@ -644,6 +764,17 @@ pub async fn update_task<R: MinRole>(
     let stage = validate_stage(&req.stage)?;
     let cred_key = credential_key(auth);
 
+    let restore_gated = restore_gated(state, auth).await?;
+    // A restore learns its plan only from the first call's answer. Check who
+    // asked for that plan before the write lock is taken.
+    let offered_plan = req.result.as_ref().and_then(|r| r["plan_id"].as_str());
+    let owned_plan = match (offered_plan, auth.token_id.as_deref()) {
+        (Some(plan_id), Some(token_id)) => crate::restore_approval::owns(state, plan_id, token_id)
+            .await?
+            .then_some(plan_id),
+        _ => None,
+    };
+
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query(
         "SELECT id, tool, status, progress, result_json, plan_id, ttl_ms, created_at, last_updated_at, expires_at
@@ -659,8 +790,26 @@ pub async fn update_task<R: MinRole>(
     .ok_or(ApiError::NotFound("task"))?;
 
     let raw_task = TaskRow::from_sqlite(&row)?;
-    ensure_tool_role(auth, raw_task.tool)?;
-    if req.status == McpTaskStatus::InputRequired && raw_task.plan_id.is_none() {
+    ensure_tool_role(auth.role, raw_task.tool, restore_gated)?;
+    let mut bind_plan = None;
+    let mut bound_backup = None;
+    if raw_task.tool == TaskTool::RestoreBackup
+        && let Some(plan_id) = owned_plan
+    {
+        let now_ts = ts(time::OffsetDateTime::now_utc());
+        bound_backup = load_plan_state(&mut *tx, &auth.org_id, plan_id, &now_ts)
+            .await?
+            .backup_id;
+    }
+    if raw_task.tool == TaskTool::RestoreBackup {
+        if req.status == McpTaskStatus::InputRequired {
+            let plan_id = owned_plan.ok_or(ApiError::NotFound("restore approval"))?;
+            if bound_backup.is_none() {
+                return Err(ApiError::NotFound("restore approval"));
+            }
+            bind_plan = Some(plan_id.to_owned());
+        }
+    } else if req.status == McpTaskStatus::InputRequired && raw_task.plan_id.is_none() {
         return Err(ApiError::validation("Only plans can require approval"));
     }
     let raw_status = raw_task.status;
@@ -686,7 +835,18 @@ pub async fn update_task<R: MinRole>(
 
     let next_result_json = match req.result.as_ref() {
         Some(val) => {
-            let clean = sanitize_result(projected.tool, val)?;
+            let mut clean = sanitize_result(projected.tool, val)?;
+            // A restore's plan and backup come from its binding, not the worker.
+            if projected.tool == TaskTool::RestoreBackup
+                && let Some(fields) = clean.as_object_mut()
+            {
+                fields.remove("plan_id");
+                fields.remove("backup_id");
+                if let (Some(plan_id), Some(backup_id)) = (owned_plan, &bound_backup) {
+                    fields.insert("plan_id".into(), plan_id.into());
+                    fields.insert("backup_id".into(), backup_id.as_str().into());
+                }
+            }
             Some(serde_json::to_string(&clean).map_err(|e| ApiError::Internal(e.into()))?)
         }
         None => projected.result_json.clone(),
@@ -695,7 +855,8 @@ pub async fn update_task<R: MinRole>(
 
     let updated = sqlx::query(
         "UPDATE mcp_tasks
-         SET status = ?, progress = ?, result_json = ?, last_updated_at = ?, expires_at = ?
+         SET status = ?, progress = ?, result_json = ?, last_updated_at = ?, expires_at = ?,
+             plan_id = COALESCE(?, plan_id)
          WHERE id = ? AND org_id = ? AND user_id = ? AND credential_key = ? AND status = 'working'",
     )
     .bind(req.status.as_str())
@@ -703,6 +864,7 @@ pub async fn update_task<R: MinRole>(
     .bind(&next_result_json)
     .bind(&now_ts)
     .bind(&next_expires_at)
+    .bind(&bind_plan)
     .bind(id)
     .bind(&auth.org_id)
     .bind(&auth.user_id)
@@ -727,7 +889,7 @@ pub async fn update_task<R: MinRole>(
     tx.commit().await?;
 
     let task = TaskRow::from_sqlite(&fresh)?;
-    Ok(task.into_api())
+    with_approval(state, task.into_api()).await
 }
 
 pub async fn cancel_task<R: MinRole>(
@@ -736,6 +898,7 @@ pub async fn cancel_task<R: MinRole>(
     id: &str,
 ) -> ApiResult<McpTask> {
     let cred_key = credential_key(auth);
+    let restore_gated = restore_gated(state, auth).await?;
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query(
         "SELECT id, tool, status, progress, result_json, plan_id, ttl_ms, created_at, last_updated_at, expires_at
@@ -751,7 +914,7 @@ pub async fn cancel_task<R: MinRole>(
     .ok_or(ApiError::NotFound("task"))?;
 
     let raw_task = TaskRow::from_sqlite(&row)?;
-    ensure_tool_role(auth, raw_task.tool)?;
+    ensure_tool_role(auth.role, raw_task.tool, restore_gated)?;
     let now_dt = time::OffsetDateTime::now_utc();
     let now_ts = ts(now_dt);
     let projected = project_row(&mut *tx, &auth.org_id, raw_task, now_dt).await?;
@@ -808,7 +971,7 @@ pub async fn cancel_task<R: MinRole>(
     tx.commit().await?;
 
     let task = TaskRow::from_sqlite(&fresh)?;
-    Ok(task.into_api())
+    with_approval(state, task.into_api()).await
 }
 
 /// Fails stale working tasks (excluding tasks awaiting an active spec plan decision)
@@ -835,12 +998,21 @@ pub async fn prune_expired(db: &SqlitePool) {
     // Reconcile non-terminal tasks linked to plans that have been applied, rejected, or expired.
     if let Err(e) = sqlx::query(
         "UPDATE mcp_tasks
-         SET status = 'completed', result_json=NULL, progress = 'plan applied', last_updated_at = ?
+         SET status = 'completed',
+             result_json = CASE WHEN tool = 'restore_backup'
+               THEN json_set(COALESCE(result_json, '{}'), '$.status', 'approval_used') ELSE NULL END,
+             progress = CASE WHEN tool = 'restore_backup'
+               THEN 'approval already used; check the database before restoring again'
+               ELSE 'plan applied' END,
+             last_updated_at = ?
          WHERE status='input_required' AND plan_id IS NOT NULL
-           AND EXISTS (
+           AND (EXISTS (
              SELECT 1 FROM spec_plans sp
              WHERE sp.id = mcp_tasks.plan_id AND sp.applied_at IS NOT NULL
-           )",
+           ) OR EXISTS (
+             SELECT 1 FROM restore_approvals ra
+             WHERE ra.plan_id = mcp_tasks.plan_id AND ra.claimed_at IS NOT NULL
+           ))",
     )
     .bind(&now_ts)
     .execute(db)
@@ -865,7 +1037,11 @@ pub async fn prune_expired(db: &SqlitePool) {
     }
     if let Err(e) = sqlx::query(
         "UPDATE mcp_tasks
-         SET status = 'failed', result_json=NULL, progress = 'plan expired; re-plan before applying', last_updated_at = ?
+         SET status = 'failed', result_json=NULL,
+             progress = CASE WHEN tool = 'restore_backup'
+               THEN 'restore approval expired; call restore_backup again to request a new one'
+               ELSE 'plan expired; re-plan before applying' END,
+             last_updated_at = ?
          WHERE status IN ('working', 'input_required') AND plan_id IS NOT NULL
            AND EXISTS (
              SELECT 1 FROM spec_plans sp

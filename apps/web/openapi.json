@@ -702,6 +702,121 @@
         }
       }
     },
+    "/api/v1/alerts/channels/{id}/approvals": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Read approval settings for an alert channel.",
+        "operationId": "get_approval_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalChannelConfig"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Let this channel approve and reject plans. Only a person can, since whoever\ncontrols the destination can then decide.",
+        "operationId": "put_approval_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateApprovalChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalChannelConfig"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Disable approval actions and invalidate outstanding buttons for this channel.",
+        "operationId": "delete_approval_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/alerts/channels/{id}/test": {
       "post": {
         "tags": [
@@ -730,6 +845,273 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Plans waiting for a person.",
+        "operationId": "list_approvals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalRequest"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/discord/{channel_id}": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Discord interactions endpoint.",
+        "operationId": "discord_interaction",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/slack/{channel_id}": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Slack interactivity endpoint.",
+        "operationId": "slack_interaction",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{plan_id}": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Get a plan’s approval status, changes, and decision history.",
+        "operationId": "get_approval",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{plan_id}/callback": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Decide with the single-use token from a webhook message.",
+        "operationId": "approval_callback",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{plan_id}/decide": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Approve or reject from the dashboard or Hoplet Desktop.",
+        "operationId": "decide_approval",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1863,6 +2245,128 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}/environment": {
+      "get": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "Whether an app counts as production or staging. Admin only, in person.",
+        "operationId": "get_app_environment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppEnvironmentSetting"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "apps"
+        ],
+        "summary": "Mark an app as production or staging. Agent policies and webhook filters\nuse the new value immediately. Admin only, in person.",
+        "operationId": "set_app_environment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppEnvironmentSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppEnvironmentSetting"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3083,6 +3587,7 @@
           "databases"
         ],
         "summary": "Restore a backup into its database by applying the engine dump (`pg_restore --clean`\nfor PostgreSQL, SQL replay for MySQL/MariaDB, or `mongorestore --drop` for MongoDB).\nOverwrites objects included in the dump; tables, collections, or other objects created\nafter the backup can remain. The file is checked first; if it is missing or damaged, the\noff-site copy is used.",
+        "description": "An MCP connection whose policy requires approval gets `202` first. Once a person approves,\nthe same connection repeats the request with `approval_id` set to the returned `plan_id`.",
         "operationId": "restore_backup",
         "parameters": [
           {
@@ -3092,10 +3597,37 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "approval_id",
+            "in": "query",
+            "description": "The `plan_id` of an approved restore request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingRestore"
+                }
+              }
+            }
+          },
           "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "content": {
               "application/json": {
@@ -4764,7 +5296,7 @@
         "tags": [
           "mcp"
         ],
-        "summary": "Change the role ceiling of one of your remote MCP connections.",
+        "summary": "Change the role ceiling or policy of one of your remote MCP connections.\nIt applies from the connection's next request.",
         "operationId": "update_connection",
         "parameters": [
           {
@@ -5613,6 +6145,132 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/previews/{id}": {
+      "get": {
+        "tags": [
+          "previews"
+        ],
+        "summary": "Get one ephemeral preview by id.",
+        "operationId": "get_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "previews"
+        ],
+        "summary": "Delete an ephemeral preview, its container and its domain.",
+        "operationId": "delete_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/previews/{id}/extend": {
+      "post": {
+        "tags": [
+          "previews"
+        ],
+        "summary": "Keep an ephemeral preview alive for at least `ttl_seconds` from now.",
+        "operationId": "extend_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtendPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -7259,6 +7917,280 @@
           }
         }
       }
+    },
+    "/api/v1/webhooks": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Event webhooks of this organization.",
+        "operationId": "list_webhooks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Webhook"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Add a webhook. The signing secret of a `json` webhook is returned only here.",
+        "operationId": "create_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWebhook"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/{id}": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "One event webhook.",
+        "operationId": "get_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Remove a webhook and its delivery log.",
+        "operationId": "delete_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Change a webhook or pause it.",
+        "operationId": "update_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWebhookRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "The newest 50 deliveries of a webhook.",
+        "operationId": "list_deliveries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookDelivery"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/{id}/test": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Send a test event now and report what happened.",
+        "operationId": "test_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDelivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8149,6 +9081,26 @@
           }
         }
       },
+      "AppEnvironment": {
+        "type": "string",
+        "description": "How agent policies and webhook filters treat an app. Previews are not set\nhere: an app is a preview when it has a `parent_app_id`.",
+        "enum": [
+          "production",
+          "staging"
+        ]
+      },
+      "AppEnvironmentSetting": {
+        "type": "object",
+        "description": "Body of `GET` and `PUT /api/v1/apps/{id}/environment`.",
+        "required": [
+          "environment"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/AppEnvironment"
+          }
+        }
+      },
       "AppStatus": {
         "type": "string",
         "enum": [
@@ -8176,6 +9128,247 @@
           }
         }
       },
+      "ApprovalCallbackRequest": {
+        "type": "object",
+        "description": "A decision made by a webhook consumer holding a single-use approval token.",
+        "required": [
+          "token",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecisionKind"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "ApprovalChannelConfig": {
+        "type": "object",
+        "description": "Approval buttons on one alert channel.",
+        "required": [
+          "channel_id",
+          "platform"
+        ],
+        "properties": {
+          "approvers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApproverMapping"
+            }
+          },
+          "callback_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL to enter as the Slack or Discord interactivity endpoint. For plain\nwebhooks each message carries its own `callback_url` instead."
+          },
+          "channel_id": {
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/ApprovalPlatform"
+          }
+        }
+      },
+      "ApprovalDecision": {
+        "type": "object",
+        "required": [
+          "decision",
+          "source",
+          "actor",
+          "decided_at"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string",
+            "description": "Email of the human who decided."
+          },
+          "decided_at": {
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecisionKind"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ApprovalSource"
+          }
+        }
+      },
+      "ApprovalDecisionKind": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
+      "ApprovalPlatform": {
+        "type": "string",
+        "enum": [
+          "slack",
+          "discord",
+          "webhook"
+        ]
+      },
+      "ApprovalRequest": {
+        "type": "object",
+        "description": "Everything a decision card needs.",
+        "required": [
+          "plan_id",
+          "project_id",
+          "project_name",
+          "status",
+          "requester",
+          "summary",
+          "budget",
+          "rendered_diff",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "approval_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link to this card. `null` on headless servers."
+          },
+          "budget": {
+            "$ref": "#/components/schemas/BudgetReport"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecChange"
+            }
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destructive_ops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Anything that deletes data or a service."
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "last_backup_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest successful database backup in the project."
+          },
+          "last_offsite_backup_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest of those that was also copied to off-site storage."
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "rendered_diff": {
+            "type": "string"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/ApprovalRequester"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "summary": {
+            "type": "string",
+            "description": "One plain-English sentence, such as \"Claude wants to apply a plan on `shop`: ...\"."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ApprovalRequester": {
+        "type": "object",
+        "description": "Who asked.",
+        "required": [
+          "name",
+          "origin"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "AI client or token name, or the user's email for dashboard plans."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`web`, `desktop`, `api` or `mcp`."
+          },
+          "user_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ApprovalSource": {
+        "type": "string",
+        "description": "Where a decision was made.",
+        "enum": [
+          "web",
+          "desktop",
+          "slack",
+          "discord",
+          "webhook"
+        ]
+      },
+      "ApprovalStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "applied",
+          "consumed"
+        ]
+      },
       "ApproveAndApplyRequest": {
         "type": "object",
         "properties": {
@@ -8191,7 +9384,36 @@
         ],
         "properties": {
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "$ref": "#/components/schemas/Role",
+            "description": "Role ceiling. It must be high enough for what the policy allows."
+          },
+          "scope_policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpScopePolicy",
+                "description": "Omit for a role-only connection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ApproverMapping": {
+        "type": "object",
+        "description": "Links a Slack or Discord user to the Hoplet admin they are.",
+        "required": [
+          "external_id",
+          "user_id"
+        ],
+        "properties": {
+          "external_id": {
+            "type": "string",
+            "description": "Slack member ID (`U…`) or Discord user ID."
+          },
+          "user_id": {
+            "type": "string"
           }
         }
       },
@@ -9522,6 +10744,17 @@
           "preview_name"
         ],
         "properties": {
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseEngine",
+                "description": "Start an empty database that only this preview uses."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "defer_deploy": {
             "type": "boolean",
             "description": "When true, create/update the preview app record without enqueueing a deployment\nimmediately (used by local folder/image deploys that upload right after)."
@@ -9538,6 +10771,15 @@
               "null"
             ]
           },
+          "memory_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "RAM limit of the preview, in MB.",
+            "minimum": 0
+          },
           "pr_number": {
             "type": [
               "integer",
@@ -9549,11 +10791,29 @@
           "preview_name": {
             "type": "string"
           },
+          "sleep_after_idle_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Stop the preview after this many idle seconds. It wakes on the next request.",
+            "minimum": 0
+          },
           "source_dir": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until the preview is destroyed (60 to 2592000).",
+            "minimum": 0
           }
         }
       },
@@ -9568,6 +10828,74 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "CreateWebhookRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "events"
+        ],
+        "properties": {
+          "cooldown_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "60 to 86400. Defaults to 300.",
+            "minimum": 0
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEvent"
+            }
+          },
+          "filter": {
+            "$ref": "#/components/schemas/WebhookFilter"
+          },
+          "github": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GithubWebhookTarget",
+                "description": "Required for `github`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookHeader"
+            },
+            "description": "Extra headers for `json` requests, such as `Authorization`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WebhookKind"
+          },
+          "max_per_hour": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 60. Defaults to 12.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for `json`."
           }
         }
       },
@@ -9600,6 +10928,24 @@
           },
           "token": {
             "$ref": "#/components/schemas/ApiToken"
+          }
+        }
+      },
+      "CreatedWebhook": {
+        "type": "object",
+        "required": [
+          "webhook"
+        ],
+        "properties": {
+          "signing_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HMAC secret of a `json` webhook, shown only here."
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/Webhook"
           }
         }
       },
@@ -9847,6 +11193,25 @@
           "stopped",
           "failed"
         ]
+      },
+      "DecideApprovalRequest": {
+        "type": "object",
+        "description": "A decision made by a signed-in person in Web or Desktop.",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ApprovalDecisionKind"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Returned to the waiting agent. At most 500 characters."
+          }
+        }
       },
       "DefaultsSpec": {
         "type": "object",
@@ -10700,6 +12065,20 @@
           }
         }
       },
+      "ExtendPreviewRequest": {
+        "type": "object",
+        "required": [
+          "ttl_seconds"
+        ],
+        "properties": {
+          "ttl_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Keep the preview for at least this many seconds from now.",
+            "minimum": 0
+          }
+        }
+      },
       "FieldConflict": {
         "type": "object",
         "required": [
@@ -10799,6 +12178,13 @@
             "type": "string"
           }
         }
+      },
+      "GithubDispatchMode": {
+        "type": "string",
+        "enum": [
+          "repository_dispatch",
+          "workflow_dispatch"
+        ]
       },
       "GithubManifest": {
         "type": "object",
@@ -10939,6 +12325,38 @@
           "webhook_url": {
             "type": "string",
             "description": "Webhook path for this organization."
+          }
+        }
+      },
+      "GithubWebhookTarget": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/GithubDispatchMode"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Branch or tag the workflow runs on. Defaults to `main`."
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`owner/name`. Unset: the repository the failing app deploys from."
+          },
+          "workflow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Workflow file name, such as `triage.yml`. Required for `workflow_dispatch`."
           }
         }
       },
@@ -11599,6 +13017,51 @@
           }
         }
       },
+      "McpActionRule": {
+        "type": "string",
+        "description": "What happens when a connection asks for a sensitive action.",
+        "enum": [
+          "block",
+          "require_approval",
+          "allow"
+        ]
+      },
+      "McpApprovalRules": {
+        "type": "object",
+        "description": "Rules for sensitive actions. They only tighten server-wide approval rules.",
+        "properties": {
+          "destructive": {
+            "$ref": "#/components/schemas/McpActionRule",
+            "description": "Deleting apps, volumes or databases, and restoring backups."
+          },
+          "prod_deploy": {
+            "$ref": "#/components/schemas/McpActionRule",
+            "description": "Deploying or changing production apps."
+          },
+          "ram_increase": {
+            "$ref": "#/components/schemas/McpActionRule",
+            "description": "Raising an app's RAM limit."
+          }
+        }
+      },
+      "McpCapability": {
+        "type": "string",
+        "description": "One permission a remote MCP connection can be given.",
+        "enum": [
+          "apps:read",
+          "apps:deploy",
+          "apps:restart",
+          "previews:manage",
+          "logs:read",
+          "env:read_keys",
+          "env:write",
+          "databases:read",
+          "databases:backup",
+          "databases:mutate",
+          "storage:manage",
+          "system:read"
+        ]
+      },
       "McpConnection": {
         "type": "object",
         "description": "An app connected to remote MCP on your behalf.",
@@ -11638,8 +13101,38 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "scope_policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpScopePolicy",
+                "description": "`null` for connections limited by role only."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "McpEnvironment": {
+        "type": "string",
+        "description": "Which apps a connection may touch. Previews are apps with a parent app.",
+        "enum": [
+          "preview",
+          "staging",
+          "production"
+        ]
+      },
+      "McpPolicyPreset": {
+        "type": "string",
+        "description": "Starting point for a policy. For every preset except `custom` the server sets\n`capabilities`, `environments` and `approvals` itself and ignores what was sent.",
+        "enum": [
+          "observer",
+          "preview_sandbox",
+          "project_developer",
+          "custom"
+        ]
       },
       "McpPolicySetting": {
         "type": "object",
@@ -11650,6 +13143,68 @@
           "mcp_apply": {
             "type": "string",
             "description": "`\"allow\"`, `\"approval\"`, or `\"deny\"`."
+          }
+        }
+      },
+      "McpScopePolicy": {
+        "type": "object",
+        "description": "Fine-grained limits on a remote MCP connection, applied on top of its role.\nA connection without a policy is limited by its role only.",
+        "required": [
+          "preset"
+        ],
+        "properties": {
+          "approvals": {
+            "$ref": "#/components/schemas/McpApprovalRules"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpCapability"
+            }
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpEnvironment"
+            }
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339 time the whole connection stops working. `null` means never."
+          },
+          "max_previews": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most previews this connection may have at once.",
+            "minimum": 0
+          },
+          "preset": {
+            "$ref": "#/components/schemas/McpPolicyPreset"
+          },
+          "preview_ram_limit_mb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Combined RAM ceiling in MB for this connection’s previews and their databases.",
+            "minimum": 0
+          },
+          "project_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Project ids in scope. `null` means all projects. Required for `project_developer`."
           }
         }
       },
@@ -11665,6 +13220,13 @@
           "progress"
         ],
         "properties": {
+          "approval_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decision card for the plan this task is waiting on."
+          },
           "createdAt": {
             "type": "string"
           },
@@ -11679,6 +13241,13 @@
           },
           "progress": {
             "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the person rejected the plan, when they said."
           },
           "result": {},
           "status": {
@@ -12210,6 +13779,32 @@
           }
         }
       },
+      "PendingRestore": {
+        "type": "object",
+        "description": "The restore has not started. After approval, retry the same backup with\nthe returned plan_id as approval_id using the same connection.",
+        "required": [
+          "status",
+          "plan_id",
+          "backup_id"
+        ],
+        "properties": {
+          "approval_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backup_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "PlanValidationIssue": {
         "type": "object",
         "required": [
@@ -12252,11 +13847,52 @@
           "created_at": {
             "type": "string"
           },
+          "created_by_client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name, for the client badge."
+          },
+          "created_by_connection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The connection or API token that created this preview."
+          },
+          "database_engine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseEngine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "database_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "domains": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "ephemeral_db_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Throwaway database that lives and dies with this preview."
           },
           "expires_at": {
             "type": [
@@ -12320,6 +13956,15 @@
           },
           "status": {
             "$ref": "#/components/schemas/AppStatus"
+          },
+          "ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lifetime last asked for, in seconds.",
+            "minimum": 0
           },
           "updated_at": {
             "type": "string"
@@ -12869,6 +14514,13 @@
           "kind": {
             "type": "string",
             "description": "e.g. `deploy.started`, `deploy.finished`, `deploy.failed`, `app.crashed`, `app.down`, `alert.fired`."
+          },
+          "plan_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set on `plan.approval_requested` and `plan.approval_decided`."
           },
           "status": {
             "type": [
@@ -13647,6 +15299,13 @@
           "plan_id"
         ],
         "properties": {
+          "approval_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set with `pending_approval`: where a person can decide."
+          },
           "deployment_ids": {
             "type": "array",
             "items": {
@@ -13930,6 +15589,13 @@
           "approval_status": {
             "type": "string",
             "description": "`\"not_required\"`, `\"pending\"`, `\"approved\"`, or `\"rejected\"`."
+          },
+          "approval_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the plan needs approval: where a person can decide."
           },
           "base_revision": {
             "type": "integer",
@@ -14697,6 +16363,38 @@
           }
         }
       },
+      "UpdateApprovalChannelRequest": {
+        "type": "object",
+        "required": [
+          "platform"
+        ],
+        "properties": {
+          "approvers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApproverMapping"
+            },
+            "description": "Required for Slack and Discord. A plain webhook acts as the admin who\nsaved this setting."
+          },
+          "discord_public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Discord application public key (hex). Required for Discord."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/ApprovalPlatform"
+          },
+          "slack_signing_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slack signing secret. Required for Slack; write-only."
+          }
+        }
+      },
       "UpdateMcpConnectionRequest": {
         "type": "object",
         "required": [
@@ -14706,6 +16404,17 @@
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "New role ceiling: `viewer`, `developer` or `admin`, never above your own role."
+          },
+          "scope_policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/McpScopePolicy",
+                "description": "New policy, effective on the next request. Omit to keep the current one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -14831,6 +16540,85 @@
           }
         }
       },
+      "UpdateWebhookRequest": {
+        "type": "object",
+        "description": "Fields left out are unchanged. The kind cannot be changed, and a new `url`\nmust keep the same scheme, host and port.",
+        "properties": {
+          "cooldown_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WebhookEvent"
+            }
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WebhookFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "github": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GithubWebhookTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "headers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WebhookHeader"
+            },
+            "description": "Replaces every custom header."
+          },
+          "max_per_hour": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "UploadImageRequest": {
         "type": "object",
         "description": "Upload an image (PNG, JPEG, WebP, GIF, or SVG) encoded as base64.",
@@ -14871,6 +16659,228 @@
             "type": "string"
           }
         }
+      },
+      "Webhook": {
+        "type": "object",
+        "description": "A webhook target. The URL and header values are never returned.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "header_names",
+          "events",
+          "filter",
+          "cooldown_seconds",
+          "max_per_hour",
+          "enabled",
+          "created_at"
+        ],
+        "properties": {
+          "cooldown_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same event about the same app is sent at most once per window.",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEvent"
+            }
+          },
+          "filter": {
+            "$ref": "#/components/schemas/WebhookFilter"
+          },
+          "github": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GithubWebhookTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "header_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WebhookKind"
+          },
+          "last_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_success_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_per_hour": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "url_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host of a `json` webhook's URL."
+          }
+        }
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_id",
+          "event_type",
+          "status",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string",
+            "description": "A [`WebhookEvent`] wire name, or `webhook.test`."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "response_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/WebhookDeliveryStatus"
+          }
+        }
+      },
+      "WebhookDeliveryStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delivered",
+          "failed"
+        ]
+      },
+      "WebhookEvent": {
+        "type": "string",
+        "description": "Something a webhook can subscribe to.",
+        "enum": [
+          "app.crashed",
+          "app.oom_killed",
+          "app.healthcheck_failed",
+          "deploy.failed",
+          "backup.failed",
+          "plan.approval_requested",
+          "disk.threshold_exceeded"
+        ]
+      },
+      "WebhookFilter": {
+        "type": "object",
+        "description": "Which events are wanted. All lists empty means everything; otherwise an\nevent must be about a listed app or project (either list), in a listed\nenvironment (when `environments` is set). Server-wide events (disk) are\nnever filtered out.",
+        "properties": {
+          "app_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`production`, `staging` or `preview`."
+          },
+          "project_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WebhookHeader": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "WebhookKind": {
+        "type": "string",
+        "enum": [
+          "json",
+          "github"
+        ]
       },
       "WebhookResult": {
         "type": "object",

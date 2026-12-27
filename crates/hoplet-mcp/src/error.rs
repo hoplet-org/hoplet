@@ -146,6 +146,11 @@ impl From<hoplet_client::ClientError> for CliError {
                     "TLS certificate fingerprint mismatch (pinned {expected}, server presented {actual}). Verify the server certificate before re-pinning with `hoplet login --tls-pin {actual}`"
                 ))
             }
+            hoplet_client::ClientError::Api {
+                status: 403,
+                code,
+                message,
+            } if code == "insufficient_scope" => Self::Auth(format!("{message} [{code}]")),
             other => Self::Other(anyhow::anyhow!(other.to_string())),
         }
     }
@@ -166,5 +171,30 @@ mod tests {
         assert_eq!(CliError::SpecConflict(String::new()).exit_code(), 12);
         assert_eq!(CliError::BudgetError(String::new()).exit_code(), 13);
         assert_eq!(CliError::detached("detached").exit_code(), 130);
+    }
+
+    #[test]
+    fn api_insufficient_scope_keeps_code_and_message() {
+        let err = CliError::from(hoplet_client::ClientError::Api {
+            status: 403,
+            code: "insufficient_scope".into(),
+            message: "Raise this connection's access in Settings → Connections".into(),
+        });
+        assert_eq!(err.exit_code(), 3);
+        assert_eq!(
+            err.to_string(),
+            "Raise this connection's access in Settings → Connections [insufficient_scope]"
+        );
+    }
+
+    #[test]
+    fn unrelated_api_errors_keep_the_original_message() {
+        let err = CliError::from(hoplet_client::ClientError::Api {
+            status: 500,
+            code: "internal".into(),
+            message: "the server answered 500".into(),
+        });
+        assert_eq!(err.exit_code(), 1);
+        assert_eq!(err.to_string(), "the server answered 500");
     }
 }

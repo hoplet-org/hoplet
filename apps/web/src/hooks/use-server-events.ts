@@ -1,6 +1,6 @@
+import { APPROVAL_EVENTS } from '@hoplet/ui/app/approvals'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { toast } from '@hoplet/ui/toast'
 
 import type { Schemas } from '@/api/client'
 
@@ -52,9 +52,13 @@ export function useServerEvents(enabled: boolean) {
         window.dispatchEvent(
           new CustomEvent(SECRET_UPDATED_EVENT, { detail: { projectId } }),
         )
-      } else if (parsed.kind === 'spec.approval_needed') {
+      } else if (
+        parsed.kind === 'spec.approval_needed' ||
+        (APPROVAL_EVENTS as readonly string[]).includes(parsed.kind)
+      ) {
+        // The shell prompt announces new requests, so no toast here.
+        void queryClient.invalidateQueries({ queryKey: ['approvals'] })
         void queryClient.invalidateQueries({ queryKey: ['projects'] })
-        toast.info(parsed.title, { description: parsed.detail ?? undefined })
       } else if (parsed.kind === 'spec.applied') {
         void queryClient.invalidateQueries({ queryKey: ['projects'] })
         void queryClient.invalidateQueries({ queryKey: ['apps'] })
@@ -76,6 +80,7 @@ export function useServerEvents(enabled: boolean) {
       'env.updated',
       'secret.updated',
       'spec.approval_needed',
+      ...APPROVAL_EVENTS,
       'spec.applied',
       'deploy.started',
       'deploy.finished',

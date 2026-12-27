@@ -7,7 +7,8 @@ use axum::{
 };
 use hoplet_api::{
     Backup, BackupOffsite, BackupStatus, CreateDatabaseRequest, Database, DatabaseCredentials,
-    DatabaseEngine, DatabaseEngineInfo, DatabaseStatus, ErrorBody, OffsiteStatus,
+    DatabaseEngine, DatabaseEngineInfo, DatabaseStatus, ErrorBody, OffsiteStatus, PendingRestore,
+    Role,
 };
 use serde::Deserialize;
 use sqlx::{Row, sqlite::SqliteRow};
@@ -21,7 +22,9 @@ use crate::{
     databases::{self, ENGINES, engine_spec},
     error::{ApiError, ApiResult},
     offsite,
+    restore_approval::{self, Restore},
     routes::auth::{slugify, validate_name},
+    scope,
     state::{AppState, new_id, now},
 };
 
@@ -650,13 +653,30 @@ async fn download_backup(
 /// Overwrites objects included in the dump; tables, collections, or other objects created
 /// after the backup can remain. The file is checked first; if it is missing or damaged, the
 /// off-site copy is used.
-#[utoipa::path(post, path = "/api/v1/backups/{id}/restore", tag = "databases", params(("id" = String, Path)),
-    responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+///
+/// An MCP connection whose policy requires approval gets `202` first. Once a person approves,
+/// the same connection repeats the request with `approval_id` set to the returned `plan_id`.
+#[utoipa::path(post, path = "/api/v1/backups/{id}/restore", tag = "databases",
+    params(("id" = String, Path), RestoreQuery),
+    responses((status = 204), (status = 202, body = PendingRestore), (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
 async fn restore_backup(
     State(state): State<AppState>,
-    auth: Auth<Admin>,
+    auth: Auth<Developer>,
     Path(id): Path<String>,
-) -> ApiResult<StatusCode> {
+    Query(query): Query<RestoreQuery>,
+) -> ApiResult<Response> {
+    // Developers only restore what a person approved for their MCP connection.
+    let policy = scope::policy_for(&state, auth.token_kind, auth.token_id.as_deref()).await?;
+    let admin = auth.role >= Role::Admin;
+    if !admin && policy.is_none() {
+        return Err(ApiError::Forbidden("your role does not allow this action"));
+    }
+    if query.approval_id.is_some() && policy.is_none() {
+        return Err(ApiError::validation(
+            "approval_id only applies to MCP connections with a policy",
+        ));
+    }
     let file = load_backup(&state, &auth.org_id, &id).await?;
     if !file.backup.restorable {
         return Err(ApiError::Validation(
@@ -666,6 +686,41 @@ async fn restore_backup(
     let Some(path) = file.path else {
         return Err(ApiError::NotFound("backup file"));
     };
+    let needs_approval = match (&policy, auth.token_id.as_deref()) {
+        (Some(policy), Some(token_id)) => {
+            scope::check_restore(
+                &state,
+                policy,
+                &auth.org_id,
+                token_id,
+                &file.backup.database_id,
+            )
+            .await?
+        }
+        _ => false,
+    };
+    if !needs_approval && !admin {
+        return Err(ApiError::Forbidden("your role does not allow this action"));
+    }
+    let restore = Restore {
+        backup_id: &id,
+        database_id: &file.backup.database_id,
+        database_name: &file.database_name,
+        taken_at: file
+            .backup
+            .original_created_at
+            .as_deref()
+            .unwrap_or(&file.backup.created_at),
+    };
+    let approval = query.approval_id;
+    let waiting = match &approval {
+        Some(plan) => restore_approval::check(&state, &auth, plan, &restore).await?,
+        None if needs_approval => Some(restore_approval::request(&state, &auth, &restore).await?),
+        None => None,
+    };
+    if let Some(waiting) = waiting {
+        return Ok((StatusCode::ACCEPTED, Json(waiting)).into_response());
+    }
     let claimed = sqlx::query(
         "UPDATE databases SET busy_op = 'restoring'
           WHERE id = ? AND status = 'running' AND busy_op IS NULL
@@ -684,14 +739,28 @@ async fn restore_backup(
     }
     // On its own task: a client that hangs up must not stop a restore half way.
     tokio::spawn(async move {
+        // Spent here, where a hang-up cannot leave the database marked busy.
+        if let Some(plan) = &approval {
+            let token_id = auth.token_id.as_deref().unwrap_or_default();
+            let spent = restore_approval::claim(&state, plan, token_id).await;
+            if !matches!(spent, Ok(true)) {
+                let _ = sqlx::query("UPDATE databases SET busy_op = NULL WHERE id = ?")
+                    .bind(&file.backup.database_id)
+                    .execute(&state.db)
+                    .await;
+                spent?;
+                return Err(ApiError::Conflict(
+                    "this approval has already been used or has expired".into(),
+                ));
+            }
+        }
+        let detail = match &approval {
+            Some(plan) => format!("{} (approved plan {plan})", file.database_name),
+            None => file.database_name.clone(),
+        };
         // Recorded before the data changes, so a failed restore is still on file.
         let audit_res = auth
-            .audit(
-                &state,
-                "backup.restore",
-                Some(&id),
-                Some(&file.database_name),
-            )
+            .audit(&state, "backup.restore", Some(&id), Some(&detail))
             .await;
         let restore_res = if let Err(e) = audit_res {
             Err(e)
@@ -715,11 +784,21 @@ async fn restore_backup(
             &id,
             restore_res.as_ref().err().map(ToString::to_string),
         );
+        if let Some(plan) = &approval {
+            restore_approval::finish(&state, &auth.org_id, plan, restore_res.is_ok()).await;
+        }
         restore_res
     })
     .await
     .map_err(|e| ApiError::Internal(e.into()))??;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct RestoreQuery {
+    /// The `plan_id` of an approved restore request.
+    approval_id: Option<String>,
 }
 
 #[cfg(test)]

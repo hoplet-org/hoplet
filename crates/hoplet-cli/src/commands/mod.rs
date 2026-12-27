@@ -2,9 +2,11 @@
 
 pub mod adopt;
 pub mod alerts;
+pub mod approvals;
 pub mod apps;
 pub mod audit;
 pub mod auth;
+pub mod automations;
 pub mod backup;
 pub mod catalog;
 pub mod completions;
@@ -20,6 +22,7 @@ pub mod github;
 pub mod link;
 pub mod logs;
 pub mod mcp;
+pub mod mcp_policy;
 pub mod members;
 pub mod metrics;
 pub mod network;
@@ -36,6 +39,20 @@ pub mod up;
 pub mod webhook;
 
 use clap::Subcommand;
+use serde::de::DeserializeOwned;
+
+/// Accept the wire name (`preview_sandbox`, `apps:read`) and the hyphenated
+/// spelling (`preview-sandbox`), and say which values are valid when neither matches.
+pub(crate) fn parse_wire<T: DeserializeOwned>(
+    kind: &str,
+    raw: &str,
+    valid: &str,
+) -> crate::error::CliResult<T> {
+    let normalized = raw.trim().to_ascii_lowercase().replace('-', "_");
+    serde_json::from_value(serde_json::Value::String(normalized)).map_err(|_| {
+        crate::error::CliError::message(format!("unknown {kind} `{raw}`; expected one of: {valid}"))
+    })
+}
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -135,6 +152,11 @@ pub enum Command {
     Audit(audit::AuditArgs),
     /// Manage alert channels (`ls`, `add`, `set`, `rm`, `test`).
     Alerts(alerts::AlertsArgs),
+    /// Manage automation webhooks that wake an agent or GitHub workflow (`ls`, `show`, `add`, `set`, `rm`, `test`, `logs`).
+    #[command(alias = "automation")]
+    Automations(automations::AutomationsArgs),
+    /// Approve or reject a pending plan from the terminal, with an optional reason (`show`, `approve`, `reject`).
+    Approvals(approvals::ApprovalsArgs),
     /// Inspect or rotate an app's push-to-deploy webhook.
     Webhook(webhook::WebhookArgs),
     /// Inspect the organization's GitHub App and repositories.

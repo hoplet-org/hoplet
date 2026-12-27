@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 172 endpoints, the role each one needs, and which refuse API tokens.
+description: All 193 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -101,6 +101,8 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 
 | Endpoint | Role | What it does |
 | --- | --- | --- |
+| `GET /apps/{id}/environment` | Admin, signed in | Get whether an app is production or staging |
+| `PUT /apps/{id}/environment` | Admin, signed in | Mark an app as production or staging |
 | `GET /apps` | Viewer | List apps |
 | `GET /apps/resolve` | Viewer | Resolve an app by id, name, slug, or `project/app` |
 | `POST /apps` | Developer | Create an app |
@@ -174,7 +176,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `POST /databases/{id}/backups` | Developer | Take a backup now |
 | `DELETE /backups/{id}` | Admin | Delete a backup, its file and its off-site copy |
 | `GET /backups/{id}/download` | Admin | Download a backup file |
-| `POST /backups/{id}/restore` | Admin | Restore a backup into its live database |
+| `POST /backups/{id}/restore` | Developer | Restore a backup into its live database |
 | `GET /databases/{id}/metrics` | Viewer | CPU and memory use of a database's container over time |
 
 ## hoplet.toml, secrets and previews
@@ -184,6 +186,9 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /apps/{id}/previews` | Viewer | List an app's previews |
 | `POST /apps/{id}/previews` | Developer | Create or update a preview |
 | `DELETE /apps/{id}/previews/{name}` | Developer | Delete a preview |
+| `GET /previews/{id}` | Viewer | Get one ephemeral preview by id |
+| `DELETE /previews/{id}` | Developer | Delete an ephemeral preview, its container and its domain |
+| `POST /previews/{id}/extend` | Developer | Keep an ephemeral preview alive for at least `ttl_seconds` from now |
 | `GET /projects/{id}/secrets` | Viewer | List all vault secret paths and versions in a project (values are never returned here) |
 | `PUT /projects/{id}/secrets/{*path}` | Developer | Set or rotate a vault secret |
 | `DELETE /projects/{id}/secrets/{*path}` | Developer | Delete a vault secret |
@@ -230,6 +235,20 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `DELETE /alerts/channels/{id}` | Admin | Remove a channel |
 | `POST /alerts/channels/{id}/test` | Admin | Send a test alert now and report what happened |
 
+## Plan approvals
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /approvals` | Viewer | Plans waiting for a person |
+| `GET /approvals/{plan_id}` | Viewer | Get a plan’s approval status, changes, and decision history |
+| `POST /approvals/{plan_id}/decide` | Admin | Approve or reject from the dashboard or Hoplet Desktop |
+| `POST /approvals/{plan_id}/callback` | Public | Decide with the single-use token from a webhook message |
+| `POST /approvals/slack/{channel_id}` | Public | Slack interactivity endpoint |
+| `POST /approvals/discord/{channel_id}` | Public | Discord interactions endpoint |
+| `GET /alerts/channels/{id}/approvals` | Admin, signed in | Read approval settings for an alert channel |
+| `PUT /alerts/channels/{id}/approvals` | Admin, signed in | Let this channel approve and reject plans |
+| `DELETE /alerts/channels/{id}/approvals` | Admin, signed in | Disable approval actions and invalidate outstanding buttons for this channel |
+
 ## GitHub and webhooks
 
 | Endpoint | Role | What it does |
@@ -242,6 +261,13 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /github/repos/{owner}/{repo}/branches` | Developer | Branches of one repository the GitHub App is installed on, default first |
 | `POST /github/repos/{owner}/{repo}/clone-token` | Developer, signed in | Get a short-lived, read-only token to clone one repository |
 | `POST /hooks/github/{org_id}` | Public | Push and pull request events from the organization's GitHub App |
+| `GET /webhooks` | Admin | Event webhooks of this organization |
+| `GET /webhooks/{id}` | Admin | One event webhook |
+| `POST /webhooks` | Admin, signed in | Add a webhook |
+| `PATCH /webhooks/{id}` | Admin, signed in | Change a webhook or pause it |
+| `DELETE /webhooks/{id}` | Admin, signed in | Remove a webhook and its delivery log |
+| `POST /webhooks/{id}/test` | Admin, signed in | Send a test event now and report what happened |
+| `GET /webhooks/{id}/deliveries` | Admin | The newest 50 deliveries of a webhook |
 
 ## Remote MCP
 
@@ -250,7 +276,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `GET /mcp` | Viewer | Remote MCP status and any blocking configuration issue |
 | `PUT /mcp` | Admin, signed in | Enable or disable the remote MCP endpoint (`/mcp`) and OAuth authorization server |
 | `GET /mcp/connections` | Viewer | Your connected remote MCP apps in this organization, newest first |
-| `PATCH /mcp/connections/{id}` | Viewer, signed in | Change the role ceiling of one of your remote MCP connections |
+| `PATCH /mcp/connections/{id}` | Viewer, signed in | Change the role ceiling or policy of one of your remote MCP connections |
 | `DELETE /mcp/connections/{id}` | Viewer, signed in | Disconnect one of your remote MCP connections and revoke all of its tokens |
 | `GET /oauth/requests/{id}` | Viewer | Load a pending OAuth authorization request for the browser consent page |
 | `POST /oauth/requests/{id}/approve` | Viewer | Approve a pending OAuth request and return the client redirect URI with an authorization code |

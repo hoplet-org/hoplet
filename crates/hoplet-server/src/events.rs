@@ -82,9 +82,38 @@ impl EventBus {
             app_id,
             deployment_id,
             status,
+            plan_id: None,
         };
+        self.send(org_id.into(), event)
+    }
+
+    /// A `plan.approval_*` event.
+    pub fn publish_plan(
+        &self,
+        org_id: &str,
+        kind: &str,
+        title: String,
+        detail: Option<String>,
+        plan_id: &str,
+        status: &str,
+    ) -> ServerEvent {
+        let event = ServerEvent {
+            id: self.next_id.fetch_add(1, Ordering::Relaxed),
+            kind: kind.into(),
+            at: now(),
+            title,
+            detail,
+            app_id: None,
+            deployment_id: None,
+            status: Some(status.into()),
+            plan_id: Some(plan_id.into()),
+        };
+        self.send(org_id.into(), event)
+    }
+
+    fn send(&self, org_id: String, event: ServerEvent) -> ServerEvent {
         let wrapped = OrgEvent {
-            org_id: org_id.into(),
+            org_id,
             event: event.clone(),
         };
         {

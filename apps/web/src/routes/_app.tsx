@@ -1,7 +1,9 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { ApprovalPrompt } from '@hoplet/ui/app/approvals'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, Outlet, createFileRoute, redirect, useLocation, useMatches, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { approvalsQuery } from '@/api/approvals'
 import { ApiError } from '@/api/client'
 import { meQuery, setupStatusQuery } from '@/api/queries'
 import { AppSidebar } from '@/components/app/app-sidebar'
@@ -145,6 +147,7 @@ function AppLayout() {
   })
   useServerEvents(!me.must_change_password)
   useCountScreens(!me.must_change_password)
+  const approvals = useQuery({ ...approvalsQuery, enabled: !me.must_change_password })
 
   // Apply preferred default home once per browser tab session when opening `/`,
   // while still letting the user click Overview in the sidebar anytime.
@@ -186,6 +189,14 @@ function AppLayout() {
         </header>
         <div id="main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
           <DiskBanner />
+          {pathname.startsWith('/approvals') ? null : (
+            <div className="px-4 pt-3 empty:hidden md:px-8">
+              <ApprovalPrompt
+                approvals={approvals.data}
+                onReview={(planId) => void navigate({ to: '/approvals/{-$planId}', params: { planId } })}
+              />
+            </div>
+          )}
           {hasRole(me.role, 'admin') ? <TelemetryBar /> : null}
           <Outlet />
         </div>

@@ -263,6 +263,28 @@ export interface paths {
         patch: operations["update_channel"];
         trace?: never;
     };
+    "/api/v1/alerts/channels/{id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read approval settings for an alert channel. */
+        get: operations["get_approval_channel"];
+        /**
+         * Let this channel approve and reject plans. Only a person can, since whoever
+         *     controls the destination can then decide.
+         */
+        put: operations["put_approval_channel"];
+        post?: never;
+        /** Disable approval actions and invalidate outstanding buttons for this channel. */
+        delete: operations["delete_approval_channel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/channels/{id}/test": {
         parameters: {
             query?: never;
@@ -274,6 +296,108 @@ export interface paths {
         put?: never;
         /** Send a test alert now and report what happened. */
         post: operations["test_channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans waiting for a person. */
+        get: operations["list_approvals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/discord/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discord interactions endpoint. */
+        post: operations["discord_interaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/slack/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Slack interactivity endpoint. */
+        post: operations["slack_interaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a plan’s approval status, changes, and decision history. */
+        get: operations["get_approval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{plan_id}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide with the single-use token from a webhook message. */
+        post: operations["approval_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{plan_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject from the dashboard or Hoplet Desktop. */
+        post: operations["decide_approval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -580,6 +704,27 @@ export interface paths {
          *     (blocking headless `kind = 'api'` tokens), while shared project vault reveals require `Admin` + interactive.
          */
         post: operations["reveal_env"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an app counts as production or staging. Admin only, in person. */
+        get: operations["get_app_environment"];
+        /**
+         * Mark an app as production or staging. Agent policies and webhook filters
+         *     use the new value immediately. Admin only, in person.
+         */
+        put: operations["set_app_environment"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1009,6 +1154,8 @@ export interface paths {
          *     Overwrites objects included in the dump; tables, collections, or other objects created
          *     after the backup can remain. The file is checked first; if it is missing or damaged, the
          *     off-site copy is used.
+         * @description An MCP connection whose policy requires approval gets `202` first. Once a person approves,
+         *     the same connection repeats the request with `approval_id` set to the returned `plan_id`.
          */
         post: operations["restore_backup"];
         delete?: never;
@@ -1620,7 +1767,10 @@ export interface paths {
         delete: operations["delete_connection"];
         options?: never;
         head?: never;
-        /** Change the role ceiling of one of your remote MCP connections. */
+        /**
+         * Change the role ceiling or policy of one of your remote MCP connections.
+         *     It applies from the connection's next request.
+         */
         patch: operations["update_connection"];
         trace?: never;
     };
@@ -1848,6 +1998,41 @@ export interface paths {
         post: operations["upload_org_logo"];
         /** Remove the organization logo and fall back to the default mark. */
         delete: operations["delete_org_logo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/previews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one ephemeral preview by id. */
+        get: operations["get_preview"];
+        put?: never;
+        post?: never;
+        /** Delete an ephemeral preview, its container and its domain. */
+        delete: operations["delete_preview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/previews/{id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep an ephemeral preview alive for at least `ttl_seconds` from now. */
+        post: operations["extend_preview"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2460,6 +2645,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event webhooks of this organization. */
+        get: operations["list_webhooks"];
+        put?: never;
+        /** Add a webhook. The signing secret of a `json` webhook is returned only here. */
+        post: operations["create_webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One event webhook. */
+        get: operations["get_webhook"];
+        put?: never;
+        post?: never;
+        /** Remove a webhook and its delivery log. */
+        delete: operations["delete_webhook"];
+        options?: never;
+        head?: never;
+        /** Change a webhook or pause it. */
+        patch: operations["update_webhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest 50 deliveries of a webhook. */
+        get: operations["list_deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test event now and report what happened. */
+        post: operations["test_webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2704,6 +2960,16 @@ export interface components {
              */
             restarts: number;
         };
+        /**
+         * @description How agent policies and webhook filters treat an app. Previews are not set
+         *     here: an app is a preview when it has a `parent_app_id`.
+         * @enum {string}
+         */
+        AppEnvironment: "production" | "staging";
+        /** @description Body of `GET` and `PUT /api/v1/apps/{id}/environment`. */
+        AppEnvironmentSetting: {
+            environment: components["schemas"]["AppEnvironment"];
+        };
         /** @enum {string} */
         AppStatus: "idle" | "deploying" | "running" | "stopped" | "failed";
         /** @description Where to send push-to-deploy webhooks for an app, and the secret that signs them. */
@@ -2712,11 +2978,88 @@ export interface components {
             path: string;
             secret: string;
         };
+        /** @description A decision made by a webhook consumer holding a single-use approval token. */
+        ApprovalCallbackRequest: {
+            decision: components["schemas"]["ApprovalDecisionKind"];
+            reason?: string | null;
+            token: string;
+        };
+        /** @description Approval buttons on one alert channel. */
+        ApprovalChannelConfig: {
+            approvers?: components["schemas"]["ApproverMapping"][];
+            /**
+             * @description URL to enter as the Slack or Discord interactivity endpoint. For plain
+             *     webhooks each message carries its own `callback_url` instead.
+             */
+            callback_url?: string | null;
+            channel_id: string;
+            platform: components["schemas"]["ApprovalPlatform"];
+        };
+        ApprovalDecision: {
+            /** @description Email of the human who decided. */
+            actor: string;
+            decided_at: string;
+            decision: components["schemas"]["ApprovalDecisionKind"];
+            reason?: string | null;
+            source: components["schemas"]["ApprovalSource"];
+        };
+        /** @enum {string} */
+        ApprovalDecisionKind: "approve" | "reject";
+        /** @enum {string} */
+        ApprovalPlatform: "slack" | "discord" | "webhook";
+        /** @description Everything a decision card needs. */
+        ApprovalRequest: {
+            /** @description Link to this card. `null` on headless servers. */
+            approval_url?: string | null;
+            budget: components["schemas"]["BudgetReport"];
+            changes?: components["schemas"]["SpecChange"][];
+            created_at: string;
+            decision?: components["schemas"]["ApprovalDecision"] | null;
+            /** @description Anything that deletes data or a service. */
+            destructive_ops?: string[];
+            expires_at: string;
+            /** @description Latest successful database backup in the project. */
+            last_backup_at?: string | null;
+            /** @description Latest of those that was also copied to off-site storage. */
+            last_offsite_backup_at?: string | null;
+            plan_id: string;
+            project_id: string;
+            project_name: string;
+            rendered_diff: string;
+            requester: components["schemas"]["ApprovalRequester"];
+            status: components["schemas"]["ApprovalStatus"];
+            /** @description One plain-English sentence, such as "Claude wants to apply a plan on `shop`: ...". */
+            summary: string;
+            warnings?: string[];
+        };
+        /** @description Who asked. */
+        ApprovalRequester: {
+            /** @description AI client or token name, or the user's email for dashboard plans. */
+            name: string;
+            /** @description `web`, `desktop`, `api` or `mcp`. */
+            origin: string;
+            user_email?: string | null;
+        };
+        /**
+         * @description Where a decision was made.
+         * @enum {string}
+         */
+        ApprovalSource: "web" | "desktop" | "slack" | "discord" | "webhook";
+        /** @enum {string} */
+        ApprovalStatus: "pending" | "approved" | "rejected" | "expired" | "applied" | "consumed";
         ApproveAndApplyRequest: {
             acknowledge_warnings?: boolean;
         };
         ApproveOauthRequest: {
+            /** @description Role ceiling. It must be high enough for what the policy allows. */
             role: components["schemas"]["Role"];
+            scope_policy?: components["schemas"]["McpScopePolicy"] | null;
+        };
+        /** @description Links a Slack or Discord user to the Hoplet admin they are. */
+        ApproverMapping: {
+            /** @description Slack member ID (`U…`) or Discord user ID. */
+            external_id: string;
+            user_id: string;
         };
         /** @description One entry in a locally built OCI/Docker image archive, backed by the server blob cache. */
         ArchiveBlobEntry: {
@@ -3107,6 +3450,7 @@ export interface components {
             role?: components["schemas"]["Role"] | null;
         };
         CreatePreviewRequest: {
+            database?: components["schemas"]["DatabaseEngine"] | null;
             /**
              * @description When true, create/update the preview app record without enqueueing a deployment
              *     immediately (used by local folder/image deploys that upload right after).
@@ -3114,14 +3458,50 @@ export interface components {
             defer_deploy?: boolean;
             git_branch?: string | null;
             image_ref?: string | null;
+            /**
+             * Format: int32
+             * @description RAM limit of the preview, in MB.
+             */
+            memory_mb?: number | null;
             /** Format: int64 */
             pr_number?: number | null;
             preview_name: string;
+            /**
+             * Format: int64
+             * @description Stop the preview after this many idle seconds. It wakes on the next request.
+             */
+            sleep_after_idle_secs?: number | null;
             source_dir?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds until the preview is destroyed (60 to 2592000).
+             */
+            ttl_seconds?: number | null;
         };
         CreateProjectRequest: {
             description?: string;
             name: string;
+        };
+        CreateWebhookRequest: {
+            /**
+             * Format: int32
+             * @description 60 to 86400. Defaults to 300.
+             */
+            cooldown_seconds?: number | null;
+            events: components["schemas"]["WebhookEvent"][];
+            filter?: components["schemas"]["WebhookFilter"];
+            github?: components["schemas"]["GithubWebhookTarget"] | null;
+            /** @description Extra headers for `json` requests, such as `Authorization`. */
+            headers?: components["schemas"]["WebhookHeader"][];
+            kind: components["schemas"]["WebhookKind"];
+            /**
+             * Format: int32
+             * @description 1 to 60. Defaults to 12.
+             */
+            max_per_hour?: number | null;
+            name: string;
+            /** @description Required for `json`. */
+            url?: string | null;
         };
         /** @description A new channel, with the secret that signs its requests. Shown once. */
         CreatedAlertChannel: {
@@ -3132,6 +3512,11 @@ export interface components {
             /** @description The full secret. Shown once and never retrievable again. */
             secret: string;
             token: components["schemas"]["ApiToken"];
+        };
+        CreatedWebhook: {
+            /** @description HMAC secret of a `json` webhook, shown only here. */
+            signing_secret?: string | null;
+            webhook: components["schemas"]["Webhook"];
         };
         DashboardAccessRequest: {
             access: components["schemas"]["Access"];
@@ -3205,6 +3590,12 @@ export interface components {
         };
         /** @enum {string} */
         DatabaseStatus: "creating" | "running" | "stopped" | "failed";
+        /** @description A decision made by a signed-in person in Web or Desktop. */
+        DecideApprovalRequest: {
+            decision: components["schemas"]["ApprovalDecisionKind"];
+            /** @description Returned to the waiting agent. At most 500 characters. */
+            reason?: string | null;
+        };
         DefaultsSpec: {
             /** @description `"auto"`, `"local"`, or `"remote"`. */
             build_where?: string | null;
@@ -3462,6 +3853,13 @@ export interface components {
             /** @description Human-readable device label, e.g. `"my-laptop · Hoplet Desktop"`. */
             device_name: string;
         };
+        ExtendPreviewRequest: {
+            /**
+             * Format: int64
+             * @description Keep the preview for at least this many seconds from now.
+             */
+            ttl_seconds: number;
+        };
         FieldConflict: {
             base?: unknown;
             local?: unknown;
@@ -3495,6 +3893,8 @@ export interface components {
             clone_url: string;
             token: string;
         };
+        /** @enum {string} */
+        GithubDispatchMode: "repository_dispatch" | "workflow_dispatch";
         /** @description POST `manifest` as a form field to `post_url` from the browser. */
         GithubManifest: {
             /** @description The App manifest, as JSON text. */
@@ -3539,6 +3939,15 @@ export interface components {
             webhook_full_url?: string | null;
             /** @description Webhook path for this organization. */
             webhook_url: string;
+        };
+        GithubWebhookTarget: {
+            mode: components["schemas"]["GithubDispatchMode"];
+            /** @description Branch or tag the workflow runs on. Defaults to `main`. */
+            ref?: string | null;
+            /** @description `owner/name`. Unset: the repository the failing app deploys from. */
+            repository?: string | null;
+            /** @description Workflow file name, such as `triage.yml`. Required for `workflow_dispatch`. */
+            workflow?: string | null;
         };
         HealthDefaults: {
             /** Format: int32 */
@@ -3762,6 +4171,25 @@ export interface components {
             email?: string;
             password?: string;
         };
+        /**
+         * @description What happens when a connection asks for a sensitive action.
+         * @enum {string}
+         */
+        McpActionRule: "block" | "require_approval" | "allow";
+        /** @description Rules for sensitive actions. They only tighten server-wide approval rules. */
+        McpApprovalRules: {
+            /** @description Deleting apps, volumes or databases, and restoring backups. */
+            destructive?: components["schemas"]["McpActionRule"];
+            /** @description Deploying or changing production apps. */
+            prod_deploy?: components["schemas"]["McpActionRule"];
+            /** @description Raising an app's RAM limit. */
+            ram_increase?: components["schemas"]["McpActionRule"];
+        };
+        /**
+         * @description One permission a remote MCP connection can be given.
+         * @enum {string}
+         */
+        McpCapability: "apps:read" | "apps:deploy" | "apps:restart" | "previews:manage" | "logs:read" | "env:read_keys" | "env:write" | "databases:read" | "databases:backup" | "databases:mutate" | "storage:manage" | "system:read";
         /** @description An app connected to remote MCP on your behalf. */
         McpConnection: {
             /** @description Host approvals are sent back to, e.g. `chatgpt.com`. */
@@ -3773,17 +4201,57 @@ export interface components {
             /** @description Name the app gave itself. Not verified; show `client_host` next to it. */
             name: string;
             role: components["schemas"]["Role"];
+            scope_policy?: components["schemas"]["McpScopePolicy"] | null;
         };
+        /**
+         * @description Which apps a connection may touch. Previews are apps with a parent app.
+         * @enum {string}
+         */
+        McpEnvironment: "preview" | "staging" | "production";
+        /**
+         * @description Starting point for a policy. For every preset except `custom` the server sets
+         *     `capabilities`, `environments` and `approvals` itself and ignores what was sent.
+         * @enum {string}
+         */
+        McpPolicyPreset: "observer" | "preview_sandbox" | "project_developer" | "custom";
         McpPolicySetting: {
             /** @description `"allow"`, `"approval"`, or `"deny"`. */
             mcp_apply: string;
         };
+        /**
+         * @description Fine-grained limits on a remote MCP connection, applied on top of its role.
+         *     A connection without a policy is limited by its role only.
+         */
+        McpScopePolicy: {
+            approvals?: components["schemas"]["McpApprovalRules"];
+            capabilities?: components["schemas"]["McpCapability"][];
+            environments?: components["schemas"]["McpEnvironment"][];
+            /** @description RFC 3339 time the whole connection stops working. `null` means never. */
+            expires_at?: string | null;
+            /**
+             * Format: int32
+             * @description Most previews this connection may have at once.
+             */
+            max_previews?: number | null;
+            preset: components["schemas"]["McpPolicyPreset"];
+            /**
+             * Format: int32
+             * @description Combined RAM ceiling in MB for this connection’s previews and their databases.
+             */
+            preview_ram_limit_mb?: number | null;
+            /** @description Project ids in scope. `null` means all projects. Required for `project_developer`. */
+            project_ids?: string[] | null;
+        };
         /** @description Flat MCP task object returned by `/api/v1/mcp/tasks` endpoints. */
         McpTask: {
+            /** @description Decision card for the plan this task is waiting on. */
+            approval_url?: string | null;
             createdAt: string;
             lastUpdatedAt: string;
             plan_id?: string | null;
             progress: string;
+            /** @description Why the person rejected the plan, when they said. */
+            reason?: string | null;
             result?: unknown;
             status: components["schemas"]["McpTaskStatus"];
             taskId: string;
@@ -3971,6 +4439,16 @@ export interface components {
         PasswordConfirm: {
             password: string;
         };
+        /**
+         * @description The restore has not started. After approval, retry the same backup with
+         *     the returned plan_id as approval_id using the same connection.
+         */
+        PendingRestore: {
+            approval_url?: string | null;
+            backup_id: string;
+            plan_id: string;
+            status: string;
+        };
         PlanValidationIssue: {
             fix_hint?: string | null;
             message: string;
@@ -3980,7 +4458,15 @@ export interface components {
         };
         PreviewInfo: {
             created_at: string;
+            /** @description Its name, for the client badge. */
+            created_by_client?: string | null;
+            /** @description The connection or API token that created this preview. */
+            created_by_connection_id?: string | null;
+            database_engine?: components["schemas"]["DatabaseEngine"] | null;
+            database_status?: components["schemas"]["DatabaseStatus"] | null;
             domains?: string[];
+            /** @description Throwaway database that lives and dies with this preview. */
+            ephemeral_db_id?: string | null;
             expires_at?: string | null;
             git_branch?: string | null;
             id: string;
@@ -3997,6 +4483,11 @@ export interface components {
             sleep_after_secs?: number | null;
             sleeping?: boolean;
             status: components["schemas"]["AppStatus"];
+            /**
+             * Format: int64
+             * @description Lifetime last asked for, in seconds.
+             */
+            ttl_seconds?: number | null;
             updated_at: string;
             url?: string | null;
         };
@@ -4137,6 +4628,8 @@ export interface components {
             id: number;
             /** @description e.g. `deploy.started`, `deploy.finished`, `deploy.failed`, `app.crashed`, `app.down`, `alert.fired`. */
             kind: string;
+            /** @description Set on `plan.approval_requested` and `plan.approval_decided`. */
+            plan_id?: string | null;
             status?: string | null;
             title: string;
         };
@@ -4333,6 +4826,8 @@ export interface components {
             plan_id: string;
         };
         SpecApplyResult: {
+            /** @description Set with `pending_approval`: where a person can decide. */
+            approval_url?: string | null;
             deployment_ids?: string[];
             failed_phase?: string | null;
             message?: string | null;
@@ -4407,6 +4902,8 @@ export interface components {
         SpecPlan: {
             /** @description `"not_required"`, `"pending"`, `"approved"`, or `"rejected"`. */
             approval_status: string;
+            /** @description Set when the plan needs approval: where a person can decide. */
+            approval_url?: string | null;
             /** Format: int64 */
             base_revision: number;
             budget: components["schemas"]["BudgetReport"];
@@ -4630,9 +5127,22 @@ export interface components {
              */
             volumes?: string[] | null;
         };
+        UpdateApprovalChannelRequest: {
+            /**
+             * @description Required for Slack and Discord. A plain webhook acts as the admin who
+             *     saved this setting.
+             */
+            approvers?: components["schemas"]["ApproverMapping"][];
+            /** @description Discord application public key (hex). Required for Discord. */
+            discord_public_key?: string | null;
+            platform: components["schemas"]["ApprovalPlatform"];
+            /** @description Slack signing secret. Required for Slack; write-only. */
+            slack_signing_secret?: string | null;
+        };
         UpdateMcpConnectionRequest: {
             /** @description New role ceiling: `viewer`, `developer` or `admin`, never above your own role. */
             role: components["schemas"]["Role"];
+            scope_policy?: components["schemas"]["McpScopePolicy"] | null;
         };
         /** @description Request body for `POST /api/v1/mcp/tasks/{id}`. */
         UpdateMcpTaskRequest: {
@@ -4676,6 +5186,24 @@ export interface components {
         UpdateTelemetryRequest: {
             enabled: boolean;
         };
+        /**
+         * @description Fields left out are unchanged. The kind cannot be changed, and a new `url`
+         *     must keep the same scheme, host and port.
+         */
+        UpdateWebhookRequest: {
+            /** Format: int32 */
+            cooldown_seconds?: number | null;
+            enabled?: boolean | null;
+            events?: components["schemas"]["WebhookEvent"][] | null;
+            filter?: components["schemas"]["WebhookFilter"] | null;
+            github?: components["schemas"]["GithubWebhookTarget"] | null;
+            /** @description Replaces every custom header. */
+            headers?: components["schemas"]["WebhookHeader"][] | null;
+            /** Format: int32 */
+            max_per_hour?: number | null;
+            name?: string | null;
+            url?: string | null;
+        };
         /** @description Upload an image (PNG, JPEG, WebP, GIF, or SVG) encoded as base64. */
         UploadImageRequest: {
             content_type: string;
@@ -4687,6 +5215,70 @@ export interface components {
             id: string;
             name: string;
         };
+        /** @description A webhook target. The URL and header values are never returned. */
+        Webhook: {
+            /**
+             * Format: int32
+             * @description The same event about the same app is sent at most once per window.
+             */
+            cooldown_seconds: number;
+            created_at: string;
+            enabled: boolean;
+            events: components["schemas"]["WebhookEvent"][];
+            filter: components["schemas"]["WebhookFilter"];
+            github?: components["schemas"]["GithubWebhookTarget"] | null;
+            header_names: string[];
+            id: string;
+            kind: components["schemas"]["WebhookKind"];
+            last_attempt_at?: string | null;
+            last_error?: string | null;
+            last_success_at?: string | null;
+            /** Format: int32 */
+            max_per_hour: number;
+            name: string;
+            /** @description Host of a `json` webhook's URL. */
+            url_host?: string | null;
+        };
+        WebhookDelivery: {
+            /** Format: int32 */
+            attempts: number;
+            created_at: string;
+            error?: string | null;
+            event_id: string;
+            /** @description A [`WebhookEvent`] wire name, or `webhook.test`. */
+            event_type: string;
+            finished_at?: string | null;
+            id: string;
+            next_attempt_at?: string | null;
+            /** Format: int32 */
+            response_status?: number | null;
+            status: components["schemas"]["WebhookDeliveryStatus"];
+        };
+        /** @enum {string} */
+        WebhookDeliveryStatus: "pending" | "delivered" | "failed";
+        /**
+         * @description Something a webhook can subscribe to.
+         * @enum {string}
+         */
+        WebhookEvent: "app.crashed" | "app.oom_killed" | "app.healthcheck_failed" | "deploy.failed" | "backup.failed" | "plan.approval_requested" | "disk.threshold_exceeded";
+        /**
+         * @description Which events are wanted. All lists empty means everything; otherwise an
+         *     event must be about a listed app or project (either list), in a listed
+         *     environment (when `environments` is set). Server-wide events (disk) are
+         *     never filtered out.
+         */
+        WebhookFilter: {
+            app_ids?: string[];
+            /** @description `production`, `staging` or `preview`. */
+            environments?: string[];
+            project_ids?: string[];
+        };
+        WebhookHeader: {
+            name: string;
+            value: string;
+        };
+        /** @enum {string} */
+        WebhookKind: "json" | "github";
         /** @description Outcome of a push-to-deploy webhook. */
         WebhookResult: {
             /** @description The queued deployment, when one was started. */
@@ -5282,6 +5874,95 @@ export interface operations {
             };
         };
     };
+    get_approval_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalChannelConfig"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_approval_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateApprovalChannelRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalChannelConfig"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_approval_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     test_channel: {
         parameters: {
             query?: never;
@@ -5302,6 +5983,206 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_approvals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"][];
+                };
+            };
+        };
+    };
+    discord_interaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    slack_interaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approval_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalCallbackRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    decide_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideApprovalRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6120,6 +7001,100 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_app_environment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppEnvironmentSetting"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_app_environment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppEnvironmentSetting"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppEnvironmentSetting"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7031,7 +8006,10 @@ export interface operations {
     };
     restore_backup: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `plan_id` of an approved restore request. */
+                approval_id?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -7040,11 +8018,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingRestore"];
+                };
+            };
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             409: {
                 headers: {
@@ -9013,6 +10007,103 @@ export interface operations {
             };
         };
     };
+    get_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    extend_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtendPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_projects: {
         parameters: {
             query?: never;
@@ -10252,6 +11343,219 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_webhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"][];
+                };
+            };
+        };
+    };
+    create_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhookRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedWebhook"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWebhookRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_deliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDelivery"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDelivery"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

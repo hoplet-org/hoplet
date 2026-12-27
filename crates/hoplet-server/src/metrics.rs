@@ -412,6 +412,7 @@ async fn collect(
         Ok(Ok(h)) => {
             host_memory = h.memory_total;
             if let Some(free) = crate::alerts::disk_warning(h.disk_total, h.disk_used) {
+                crate::webhooks::emit_all(state, crate::webhooks::Event::disk_low(free));
                 crate::alerts::notify_all(
                     state,
                     crate::alerts::Alert {

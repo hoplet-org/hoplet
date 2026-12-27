@@ -455,6 +455,8 @@ struct AppRow {
     build_env: Vec<(String, String)>,
     runtime_opts: Option<hoplet_api::RuntimeOptionsSpec>,
     adopted_from: Option<String>,
+    /// An agent's preview: its own network only, no access to project data.
+    isolated: bool,
 }
 
 /// An image or staged source fixed when the deployment was queued.
@@ -480,6 +482,7 @@ async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Pres
                 a.current_deployment_id, a.project_id, a.org_id, a.command, a.entrypoint, a.extra_networks,
                 a.framework, a.service_kind, a.build_cmd, a.start_cmd, a.release_cmd, a.from_service,
                 a.static_config_json, a.build_env_json, a.runtime_opts_json, a.adopted_from,
+                a.preview_connection_id,
                 d.commit_msg, d.image_ref, d.image_id, d.source_dir
            FROM deployments d JOIN apps a ON a.id = d.app_id
           WHERE d.id = ?",
@@ -494,6 +497,9 @@ async fn load_app(state: &AppState, deployment_id: &str) -> Result<(AppRow, Pres
         .map(|m| m.into_iter().collect())
         .unwrap_or_default();
     let app = AppRow {
+        isolated: r
+            .get::<Option<String>, _>("preview_connection_id")
+            .is_some(),
         id: r.get("id"),
         name: r.get("name"),
         slug: r.get("slug"),
@@ -641,6 +647,11 @@ async fn run(state: &AppState, deployment_id: &str) {
         .ok()
         .flatten();
         if let Some((org_id, app_id, name)) = app {
+            crate::webhooks::emit(
+                state,
+                &org_id,
+                crate::webhooks::Event::deploy_failed(&app_id, log.stage() == "health_check"),
+            );
             crate::alerts::notify(
                 state,
                 &org_id,
@@ -919,7 +930,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             cpu_millis: app.cpu_millis,
             command: Some(vec!["sh".into(), "-c".into(), release_cmd.to_string()]),
             entrypoint: None,
-            network: Some(project_network(&app.project_id)),
+            network: Some(app_network(app.isolated, &app.id, &app.project_id)),
             aliases: Vec::new(),
             extra_networks: app.extra_networks.clone(),
             volumes: volumes.clone(),
@@ -977,7 +988,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         command: start_command,
         entrypoint: app.entrypoint.clone(),
         // Shared with the project's databases, so apps reach them by name.
-        network: Some(project_network(&app.project_id)),
+        network: Some(app_network(app.isolated, &app.id, &app.project_id)),
         aliases: vec![app.slug.clone()],
         extra_networks: app.extra_networks.clone(),
         volumes: volumes.clone(),
@@ -1881,6 +1892,11 @@ async fn resolve_env_entries(
     let mut out = Vec::with_capacity(entries.len());
     for (k, raw_v) in entries {
         let mut val = raw_v.clone();
+        // An agent preview may only reach its own throwaway database.
+        let own_only = app.isolated.then_some(app.id.as_str());
+        if own_only.is_some() && val.trim().starts_with("vault:") {
+            bail!("agent previews cannot use vault secrets (env {k})");
+        }
         if let Some(vault_path) = val.trim().strip_prefix("vault:") {
             let path = vault_path.trim();
             let enc: Option<String> = sqlx::query_scalar(
@@ -1899,25 +1915,68 @@ async fn resolve_env_entries(
                 .vault
                 .decrypt(&enc)
                 .with_context(|| format!("decrypting vault:{path}"))?;
-        } else if val.contains("${services.") || val.contains("${databases.") {
-            val = resolve_interpolations(state, &app.project_id, &val).await?;
+        } else if val.contains("${services.")
+            || val.contains("${databases.")
+            || (own_only.is_some() && val.contains("${"))
+        {
+            val = resolve_interpolations(state, &app.project_id, own_only, &val).await?;
         }
         out.push((k.clone(), val));
     }
     Ok(out)
 }
 
-async fn resolve_interpolations(state: &AppState, project_id: &str, input: &str) -> Result<String> {
+/// The next `${...}` in `input`: the text before it, its untrimmed body, and
+/// the rest. The only parser for references, so every check sees what is resolved.
+fn split_reference(input: &str) -> Option<(&str, &str, &str)> {
+    let (before, tail) = input.split_once("${")?;
+    let (body, after) = tail.split_once('}')?;
+    Some((before, body, after))
+}
+
+/// Point every reference to one of the databases `from` at `to`.
+pub(crate) fn repoint_databases(value: &str, from: &[String], to: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some((before, body, after)) = split_reference(rest) {
+        let name = body
+            .trim()
+            .strip_prefix("databases.")
+            .and_then(|b| b.strip_suffix(".url"));
+        let name_matches = name.is_some_and(|name| from.iter().any(|f| f == name));
+        out.push_str(before);
+        out.push_str("${");
+        if name_matches {
+            out.push_str(&format!("databases.{to}.url"));
+        } else {
+            out.push_str(body);
+        }
+        out.push('}');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Expand `${services.*.url}` and `${databases.*.url}`. With `own_only` set to a
+/// preview's id, nothing but that preview's own database may be referenced.
+async fn resolve_interpolations(
+    state: &AppState,
+    project_id: &str,
+    own_only: Option<&str>,
+    input: &str,
+) -> Result<String> {
+    const DENIED: &str = "agent previews can only reference their own database";
     let mut result = String::with_capacity(input.len());
     let mut rest = input;
-    while let Some(start) = rest.find("${") {
-        result.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let Some(end) = after.find('}') else {
-            result.push_str(&rest[start..]);
-            return Ok(result);
-        };
-        let expr = after[..end].trim();
+    while let Some((before, body, after)) = split_reference(rest) {
+        result.push_str(before);
+        let expr = body.trim();
+        if own_only.is_some()
+            && (body != expr || !(expr.starts_with("databases.") && expr.ends_with(".url")))
+        {
+            bail!(DENIED);
+        }
         if let Some(svc_part) = expr.strip_prefix("services.")
             && let Some(svc_name) = svc_part.strip_suffix(".url")
         {
@@ -1937,11 +1996,13 @@ async fn resolve_interpolations(state: &AppState, project_id: &str, input: &str)
             && let Some(db_name) = db_part.strip_suffix(".url")
         {
             let row = sqlx::query(
-                "SELECT engine, slug, port, username, db_name, password_enc
-                   FROM databases WHERE project_id = ? AND name = ?",
+                "SELECT engine, slug, username, db_name, password_enc
+                   FROM databases
+                  WHERE project_id = ?1 AND name = ?2 AND (?3 IS NULL OR preview_app_id = ?3)",
             )
             .bind(project_id)
             .bind(db_name)
+            .bind(own_only)
             .fetch_optional(&state.db)
             .await?;
             if let Some(r) = row {
@@ -1949,7 +2010,7 @@ async fn resolve_interpolations(state: &AppState, project_id: &str, input: &str)
                     .unwrap_or(hoplet_api::DatabaseEngine::Postgres);
                 let password = state.vault.decrypt(&r.get::<String, _>("password_enc"))?;
                 let host: String = r.get("slug");
-                let port = u16::try_from(r.get::<i64, _>("port")).unwrap_or(5432);
+                let port = crate::databases::engine_spec(engine).port;
                 let username: String = r.get("username");
                 let db_name_col: String = r.get("db_name");
                 let url = crate::databases::engine_spec(engine).url(
@@ -1966,7 +2027,10 @@ async fn resolve_interpolations(state: &AppState, project_id: &str, input: &str)
         } else {
             result.push_str(&format!("${{{expr}}}"));
         }
-        rest = &after[end + 1..];
+        rest = after;
+    }
+    if own_only.is_some() && rest.contains("${") {
+        bail!(DENIED);
     }
     result.push_str(rest);
     Ok(result)
@@ -2097,6 +2161,14 @@ async fn wait_healthy(
         log,
     )
     .await
+}
+
+fn app_network(isolated: bool, app_id: &str, project_id: &str) -> String {
+    if isolated {
+        crate::previews::preview_network(app_id)
+    } else {
+        project_network(project_id)
+    }
 }
 
 /// The engine network shared by one project's apps and databases. Projects
@@ -3268,6 +3340,7 @@ mod tests {
             build_env: vec![],
             runtime_opts: None,
             adopted_from: Some("legacy-coolify".into()),
+            isolated: false,
         };
         let reused = pull_or_reuse_local_adopted(&state, &app, "local-coolify:latest", &log)
             .await
@@ -3283,5 +3356,61 @@ mod tests {
         );
         drop(log);
         let _ = drain.await;
+    }
+
+    #[tokio::test]
+    async fn agent_previews_resolve_only_their_own_database() {
+        let (_dir, state, _) = crate::state::test_support::test_state().await;
+        sqlx::raw_sql(
+            "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume,
+                                    db_name, username, password_enc, preview_app_id)
+             VALUES ('tmp', 'org', 'project', 'preview-a', 'preview-a', 'redis', '7.4', 'v', '0',
+                     'default', 'enc', 'agent-app')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE databases SET password_enc = ? WHERE id = 'tmp'")
+            .bind(state.vault.encrypt("pw").unwrap())
+            .execute(&state.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume,
+                                    db_name, username, password_enc)
+             VALUES ('prod', 'org', 'project', 'main', 'main', 'redis', '7.4', 'p', '0',
+                     'default', ?)",
+        )
+        .bind(state.vault.encrypt("prod-pw").unwrap())
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let resolve = |input: &'static str| {
+            resolve_interpolations(&state, "project", Some("agent-app"), input)
+        };
+        assert!(
+            resolve("${databases.preview-a.url}")
+                .await
+                .unwrap()
+                .contains("preview-a")
+        );
+        for denied in [
+            "${databases.main.url}",
+            "${ databases.main.url }",
+            "${databases.preview-a.url} ${ databases.main.url }",
+            "${databases.preview-a.url}${\tservices.api.url}",
+            "${ databases.preview-a.url }",
+            "${services.api.url}",
+            "${HOME}",
+            "${databases.main.url",
+        ] {
+            assert!(resolve(denied).await.is_err(), "{denied}");
+        }
+        assert_eq!(
+            repoint_databases("a ${ databases.main.url } ${x}", &["main".into()], "tmp"),
+            "a ${databases.tmp.url} ${x}"
+        );
+        assert_eq!(app_network(true, "a", "p"), "hoplet-preview-a");
+        assert_eq!(app_network(false, "a", "p"), project_network("p"));
     }
 }

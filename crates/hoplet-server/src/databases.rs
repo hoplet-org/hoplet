@@ -202,11 +202,12 @@ struct Row_ {
     username: String,
     password_enc: String,
     memory_mb: Option<u32>,
+    preview_app_id: Option<String>,
 }
 
 async fn load(state: &AppState, id: &str) -> Result<Row_> {
     let r = sqlx::query(
-        "SELECT project_id, slug, engine, version, volume, db_name, username, password_enc, memory_mb
+        "SELECT project_id, slug, engine, version, volume, db_name, username, password_enc, memory_mb, preview_app_id
            FROM databases WHERE id = ?",
     )
     .bind(id)
@@ -229,6 +230,7 @@ async fn load(state: &AppState, id: &str) -> Result<Row_> {
             .ok()
             .flatten()
             .and_then(|v| u32::try_from(v).ok()),
+        preview_app_id: r.get("preview_app_id"),
     })
 }
 
@@ -296,7 +298,11 @@ async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
         cpu_millis: None,
         command: spec.command(),
         entrypoint: None,
-        network: Some(deploy::project_network(&row.project_id)),
+        // A preview's throwaway database is only reachable by that preview.
+        network: Some(match &row.preview_app_id {
+            Some(app_id) => crate::previews::preview_network(app_id),
+            None => deploy::project_network(&row.project_id),
+        }),
         aliases: vec![row.slug.clone()],
         extra_networks: Vec::new(),
         volumes: vec![crate::runtime::VolumeMount::rw(

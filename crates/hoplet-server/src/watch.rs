@@ -195,6 +195,15 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
                     save_crash(&mut tx, &id, health.as_ref()).await?;
                 }
                 tx.commit().await?;
+                crate::webhooks::emit(
+                    state,
+                    &r.get::<String, _>("org_id"),
+                    crate::webhooks::Event::crash(
+                        &id,
+                        oom,
+                        health.as_ref().and_then(|h| h.exit_code),
+                    ),
+                );
                 crate::alerts::notify(
                     state,
                     &r.get::<String, _>("org_id"),
@@ -227,6 +236,15 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
                     save_crash(&mut tx, &id, health.as_ref()).await?;
                 }
                 tx.commit().await?;
+                crate::webhooks::emit(
+                    state,
+                    &r.get::<String, _>("org_id"),
+                    crate::webhooks::Event::crash(
+                        &id,
+                        health.as_ref().is_some_and(|h| h.oom_killed),
+                        health.as_ref().and_then(|h| h.exit_code),
+                    ),
+                );
                 crate::alerts::notify(
                     state,
                     &r.get::<String, _>("org_id"),

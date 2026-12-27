@@ -55,6 +55,11 @@ const CAPABILITIES: &[&str] = &[
     "catalog",
     "catalog_stacks",
     "backup_storage",
+    "event_webhooks",
+    "scoped_oauth",
+    "ephemeral_previews",
+    "plan_approvals",
+    "restore_approvals",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {

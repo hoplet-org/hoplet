@@ -2,12 +2,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, RefreshCw, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { useState } from 'react'
 import { Panel } from '@hoplet/ui/app/page'
+import { MAX_DECISION_REASON } from '@hoplet/ui/app/approvals'
 import { EmptyState } from '@hoplet/ui/app/state'
 import { Badge } from '@hoplet/ui/badge'
 import { Banner, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
 import { Button } from '@hoplet/ui/button'
 import { Checkbox } from '@hoplet/ui/checkbox'
 import { ConfirmDialog } from '@hoplet/ui/confirm-dialog'
+import { Input } from '@hoplet/ui/input'
 import { toast } from '@hoplet/ui/toast'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { formatBytes, relativeTime } from '@/lib/format'
@@ -25,6 +27,7 @@ interface ApprovalInboxProps {
 export function ApprovalInbox({ serverId, projectId, role, onApplied }: ApprovalInboxProps) {
   const qc = useQueryClient()
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [reasons, setReasons] = useState<Record<string, string>>({})
   const [ackWarningsByPlan, setAckWarningsByPlan] = useState<Record<string, boolean>>({})
   const [confirmDestructivePlan, setConfirmDestructivePlan] = useState<SpecPlan | null>(null)
 
@@ -76,7 +79,8 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
   async function handleReject(plan: SpecPlan) {
     setBusyId(plan.id)
     try {
-      await desktopApi.rejectSpecPlan(serverId, projectId, plan.id, 'Rejected in Hoplet Desktop')
+      await desktopApi.decideApproval(serverId, plan.id, 'reject', reasons[plan.id]?.trim() || undefined)
+      await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'approvals'] })
       toast.success('Plan rejected')
       await qc.invalidateQueries({ queryKey: ['desktop', serverId, 'spec-plans', projectId] })
     } catch (err) {
@@ -301,7 +305,16 @@ export function ApprovalInbox({ serverId, projectId, role, onApplied }: Approval
                   </span>
                 )}
                 {canApprove && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      size="compact"
+                      value={reasons[plan.id] ?? ''}
+                      onChange={(e) => setReasons((prev) => ({ ...prev, [plan.id]: e.target.value }))}
+                      maxLength={MAX_DECISION_REASON}
+                      placeholder="Rejection reason (optional)"
+                      aria-label="Rejection reason"
+                      className="w-56"
+                    />
                     <Button
                       type="button"
                       variant="tertiary"

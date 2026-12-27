@@ -169,6 +169,7 @@ pub async fn run_deploy(api: &Client, args: DeployArgs, out: OutputOpts) -> CliR
                     source_dir: None,
                     pr_number: None,
                     defer_deploy: deploy_from_local_tree,
+                    ..Default::default()
                 },
             )
             .await?;

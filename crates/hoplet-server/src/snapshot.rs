@@ -679,13 +679,13 @@ pub async fn export_snapshot(
         });
     }
 
-    // Apps + env vars + domains + volumes
+    // Preview lifetimes and ownership cannot be restored as permanent workloads.
     let app_rows = sqlx::query(
         "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
                 dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis, health_path, status,
                 webhook_secret, auto_deploy, command, entrypoint, extra_networks,
                 service_kind, build_cmd, start_cmd, release_cmd, static_config_json
-           FROM apps WHERE org_id = ? ORDER BY created_at",
+           FROM apps WHERE org_id = ? AND parent_app_id IS NULL ORDER BY created_at",
     )
     .bind(org_id)
     .fetch_all(&state.db)
@@ -807,7 +807,7 @@ pub async fn export_snapshot(
     // Databases + live dumps (or latest ok backup fallback if stopped)
     let db_rows = sqlx::query(
         "SELECT id, project_id, name, slug, engine, version, db_name, username, password_enc, status
-           FROM databases WHERE org_id = ? ORDER BY created_at",
+           FROM databases WHERE org_id = ? AND preview_app_id IS NULL ORDER BY created_at",
     )
     .bind(org_id)
     .fetch_all(&state.db)
@@ -3195,6 +3195,40 @@ mod tests {
         .execute(&server_a.db)
         .await
         .unwrap();
+
+        // A temporary app and its private database must not become permanent on restore.
+        sqlx::query(
+            "INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, image, port, memory_mb, cpu_millis, status, webhook_secret, parent_app_id, preview_name, preview_ttl_seconds)
+             VALUES ('sandbox', 'org-a', 'p1', 'srv1', 'Sandbox', 'sandbox', 'image', 'nginx:alpine', 8080, 128, 500, 'running', ?, 'a1', 'sandbox', 3600)",
+        )
+        .bind(&wh_enc)
+        .execute(&server_a.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO databases (id, org_id, project_id, name, slug, engine, version, volume, db_name, username, password_enc, status, preview_app_id, memory_mb)
+             VALUES ('tmpdb', 'org-a', 'p1', 'TmpDB', 'tmpdb', 'postgres', '17', 'hoplet-db-tmp', 'tmpdb', 'tmpdb', ?, 'running', 'sandbox', 128)",
+        )
+        .bind(&db_pass_enc)
+        .execute(&server_a.db)
+        .await
+        .unwrap();
+
+        // Even a plan replacing the entire project must reserve the sandbox's RAM.
+        let mut report = crate::budget::compute_budget(
+            &server_a,
+            "org-a",
+            Some("p1"),
+            Some(&hoplet_api::ProjectSpec::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.databases_bytes, 128 * 1024 * 1024);
+        assert_eq!(report.worst_case_max_bytes, 128 * 1024 * 1024);
+        report.available_bytes = 0;
+        report.guaranteed_high_bytes = 0;
+        report.worst_case_max_bytes = 0;
+        assert!(crate::budget::check_headroom(&report, 0, 128).is_err());
 
         // Export encrypted snapshot from Server A
         let exported = export_snapshot(

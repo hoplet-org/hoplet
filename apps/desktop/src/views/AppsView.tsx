@@ -45,6 +45,7 @@ import { LocalBuildLogPanel } from '../panels/LocalBuildLogPanel'
 import { LocalGitPanel } from '../panels/LocalGitPanel'
 import { LogStreamView } from '../panels/LogStreamView'
 import { PreviewsPanel } from '../panels/PreviewsPanel'
+import { AppEnvironmentSection } from '../panels/AppEnvironmentSection'
 import { DeleteProjectDialog, EditProjectDialog } from '../modals/ProjectDialogs'
 import { SearchInput } from '../components/SearchInput'
 import { SegmentedControl } from '../components/SegmentedControl'
@@ -2964,6 +2965,10 @@ export function AppsView({
                   </fieldset>
                 </form>
               </Panel>
+
+              {canAdmin && !app.parent_app_id && (
+                <AppEnvironmentSection key={app.id} serverId={serverId} appId={app.id} appName={app.name} />
+              )}
 
               {app.source_kind === 'git' && (
                 <Panel title="Deploy on push">

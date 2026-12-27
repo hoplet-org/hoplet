@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ExternalLink, GitBranch, Play, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { Clock, ExternalLink, GitBranch, Play, Plus, RotateCw, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, unwrap } from '@/api/client'
 import { appPreviewsQuery, appQuery, githubQuery, meQuery, projectSpecQuery } from '@/api/queries'
@@ -77,7 +77,22 @@ function PreviewsPage() {
           params: { path: { id: appId, name: previewName } },
         }),
       ),
-    meta: { success: 'Preview deleted', quietError: true },
+    meta: { success: 'Preview destroyed', quietError: true },
+    onSuccess: () => invalidatePreviews(),
+  })
+
+  const extend = useMutation({
+    // One day longer than it has left, within the 30 day maximum.
+    mutationFn: (preview: { id: string; expires_at?: string | null }) => {
+      const left = preview.expires_at ? Math.max(0, (Date.parse(preview.expires_at) - Date.now()) / 1000) : 0
+      return unwrap(
+        api.POST('/api/v1/previews/{id}/extend', {
+          params: { path: { id: preview.id } },
+          body: { ttl_seconds: Math.min(30 * 86_400, Math.round(left) + 86_400) },
+        }),
+      )
+    },
+    meta: { success: 'Preview extended by 1 day' },
     onSuccess: () => invalidatePreviews(),
   })
 
@@ -257,6 +272,7 @@ function PreviewsPage() {
                   const look = APP_STATUS[p.status] ?? { tone: 'idle' as const, label: p.status }
                   const isRedeploying = redeploy.isPending && redeploy.variables === p.id
                   const isWaking = wake.isPending && wake.variables === p.id
+                  const isExtending = extend.isPending && extend.variables?.id === p.id
                   return (
                     <li key={p.id} className="relative flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 flex-1 space-y-1 pr-9 sm:pr-0">
@@ -275,6 +291,17 @@ function PreviewsPage() {
                               PR #{p.pr_number}
                             </Badge>
                           ) : null}
+                          {p.created_by_client ? (
+                            <Badge color="accent" size="compact" className="max-w-48 truncate" title={p.created_by_client}>
+                              {p.created_by_client}
+                            </Badge>
+                          ) : null}
+                          {p.database_engine ? (
+                            <Badge color="gray" size="compact" className="font-mono">
+                              {p.database_engine}
+                              {p.database_status && p.database_status !== 'running' ? ` · ${p.database_status}` : ''}
+                            </Badge>
+                          ) : null}
                         </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                           {p.url ? (
@@ -288,7 +315,7 @@ function PreviewsPage() {
                               <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
                             </a>
                           ) : null}
-                          {p.expires_at ? <span className="shrink-0">Expires {timeAgo(p.expires_at)}</span> : null}
+                          {p.expires_at ? <span className="shrink-0 tabular-nums">Expires {timeAgo(p.expires_at)}</span> : null}
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -326,6 +353,19 @@ function PreviewsPage() {
                             Wake
                           </Button>
                         ) : null}
+                        {canEdit && p.expires_at ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            loading={isExtending}
+                            disabled={isExtending}
+                            onClick={() => extend.mutate(p)}
+                          >
+                            <Clock data-icon="inline-start" />
+                            Extend 1 day
+                          </Button>
+                        ) : null}
                         {canEdit ? (
                           <Button
                             type="button"
@@ -333,7 +373,7 @@ function PreviewsPage() {
                             size="icon-sm"
                             disabled={remove.isPending}
                             onClick={() => setDeletingName(p.preview_name)}
-                            aria-label={`Delete preview ${p.preview_name}`}
+                            aria-label={`Destroy preview ${p.preview_name} now`}
                             className="absolute top-2.5 right-3 hover:text-fail sm:static"
                           >
                             <Trash2 />
@@ -352,9 +392,9 @@ function PreviewsPage() {
       <ConfirmDialog
         open={deletingName !== null}
         onOpenChange={(open) => !open && setDeletingName(null)}
-        title={`Delete preview “${deletingName ?? ''}”?`}
-        description="Stops and removes this preview environment and its temporary route. Production is unaffected."
-        confirmLabel="Delete preview"
+        title={`Destroy preview “${deletingName ?? ''}”?`}
+        description="Removes this preview, its route and its throwaway database. Production is unaffected."
+        confirmLabel="Destroy now"
         cancelLabel="Keep preview"
         onConfirm={async () => {
           if (deletingName) await remove.mutateAsync(deletingName)

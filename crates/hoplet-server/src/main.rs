@@ -2,6 +2,7 @@ mod access;
 mod activator;
 mod adopt;
 mod alerts;
+mod approvals;
 mod auth;
 mod backups;
 mod budget;
@@ -27,9 +28,11 @@ mod previews;
 mod proxy;
 mod railpack;
 mod remote_mcp;
+mod restore_approval;
 mod routes;
 mod runtime;
 mod s3;
+mod scope;
 mod setup;
 mod snapshot;
 mod spec_service;
@@ -39,6 +42,7 @@ mod telemetry;
 mod totp;
 mod uploads;
 mod watch;
+mod webhooks;
 mod wizard;
 
 use std::{
@@ -448,6 +452,7 @@ async fn main() -> Result<()> {
     tokio::spawn(metrics::sampler(state.clone()));
     tokio::spawn(metrics::system_poller(state.clone()));
     tokio::spawn(watch::watcher(state.clone()));
+    tokio::spawn(webhooks::worker(state.clone()));
     dashboard::init_csp(&state.config.github_web);
     tokio::spawn(github::poller(state.clone()));
     tokio::spawn(proxy::supervisor(state.clone()));

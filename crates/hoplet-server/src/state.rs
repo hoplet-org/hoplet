@@ -259,6 +259,22 @@ pub(crate) mod test_support {
         (dir, state, proxy)
     }
 
+    pub async fn attach_oauth_connection(state: &AppState, id: &str, base: &str) {
+        sqlx::query("INSERT INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, created_at)
+                     VALUES (?, 'dynamic', 'Test agent', '[]', 'none', ?)")
+            .bind(id).bind(super::now()).execute(&state.db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_connections (token_id, client_id, client_host, resource)
+                     VALUES (?, ?, 'client.example', ?)",
+        )
+        .bind(id)
+        .bind(id)
+        .bind(format!("{base}/mcp"))
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+
     pub async fn serve(router: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         serve_on(listener, router)

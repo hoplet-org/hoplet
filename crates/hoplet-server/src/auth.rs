@@ -192,7 +192,7 @@ impl<R: MinRole> FromRequestParts<AppState> for Auth<R> {
     }
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
         .to_str()
@@ -497,7 +497,7 @@ pub async fn verify_still_valid(state: &AppState, snap: &AuthSnapshot, min_role:
     }
 }
 
-fn parse_role(s: &str) -> ApiResult<Role> {
+pub(crate) fn parse_role(s: &str) -> ApiResult<Role> {
     Role::parse(s)
         .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("unknown role {s:?} in database")))
 }
@@ -791,10 +791,12 @@ pub async fn audit(state: &AppState, e: AuditEvent<'_>) -> ApiResult<()> {
     audit_with_token(state, e, None).await
 }
 
-async fn audit_with_token(
-    state: &AppState,
-    e: AuditEvent<'_>,
-    token: Option<AuditToken<'_>>,
+/// Writes one audit row on `db`, so it can join a caller's transaction.
+/// Callers count the telemetry action once committed.
+pub(crate) async fn insert_audit<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    e: &AuditEvent<'_>,
+    token: Option<&AuditToken<'_>>,
 ) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO audit_log (id, org_id, user_id, actor, action, target, detail, ip,
@@ -809,11 +811,20 @@ async fn audit_with_token(
     .bind(e.target)
     .bind(e.detail)
     .bind(e.ip)
-    .bind(token.as_ref().map(|t| t.id))
-    .bind(token.as_ref().map(|t| t.name))
-    .bind(token.as_ref().map(|t| t.kind.as_str()))
-    .execute(&state.db)
+    .bind(token.map(|t| t.id))
+    .bind(token.map(|t| t.name))
+    .bind(token.map(|t| t.kind.as_str()))
+    .execute(db)
     .await?;
+    Ok(())
+}
+
+async fn audit_with_token(
+    state: &AppState,
+    e: AuditEvent<'_>,
+    token: Option<AuditToken<'_>>,
+) -> ApiResult<()> {
+    insert_audit(&state.db, &e, token.as_ref()).await?;
     crate::telemetry::action(e.action, token.map(|t| t.kind));
     Ok(())
 }

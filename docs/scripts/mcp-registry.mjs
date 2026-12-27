@@ -157,6 +157,8 @@ export const TOOL_METADATA = {
   },
   list_previews: { section: 'Previews', role: 'Viewer' },
   create_preview: { section: 'Previews', role: 'Developer' },
+  create_ephemeral_preview: { section: 'Previews', role: 'Developer' },
+  extend_preview_ttl: { section: 'Previews', role: 'Developer' },
   delete_preview: { section: 'Previews', role: 'Developer' },
   github_status: { section: 'GitHub', role: 'Viewer' },
   list_github_repos: {

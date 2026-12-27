@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use hoplet_api::{
-    BudgetSeverity, ConflictOrigin, DatabaseEngine, DatabaseSpec, DriftReport, HealthSpec,
-    MemorySpec, PlanValidationIssue, ProjectSpec, RuntimeDriftItem, RuntimeOptionsSpec,
-    ServiceKind, ServiceSourceSpec, ServiceSpec, SpecApplyRequest, SpecApplyResult, SpecChange,
-    SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan, SpecPlanRequest, SpecRevisionDetail,
-    SpecRevisionSummary, StaticSiteSpec,
+    ApprovalDecisionKind, BudgetSeverity, ConflictOrigin, DatabaseEngine, DatabaseSpec,
+    DriftReport, HealthSpec, MemorySpec, PlanValidationIssue, ProjectSpec, RuntimeDriftItem,
+    RuntimeOptionsSpec, ServiceKind, ServiceSourceSpec, ServiceSpec, SpecApplyRequest,
+    SpecApplyResult, SpecChange, SpecHead, SpecMergeRequest, SpecMergeResponse, SpecPlan,
+    SpecPlanRequest, SpecRevisionDetail, SpecRevisionSummary, StaticSiteSpec,
 };
 use hoplet_config::{
     Merge3Result, apply_patch_ops,
@@ -33,7 +33,7 @@ use crate::{
     state::{AppState, new_id, now, ts},
 };
 
-const PLAN_TTL_SECS: i64 = 15 * 60;
+pub(crate) const PLAN_TTL_SECS: i64 = 15 * 60;
 
 /// Get the server-wide `mcp_apply` policy (`allow` | `approval` | `deny`).
 pub async fn get_mcp_policy(state: &AppState) -> String {
@@ -328,7 +328,7 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
     }
 
     let db_rows = sqlx::query(
-        "SELECT name, engine, version, memory_mb FROM databases WHERE project_id = ? ORDER BY name COLLATE NOCASE",
+        "SELECT name, engine, version, memory_mb FROM databases WHERE project_id = ? AND preview_app_id IS NULL ORDER BY name COLLATE NOCASE",
     )
     .bind(project_id)
     .fetch_all(&state.db)
@@ -885,14 +885,10 @@ pub async fn create_plan<M: crate::auth::MinRole>(
             "MCP/non-interactive config applies are disabled by server policy (mcp_apply = deny)",
         ));
     }
-    let requires_approval =
+    let scope_policy =
+        crate::scope::policy_for(state, auth.token_kind, auth.token_id.as_deref()).await?;
+    let mut requires_approval =
         !destructive_ops.is_empty() || (subject_to_mcp_policy && mcp_policy == "approval");
-    let approval_status = if requires_approval {
-        "pending".to_string()
-    } else {
-        "not_required".to_string()
-    };
-
     // Determine which services need rebuilds (changed source or build config).
     let mut rebuild_set: BTreeSet<String> = req.changed_sources.iter().cloned().collect();
     for ch in &changes {
@@ -915,6 +911,23 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         }
     }
     let rebuild_services: Vec<String> = rebuild_set.into_iter().collect();
+    // The connection's policy only adds to the server-wide rules above.
+    if let Some(policy) = &scope_policy {
+        requires_approval |= crate::scope::check_plan(
+            state,
+            policy,
+            project_id,
+            &effective_spec,
+            &changes,
+            &rebuild_services,
+        )
+        .await?;
+    }
+    let approval_status = if requires_approval {
+        "pending".to_string()
+    } else {
+        "not_required".to_string()
+    };
 
     let rendered_diff = render_diff(&changes);
     let plan_id = format!("pln_{}", new_id());
@@ -954,17 +967,12 @@ pub async fn create_plan<M: crate::auth::MinRole>(
     .execute(&state.db)
     .await?;
 
-    if requires_approval {
-        state.events.publish(
-            &auth.org_id,
-            "spec.approval_needed",
-            format!("Approval requested ({origin})"),
-            Some(hoplet_config::diff::summarize_changes(&changes)),
-            None,
-            Some(plan_id.clone()),
-            Some("pending".into()),
-        );
-    }
+    let approval_url = if requires_approval {
+        crate::approvals::request(state, auth, &plan_id).await?;
+        crate::approvals::approval_url(state, &plan_id).await
+    } else {
+        None
+    };
 
     Ok(SpecPlan {
         id: plan_id,
@@ -988,6 +996,7 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         created_by: Some(auth.user_id.clone()),
         created_at,
         expires_at,
+        approval_url,
     })
 }
 
@@ -1005,6 +1014,7 @@ pub async fn list_plans(
                 destructive_ops_json, rebuild_services_json
            FROM spec_plans
           WHERE project_id = ? AND applied_at IS NULL AND expires_at > ?
+            AND id NOT IN (SELECT plan_id FROM restore_approvals)
           ORDER BY created_at DESC LIMIT 30",
     )
     .bind(project_id)
@@ -1014,7 +1024,11 @@ pub async fn list_plans(
 
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
-        out.push(plan_from_row(&r)?);
+        let mut plan = plan_from_row(&r)?;
+        if plan.requires_approval {
+            plan.approval_url = crate::approvals::approval_url(state, &plan.id).await;
+        }
+        out.push(plan);
     }
     Ok(out)
 }
@@ -1028,51 +1042,13 @@ pub async fn decide_plan<M: crate::auth::MinRole>(
     approve: bool,
 ) -> ApiResult<SpecPlan> {
     require_project(state, &auth.org_id, project_id).await?;
-    let now_ts = now();
-    let status = if approve { "approved" } else { "rejected" };
-    let n = sqlx::query(
-        "UPDATE spec_plans
-            SET approval_status = ?, approved_by = ?, approved_at = ?
-          WHERE id = ? AND project_id = ? AND applied_at IS NULL
-            AND approval_status = 'pending' AND expires_at > ?",
-    )
-    .bind(status)
-    .bind(&auth.user_id)
-    .bind(&now_ts)
-    .bind(plan_id)
-    .bind(project_id)
-    .bind(&now_ts)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        let existing = sqlx::query(
-            "SELECT approval_status, expires_at, applied_at
-               FROM spec_plans WHERE id = ? AND project_id = ?",
-        )
-        .bind(plan_id)
-        .bind(project_id)
-        .fetch_optional(&state.db)
-        .await?;
-        let Some(ex) = existing else {
-            return Err(ApiError::NotFound("spec plan"));
-        };
-        if ex.get::<Option<String>, _>("applied_at").is_some() {
-            return Err(ApiError::Conflict(
-                "this plan has already been applied".into(),
-            ));
-        }
-        let exp: String = ex.get("expires_at");
-        if exp <= now_ts {
-            return Err(ApiError::Conflict(
-                "this plan has expired (TTL 15m); re-plan before deciding".into(),
-            ));
-        }
-        let cur: String = ex.get("approval_status");
-        return Err(ApiError::Conflict(format!(
-            "cannot decide plan: current status is `{cur}` (expected `pending`)"
-        )));
-    }
+    let actor = crate::approvals::Actor::from_auth(auth)?;
+    let decision = if approve {
+        ApprovalDecisionKind::Approve
+    } else {
+        ApprovalDecisionKind::Reject
+    };
+    crate::approvals::decide(state, &actor, project_id, plan_id, decision, None).await?;
     let row = sqlx::query(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
@@ -1084,17 +1060,6 @@ pub async fn decide_plan<M: crate::auth::MinRole>(
     .fetch_one(&state.db)
     .await?;
     let plan = plan_from_row(&row)?;
-    auth.audit(
-        state,
-        if approve {
-            "spec.plan_approve"
-        } else {
-            "spec.plan_reject"
-        },
-        Some(plan_id),
-        Some(project_id),
-    )
-    .await?;
     Ok(plan)
 }
 
@@ -1154,6 +1119,11 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     .await?
     .ok_or(ApiError::NotFound("spec plan"))?;
 
+    if crate::restore_approval::is_restore(state, plan_id).await? {
+        return Err(ApiError::Forbidden(
+            "this approval is for a database restore; retry the restore with it as approval_id",
+        ));
+    }
     if row.get::<Option<String>, _>("applied_at").is_some() {
         return Err(ApiError::Conflict(
             "this plan has already been applied".into(),
@@ -1218,12 +1188,42 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         ));
     }
 
+    // The policy may have been tightened since this plan was made.
+    if let Some(policy) =
+        crate::scope::policy_for(state, auth.token_kind, auth.token_id.as_deref()).await?
+        && crate::scope::check_plan(
+            state,
+            &policy,
+            project_id,
+            &plan.spec,
+            &plan.changes,
+            &plan.rebuild_services,
+        )
+        .await?
+        && !plan.requires_approval
+    {
+        // Only the request that moved the plan to pending sends notifications.
+        let queued = sqlx::query(
+            "UPDATE spec_plans SET requires_approval = 1, approval_status = 'pending'
+              WHERE id = ? AND applied_at IS NULL AND approval_status = 'not_required'",
+        )
+        .bind(plan_id)
+        .execute(&state.db)
+        .await?;
+        if queued.rows_affected() == 1 {
+            crate::approvals::request(state, auth, plan_id).await?;
+        }
+        plan.requires_approval = true;
+        plan.approval_status = "pending".into();
+    }
+
     // Approval gate.
     if plan.approval_status == "rejected" {
         return Err(ApiError::Forbidden("this plan was rejected"));
     }
     if plan.requires_approval && plan.approval_status != "approved" {
         return Ok(SpecApplyResult {
+            approval_url: crate::approvals::approval_url(state, &plan.id).await,
             status: "pending_approval".into(),
             plan_id: plan.id,
             revision: None,
@@ -1284,6 +1284,9 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
                 "plan expired or was already decided".into(),
             ));
         }
+        let actor = crate::approvals::Actor::from_auth(auth)?;
+        let decision = ApprovalDecisionKind::Approve;
+        crate::approvals::record_in(&mut tx, &actor, project_id, plan_id, decision, None).await?;
     }
 
     // 1. Upsert services into `apps`, `domains`, `env_vars`, `app_volumes`.
@@ -1608,7 +1611,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         created_or_changed_apps.push((
             app_id,
             svc_name.clone(),
-            changed && can_auto_deploy,
+            (changed || plan.rebuild_services.contains(svc_name)) && can_auto_deploy,
             changed && !can_auto_deploy && was_running_non_static,
         ));
     }
@@ -1628,7 +1631,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     // 2b. Reconcile `[databases.*]` rows inside `tx` and record engine operations for post-commit.
     let existing_db_rows = sqlx::query(
         "SELECT id, name, slug, engine, version, volume, memory_mb, status, busy_op
-           FROM databases WHERE project_id = ?",
+           FROM databases WHERE project_id = ? AND preview_app_id IS NULL",
     )
     .bind(project_id)
     .fetch_all(&mut *tx)
@@ -1916,8 +1919,9 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     };
 
     if approve {
-        auth.audit(state, "spec.plan_approve", Some(plan_id), Some(project_id))
-            .await?;
+        let actor = crate::approvals::Actor::from_auth(auth)?;
+        let decision = ApprovalDecisionKind::Approve;
+        crate::approvals::announce(state, &actor, plan_id, decision);
     }
 
     auth.audit(
@@ -1939,6 +1943,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     );
 
     Ok(SpecApplyResult {
+        approval_url: None,
         status: "applied".into(),
         plan_id: plan.id,
         revision: Some(new_rev),
@@ -2252,6 +2257,7 @@ fn plan_from_row(r: &sqlx::sqlite::SqliteRow) -> ApiResult<SpecPlan> {
         created_by: r.get("created_by"),
         created_at: r.get("created_at"),
         expires_at: r.get("expires_at"),
+        approval_url: None,
     })
 }
 

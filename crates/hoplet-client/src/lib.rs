@@ -1772,8 +1772,41 @@ impl Client {
     }
 
     pub async fn restore_backup(&self, backup_id: &str) -> ClientResult<()> {
-        self.post_empty(&format!("/api/v1/backups/{}/restore", segment(backup_id)))
-            .await
+        if let Some(pending) = self.request_restore(backup_id, None).await? {
+            return Err(ClientError::message(format!(
+                "Restore awaits human approval of {}",
+                pending.plan_id
+            )));
+        }
+        Ok(())
+    }
+
+    pub async fn request_restore(
+        &self,
+        backup_id: &str,
+        approval_id: Option<&str>,
+    ) -> ClientResult<Option<hoplet_api::PendingRestore>> {
+        let mut path = format!("/api/v1/backups/{}/restore", segment(backup_id));
+        if let Some(id) = approval_id {
+            if id.trim().is_empty() {
+                return Err(ClientError::message("approval_id cannot be empty"));
+            }
+            // Earlier servers ignore unknown query fields and could restore
+            // without consuming the decision.
+            self.require_feature("restore_approvals").await?;
+            path.push_str("?approval_id=");
+            path.push_str(&segment(id));
+        }
+        let res = self
+            .send(Method::POST, &path, None::<&()>, false, None)
+            .await?;
+        match res.status() {
+            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::ACCEPTED => decode(res).await.map(Some),
+            status => Err(ClientError::message(format!(
+                "Unexpected restore response: {status}"
+            ))),
+        }
     }
 
     pub async fn download_backup(
@@ -2372,11 +2405,34 @@ impl Client {
         id: &str,
         role: hoplet_api::Role,
     ) -> ClientResult<hoplet_api::McpConnection> {
+        self.update_mcp_access(id, role, None).await
+    }
+
+    // Older servers silently ignore unknown JSON fields. Never send a role
+    // change without knowing that the accompanying restrictions will apply.
+    pub async fn update_mcp_access(
+        &self,
+        id: &str,
+        role: hoplet_api::Role,
+        scope_policy: Option<hoplet_api::McpScopePolicy>,
+    ) -> ClientResult<hoplet_api::McpConnection> {
+        if scope_policy.is_some() {
+            self.require_feature("scoped_oauth").await?;
+        }
         self.patch(
             &format!("/api/v1/mcp/connections/{}", segment(id)),
-            &hoplet_api::UpdateMcpConnectionRequest { role },
+            &hoplet_api::UpdateMcpConnectionRequest { role, scope_policy },
         )
         .await
+    }
+
+    async fn require_feature(&self, name: &str) -> ClientResult<()> {
+        if !self.meta().await?.capabilities.iter().any(|c| c == name) {
+            return Err(ClientError::message(format!(
+                "Update the Hoplet server to use {name}. No changes were made."
+            )));
+        }
+        Ok(())
     }
 
     pub async fn revoke_mcp_connection(&self, id: &str) -> ClientResult<()> {
@@ -2566,9 +2622,28 @@ impl Client {
         app_id: &str,
         req: &hoplet_api::CreatePreviewRequest,
     ) -> ClientResult<hoplet_api::PreviewInfo> {
+        if req.ttl_seconds.is_some()
+            || req.database.is_some()
+            || req.memory_mb.is_some()
+            || req.sleep_after_idle_secs.is_some()
+        {
+            self.require_feature("ephemeral_previews").await?;
+        }
         self.post(
             &format!("/api/v1/apps/{}/previews", segment(app_id)),
             Some(req),
+        )
+        .await
+    }
+
+    pub async fn extend_preview(
+        &self,
+        preview_id: &str,
+        ttl_seconds: u64,
+    ) -> ClientResult<hoplet_api::PreviewInfo> {
+        self.post(
+            &format!("/api/v1/previews/{}/extend", segment(preview_id)),
+            Some(&hoplet_api::ExtendPreviewRequest { ttl_seconds }),
         )
         .await
     }
@@ -2595,13 +2670,23 @@ async fn map_error_response(res: Response, base: &str, has_token: bool) -> Clien
     let task_request = res.url().path().starts_with("/api/v1/mcp/tasks");
     let status = res.status();
     let text = res.text().await.unwrap_or_default();
+    error_from_parts(status, task_request, &text, base, has_token)
+}
+
+fn error_from_parts(
+    status: StatusCode,
+    task_request: bool,
+    text: &str,
+    base: &str,
+    has_token: bool,
+) -> ClientError {
     if status == StatusCode::CONFLICT
-        && let Ok(conflict) = serde_json::from_str::<hoplet_api::SpecConflict>(&text)
+        && let Ok(conflict) = serde_json::from_str::<hoplet_api::SpecConflict>(text)
         && conflict.kind == "spec_conflict"
     {
         return ClientError::SpecConflict(Box::new(conflict));
     }
-    let parsed = serde_json::from_str::<ErrorBody>(&text).ok();
+    let parsed = serde_json::from_str::<ErrorBody>(text).ok();
     let (code, message, challenge_token) = match parsed {
         Some(body) => (
             body.error.code,
@@ -2641,8 +2726,9 @@ async fn map_error_response(res: Response, base: &str, has_token: bool) -> Clien
                 ClientError::auth(message)
             }
         }
-        // Task clients distinguish insufficient role from credentials needing renewal.
-        StatusCode::FORBIDDEN if task_request => ClientError::Api {
+        // Task clients and scope-limited API responses distinguish insufficient
+        // access from credentials needing renewal.
+        StatusCode::FORBIDDEN if task_request || code == "insufficient_scope" => ClientError::Api {
             status: 403,
             code,
             message,
@@ -2907,6 +2993,33 @@ pub fn segment(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forbidden_insufficient_scope_keeps_code_and_message() {
+        let body =
+            r#"{"error":{"code":"insufficient_scope","message":"Raise this connection's access"}}"#;
+        match error_from_parts(StatusCode::FORBIDDEN, false, body, "https://h", true) {
+            ClientError::Api {
+                status,
+                code,
+                message,
+            } => {
+                assert_eq!(status, 403);
+                assert_eq!(code, "insufficient_scope");
+                assert_eq!(message, "Raise this connection's access");
+            }
+            other => panic!("expected ClientError::Api, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn plain_forbidden_still_maps_to_auth() {
+        let body = r#"{"error":{"code":"forbidden","message":"nope"}}"#;
+        assert!(matches!(
+            error_from_parts(StatusCode::FORBIDDEN, false, body, "https://h", true),
+            ClientError::Auth(_)
+        ));
+    }
 
     #[test]
     fn external_image_validation_blocks_ssrf_and_checks_magic() {

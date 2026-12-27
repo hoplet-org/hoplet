@@ -99,3 +99,5 @@ Read [Keep agents safe](/docs/mcp/security-and-guardrails/) before you hand out 
 ## Investigate an incident
 
 Start with `diagnose_app` or read `hoplet://apps/{app_id}/incidents/latest`. Compare the reported exit state and memory limit with deployment history before proposing changes. The `diagnose-crash` prompt guides that investigation. See the [MCP reference](/docs/mcp/tools-reference) for the other runbooks, resource URIs and task methods.
+
+Check each explanation before you act on it. The bundle's root-cause hints are starting points: confirm them with metrics and logs from around the incident time. Then confirm a fix by checking that the app is healthy and that no new incident has appeared, rather than by a quiet log. If a read is refused with `insufficient_scope`, the connection can't see that evidence. Report the gap; don't work around it. Agents woken by an [event webhook](/docs/platform/monitoring-and-alerts/#wake-an-agent-or-ci-on-an-incident) should follow the same steps.

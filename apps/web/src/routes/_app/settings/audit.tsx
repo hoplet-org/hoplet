@@ -61,7 +61,7 @@ export const Route = createFileRoute('/_app/settings/audit')({
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function actionDotClass(action: string): string {
-  if (action.includes('delete') || action.includes('revoke') || action.includes('disable') || action.includes('remove')) {
+  if (action.includes('delete') || action.includes('revoke') || action.includes('disable') || action.includes('remove') || action.includes('reject')) {
     return 'bg-fail'
   }
   if (action.includes('deploy') || action.includes('create') || action.includes('enable') || action.includes('add') || action.includes('approve')) {

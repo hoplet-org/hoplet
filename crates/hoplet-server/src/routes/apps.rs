@@ -2759,6 +2759,10 @@ async fn list_env(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Vec<EnvVar>>> {
     require_app(&state, &auth.org_id, &id).await?;
+    // Scoped clients receive key metadata only, even for plain variables.
+    let keys_only = crate::scope::policy_for(&state, auth.token_kind, auth.token_id.as_deref())
+        .await?
+        .is_some();
     let rows = sqlx::query(
         "SELECT key, value_enc, is_secret, updated_at FROM env_vars WHERE app_id = ? ORDER BY key",
     )
@@ -2769,7 +2773,7 @@ async fn list_env(
         .iter()
         .map(|r| {
             let is_secret: bool = r.get("is_secret");
-            let value = if is_secret {
+            let value = if keys_only || is_secret {
                 None
             } else {
                 Some(state.vault.decrypt(&r.get::<String, _>("value_enc"))?)

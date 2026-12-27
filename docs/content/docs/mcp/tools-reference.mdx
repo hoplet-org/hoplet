@@ -1,11 +1,11 @@
 ---
 title: MCP tools
-description: All 53 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
+description: All 55 tools an agent can call through hoplet mcp, with the role and arguments each one needs.
 ---
 
 {/* Generated from crates/hoplet-mcp/src/tools.rs via `node scripts/sync-mcp-reference.mjs`. Do not edit manually. */}
 
-`hoplet mcp` has **53 tools**. Unknown arguments are rejected. Results come back as JSON.
+`hoplet mcp` has **55 tools**. Unknown arguments are rejected. Results come back as JSON.
 
 **Reads** changes nothing. **Changes** adds or updates something. **Destructive** can stop, overwrite or delete, and agents that respect tool hints ask you first.
 
@@ -101,6 +101,8 @@ Use `prompts/list` to discover runbooks and `prompts/get` to load one. The argum
 | [`hoplet_apply_config`](#hoplet_apply_config) | Developer | Destructive |
 | [`list_previews`](#list_previews) | Viewer | Reads |
 | [`create_preview`](#create_preview) | Developer | Changes |
+| [`create_ephemeral_preview`](#create_ephemeral_preview) | Developer | Changes |
+| [`extend_preview_ttl`](#extend_preview_ttl) | Developer | Changes |
 | [`delete_preview`](#delete_preview) | Developer | Destructive |
 | [`github_status`](#github_status) | Viewer | Reads |
 | [`list_github_repos`](#list_github_repos) | Developer | Reads |
@@ -399,11 +401,12 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 
 ### `restore_backup`
 
-**Admin · Destructive.** Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. If the file on the server is missing or damaged, the off-site copy is used.
+**Admin · Destructive.** Restore a dump in place. Direct restores require Admin. A scoped developer can request human approval. Only a restored result confirms execution. Objects in the dump are overwritten. Later objects can remain. A missing or damaged file falls back to the off-site copy.
 
 | Argument | Type | What it is |
 | --- | --- | --- |
 | `backup_id` (required) | string | Backup id from list_backups or create_backup. |
+| `approval_id` | string | If pending_approval is returned, share approval_url with the user. After approval retry the same backup on this connection with plan_id as approval_id. |
 
 ### `delete_backup`
 
@@ -624,6 +627,30 @@ If the deployment finishes with a status other than `"running"` (such as `"faile
 | `name` (required) | string | Preview name (e.g. `pr-42` or branch name). |
 | `branch` | string | Optional Git branch to build and deploy for this preview. |
 | `pr_number` | integer, 1 to 1000000000 | Optional GitHub pull request number associated with this preview. |
+
+### `create_ephemeral_preview`
+
+**Developer · Changes.** Create a disposable HTTPS preview of a branch or image that Hoplet destroys when its TTL runs out. It does not inherit the app's variables or secrets, and can get its own empty database.
+
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `name` (required) | string | Preview name (e.g. a branch name). |
+| `branch` | string | Git branch to build. Defaults to the app's branch. |
+| `image_ref` | string | Image to run instead of building. Required for image apps. |
+| `ttl_seconds` | integer, 60 to 2592000 | Lifetime in seconds (default 14400, four hours). |
+| `database` | string | Throwaway database: postgres, mysql, mariadb, redis or mongodb. Its URL is set as DATABASE_URL (REDIS_URL for redis). |
+| `memory_mb` | integer, 64 to 65536 | RAM limit of the preview in MB. |
+
+### `extend_preview_ttl`
+
+**Developer · Changes.** Keep a preview for at least this long from now.
+
+| Argument | Type | What it is |
+| --- | --- | --- |
+| `app` (required) | string | App name, `project/app` when the name is not unique, or app id. |
+| `name` (required) | string | Preview name. |
+| `ttl_seconds` (required) | integer, 60 to 2592000 | Seconds from now. |
 
 ### `delete_preview`
 

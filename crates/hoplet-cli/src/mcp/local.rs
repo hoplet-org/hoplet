@@ -114,6 +114,7 @@ pub async fn run_local(
                                 source_dir: None,
                                 pr_number: None,
                                 defer_deploy: true,
+                                ..Default::default()
                             },
                         )
                         .await?;

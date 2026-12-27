@@ -908,7 +908,8 @@ pub async fn exchange_authorization_code(
     let consumed = sqlx::query(
         "UPDATE oauth_codes SET used_at = ?
          WHERE code_hash = ? AND client_id = ? AND used_at IS NULL
-         RETURNING org_id, user_id, redirect_uri, code_challenge, resource, role, expires_at",
+         RETURNING org_id, user_id, redirect_uri, code_challenge, resource, role, expires_at,
+                   scope_policy",
     )
     .bind(&current)
     .bind(&code_hash)
@@ -1015,12 +1016,25 @@ pub async fn exchange_authorization_code(
         Role::parse(&member_role_str).ok_or(TokenError::InvalidGrant("invalid member role"))?;
     let live_role = granted_role.min(member_role).min(Role::Admin);
 
+    let scope_policy: Option<String> = row.get("scope_policy");
+    let policy_expires_at = match &scope_policy {
+        Some(json) => {
+            serde_json::from_str::<hoplet_api::McpScopePolicy>(json)
+                .map_err(|e| TokenError::Internal(e.to_string()))?
+                .expires_at
+        }
+        None => None,
+    };
+    if policy_expires_at.as_ref().is_some_and(|e| *e <= current) {
+        return Err(TokenError::InvalidGrant("connection has already expired"));
+    }
+
     let token_id = new_id();
     let placeholder_hash = format!("oauth:{token_id}");
     let host = client_host(&stored_redirect);
     sqlx::query(
-        "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role, kind, last_ip, last_used_at, created_at)
-         VALUES (?, ?, ?, ?, ?, 'hoplet_mcp', ?, 'oauth', ?, ?, ?)",
+        "INSERT INTO api_tokens (id, org_id, user_id, name, token_hash, prefix, role, kind, last_ip, last_used_at, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, 'hoplet_mcp', ?, 'oauth', ?, ?, ?, ?)",
     )
     .bind(&token_id)
     .bind(&org_id)
@@ -1031,18 +1045,20 @@ pub async fn exchange_authorization_code(
     .bind(ip)
     .bind(&current)
     .bind(&current)
+    .bind(&policy_expires_at)
     .execute(&mut *tx)
     .await
     .map_err(|e| TokenError::Internal(e.to_string()))?;
 
     sqlx::query(
-        "INSERT INTO oauth_connections (token_id, client_id, client_host, resource)
-         VALUES (?, ?, ?, ?)",
+        "INSERT INTO oauth_connections (token_id, client_id, client_host, resource, scope_policy)
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(&token_id)
     .bind(&client.client_id)
     .bind(&host)
     .bind(&stored_resource)
+    .bind(&scope_policy)
     .execute(&mut *tx)
     .await
     .map_err(|e| TokenError::Internal(e.to_string()))?;
@@ -1152,9 +1168,11 @@ pub async fn exchange_refresh_token(
          JOIN api_tokens t ON t.id = ot.token_id AND t.kind = 'oauth'
          LEFT JOIN users u ON u.id = t.user_id
          LEFT JOIN memberships m ON m.org_id = t.org_id AND m.user_id = t.user_id
-         WHERE ot.token_hash = ? AND ot.kind = 'refresh'",
+         WHERE ot.token_hash = ? AND ot.kind = 'refresh'
+           AND (t.expires_at IS NULL OR t.expires_at > ?)",
     )
     .bind(&rt_hash)
+    .bind(&current)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|e| TokenError::Internal(e.to_string()))?;

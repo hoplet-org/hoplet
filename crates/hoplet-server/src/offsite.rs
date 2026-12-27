@@ -1091,6 +1091,11 @@ async fn copy_next(state: &AppState, storage: &Storage) -> Result<Step> {
             .rows_affected();
             // Deleted meanwhile: nothing is wrong.
             if marked > 0 {
+                crate::webhooks::emit(
+                    state,
+                    &storage.org_id,
+                    crate::webhooks::Event::backup_failed(Some(&database_id)),
+                );
                 alerts::notify(
                     state,
                     &storage.org_id,
@@ -1222,6 +1227,11 @@ async fn record_failure(state: &AppState, storage: &Storage, e: &S3Error) -> Res
     .await?
     .rows_affected();
     if alert && updated > 0 {
+        crate::webhooks::emit(
+            state,
+            &storage.org_id,
+            crate::webhooks::Event::backup_failed(None),
+        );
         alerts::notify(
             state,
             &storage.org_id,

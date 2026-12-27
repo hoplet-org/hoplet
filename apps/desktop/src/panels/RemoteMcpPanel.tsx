@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plug, Trash2 } from 'lucide-react'
+import { Plug, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { McpClientSetup } from '@hoplet/ui/app/mcp-client-setup'
+import { McpPolicyDialog } from '@hoplet/ui/app/mcp-policy-editor'
+import { roleForPolicy, summarizePolicy } from '@hoplet/ui/lib/mcp-policy'
 import { Panel } from '@hoplet/ui/app/page'
 import { EmptyState } from '@hoplet/ui/app/state'
 import { Banner, BannerAction, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
@@ -26,6 +28,7 @@ import {
 import type { McpConnection, Role } from '@/lib/types'
 
 interface RemoteMcpPanelProps {
+  scopedOAuth: boolean
   serverId: string
   role: Role | undefined
   isAdmin: boolean
@@ -40,7 +43,7 @@ function focusControl(targetId: string) {
   }
 }
 
-export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps) {
+export function RemoteMcpPanel({ serverId, role, isAdmin, scopedOAuth }: RemoteMcpPanelProps) {
   const qc = useQueryClient()
   const issueBannerId = useId()
   const [selectedClient, setSelectedClient] = useState<McpClientId>('cursor')
@@ -48,6 +51,17 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null)
   const [confirmDisableOpen, setConfirmDisableOpen] = useState(false)
   const [pendingDisconnect, setPendingDisconnect] = useState<McpConnection | null>(null)
+
+  const [editing, setEditing] = useState<McpConnection | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
+
+  const projectsQuery = useQuery({
+    queryKey: ['desktop', 'snapshot', serverId],
+    queryFn: () => desktopApi.getServerSnapshot(serverId),
+    enabled: editorOpen,
+  })
+
+  const maxRole = role === 'owner' ? 'admin' : (role ?? 'viewer')
 
   const statusQuery = useQuery({
     queryKey: ['desktop', serverId, 'remote-mcp'],
@@ -263,10 +277,13 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
                             ? `Last used ${relativeTime(conn.last_used_at)}`
                             : 'Never used'}
                           {conn.last_ip ? ` · ${conn.last_ip}` : ''}
+                          {conn.scope_policy ? ` · ${summarizePolicy(conn.scope_policy)}` : ''}
                         </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">
+                        {/* A policy sets its own role. */}
+                        {conn.scope_policy ? null : (
                         <Select
                           size="compact"
                           value={conn.role}
@@ -293,6 +310,24 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
                             ))}
                           </SelectContent>
                         </Select>
+                        )}
+
+                        {scopedOAuth && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-compact"
+                            aria-label={`Edit access for ${conn.name}`}
+                            title="Edit access"
+                            className="text-muted-foreground"
+                            onClick={() => {
+                              setEditing(conn)
+                              setEditorOpen(true)
+                            }}
+                          >
+                            <SlidersHorizontal />
+                          </Button>
+                        )}
 
                         <Button
                           type="button"
@@ -314,6 +349,27 @@ export function RemoteMcpPanel({ serverId, role, isAdmin }: RemoteMcpPanelProps)
           </div>
         )}
       </div>
+
+      <McpPolicyDialog
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        connectionName={editing?.name ?? 'app'}
+        policy={editing?.scope_policy ?? null}
+        projects={projectsQuery.data?.projects}
+        projectsError={projectsQuery.error ? String(projectsQuery.error) : undefined}
+        maxRole={maxRole}
+        onSave={async (scopePolicy) => {
+          if (!editing) return
+          await desktopApi.updateMcpConnection(
+            serverId,
+            editing.id,
+            roleForPolicy(scopePolicy, maxRole),
+            scopePolicy,
+          )
+          toast.success(`Updated access for ${editing.name}`)
+          void connectionsQuery.refetch()
+        }}
+      />
 
       <ConfirmDialog
         open={confirmDisableOpen}

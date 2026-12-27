@@ -1,3 +1,5 @@
+import { ApprovalCenter } from './panels/ApprovalCenter'
+import { APPROVAL_EVENTS } from '@hoplet/ui/app/approvals'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -200,6 +202,7 @@ export default function App() {
   const [reconnecting, setReconnecting] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [reauthServer, setReauthServer] = useState<ServerView | null>(null)
+  const [approvalInbox, setApprovalInbox] = useState<{ planId: string | null } | null>(null)
   const [verifyTlsServer, setVerifyTlsServer] = useState<ServerView | null>(null)
   const [lastSwitchMs, setLastSwitchMs] = useState<number | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -279,6 +282,17 @@ export default function App() {
   }, [])
 
   // Subscribe to Rust ConnectionManager push events (health dots + real-time server events + backup reminders).
+  const openApproval = useCallback(
+    (serverId: string, planId?: string | null) => {
+      void desktopApi.selectServer(serverId).then(async () => {
+        // Open only once the shell shows that server, or the card is looked up on the old one.
+        await qc.invalidateQueries({ queryKey: ['desktop', 'servers'] })
+        setApprovalInbox({ planId: planId || null })
+      })
+    },
+    [qc],
+  )
+
   useEffect(() => {
     let unlistenStatus: (() => void) | undefined
     let unlistenEvent: (() => void) | undefined
@@ -329,20 +343,19 @@ export default function App() {
             })
           } else if (event.kind === 'deploy.finished') {
             toast.success(`${server_name}: ${event.title}`)
-          } else if (event.kind === 'spec.approval_needed') {
+          } else if (event.kind === 'plan.approval_requested') {
             toast.info(`${server_name}: ${event.title}`, {
               description: event.detail ?? undefined,
               action: {
                 label: 'Review',
-                onClick: () => {
-                  setTopologyTab('approvals')
-                  setSection('topology')
-                },
+                onClick: () => openApproval(server_id, (event as { plan_id?: string | null }).plan_id),
               },
             })
           }
         }
-        if (event.kind === 'spec.approval_needed' || event.kind === 'spec.applied') {
+        const isApproval = (APPROVAL_EVENTS as readonly string[]).includes(event.kind)
+        if (isApproval) void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'approvals'] })
+        if (isApproval || event.kind === 'spec.approval_needed' || event.kind === 'spec.applied') {
           void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'project-spec'] })
           void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'spec-plans'] })
           void qc.invalidateQueries({ queryKey: ['desktop', server_id, 'spec-revisions'] })
@@ -423,6 +436,13 @@ export default function App() {
         unlistenBackupOpen = fn
       })
 
+    let unlistenApprovalOpen: (() => void) | undefined
+    void desktopApi
+      .onApprovalOpen(({ server_id, plan_id }) => openApproval(server_id, plan_id))
+      .then((fn) => {
+        unlistenApprovalOpen = fn
+      })
+
     return () => {
       for (const t of invalidateTimers.values()) clearTimeout(t)
       invalidateTimers.clear()
@@ -430,8 +450,9 @@ export default function App() {
       unlistenEvent?.()
       unlistenBackup?.()
       unlistenBackupOpen?.()
+      unlistenApprovalOpen?.()
     }
-  }, [qc])
+  }, [qc, openApproval])
 
   const openAppSettings = useCallback((tab: DesktopSettingsTab = 'general') => {
     setAppSettingsTab(tab)
@@ -1038,6 +1059,16 @@ export default function App() {
 
         <TelemetryBar />
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {activeServer ? (
+            <ApprovalCenter
+              key={activeServer.id}
+              serverId={activeServer.id}
+              role={activeMe?.role}
+              open={approvalInbox}
+              onOpen={(planId) => setApprovalInbox({ planId })}
+              onClose={() => setApprovalInbox(null)}
+            />
+          ) : null}
           {!appSettingsOpen &&
             activeServer &&
             (activeServer.health === 'tls_mismatch' ||

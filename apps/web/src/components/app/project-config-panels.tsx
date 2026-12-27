@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { MAX_DECISION_REASON } from '@hoplet/ui/app/approvals'
+import { decideApproval } from '@/api/approvals'
 import { Link } from '@tanstack/react-router'
 import {
   Activity,
@@ -505,6 +507,7 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
   const plans = useQuery(projectPlansQuery(projectId))
   const [ackWarningsByPlan, setAckWarningsByPlan] = useState<Record<string, boolean>>({})
   const [confirmDestructive, setConfirmDestructive] = useState<Schemas['SpecPlan'] | null>(null)
+  const [reasons, setReasons] = useState<Record<string, string>>({})
 
   const approve = useMutation({
     mutationFn: async (plan: Schemas['SpecPlan']) => {
@@ -530,14 +533,12 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
   })
 
   const reject = useMutation({
-    mutationFn: (planId: string) =>
-      unwrap(
-        api.POST('/api/v1/projects/{id}/spec/plans/{pid}/reject', {
-          params: { path: { id: projectId, pid: planId } },
-        }),
-      ),
+    mutationFn: (planId: string) => decideApproval(planId, 'reject', reasons[planId]?.trim() || undefined),
     meta: { success: 'Plan rejected' },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'spec', 'plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['projects', projectId, 'spec', 'plans'] })
+      void queryClient.invalidateQueries({ queryKey: ['approvals'] })
+    },
   })
 
   if (plans.isPending) return <Skeleton className="h-48 w-full" />
@@ -703,7 +704,16 @@ export function ProjectApprovalsTab({ projectId, canApprove }: { projectId: stri
                     </span>
                   )}
                   {canApprove ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        size="compact"
+                        value={reasons[plan.id] ?? ''}
+                        onChange={(e) => setReasons((prev) => ({ ...prev, [plan.id]: e.target.value }))}
+                        maxLength={MAX_DECISION_REASON}
+                        placeholder="Rejection reason (optional)"
+                        aria-label="Rejection reason"
+                        className="w-56"
+                      />
                       <Button
                         type="button"
                         variant="outline"
