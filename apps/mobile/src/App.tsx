@@ -1,3 +1,5 @@
+import { WelcomeView } from './views/WelcomeView'
+import { toast } from '@hoplet/ui/toast'
 import { useCallback, useEffect, useState } from 'react'
 import { allowCache, pruneCache, purgeCache } from './lib/cache'
 import { errorText, ipc, type Server } from './lib/ipc'
@@ -32,6 +34,16 @@ export default function App() {
     await reload()
   }
 
+  if (!servers && !error)
+    return (
+      <div className="launch">
+        <img src="/hoplet.svg" width="112" alt="Hoplet" />
+      </div>
+    )
+  if (route.name === 'home' && servers?.length === 0 && !error) {
+    return <WelcomeView onStart={() => push({ name: 'pair' })} />
+  }
+
   if (route.name === 'pair') {
     return (
       <PairView
@@ -43,7 +55,10 @@ export default function App() {
           if (route.replaceId) purgeCache(route.replaceId)
           allowCache(server.id)
           await reload()
-          if (stillHere()) replace({ name: 'server', id: server.id })
+          if (stillHere()) {
+            toast.success('Server paired')
+            replace({ name: 'server', id: server.id })
+          }
         }}
       />
     )

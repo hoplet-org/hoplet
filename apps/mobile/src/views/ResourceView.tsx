@@ -1,4 +1,4 @@
-import { Play, RotateCw, Square } from 'lucide-react'
+import { Box, Database, Play, RotateCw, Square } from 'lucide-react'
 import { useState } from 'react'
 import { Status, statusTone } from '@hoplet/ui/app/state'
 import { Button } from '@hoplet/ui/button'
@@ -79,10 +79,12 @@ export function ResourceView({
   const pending = state === 'creating' || state === 'deploying'
   const disabled = !live || busy !== null || pending
 
+  const Icon = kind === 'app' ? Box : Database
   return (
     <Screen title={resource.name} subtitle={status} onBack={onBack}>
-      <div className="flex min-h-11 items-center justify-between rounded-xl bg-card px-4 shadow-[var(--shadow-2)]">
-        <span className="text-muted-foreground">Status</span>
+      <div className="flex min-h-18 items-center gap-3 rounded-xl bg-card px-4 shadow-[var(--shadow-2)]">
+        <Icon className="resource-icon" aria-hidden />
+        <span className="flex-1 font-medium">{kind === 'app' ? 'App' : 'Database'}</span>
         <Status tone={statusTone(resource.status)}>{sentence(resource.status)}</Status>
       </div>
 
@@ -98,9 +100,7 @@ export function ResourceView({
       </dl>
 
       {!live ? (
-        <p className="text-caption text-muted-foreground">
-          {error ?? 'Actions need a live connection.'}
-        </p>
+        <p className="text-caption text-muted-foreground">{error ?? 'Actions need a live connection.'}</p>
       ) : null}
 
       <div className="flex flex-col gap-3">

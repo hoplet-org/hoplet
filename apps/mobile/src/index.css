@@ -62,9 +62,6 @@ html.scanning .app-shell {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .app-shell main {
-    animation: enter-screen 180ms cubic-bezier(.2,.8,.2,1);
-  }
   .app-shell button {
     transition: background-color 120ms ease, opacity 120ms ease, scale 120ms ease;
   }
@@ -76,4 +73,128 @@ html.scanning .app-shell {
 @keyframes enter-screen {
   from { opacity: .35; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+.welcome {
+  max-width: 32rem;
+  margin: auto;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 24px) var(--safe-right) calc(var(--safe-bottom) + 24px) var(--safe-left);
+}
+.tour {
+  display: flex;
+  flex: 1 0 auto;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.tour::-webkit-scrollbar { display: none; }
+.tour section {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  scroll-snap-align: start;
+  padding: 0 24px;
+}
+.tour h1 {
+  font-size: clamp(2rem, 10vw, 3rem);
+  line-height: 1.04;
+  font-weight: 650;
+  letter-spacing: -.055em;
+  text-wrap: balance;
+  min-height: 2.08em;
+}
+.tour p {
+  margin-top: 16px;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  min-height: 4.65em;
+}
+.illustration {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  flex: 1 0 195px;
+  margin-block: 12px;
+}
+.illustration::before {
+  content: '';
+  position: absolute;
+  inset: 0 -20px;
+  z-index: -1;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center / 16px 16px;
+  opacity: .25;
+  mask-image: radial-gradient(ellipse, black 15%, transparent 72%);
+}
+.pipeline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 94%;
+  background: linear-gradient(var(--muted-foreground), var(--muted-foreground)) center / 100% 1px no-repeat;
+}
+.pipeline svg, .sample, .resource-icon {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-2);
+}
+.pipeline svg { width: 54px; height: 54px; padding: 14px; stroke-width: 1.6; }
+.pipeline svg:nth-child(2) {
+  width: 88px; height: 88px; padding: 23px;
+  border-radius: 24px;
+  background: var(--foreground);
+  color: var(--background);
+}
+.sample {
+  width: min(100%, 270px);
+  padding: 20px;
+  font: 500 .875rem var(--font-mono);
+  transform: rotate(-4deg);
+  box-shadow: 0 16px 32px #0001, var(--shadow-2);
+}
+.resource-icon { padding: 10px; width: 40px; height: 40px; flex: none; border-radius: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour { scroll-behavior: smooth; }
+  .pair-form, .cta-label { animation: enter-screen 180ms ease-out; }
+  .tour-dot { transition: transform 240ms ease-out, opacity 180ms ease-out; }
+  @supports not selector(::view-transition-new(root)) {
+    .app-shell { animation: arrive 230ms ease-out; }
+  }
+  ::view-transition-old(root) { animation: leave 200ms ease-in both; }
+  ::view-transition-new(root) { animation: arrive 270ms cubic-bezier(.2,.75,.2,1) both; }
+}
+:root { --travel: 28px; }
+:root[data-direction="back"] { --travel: -28px; }
+@keyframes arrive { from { opacity: 0; transform: translate3d(var(--travel),0,0); } }
+@keyframes leave { to { opacity: 0; transform: translate3d(calc(-.5 * var(--travel)),0,0); } }
+.tour-dot {
+  width: 22px; height: 6px; border-radius: 8px;
+  background: currentColor; opacity: .25; transform: scaleX(.28);
+}
+[aria-current=step] .tour-dot { opacity: 1; transform: none; }
+.app-shell main:has(.pair-intro) > div {
+  min-height: 100%;
+  max-width: 32rem;
+  padding-inline: 24px;
+  gap: 10px;
+}
+.pair-intro { display: flex; flex: 1; flex-direction: column; padding-bottom: 24px; }
+.pair-intro .illustration { flex-basis: 164px; }
+.viewfinder { display: grid; place-items: center; }
+.viewfinder svg { grid-area: 1 / 1; }
+.viewfinder svg:last-child { background: var(--background); }
+.pair-form > div:empty { display: none; }
+@media (max-height: 660px) {
+  .welcome { padding-block: calc(var(--safe-top) + 8px) calc(var(--safe-bottom) + 12px); }
+  .tour .illustration { flex-basis: 128px; margin-block: 4px; }
+  .tour p { margin-top: 10px; font-size: .92rem; }
+  .welcome footer > div { margin-bottom: 4px; }
 }

@@ -22,7 +22,7 @@ export function ServersView({
 }) {
   return (
     <Screen
-      title="Servers"
+      title="Hoplet"
       leading={<Logo className="ml-1 size-7 shrink-0" />}
       actions={
         servers?.length ? (
@@ -33,7 +33,10 @@ export function ServersView({
       }
     >
       {error ? (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-fail/30 bg-destructive-light px-4 py-3">
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-fail/30 bg-destructive-light px-4 py-3"
+        >
           <span className="min-w-0 break-words text-fail-text">{error}</span>
           <Button variant="secondary" className="h-11 shrink-0" onClick={onRetry}>
             Retry
@@ -56,33 +59,40 @@ export function ServersView({
           }
         />
       ) : (
-        <ul className="divide-y divide-border/80 overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)]">
-          {servers.map((server) => {
-            const cached = readCache(server.id)
-            const system = cached?.data.system
-            return (
-              <li key={server.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpen(server.id)}
-                  className="flex min-h-18 w-full items-center gap-3 px-4 py-3 text-left outline-none active:bg-active focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-subtitle font-medium">{server.name}</div>
-                    <div className="truncate font-mono text-caption text-muted-foreground">{hostOf(server.url)}</div>
-                    {cached ? (
-                      <div className="mt-0.5 truncate text-caption tabular-nums text-muted-foreground">
-                        {system ? `${system.apps_running}/${system.apps_total} apps running · ` : ''}
-                        Seen {formatTime(cached.at)}
-                      </div>
-                    ) : null}
-                  </div>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-3xl font-semibold tracking-tight">Servers</h2>
+            <span className="font-mono text-caption text-muted-foreground">{servers.length} paired</span>
+          </div>
+          <ul className="divide-y divide-border/80 overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)]">
+            {servers.map((server) => {
+              const cached = readCache(server.id)
+              const system = cached?.data.system
+              return (
+                <li key={server.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(server.id)}
+                    className="flex min-h-18 w-full items-center gap-3 px-4 py-3 text-left outline-none active:bg-active focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)]"
+                  >
+                    <ServerIcon className="resource-icon" aria-hidden />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-subtitle font-medium">{server.name}</div>
+                      <div className="truncate font-mono text-caption text-muted-foreground">{hostOf(server.url)}</div>
+                      {cached ? (
+                        <div className="mt-0.5 truncate text-caption tabular-nums text-muted-foreground">
+                          {system ? `${system.apps_running}/${system.apps_total} apps running · ` : ''}
+                          Seen {formatTime(cached.at)}
+                        </div>
+                      ) : null}
+                    </div>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
     </Screen>
   )

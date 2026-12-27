@@ -73,6 +73,7 @@ export function ServerView({
   ).sort((a, b) => URGENCY[statusTone(a.status)] - URGENCY[statusTone(b.status)] || a.name.localeCompare(b.name))
   const kind: ResourceKind = tab === 0 ? 'app' : 'database'
 
+  const ResourceIcon = tab === 0 ? Box : DatabaseIcon
   return (
     <Screen
       title={server.name}
@@ -81,7 +82,10 @@ export function ServerView({
       actions={
         block ? null : (
           <Button variant="ghost" className="size-11 shrink-0 px-0" aria-label="Refresh" onClick={() => void refresh()}>
-            <RefreshCw className={`size-4.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden />
+            <RefreshCw
+              className={`size-4.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              aria-hidden
+            />
           </Button>
         )
       }
@@ -115,7 +119,10 @@ export function ServerView({
             <TabsItem index={1} label={`Databases ${data.databases.length}`} />
           </Tabs>
           {rows.length ? (
-            <ul className="divide-y divide-border/80 overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)]">
+            <ul
+              key={kind}
+              className="screen-body divide-y divide-border/80 overflow-hidden rounded-xl bg-card shadow-[var(--shadow-2)]"
+            >
               {rows.map((row) => (
                 <li key={row.id}>
                   <button
@@ -123,6 +130,7 @@ export function ServerView({
                     onClick={() => onOpen(kind, row.id)}
                     className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left outline-none active:bg-active focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring)]"
                   >
+                    <ResourceIcon className="resource-icon" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{row.name}</div>
                       <div className="truncate text-caption text-muted-foreground">{row.detail}</div>
@@ -154,15 +162,16 @@ export function ServerView({
         />
       )}
 
-      <section className="mt-4 rounded-xl border border-fail/30 p-4">
+      <details className="rounded-xl border border-border px-4">
+        <summary className="cursor-pointer py-3 font-medium">Server details</summary>
         <div className="truncate font-mono text-caption text-muted-foreground">{hostOf(server.url)}</div>
         {server.pin ? (
           <div className="mt-1 break-all font-mono text-caption text-muted-foreground">Pinned {server.pin}</div>
         ) : null}
-        <Button variant="destructive" className="mt-3 h-11 w-full" onClick={() => setRemoving(true)}>
+        <Button variant="destructive" className="my-3 h-11 w-full" onClick={() => setRemoving(true)}>
           Forget server
         </Button>
-      </section>
+      </details>
 
       <ConfirmDialog
         open={removing}
@@ -186,10 +195,10 @@ export function ServerView({
 
 function Stats({ system }: { system: SystemInfo }) {
   const items = [
-    ['CPU', Math.round(system.cpu_percent), (n: number) => n + '%', ''],
-    ['Memory', system.memory_used, formatBytes, `of ${formatBytes(system.memory_total)}`],
-    ['Disk', system.disk_used, formatBytes, `of ${formatBytes(system.disk_total)}`],
-    ['Apps running', system.apps_running, String, `of ${system.apps_total}`],
+    ['CPU', Math.round(system.cpu_percent), (n: number) => n + '%', 100],
+    ['Memory', system.memory_used, formatBytes, system.memory_total],
+    ['Disk', system.disk_used, formatBytes, system.disk_total],
+    ['Apps running', system.apps_running, String, system.apps_total],
   ] as const
   return (
     <>
@@ -202,9 +211,15 @@ function Stats({ system }: { system: SystemInfo }) {
         {items.map(([label, value, format, total]) => (
           <div key={label} className="min-w-0 bg-card px-4 py-3">
             <dt className="text-caption text-muted-foreground">{label}</dt>
-            <dd className="truncate tabular-nums">
+            <dd className="flex min-h-17 flex-col items-start tabular-nums">
               <SlidingNumber className="text-title font-semibold" value={value} format={format} />
-              {total ? <span className="block text-caption text-muted-foreground">{total}</span> : null}
+              {label !== 'CPU' && <span className="block text-caption text-muted-foreground">of {format(total)}</span>}
+              <div className="mt-auto h-1 w-full overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full bg-foreground motion-safe:transition-[width]"
+                  style={{ width: total ? Math.min(100, (value / total) * 100) + '%' : 0 }}
+                />
+              </div>
             </dd>
           </div>
         ))}

@@ -1,4 +1,4 @@
-import { ScanLine, ShieldAlert } from 'lucide-react'
+import { QrCode, ScanLine, ShieldAlert } from 'lucide-react'
 import { openAppSettings } from '@tauri-apps/plugin-barcode-scanner'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -26,6 +26,7 @@ export function PairView({
   /** `stillHere` is false once the person has left this screen. */
   onPaired: (server: Server, stillHere: () => boolean) => Promise<void>
 }) {
+  const [manual, setManual] = useState(Boolean(initialUrl))
   const [url, setUrl] = useState(initialUrl)
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
@@ -36,6 +37,10 @@ export function PairView({
   const [scanning, setScanning] = useState(false)
   const [denied, setDenied] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const feedback = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (fingerprint || error) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [fingerprint, error])
   const alive = useRef(true)
   const scanningRef = useRef(false)
 
@@ -70,6 +75,7 @@ export function PairView({
         setError('Not a Hoplet pairing code')
         return
       }
+      setManual(true)
       setCode(result.code)
       if (result.url) setUrl(result.url)
       setFingerprint(null)
@@ -131,11 +137,25 @@ export function PairView({
   return (
     <>
       <Screen title="Pair server" onBack={onBack}>
-        <p className="text-body text-muted-foreground">In the dashboard, open Account → Paired devices → Pair device.</p>
+        {!manual && (
+          <section className="pair-intro">
+            <div className="illustration" aria-hidden>
+              <div className="viewfinder">
+                <ScanLine size={174} strokeWidth={0.55} />
+                <QrCode size={86} strokeWidth={1.5} />
+              </div>
+            </div>
+            <h2 className="text-3xl font-semibold tracking-tight">Connect your phone</h2>
+            <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+              In your Hoplet dashboard, open <strong className="text-foreground">Account → Paired devices</strong> and
+              choose <strong className="text-foreground">Pair device</strong> to show the QR code.
+            </p>
+          </section>
+        )}
         <Button
           type="button"
-          variant="secondary"
-          className="h-12 w-full"
+          variant={manual ? 'secondary' : 'primary'}
+          className="h-13 w-full rounded-2xl"
           leadingIcon={ScanLine}
           disabled={busy || scanning}
           onClick={() => void startScan()}
@@ -152,88 +172,110 @@ export function PairView({
           </div>
         ) : null}
 
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Field>
-            <FieldLabel htmlFor="pair-url">Server address</FieldLabel>
-            <Input
-              id="pair-url"
-              type="url"
-              inputMode="url"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="https://hoplet.example.com"
-              value={url}
-              disabled={busy}
-              aria-invalid={Boolean(url.trim()) && !address}
-              onChange={(e) => {
-                setUrl(e.target.value)
-                setFingerprint(null)
-              }}
-              className="h-11 font-mono"
-            />
-            {url.trim() && !address ? <p className="text-caption text-fail-text">Use an HTTPS address without a path</p> : null}
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="pair-code">Pairing code</FieldLabel>
-            <CodeSlots
-              id="pair-code"
-              length={CODE_LENGTH}
-              groupSize={4}
-              mode="alphanumeric"
-              value={code}
-              disabled={busy}
-              onChange={(value) => setCode(cleanCode(value))}
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="pair-name">Server name</FieldLabel>
-            <Input
-              id="pair-name"
-              placeholder={address ? new URL(address).hostname : 'Optional'}
-              value={name}
-              disabled={busy}
-              onChange={(e) => setName(e.target.value)}
-              className="h-11"
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="pair-device">This device</FieldLabel>
-            <Input
-              id="pair-device"
-              value={deviceName}
-              disabled={busy}
-              onChange={(e) => setDeviceName(e.target.value)}
-              className="h-11"
-            />
-          </Field>
-
-          {fingerprint ? (
-            <section aria-live="polite" className="rounded-xl border border-warn/40 bg-warn/10 p-4">
-              <h2 className="flex items-center gap-2 text-subtitle font-medium">
-                <ShieldAlert className="size-4 shrink-0 text-warn-text" aria-hidden />
-                Untrusted certificate
-              </h2>
-              <p className="mt-1 text-caption text-muted-foreground">
-                Continue only if this matches the fingerprint shown by your server.
-              </p>
-              <p className="mt-3 select-text break-all font-mono text-caption">{fingerprint}</p>
-            </section>
-          ) : null}
-
-          {error ? (
-            <p role="alert" className="break-words text-fail-text">
-              {error}
-            </p>
-          ) : null}
-
-          <Button type="submit" className="h-12 w-full" loading={busy} disabled={!ready}>
-            {fingerprint ? 'Fingerprint matches, pair' : 'Pair'}
+        {!manual ? (
+          <Button variant="ghost" className="h-12" onClick={() => setManual(true)}>
+            Enter code manually
           </Button>
-        </form>
+        ) : (
+          <form onSubmit={submit} className="pair-form flex flex-col gap-4" noValidate>
+            <p className="text-muted-foreground">Check the server address and single-use code before pairing.</p>
+            <Field>
+              <FieldLabel htmlFor="pair-url">Server address</FieldLabel>
+              <Input
+                id="pair-url"
+                type="url"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="https://hoplet.example.com"
+                value={url}
+                disabled={busy}
+                aria-invalid={Boolean(url.trim()) && !address}
+                onChange={(e) => {
+                  setUrl(e.target.value)
+                  setFingerprint(null)
+                }}
+                className="h-11 font-mono"
+              />
+              {url.trim() && !address ? (
+                <p className="text-caption text-fail-text">Use an HTTPS address without a path</p>
+              ) : null}
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="pair-code">Pairing code</FieldLabel>
+              <CodeSlots
+                id="pair-code"
+                length={CODE_LENGTH}
+                groupSize={4}
+                mode="alphanumeric"
+                value={code}
+                disabled={busy}
+                onChange={(value) => setCode(cleanCode(value))}
+              />
+            </Field>
+
+            <details className="rounded-xl border border-border bg-card px-4">
+              <summary className="cursor-pointer py-3">Customize names</summary>
+              <div className="flex flex-col gap-4 pb-4">
+                <Field>
+                  <FieldLabel htmlFor="pair-name">Server name</FieldLabel>
+                  <Input
+                    id="pair-name"
+                    placeholder={address ? new URL(address).hostname : 'Optional'}
+                    value={name}
+                    disabled={busy}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-11"
+                  />
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="pair-device">This device</FieldLabel>
+                  <Input
+                    id="pair-device"
+                    value={deviceName}
+                    disabled={busy}
+                    onChange={(e) => setDeviceName(e.target.value)}
+                    onBlur={() => {
+                      if (!deviceName.trim()) setDeviceName(defaultDeviceName())
+                    }}
+                    className="h-11"
+                  />
+                </Field>
+              </div>
+            </details>
+            <div ref={feedback}>
+              {fingerprint ? (
+                <section aria-live="polite" className="rounded-xl border border-warn/40 bg-warn/10 p-4">
+                  <h2 className="flex items-center gap-2 text-subtitle font-medium">
+                    <ShieldAlert className="size-4 shrink-0 text-warn-text" aria-hidden />
+                    Untrusted certificate
+                  </h2>
+                  <p className="mt-1 text-caption text-muted-foreground">
+                    Continue only if this matches the fingerprint shown by your server.
+                  </p>
+                  <p className="mt-3 select-text break-all font-mono text-caption">{fingerprint}</p>
+                </section>
+              ) : null}
+
+              {error ? (
+                <p role="alert" className="break-words text-fail-text">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+            <Button type="submit" className="h-13 w-full rounded-2xl" loading={busy} disabled={!ready}>
+              {fingerprint ? 'Fingerprint matches, pair' : 'Pair server'}
+            </Button>
+          </form>
+        )}
+        {!manual && error ? (
+          <p role="alert" className="text-fail-text">
+            {error}
+          </p>
+        ) : null}
       </Screen>
 
       {scanning
