@@ -17,6 +17,8 @@ const SUMMARIES = {
   'DELETE /api/v1/apps/{id}/env/{key}': 'Delete a variable',
   'GET /api/v1/apps/{id}/domains': "List an app's domains",
   'DELETE /api/v1/apps/{id}/domains/{domain_id}': 'Remove a domain',
+  'GET /api/v1/apps/{id}/environment': 'Get whether an app is production or staging',
+  'PUT /api/v1/apps/{id}/environment': 'Mark an app as production or staging',
   'GET /api/v1/apps/{id}/previews': "List an app's previews",
   'POST /api/v1/apps/{id}/previews': 'Create or update a preview',
   'DELETE /api/v1/apps/{id}/previews/{name}': 'Delete a preview',
@@ -75,7 +77,8 @@ const SECTIONS = [
   ['Local deploys', ['uploads']],
   ['Adopting containers', ['adopt']],
   ['Alerts', ['alerts']],
-  ['GitHub and webhooks', ['github']],
+  ['Plan approvals', ['approvals']],
+  ['GitHub and webhooks', ['github', 'webhooks']],
   ['Remote MCP', ['mcp']],
 ];
 

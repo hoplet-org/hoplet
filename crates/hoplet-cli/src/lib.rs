@@ -166,6 +166,8 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Members(args) => commands::members::run(&api, args, out).await,
                 Command::Audit(args) => commands::audit::run(&api, args, out).await,
                 Command::Alerts(args) => commands::alerts::run(&api, args, out).await,
+                Command::Automations(args) => commands::automations::run(&api, args, out).await,
+                Command::Approvals(args) => commands::approvals::run(&api, args, out).await,
                 Command::Webhook(args) => commands::webhook::run(&api, args, out).await,
                 Command::Github(args) => commands::github::run(&api, args, out).await,
                 Command::Link(args) => {

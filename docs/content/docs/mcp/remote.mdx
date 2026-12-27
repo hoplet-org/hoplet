@@ -57,12 +57,35 @@ Personal Google accounts in the US, 18+, with History turned on. Connecting happ
 When a chat app connects, your browser opens Hoplet's approval page.
 
 - **Check the host it sends you back to.** An app's display name isn't verified unless Hoplet fetches its identity from that same host over HTTPS.
-- **Choose the access level:**
-  - **Read only** — see projects, apps, logs, metrics, and settings. Secret values are never shown, but the values of plain variables are
-  - **Developer** — also deploy, roll back, stop apps, set variables, add domains, and create databases and backups
-  - **Admin** — full control, including deleting databases, restoring backups, and adopting containers
+- **Choose a preset or a custom policy.** Check which projects and environments the app can reach, then review any actions that require approval.
+- **Check what the app can read.** Scoped connections with `env:read_keys` see variable names and metadata through `list_env`. Older role-only connections also see plain values. Keep sensitive values in the vault and out of plain text in `hoplet.toml` and logs.
 
 You can never grant **Owner**, and you can never grant a higher role than your own.
+
+## Limit what a connection can do
+
+The role is the most a connection can ever do. A scope policy narrows it further, so an agent can reach only the projects and actions you choose.
+
+Pick a preset, or build a custom policy:
+
+| Preset | What the connection can do |
+| --- | --- |
+| **Observer** | Read apps, logs, environment variable names, databases and server status in every environment. Changes nothing. |
+| **Preview sandbox** | Read apps and logs, and create, update and delete previews. Nothing on live apps changes. |
+| **Project developer** | Deploy, restart, set variables, and back up databases in the projects you pick. Destructive plans and backup restores require human approval. Production deploys are allowed. |
+| **Custom** | Choose the projects, environments, permissions and approval rules yourself. |
+
+A custom policy can set:
+
+- **Projects:** all projects, or only the ones you pick.
+- **Environments:** previews, staging, or production.
+- **Permissions:** for example deploying, restarting, managing previews, writing variables, or changing databases and storage.
+- **Approval rules:** for deleting or restoring, changing production apps, and raising memory limits, choose **Block**, **Ask first**, or **Allow**. These can only be stricter than the server-wide approval rules.
+- **Limits:** how many previews the connection may have at once, the combined RAM limit for previews and their databases, and when the connection expires. Leave the expiry empty for no expiry.
+
+Edit the policy in **Settings → Connections**. The change applies to the connection's next request, so it doesn't need to reconnect. Connections that have no policy are limited by their role alone.
+
+A call the policy doesn't allow fails with `insufficient_scope`. The app should explain that a person has to raise the connection's access.
 
 ## Change access or disconnect later
 
@@ -99,7 +122,9 @@ claude mcp add --transport http hoplet https://hoplet.example.com/mcp \
 | The app can't reach the server | Dashboard access isn't public, or the certificate is private (`internal` or `tailscale`) | Run `hoplet network access public` and use automatic TLS (`hoplet network domain <host> --tls auto`) |
 | `401` after the dashboard domain changed | The app's connection is tied to the old server URL | Disconnect the app and connect it again using the new URL |
 | "read only" errors or missing tools | The app's access level is too low for that tool | Raise it in **Settings → Connections** or with `hoplet mcp remote access <id\|name> <viewer\|developer\|admin>` |
-| A plan waits for approval | The MCP agent config policy requires a person to approve plans | Approve it in the dashboard, Hoplet Desktop, or with `hoplet plans approve <id>` |
+| A call fails with `insufficient_scope` | The connection's role or scope policy doesn't allow that action | Raise the connection's access or policy in **Settings → Connections**. Using a different token to get around it isn't a fix |
+| A plan waits for approval | The MCP agent config policy requires a person to approve plans | Open the decision card (the `approval_url` in the task, when there is one), or approve it in Hoplet Desktop, or with `hoplet plans approve <id> --project <name> --apply`. Plans expire 15 minutes after they're made |
+| "this plan has expired" | The plan is older than 15 minutes | Ask the agent to make a new plan, then approve that one |
 | Headless server has no approval page | Headless mode turns off the browser dashboard | Create an API token and connect with an `Authorization: Bearer` header |
 
 ## Wait for a background operation
@@ -110,7 +135,7 @@ For a deployment, send a task request and keep the returned task ID.
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"deploy_app","arguments":{"app":"web"},"task":{}}}
 ```
 
-Call `tasks/get` with `{"taskId":"…"}` to check status. If the state is `input_required`, ask a person to review the plan in Hoplet. To wait for completion, call `tasks/result` with the same ID. Include `_meta.progressToken` in the request parameters and accept `text/event-stream` for progress updates. A remote result wait returns after 45 seconds at most. If the error data says `retryable: true`, reuse the task ID. A pending approval returns control immediately with the plan ID. Snapshot file operations require local stdio.
+Call `tasks/get` with `{"taskId":"…"}` to check status. If the state is `input_required`, ask a person to review the plan in Hoplet. When the task includes an `approval_url`, send that link to the person: it opens the decision card with the plan's changes, requester and backup status. A plan that isn't decided within 15 minutes expires and has to be planned again. To wait for completion, call `tasks/result` with the same ID. Include `_meta.progressToken` in the request parameters and accept `text/event-stream` for progress updates. A remote result wait returns after 45 seconds at most. If the error data says `retryable: true`, reuse the task ID. A pending approval returns control immediately with the plan ID. Snapshot file operations require local stdio.
 
 The example above uses the 2025-11-25 protocol. With 2026-07-28, declare `io.modelcontextprotocol/tasks` in the extensions of `io.modelcontextprotocol/clientCapabilities` in each request’s `_meta`. Hoplet can then return a flat `resultType: "task"` response for long operations. Poll `tasks/get` using its `taskId` and `pollIntervalMs`. A terminal response includes the tool result or error. Tool failures return `completed` with `isError: true`. The 2026 extension uses `tasks/get` for results and has no `tasks/list` or `tasks/result`. Set the `Mcp-Name` request header to the task ID for task methods, the URI for resource reads, and the name for prompts and tools.
 

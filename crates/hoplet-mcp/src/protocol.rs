@@ -4,7 +4,7 @@
 use hoplet_api::Role;
 use serde_json::{Map, Value, json};
 
-use super::tools::{Profile, TOOLS, Tool, visible_tools};
+use super::tools::{Profile, TOOLS, Tool};
 
 pub const MODERN_VERSIONS: [&str; 1] = ["2026-07-28"];
 pub const LEGACY_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -124,6 +124,25 @@ fn capabilities(tasks: bool) -> Value {
     caps
 }
 pub fn dispatch(line: &str, profile: Profile) -> Step {
+    dispatch_with_policy(line, profile, None)
+}
+
+/// A scoped developer may request human review of a restore. Direct restores
+/// retain the tool's Admin ceiling. The REST handler checks the grant again.
+pub fn dispatch_with_policy(
+    line: &str,
+    profile: Profile,
+    policy: Option<&hoplet_api::McpScopePolicy>,
+) -> Step {
+    let required_role = |tool: &Tool| {
+        if tool.name == "restore_backup"
+            && policy.is_some_and(hoplet_api::McpScopePolicy::can_request_restore)
+        {
+            Role::Developer
+        } else {
+            tool.min_role
+        }
+    };
     let Ok(message) = serde_json::from_str::<Value>(line) else {
         return Step::Reply(error(
             Value::Null,
@@ -318,9 +337,14 @@ pub fn dispatch(line: &str, profile: Profile) -> Step {
             Step::Reply(ok(id, result))
         }
         (_, "tools/list") => {
-            let tools: Vec<Value> = visible_tools(profile)
+            let tools: Vec<Value> = TOOLS
+                .iter()
+                .filter(|t| match profile {
+                    Profile::Local => true,
+                    Profile::Remote { role } => !t.local_only && required_role(t) <= role,
+                })
                 .map(|t| {
-                    let mut desc = t.describe(profile);
+                    let mut desc = t.describe_for_role(profile, required_role(t));
                     if crate::tasks::supported(t.name) {
                         desc["execution"] = json!({"taskSupport":"optional"});
                     }
@@ -345,7 +369,7 @@ pub fn dispatch(line: &str, profile: Profile) -> Step {
                 return Step::Reply(error(id, INVALID_PARAMS, &format!("unknown tool: {name}")));
             }
             if let Profile::Remote { role } = profile
-                && tool.min_role > role
+                && required_role(tool) > role
             {
                 return Step::Forbidden { id, tool };
             }

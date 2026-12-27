@@ -1,5 +1,5 @@
 import { Bell, Boxes,
-  CloudUpload, Database, GitBranch, KeyRound, LayoutDashboard, LayoutGrid, Network, Plug, ScrollText, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+  CloudUpload, Database, GitBranch, KeyRound, ShieldCheck, LayoutDashboard, LayoutGrid, Network, Plug, ScrollText, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import type { FileRouteTypes } from '@/routeTree.gen'
 import type { Schemas } from '@/api/client'
 
@@ -39,6 +39,7 @@ export const WORKSPACE_NAV: NavGroup = {
     { title: 'Overview', to: '/', icon: LayoutDashboard, keywords: 'home dashboard' },
     { title: 'Projects', to: '/projects', icon: Boxes, keywords: 'apps services deploy' },
     { title: 'Databases', to: '/databases', icon: Database, keywords: 'postgres mysql mariadb redis mongodb mongo sql nosql' },
+    { title: 'Approvals', to: '/approvals/{-$planId}', icon: ShieldCheck, keywords: 'approve reject plans agent requests inbox' },
     { title: 'Catalog', to: '/catalog', icon: LayoutGrid, keywords: 'templates one-click marketplace install apps' },
   ],
 }

@@ -501,6 +501,7 @@ mod tests {
             "oauth",
         )
         .await;
+        crate::state::test_support::attach_oauth_connection(&state, "t_oauth", &base).await;
         for (tok_raw, h) in [
             (
                 "hoplet_oauth_access_1",
@@ -1299,6 +1300,124 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(old_count, 0);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn gated_developer_restores_are_tracked_and_cannot_borrow_approvals() {
+        let (_dir, state, _proxy) = test_state().await;
+        remote_mcp::set_enabled(&state.db, true).await.unwrap();
+        insert_user(&state.db, "org", "dev", "dev@example.test", "developer").await;
+        sqlx::raw_sql(
+            "INSERT INTO oauth_clients (client_id, source, name, redirect_uris, auth_method, created_at)
+             VALUES ('client', 'dynamic', 'Agent', '[\"https://client.example/cb\"]', 'none', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let expires = ts(time::OffsetDateTime::now_utc() + time::Duration::minutes(15));
+        for (id, rule) in [("gated", "require_approval"), ("blocked", "block")] {
+            insert_token(&state.db, id, "org", "dev", id, "developer", "oauth").await;
+            sqlx::query(
+                "INSERT INTO oauth_connections (token_id, client_id, client_host, resource, scope_policy)
+                 VALUES (?, 'client', 'client.example', 'https://hoplet.example/mcp', ?)",
+            )
+            .bind(id)
+            .bind(
+                json!({"preset":"custom","environments":["production"],"capabilities":["databases:mutate"],
+                       "approvals":{"destructive":rule,"prod_deploy":"allow","ram_increase":"allow"}})
+                .to_string(),
+            )
+            .execute(&state.db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO oauth_tokens (token_hash, token_id, kind, expires_at, created_at)
+                 VALUES (?, ?, 'access', ?, ?)",
+            )
+            .bind(crypto::hash_token(&format!("access-{id}")))
+            .bind(id)
+            .bind(&expires)
+            .bind(ts(time::OffsetDateTime::now_utc()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        }
+        insert_plan(
+            &state.db, "foreign", "project", 1, "pending", &expires, None,
+        )
+        .await;
+        let (base, server) = serve(crate::routes::app(state.clone())).await;
+        let client = reqwest::Client::new();
+        let call = |method: Method, path: String, token: &'static str, body: Option<Value>| {
+            let (client, base) = (&client, &base);
+            async move { req_bearer(client, base, method, &path, token, body, true).await }
+        };
+        let root = || "/api/v1/mcp/tasks".to_owned();
+        let restore = || Some(json!({"tool":"restore_backup"}));
+
+        let (st, _) = call(Method::POST, root(), "access-blocked", restore()).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, task) = call(Method::POST, root(), "access-gated", restore()).await;
+        assert_eq!(st, StatusCode::CREATED, "{task}");
+        let id = task["taskId"].as_str().unwrap();
+        let path = format!("{}/{id}", root());
+
+        // A plan this connection did not ask for cannot become its approval.
+        let (st, _) = call(
+            Method::POST,
+            path.clone(),
+            "access-gated",
+            Some(json!({"status":"input_required","stage":"restore_backup",
+                        "result":{"plan_id":"foreign","backup_id":"backup"}})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Once bound, a person's approval hands back the retry, not a restore.
+        // The backup named is the one the approval covers.
+        sqlx::query(
+            "INSERT INTO restore_approvals (plan_id, token_id, backup_id, database_id)
+             VALUES ('foreign', 'gated', 'backup', 'db')",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE mcp_tasks SET status='input_required', plan_id='foreign',
+             result_json='{\"status\":\"pending_approval\",\"backup_id\":\"other\"}' WHERE id=?",
+        )
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let (_, waiting) = call(Method::GET, path.clone(), "access-gated", None).await;
+        assert_eq!(waiting["status"], "input_required");
+        assert!(
+            waiting["progress"]
+                .as_str()
+                .unwrap()
+                .contains("backup_id=backup and approval_id=foreign")
+        );
+        sqlx::query("UPDATE spec_plans SET approval_status='approved' WHERE id='foreign'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let (_, done) = call(Method::GET, path.clone(), "access-gated", None).await;
+        assert_eq!(done["status"], "completed");
+        assert_eq!(done["result"]["applied"], false);
+        assert_eq!(done["result"]["approval_id"], "foreign");
+        assert_eq!(done["result"]["backup_id"], "backup");
+
+        // A claimed approval is spent, even while the restore runs or after it failed.
+        sqlx::query("UPDATE restore_approvals SET claimed_at='now' WHERE plan_id='foreign'")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let (_, spent) = call(Method::GET, path, "access-gated", None).await;
+        assert_eq!(spent["result"]["status"], "approval_used");
+        assert!(!spent.to_string().contains("approval_id="));
 
         server.abort();
     }

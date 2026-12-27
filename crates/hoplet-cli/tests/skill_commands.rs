@@ -49,3 +49,35 @@ fn skill_command_manifest_matches_clap() {
         "Regenerate with HOPLET_BLESS=1 cargo test -p hoplet-cli --test skill_commands"
     );
 }
+
+/// The agent-facing commands must stay in the tree with the flags agents rely on.
+#[test]
+fn agent_commands_and_flags_are_in_the_tree() {
+    let mut cmd = hoplet_cli::Cli::command();
+    cmd.build();
+    let mut tree = BTreeMap::new();
+    collect(&cmd, "", &mut tree);
+    let expected: &[(&str, &str)] = &[
+        ("automations add", "--events"),
+        ("automation add", "--events"),
+        ("automations add", "--header"),
+        ("automations set", "--enable"),
+        ("automations logs", "--limit"),
+        ("mcp remote policy set", "--capability"),
+        ("mcp remote policy set", "--file"),
+        ("approvals approve", "--reason"),
+        ("approvals reject", "--reason"),
+        ("previews create", "--ttl"),
+        ("previews create", "--database"),
+        ("previews extend", "--ttl"),
+    ];
+    for (path, flag) in expected {
+        let flags = tree
+            .get(*path)
+            .unwrap_or_else(|| panic!("missing command `{path}`"));
+        assert!(
+            flags.iter().any(|f| f == flag),
+            "`{path}` should accept {flag}, has {flags:?}"
+        );
+    }
+}

@@ -353,6 +353,11 @@ pub async fn run(state: AppState, backup_id: String, database_id: String) {
                     .ok()
                     .flatten();
             if let Some((org_id, name)) = db {
+                crate::webhooks::emit(
+                    &state,
+                    &org_id,
+                    crate::webhooks::Event::backup_failed(Some(&database_id)),
+                );
                 crate::alerts::notify(
                     &state,
                     &org_id,

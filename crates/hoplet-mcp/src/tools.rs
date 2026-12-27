@@ -249,7 +249,7 @@ pub fn visible_tools(profile: Profile) -> impl Iterator<Item = &'static Tool> {
     TOOLS.iter().filter(move |t| t.visible_in(profile))
 }
 
-pub static TOOLS: [Tool; 53] = [
+pub static TOOLS: [Tool; 55] = [
     read(
         "system_status",
         Role::Viewer,
@@ -523,9 +523,10 @@ pub static TOOLS: [Tool; 53] = [
     write(
         "restore_backup",
         Role::Admin,
-        "Apply a dump in place to its database. Objects included in the dump are overwritten. Tables or collections created later can remain. If the file on the server is missing or damaged, the off-site copy is used.",
+        "Restore a dump in place. Direct restores require Admin. A scoped developer can request human approval. Only a restored result confirms execution. Objects in the dump are overwritten. Later objects can remain. A missing or damaged file falls back to the off-site copy.",
         &[
             param("backup_id", Kind::Str, true, "Backup id from list_backups or create_backup."),
+            param("approval_id", Kind::Str, false, "If pending_approval is returned, share approval_url with the user. After approval retry the same backup on this connection with plan_id as approval_id."),
         ],
         true,
     ),
@@ -777,6 +778,32 @@ pub static TOOLS: [Tool; 53] = [
         false,
     ),
     write(
+        "create_ephemeral_preview",
+        Role::Developer,
+        "Create a disposable HTTPS preview of a branch or image that Hoplet destroys when its TTL runs out. It does not inherit the app's variables or secrets, and can get its own empty database.",
+        &[
+            APP,
+            param("name", Kind::Str, true, "Preview name (e.g. a branch name)."),
+            param("branch", Kind::Str, false, "Git branch to build. Defaults to the app's branch."),
+            param("image_ref", Kind::Str, false, "Image to run instead of building. Required for image apps."),
+            param("ttl_seconds", Kind::Int { min: 60, max: 2_592_000 }, false, "Lifetime in seconds (default 14400, four hours)."),
+            param("database", Kind::Str, false, "Throwaway database: postgres, mysql, mariadb, redis or mongodb. Its URL is set as DATABASE_URL (REDIS_URL for redis)."),
+            param("memory_mb", Kind::Int { min: 64, max: 65_536 }, false, "RAM limit of the preview in MB."),
+        ],
+        false,
+    ),
+    write(
+        "extend_preview_ttl",
+        Role::Developer,
+        "Keep a preview for at least this long from now.",
+        &[
+            APP,
+            param("name", Kind::Str, true, "Preview name."),
+            param("ttl_seconds", Kind::Int { min: 60, max: 2_592_000 }, true, "Seconds from now."),
+        ],
+        false,
+    ),
+    write(
         "delete_preview",
         Role::Developer,
         "Delete an ephemeral preview environment and its container and domain.",
@@ -811,6 +838,10 @@ pub static TOOLS: [Tool; 53] = [
 
 impl Tool {
     pub fn describe(&self, profile: Profile) -> Value {
+        self.describe_for_role(profile, self.min_role)
+    }
+
+    pub(crate) fn describe_for_role(&self, profile: Profile, required_role: Role) -> Value {
         let is_remote = matches!(profile, Profile::Remote { .. });
         let mut properties = Map::new();
         for p in self.params {
@@ -853,7 +884,7 @@ impl Tool {
         if is_remote {
             let schemes = json!([{
                 "type": "oauth2",
-                "scopes": [scope_for(self.min_role)],
+                "scopes": [scope_for(required_role)],
             }]);
             value["securitySchemes"] = schemes.clone();
             value["_meta"] = json!({ "securitySchemes": schemes });
@@ -1404,8 +1435,10 @@ pub async fn run_tracked(
         }
         "restore_backup" => {
             let id = text(args, "backup_id").unwrap_or_default();
-            api.restore_backup(id).await?;
-            json!({ "restored": id })
+            match api.request_restore(id, text(args, "approval_id")).await? {
+                Some(pending) => serde_json::to_value(pending)?,
+                None => json!({ "restored": id }),
+            }
         }
         "delete_backup" => {
             let id = text(args, "backup_id").unwrap_or_default();
@@ -1716,10 +1749,67 @@ pub async fn run_tracked(
                         image_ref: None,
                         source_dir: None,
                         defer_deploy: false,
+                        ..Default::default()
                     },
                 )
                 .await?;
             serde_json::to_value(created)?
+        }
+        "create_ephemeral_preview" => {
+            let app = resolve_arg_app(api, args).await?;
+            let optional = |key| {
+                text(args, key)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            };
+            let database = optional("database")
+                .map(|name| {
+                    hoplet_api::DatabaseEngine::parse(&name).ok_or_else(|| {
+                        CliError::message(
+                            "database must be postgres, mysql, mariadb, redis or mongodb",
+                        )
+                    })
+                })
+                .transpose()?;
+            let created = api
+                .create_app_preview(
+                    &app.id,
+                    &hoplet_api::CreatePreviewRequest {
+                        preview_name: text(args, "name").unwrap_or_default().to_string(),
+                        git_branch: optional("branch"),
+                        image_ref: optional("image_ref"),
+                        ttl_seconds: Some(
+                            args.get("ttl_seconds")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(4 * 3600),
+                        ),
+                        database,
+                        memory_mb: args
+                            .get("memory_mb")
+                            .and_then(Value::as_u64)
+                            .and_then(|v| u32::try_from(v).ok()),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            serde_json::to_value(created)?
+        }
+        "extend_preview_ttl" => {
+            let app = resolve_arg_app(api, args).await?;
+            let name =
+                hoplet_api::spec::sanitize_preview_name(text(args, "name").unwrap_or_default());
+            let preview = api
+                .list_app_previews(&app.id)
+                .await?
+                .into_iter()
+                .find(|p| p.preview_name == name)
+                .ok_or_else(|| CliError::message(format!("no preview named {name}")))?;
+            let ttl = args
+                .get("ttl_seconds")
+                .and_then(Value::as_u64)
+                .unwrap_or_default();
+            serde_json::to_value(api.extend_preview(&preview.id, ttl).await?)?
         }
         "delete_preview" => {
             let app = resolve_arg_app(api, args).await?;
@@ -2288,6 +2378,8 @@ mod tests {
             ("hoplet_apply_config", Role::Developer, false),
             ("list_previews", Role::Viewer, false),
             ("create_preview", Role::Developer, false),
+            ("create_ephemeral_preview", Role::Developer, false),
+            ("extend_preview_ttl", Role::Developer, false),
             ("delete_preview", Role::Developer, false),
             ("github_status", Role::Viewer, false),
             ("list_github_repos", Role::Developer, false),
@@ -2468,6 +2560,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restore_waits_for_approval_and_retries_with_the_bound_id() {
+        use axum::{
+            Json, Router,
+            extract::Query,
+            http::StatusCode,
+            response::IntoResponse,
+            routing::{get, post},
+        };
+        use std::collections::HashMap;
+        let app = Router::new()
+            .route("/api/v1/meta",get(|| async {Json(json!({"server_version":"test","api_version":1,"capabilities":["restore_approvals"]}))}))
+            .route("/api/v1/backups/b1/restore", post(|Query(q):Query<HashMap<String,String>>| async move {
+                match q.get("approval_id").map(String::as_str) {
+                    None => (StatusCode::ACCEPTED, Json(json!({"status":"pending_approval","plan_id":"pln_1","backup_id":"b1","approval_url":"https://example.test/approvals/pln_1"}))).into_response(),
+                    Some("pln_1") if q.len()==1 => StatusCode::NO_CONTENT.into_response(),
+                    _ => StatusCode::FORBIDDEN.into_response(),
+                }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = test_client(listener.local_addr().unwrap());
+        let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ctx = ToolContext {
+            api: &api,
+            server_url: "https://example.test",
+            wait_limit: REMOTE_WAIT_LIMIT,
+            workspace: None,
+        };
+        let mut args = Map::from_iter([("backup_id".to_owned(), json!("b1"))]);
+        let pending = run(&ctx, "restore_backup", &args, None)
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(pending["status"], "pending_approval");
+        assert_eq!(
+            pending["approval_url"],
+            "https://example.test/approvals/pln_1"
+        );
+        assert!(pending.get("restored").is_none());
+        assert!(api.restore_backup("b1").await.is_err());
+        args.insert("approval_id".into(), json!("pln_1&other=abc"));
+        assert!(run(&ctx, "restore_backup", &args, None).await.is_err());
+        args.insert("approval_id".into(), pending["plan_id"].clone());
+        let restored = run(&ctx, "restore_backup", &args, None)
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(restored, json!({"restored":"b1"}));
+        srv.abort();
+    }
+
+    #[tokio::test]
     async fn follow_returns_in_progress_on_wait_limit_timeout() {
         use axum::{Router, body::Body, http::header, response::Response, routing::get};
         use futures_util::StreamExt;
@@ -2619,6 +2762,7 @@ mod tests {
                 "/api/v1/projects/p1/spec/apply",
                 post(|| async {
                     Json(hoplet_api::SpecApplyResult {
+                        approval_url: None,
                         status: "applied".into(),
                         plan_id: "plan-1".into(),
                         revision: Some(4),

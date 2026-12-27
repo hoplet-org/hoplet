@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Bell, Pencil, Plus, Send, ShieldAlert, Trash2 } from 'lucide-react'
+import { Bell, Pencil, Plus, Send, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from '@hoplet/ui/toast'
+import { disableApprovalChannel, getApprovalChannel, saveApprovalChannel } from '@/api/approvals'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { alertChannelsQuery, meQuery } from '@/api/queries'
+import { alertChannelsQuery, membersQuery, meQuery } from '@/api/queries'
+import { AutomationWebhooksSection } from '@/components/app/automation-webhooks-section'
 import { SecretRevealDialog } from '@/components/app/secret-reveal'
+import { ApprovalChannelDialog } from '@hoplet/ui/app/approvals'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { Badge } from '@hoplet/ui/badge'
@@ -60,6 +63,8 @@ function AlertsPage() {
   const [created, setCreated] = useState<Schemas['CreatedAlertChannel'] | null>(null)
   const [editing, setEditing] = useState<Channel | null>(null)
   const [removing, setRemoving] = useState<Channel | null>(null)
+  const [approvalsFor, setApprovalsFor] = useState<Channel | null>(null)
+  const members = useQuery({ ...membersQuery, enabled: isAdmin && approvalsFor !== null })
 
   if (!isAdmin) {
     return (
@@ -115,13 +120,28 @@ function AlertsPage() {
                 channel={c}
                 onEdit={() => setEditing(c)}
                 onRemove={() => setRemoving(c)}
+                onApprovals={() => setApprovalsFor(c)}
               />
             ))}
           </ul>
         </Panel>
       )}
 
+      <AutomationWebhooksSection />
+
       <CreateChannelDialog open={creating} onOpenChange={setCreating} onCreated={setCreated} />
+      {approvalsFor && (
+        <ApprovalChannelDialog
+          channelName={approvalsFor.name}
+          members={(members.data ?? [])
+            .filter((m) => hasRole(m.role, 'admin'))
+            .map((m) => ({ user_id: m.user_id, label: m.name || m.email }))}
+          load={() => getApprovalChannel(approvalsFor.id)}
+          save={(input) => saveApprovalChannel(approvalsFor.id, input)}
+          disable={() => disableApprovalChannel(approvalsFor.id)}
+          onClose={() => setApprovalsFor(null)}
+        />
+      )}
       {editing && <EditChannelDialog channel={editing} onClose={() => setEditing(null)} />}
       <SecretDialog created={created} onClose={() => setCreated(null)} />
       <RemoveDialog channel={removing} onClose={() => setRemoving(null)} />
@@ -146,10 +166,12 @@ function ChannelRow({
   channel,
   onEdit,
   onRemove,
+  onApprovals,
 }: {
   channel: Channel
   onEdit: () => void
   onRemove: () => void
+  onApprovals: () => void
 }) {
   const queryClient = useQueryClient()
   const update = useUpdateChannel(channel.id)
@@ -228,6 +250,16 @@ function ChannelRow({
             >
               {test.isPending ? <Spinner data-icon="inline-start" /> : <Send data-icon="inline-start" />}
               Test
+            </Button>
+          </Tooltip>
+          <Tooltip content="Approval buttons">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Approval buttons for ${channel.name}`}
+              onClick={onApprovals}
+            >
+              <ShieldCheck />
             </Button>
           </Tooltip>
           <Button variant="ghost" size="icon-sm" aria-label={`Edit ${channel.name}`} onClick={onEdit}>

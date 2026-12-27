@@ -505,6 +505,14 @@ impl Client {
         Ok(self.inner.delete_backup(backup_id).await?)
     }
 
+    pub async fn request_restore(
+        &self,
+        backup_id: &str,
+        approval_id: Option<&str>,
+    ) -> CliResult<Option<hoplet_api::PendingRestore>> {
+        Ok(self.inner.request_restore(backup_id, approval_id).await?)
+    }
+
     pub async fn restore_backup(&self, backup_id: &str) -> CliResult<()> {
         Ok(self.inner.restore_backup(backup_id).await?)
     }
@@ -820,6 +828,15 @@ impl Client {
         Ok(self.inner.update_mcp_connection(id, role).await?)
     }
 
+    pub async fn update_mcp_access(
+        &self,
+        id: &str,
+        role: Role,
+        policy: hoplet_api::McpScopePolicy,
+    ) -> CliResult<McpConnection> {
+        Ok(self.inner.update_mcp_access(id, role, Some(policy)).await?)
+    }
+
     pub async fn revoke_mcp_connection(&self, id: &str) -> CliResult<()> {
         Ok(self.inner.revoke_mcp_connection(id).await?)
     }
@@ -900,6 +917,14 @@ impl Client {
         req: &hoplet_api::CreatePreviewRequest,
     ) -> CliResult<hoplet_api::PreviewInfo> {
         Ok(self.inner.create_app_preview(app_id, req).await?)
+    }
+
+    pub async fn extend_preview(
+        &self,
+        preview_id: &str,
+        ttl_seconds: u64,
+    ) -> CliResult<hoplet_api::PreviewInfo> {
+        Ok(self.inner.extend_preview(preview_id, ttl_seconds).await?)
     }
 
     pub async fn delete_app_preview(&self, app_id: &str, name: &str) -> CliResult<()> {

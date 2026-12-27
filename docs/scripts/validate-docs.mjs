@@ -237,7 +237,16 @@ const toolNameSet = new Set(toolNames);
 const cliTree = JSON.parse(fs.readFileSync(path.join(docsRoot, 'scripts/skill-commands.json'), 'utf8'));
 const groups = new Set(Object.keys(cliTree).filter(k => k.includes(' ')).map(k => k.slice(0,k.lastIndexOf(' '))));
 const toolRefPattern = /`([a-z]+_[a-z0-9_]+)`/g;
-const nonTools = new Set(['backup_failed','build_type','build_where','compose_path','compose_service','pending_approval','plan_id']);
+// Exact non-tool names that skills quote: response fields, states, error codes, tool
+// arguments, policy values and webhook terms. Each one is defined in crates/hoplet-api
+// or crates/hoplet-mcp (the `hoplet_event` and `client_payload` names are in its docs).
+const nonTools = new Set([
+  'app_ids','approval_id','approval_url','backup_failed','backup_id','build_type','build_where','client_payload','compose_path',
+  'compose_service','expires_at','hoplet_event','image_ref','incident_id','input_required','insufficient_scope',
+  'max_previews','memory_mb','oom_killed','pending_approval','plan_id','pr_number','preview_ram_limit_mb',
+  'preview_sandbox','prod_deploy','project_developer','project_ids','ram_increase','repository_dispatch',
+  'require_approval','root_cause_hints','scope_policy','ttl_seconds','workflow_dispatch',
+]);
 const schemaRefPattern =
   /(?:https:\/\/raw\.githubusercontent\.com\/hoplet-org\/hoplet\/main\/)?(docs\/public\/schema\/[A-Za-z0-9._-]+)/g;
 const relMdLinkPattern = /\]\((?!https?:\/\/|\/|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g;

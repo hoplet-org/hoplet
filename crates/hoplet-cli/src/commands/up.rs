@@ -98,6 +98,7 @@ pub async fn run(api: &Client, args: UpArgs, out: OutputOpts) -> CliResult<()> {
                     source_dir: None,
                     pr_number: None,
                     defer_deploy: true,
+                    ..Default::default()
                 },
             )
             .await?;

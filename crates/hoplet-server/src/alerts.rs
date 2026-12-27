@@ -35,7 +35,7 @@ const COOLDOWN: Duration = Duration::from_secs(10 * 60);
 /// private, link-local, CGNAT, or otherwise non-global IP address. Running
 /// this at connect time prevents DNS rebinding attacks against loopback
 /// services (Caddy admin, Hoplet API) and cloud metadata endpoints.
-struct SafeDnsResolver;
+pub(crate) struct SafeDnsResolver;
 
 impl Resolve for SafeDnsResolver {
     fn resolve(&self, name: Name) -> Resolving {
@@ -254,7 +254,6 @@ pub async fn deliver(
     alert: &Alert,
 ) -> Result<()> {
     let url_str = state.vault.decrypt(url_enc)?;
-    let url = validate_url(&url_str, state.config.allow_private_alerts)?;
     let secret = state.vault.decrypt(secret_enc)?;
     let at = now();
     let text = format!("{}: {}", alert.title, alert.detail);
@@ -267,6 +266,18 @@ pub async fn deliver(
         text: &text,
         content: &text,
     })?;
+    post(state, &url_str, event_key(alert.event), &secret, body).await
+}
+
+/// Signed POST through the SSRF-safe client.
+pub async fn post(
+    state: &AppState,
+    url: &str,
+    event: &str,
+    secret: &str,
+    body: Vec<u8>,
+) -> Result<()> {
+    let url = validate_url(url, state.config.allow_private_alerts)?;
     let client = if state.config.allow_private_alerts {
         &*PRIVATE_ALLOWED_CLIENT
     } else {
@@ -275,8 +286,8 @@ pub async fn deliver(
     let res = client
         .post(url)
         .header("content-type", "application/json")
-        .header("x-hoplet-event", event_key(alert.event))
-        .header("x-hoplet-signature", sign(&secret, &body))
+        .header("x-hoplet-event", event)
+        .header("x-hoplet-signature", sign(secret, &body))
         .body(body)
         .send()
         .await
@@ -297,6 +308,25 @@ pub async fn deliver(
         bail!("endpoint returned HTTP {}", status.as_u16());
     }
     Ok(())
+}
+
+/// GET through the same SSRF-safe client.
+pub async fn get_json(state: &AppState, url: &str) -> Result<serde_json::Value> {
+    let url = validate_url(url, state.config.allow_private_alerts)?;
+    let client = if state.config.allow_private_alerts {
+        &*PRIVATE_ALLOWED_CLIENT
+    } else {
+        &*SAFE_CLIENT
+    };
+    let res = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("connection failed"))?;
+    if !res.status().is_success() {
+        bail!("endpoint returned HTTP {}", res.status().as_u16());
+    }
+    res.json().await.context("the response was not JSON")
 }
 
 pub async fn record(state: &AppState, channel_id: &str, error: Option<&anyhow::Error>) {

@@ -1624,6 +1624,93 @@ pub async fn delete_alert_channel(
 }
 
 #[tauri::command]
+pub async fn list_webhooks(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<hoplet_api::Webhook>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get("/api/v1/webhooks")
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_webhook(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    req: hoplet_api::CreateWebhookRequest,
+) -> Result<hoplet_api::CreatedWebhook, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .post("/api/v1/webhooks", Some(&req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_webhook(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+    req: hoplet_api::UpdateWebhookRequest,
+) -> Result<hoplet_api::Webhook, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .patch(
+            &format!("/api/v1/webhooks/{}", hoplet_client::segment(&id)),
+            &req,
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_webhook(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .delete(&format!("/api/v1/webhooks/{}", hoplet_client::segment(&id)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn test_webhook(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+) -> Result<hoplet_api::WebhookDelivery, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .post(
+            &format!("/api/v1/webhooks/{}/test", hoplet_client::segment(&id)),
+            None::<&()>,
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_webhook_deliveries(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    id: String,
+) -> Result<Vec<hoplet_api::WebhookDelivery>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get(&format!(
+            "/api/v1/webhooks/{}/deliveries?limit=50",
+            hoplet_client::segment(&id)
+        ))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn create_token(
     state: State<'_, DesktopState>,
     server_id: String,
@@ -2644,6 +2731,42 @@ pub async fn get_metrics(
 }
 
 #[tauri::command]
+pub async fn get_app_environment(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+) -> Result<hoplet_api::AppEnvironmentSetting, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get(&format!(
+            "/api/v1/apps/{}/environment",
+            hoplet_client::segment(&app_id)
+        ))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_app_environment(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    app_id: String,
+    req: hoplet_api::AppEnvironmentSetting,
+) -> Result<hoplet_api::AppEnvironmentSetting, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .put(
+            &format!(
+                "/api/v1/apps/{}/environment",
+                hoplet_client::segment(&app_id)
+            ),
+            &req,
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn get_app_webhook(
     state: State<'_, DesktopState>,
     server_id: String,
@@ -3374,10 +3497,11 @@ pub async fn update_mcp_connection(
     server_id: String,
     id: String,
     role: Role,
+    scope_policy: Option<hoplet_api::McpScopePolicy>,
 ) -> Result<McpConnection, String> {
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
-        .update_mcp_connection(&id, role)
+        .update_mcp_access(&id, role, scope_policy)
         .await
         .map_err(|e| e.to_string())
 }
@@ -3512,6 +3636,20 @@ pub async fn create_app_preview(
     let (_, client) = client_for_server(&state, &server_id).await?;
     client
         .create_app_preview(&app_id, &req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn extend_preview(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    preview_id: String,
+    ttl_seconds: u64,
+) -> Result<PreviewInfo, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .extend_preview(&preview_id, ttl_seconds)
         .await
         .map_err(|e| e.to_string())
 }
@@ -3691,4 +3829,102 @@ mod tests {
             "boom"
         );
     }
+}
+
+// ------------------------------------------------------------------ approvals
+
+/// Encodes an id as one URL path segment, refusing anything that could leave it.
+fn approval_segment(id: &str) -> Result<&str, String> {
+    if !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        Ok(id)
+    } else {
+        Err("invalid id".to_string())
+    }
+}
+
+fn approval_channel_path(channel_id: &str) -> Result<String, String> {
+    Ok(format!(
+        "/api/v1/alerts/channels/{}/approvals",
+        approval_segment(channel_id)?
+    ))
+}
+
+#[tauri::command]
+pub async fn list_approvals(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<hoplet_api::ApprovalRequest>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .get("/api/v1/approvals")
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_approval(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    plan_id: String,
+) -> Result<hoplet_api::ApprovalRequest, String> {
+    let path = format!("/api/v1/approvals/{}", approval_segment(&plan_id)?);
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.get(&path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn decide_approval(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    plan_id: String,
+    req: hoplet_api::DecideApprovalRequest,
+) -> Result<hoplet_api::ApprovalRequest, String> {
+    let path = format!("/api/v1/approvals/{}/decide", approval_segment(&plan_id)?);
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .post(&path, Some(&req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_approval_channel(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    channel_id: String,
+) -> Result<Option<hoplet_api::ApprovalChannelConfig>, String> {
+    let path = approval_channel_path(&channel_id)?;
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    match client.get(&path).await {
+        Ok(config) => Ok(config),
+        Err(hoplet_client::ClientError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn save_approval_channel(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    channel_id: String,
+    req: hoplet_api::UpdateApprovalChannelRequest,
+) -> Result<hoplet_api::ApprovalChannelConfig, String> {
+    let path = approval_channel_path(&channel_id)?;
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.put(&path, &req).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn disable_approval_channel(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    channel_id: String,
+) -> Result<(), String> {
+    let path = approval_channel_path(&channel_id)?;
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.delete(&path).await.map_err(|e| e.to_string())
 }

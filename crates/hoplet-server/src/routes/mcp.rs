@@ -6,8 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use hoplet_api::{
-    ApproveOauthRequest, ErrorBody, McpConnection, OauthConsent, OauthRedirect, RemoteMcpStatus,
-    Role, ServerMode, UpdateMcpConnectionRequest, UpdateRemoteMcpRequest,
+    ApproveOauthRequest, ErrorBody, McpConnection, McpScopePolicy, OauthConsent, OauthRedirect,
+    RemoteMcpStatus, Role, ServerMode, UpdateMcpConnectionRequest, UpdateRemoteMcpRequest,
 };
 use sqlx::Row;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -16,7 +16,7 @@ use crate::{
     auth::{Admin, Auth, Viewer},
     crypto,
     error::{ApiError, ApiResult},
-    oauth, remote_mcp,
+    oauth, remote_mcp, scope,
     state::{AppState, now, ts},
 };
 
@@ -32,6 +32,11 @@ pub fn router() -> OpenApiRouter<AppState> {
 
 fn connection_from_row(r: &sqlx::sqlite::SqliteRow) -> McpConnection {
     McpConnection {
+        // An unreadable policy is refused on every call; show the connection anyway
+        // so it can be edited or removed.
+        scope_policy: r
+            .get::<Option<String>, _>("scope_policy")
+            .and_then(|json| serde_json::from_str(&json).ok()),
         id: r.get("id"),
         name: r.get("name"),
         client_host: r.get("client_host"),
@@ -40,6 +45,15 @@ fn connection_from_row(r: &sqlx::sqlite::SqliteRow) -> McpConnection {
         last_used_at: r.get("last_used_at"),
         created_at: r.get("created_at"),
     }
+}
+
+/// Short form of a policy for the audit log.
+fn describe(p: &McpScopePolicy) -> String {
+    let preset = serde_json::to_value(p.preset).unwrap_or_default();
+    let projects = p.project_ids.as_ref().map_or("all projects".into(), |ids| {
+        format!("{} project(s)", ids.len())
+    });
+    format!(", {} on {projects}", preset.as_str().unwrap_or("custom"))
 }
 
 async fn ensure_consent_enabled(state: &AppState) -> ApiResult<()> {
@@ -86,7 +100,7 @@ async fn list_connections(
     auth: Auth<Viewer>,
 ) -> ApiResult<Json<Vec<McpConnection>>> {
     let rows = sqlx::query(
-        "SELECT t.id, t.name, c.client_host, t.role, t.last_ip, t.last_used_at, t.created_at
+        "SELECT t.id, t.name, c.client_host, c.scope_policy, t.role, t.last_ip, t.last_used_at, t.created_at
          FROM api_tokens t
          JOIN oauth_connections c ON c.token_id = t.id
          WHERE t.org_id = ? AND t.user_id = ? AND t.kind = 'oauth'
@@ -99,7 +113,8 @@ async fn list_connections(
     Ok(Json(rows.iter().map(connection_from_row).collect()))
 }
 
-/// Change the role ceiling of one of your remote MCP connections.
+/// Change the role ceiling or policy of one of your remote MCP connections.
+/// It applies from the connection's next request.
 #[utoipa::path(patch, path = "/api/v1/mcp/connections/{id}", tag = "mcp",
     params(("id" = String, Path)),
     request_body = UpdateMcpConnectionRequest,
@@ -118,6 +133,11 @@ async fn update_connection(
             "a connection cannot have owner role or a higher role than your own",
         ));
     }
+    let policy = match req.scope_policy {
+        Some(p) => Some(scope::validate(&state, &auth.org_id, p).await?),
+        None => None,
+    };
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let updated = sqlx::query(
         "UPDATE api_tokens SET role = ?
          WHERE id = ? AND org_id = ? AND user_id = ? AND kind = 'oauth'
@@ -127,19 +147,47 @@ async fn update_connection(
     .bind(&id)
     .bind(&auth.org_id)
     .bind(&auth.user_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::NotFound("connection"))?;
     let name: String = updated.get("name");
+    if let Some(policy) = &policy {
+        sqlx::query("UPDATE oauth_connections SET scope_policy = ? WHERE token_id = ?")
+            .bind(serde_json::to_string(policy).map_err(|e| ApiError::Internal(e.into()))?)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE api_tokens SET expires_at = ? WHERE id = ?")
+            .bind(&policy.expires_at)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    // Earlier results may hold things the new access no longer covers.
+    sqlx::query(
+        "UPDATE mcp_tasks SET status = 'failed', progress = 'connection access changed',
+                result_json = NULL, plan_id = NULL, last_updated_at = ?
+          WHERE org_id = ? AND credential_key = ?",
+    )
+    .bind(now())
+    .bind(&auth.org_id)
+    .bind(format!("token:{id}"))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     auth.audit(
         &state,
         "mcp.connection_role",
         Some(&id),
-        Some(&format!("{name}: {}", req.role.as_str())),
+        Some(&format!(
+            "{name}: {}{}",
+            req.role.as_str(),
+            policy.as_ref().map(describe).unwrap_or_default()
+        )),
     )
     .await?;
     let row = sqlx::query(
-        "SELECT t.id, t.name, c.client_host, t.role, t.last_ip, t.last_used_at, t.created_at
+        "SELECT t.id, t.name, c.client_host, c.scope_policy, t.role, t.last_ip, t.last_used_at, t.created_at
          FROM api_tokens t
          JOIN oauth_connections c ON c.token_id = t.id
          WHERE t.id = ? AND t.org_id = ? AND t.user_id = ? AND t.kind = 'oauth'",
@@ -244,6 +292,16 @@ async fn approve_oauth_request(
         ));
     }
 
+    let policy = match req.scope_policy {
+        Some(p) => Some(scope::validate(&state, &auth.org_id, p).await?),
+        None => None,
+    };
+    let policy_json = policy
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| ApiError::Internal(e.into()))?;
+
     let current = now();
     let code = crypto::random_token(32);
     let code_expires =
@@ -275,8 +333,8 @@ async fn approve_oauth_request(
             .await?;
 
     sqlx::query(
-        "INSERT INTO oauth_codes (code_hash, client_id, org_id, user_id, redirect_uri, code_challenge, resource, role, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO oauth_codes (code_hash, client_id, org_id, user_id, redirect_uri, code_challenge, resource, role, expires_at, scope_policy)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(crypto::hash_token(&code))
     .bind(&client_id)
@@ -287,6 +345,7 @@ async fn approve_oauth_request(
     .bind(&resource)
     .bind(req.role.as_str())
     .bind(&code_expires)
+    .bind(&policy_json)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -296,7 +355,11 @@ async fn approve_oauth_request(
         &state,
         "mcp.connection_approve",
         Some(&client_name),
-        Some(&format!("{} via {host}", req.role.as_str())),
+        Some(&format!(
+            "{} via {host}{}",
+            req.role.as_str(),
+            policy.as_ref().map(describe).unwrap_or_default()
+        )),
     )
     .await?;
 

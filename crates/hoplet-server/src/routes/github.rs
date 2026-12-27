@@ -551,13 +551,23 @@ async fn handle_pull_request(
             continue;
         }
         if closed {
-            match previews::delete_preview(state, org_id, &id, &req.preview_name).await {
+            match previews::delete_preview(
+                state,
+                org_id,
+                &Default::default(),
+                &id,
+                &req.preview_name,
+            )
+            .await
+            {
                 Ok(()) => deleted = true,
                 Err(ApiError::NotFound(_)) => {}
                 Err(e) => return Err(e),
             }
         } else {
-            match previews::create_or_update_preview(state, org_id, None, &id, &req).await {
+            match previews::create_or_update_preview(state, org_id, &Default::default(), &id, &req)
+                .await
+            {
                 Ok((_, deployment_id)) => ids.extend(deployment_id),
                 Err(ApiError::Conflict(why)) => skipped = why,
                 Err(e) => return Err(e),

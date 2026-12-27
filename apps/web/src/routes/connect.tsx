@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { CheckCircle2, Clock, Laptop, ShieldAlert } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, unwrap, type Schemas } from '@/api/client'
-import { mcpPolicyQuery, meQuery, setupStatusQuery } from '@/api/queries'
+import { mcpPolicyQuery, meQuery, projectsQuery, setupStatusQuery } from '@/api/queries'
 import { ForcePasswordChange } from '@/components/app/force-password-change'
 import { ThemeToggle } from '@/components/app/theme-toggle'
 import { OrgMark } from '@hoplet/ui/app/logo'
@@ -14,26 +14,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useSyncBranding } from '@/lib/branding'
 import { isEnvBadgeColor } from '@/lib/preferences'
+import { McpPolicyEditor } from '@hoplet/ui/app/mcp-policy-editor'
 import {
-  MCP_ROLE_OPTIONS,
-  type McpConnectionRole,
-} from '@hoplet/ui/lib/mcp-clients'
-import { cn } from '@hoplet/ui/lib/utils'
+  defaultPolicy,
+  isPresetGrantable,
+  policyError,
+  roleForPolicy,
+  type McpPolicyRole,
+  type McpScopePolicy,
+} from '@hoplet/ui/lib/mcp-policy'
 
 type Role = Schemas['Role']
-
-const ROLE_RANK: Record<Role, number> = {
-  viewer: 0,
-  developer: 1,
-  admin: 2,
-  owner: 3,
-}
-
-const CONSENT_ROLE_DESCRIPTIONS: Record<McpConnectionRole, string> = {
-  viewer: 'See projects, apps, logs and settings. Secret values are never shown.',
-  developer: 'Also deploy, restart, roll back and change apps.',
-  admin: 'Also delete databases and backups, and adopt containers.',
-}
 
 function parseRequestParam(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -41,12 +32,8 @@ function parseRequestParam(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined
 }
 
-function clampConnectionRole(role: Role, maxRole: Role): McpConnectionRole {
-  const maxRank = Math.min(ROLE_RANK[maxRole], ROLE_RANK.admin)
-  const targetRank = Math.min(ROLE_RANK[role], maxRank)
-  if (targetRank >= ROLE_RANK.admin) return 'admin'
-  if (targetRank >= ROLE_RANK.developer) return 'developer'
-  return 'viewer'
+function clampConnectionRole(max: Role): McpPolicyRole {
+  return max === 'owner' ? 'admin' : max
 }
 
 export const Route = createFileRoute('/connect')({
@@ -87,12 +74,11 @@ function ConnectPage() {
     logoUrl: me.org.logo_url,
   })
 
-  const [selectedRole, setSelectedRole] = useState<McpConnectionRole | null>(null)
+  const [policyDraft, setPolicyDraft] = useState<McpScopePolicy | null>(null)
   const [actionError, setActionError] = useState('')
   const [expiredDuringAction, setExpiredDuringAction] = useState(false)
   const [completed, setCompleted] = useState<'approved' | 'denied' | null>(null)
   const headingRef = useRef<HTMLHeadingElement | null>(null)
-  const radioRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   const canLoadRequest = !me.must_change_password && Boolean(request)
 
@@ -118,7 +104,10 @@ function ConnectPage() {
     enabled: canLoadRequest,
   })
 
+  const projectList = useQuery({ ...projectsQuery, enabled: canLoadRequest })
+
   const consent = consentQuery.data
+  const maxRole = clampConnectionRole(consent?.max_role ?? 'viewer')
 
   useEffect(() => {
     if (!consent || completed) return
@@ -126,13 +115,15 @@ function ConnectPage() {
   }, [consent, completed])
 
   const approve = useMutation({
-    mutationFn: (role: McpConnectionRole) =>
-      unwrap(
+    mutationFn: (scope_policy: McpScopePolicy) => {
+      const body = { role: roleForPolicy(scope_policy, maxRole), scope_policy }
+      return unwrap(
         api.POST('/api/v1/oauth/requests/{id}/approve', {
           params: { path: { id: request! } },
-          body: { role },
+          body,
         }),
-      ),
+      )
+    },
     meta: { quietError: true },
     onSuccess: (res) => {
       setActionError('')
@@ -190,42 +181,27 @@ function ConnectPage() {
     expiredDuringAction ||
     (consentQuery.error instanceof ApiError && consentQuery.error.status === 404)
 
-  const allowedRoles = consent
-    ? MCP_ROLE_OPTIONS.filter((opt) => ROLE_RANK[opt.value] <= Math.min(ROLE_RANK[consent.max_role], ROLE_RANK.admin))
-    : []
-
-  const effectiveRole: McpConnectionRole = consent
-    ? selectedRole && allowedRoles.some((r) => r.value === selectedRole)
-      ? selectedRole
-      : clampConnectionRole(consent.suggested_role, consent.max_role)
-    : 'viewer'
+  const effectivePolicy =
+    policyDraft ??
+    defaultPolicy(
+      consent?.suggested_role !== 'viewer' && isPresetGrantable('preview_sandbox', maxRole)
+        ? 'preview_sandbox'
+        : 'observer',
+    )
+  const invalid = policyError(effectivePolicy, maxRole)
 
   const policy = policyQuery.data?.mcp_apply
+  const changes = effectivePolicy.capabilities.some(
+    (c) => !c.endsWith(':read') && c !== 'env:read_keys',
+  )
   const policyNote =
-    (effectiveRole === 'developer' || effectiveRole === 'admin') && policy === 'approval'
+    changes && policy === 'approval'
       ? 'Destructive config changes still wait for a person to approve them in Hoplet.'
-      : (effectiveRole === 'developer' || effectiveRole === 'admin') && policy === 'deny'
+      : changes && policy === 'deny'
         ? 'Config changes from connected apps are blocked by your server policy.'
         : null
 
   const busy = approve.isPending || deny.isPending || switchAccount.isPending || completed !== null
-
-  function handleRoleKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
-    let next = -1
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      next = (index + 1) % allowedRoles.length
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-      next = (index - 1 + allowedRoles.length) % allowedRoles.length
-    } else if (e.key === 'Home') {
-      next = 0
-    } else if (e.key === 'End') {
-      next = allowedRoles.length - 1
-    }
-    if (next < 0) return
-    e.preventDefault()
-    setSelectedRole(allowedRoles[next].value)
-    radioRefs.current[next]?.focus()
-  }
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -335,65 +311,27 @@ function ConnectPage() {
                 </Banner>
               ) : null}
 
-              <fieldset className="space-y-2">
-                <legend className="text-caption font-medium text-muted-foreground">Access</legend>
-                <div role="radiogroup" aria-label="Access level" className="space-y-2">
-                  {allowedRoles.map((opt, index) => {
-                    const checked = effectiveRole === opt.value
-                    const descId = `connect-role-desc-${opt.value}`
-                    const description = CONSENT_ROLE_DESCRIPTIONS[opt.value] ?? opt.description
-                    return (
-                      <button
-                        key={opt.value}
-                        ref={(el) => {
-                          radioRefs.current[index] = el
-                        }}
-                        type="button"
-                        role="radio"
-                        aria-checked={checked}
-                        aria-describedby={descId}
-                        tabIndex={checked ? 0 : -1}
-                        disabled={busy}
-                        onClick={() => {
-                          setSelectedRole(opt.value)
-                          setActionError('')
-                        }}
-                        onKeyDown={(e) => handleRoleKeyDown(e, index)}
-                        className={cn(
-                          'flex w-full items-start gap-3 rounded-lg p-3 text-left transition-[box-shadow,background-color] duration-150 outline-none',
-                          'shadow-[0_0_0_1px_var(--border)] focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-60',
-                          checked ? 'bg-tint shadow-[0_0_0_1.5px_var(--foreground)]' : 'hover:bg-hover',
-                        )}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
-                            checked ? 'border-foreground' : 'border-border',
-                          )}
-                        >
-                          {checked ? <span className="size-2 rounded-full bg-foreground" /> : null}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-body font-medium text-foreground">
-                            {opt.label}
-                          </span>
-                          <span id={descId} className="mt-0.5 block text-caption leading-snug text-muted-foreground">
-                            {description}
-                          </span>
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
+              <div className="space-y-2">
+                <McpPolicyEditor
+                  value={effectivePolicy}
+                  onChange={(next) => {
+                    setPolicyDraft(next)
+                    setActionError('')
+                  }}
+                  projects={projectList.data}
+                  projectsError={projectList.error?.message}
+                  maxRole={maxRole}
+                  disabled={busy}
+                />
                 {policyNote ? (
-                  <p className="pt-1 text-caption leading-snug text-muted-foreground">
-                    {policyNote}
-                  </p>
+                  <p className="pt-1 text-caption leading-snug text-muted-foreground">{policyNote}</p>
                 ) : null}
-              </fieldset>
+              </div>
 
               <div aria-live="polite">
+                {invalid && !actionError ? (
+                  <p className="text-caption text-muted-foreground">{invalid}</p>
+                ) : null}
                 {actionError ? (
                   <div
                     role="alert"
@@ -433,10 +371,10 @@ function ConnectPage() {
                 </Button>
                 <Button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || Boolean(invalid)}
                   onClick={() => {
                     setActionError('')
-                    approve.mutate(effectiveRole)
+                    approve.mutate(effectivePolicy)
                   }}
                 >
                   {approve.isPending ? <Spinner data-icon="inline-start" /> : null}

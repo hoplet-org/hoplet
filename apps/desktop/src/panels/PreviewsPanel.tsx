@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Clock,
   ExternalLink,
   FolderGit2,
   GitBranch,
@@ -255,6 +256,25 @@ export function PreviewsPanel({
                           {p.git_branch}
                         </Badge>
                       )}
+                      {p.created_by_client && (
+                        <Badge
+                          variant="solid"
+                          color="blue"
+                          size="compact"
+                          className="max-w-48 truncate"
+                          title={p.created_by_client}
+                        >
+                          {p.created_by_client}
+                        </Badge>
+                      )}
+                      {p.database_engine && (
+                        <Badge variant="solid" color="gray" size="compact" className="font-mono">
+                          {p.database_engine}
+                          {p.database_status && p.database_status !== 'running'
+                            ? ` · ${p.database_status}`
+                            : ''}
+                        </Badge>
+                      )}
                       {p.pr_number != null && (
                         <Badge
                           variant="solid"
@@ -286,7 +306,7 @@ export function PreviewsPanel({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {onInspectPreview && (
                       <Button
                         type="button"
@@ -350,6 +370,35 @@ export function PreviewsPanel({
                         Redeploy
                       </Button>
                     )}
+                    {canDeploy && p.expires_at && (
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="compact"
+                        leadingIcon={Clock}
+                        loading={busyAction === `${p.id}:extend`}
+                        disabled={rowBusy}
+                        onClick={async () => {
+                          setBusyAction(`${p.id}:extend`)
+                          try {
+                            // One day longer than it has left, within the 30 day maximum.
+                            const left = Math.max(0, (Date.parse(p.expires_at!) - Date.now()) / 1000)
+                            const ttl = Math.min(30 * 86_400, Math.round(left) + 86_400)
+                            await desktopApi.extendPreview(serverId, p.id, ttl)
+                            toast.success(`Extended ${p.preview_name} by 1 day`)
+                            await qc.invalidateQueries({
+                              queryKey: ['desktop', serverId, 'app-previews', appId],
+                            })
+                          } catch (err) {
+                            toast.error(String(err))
+                          } finally {
+                            setBusyAction(null)
+                          }
+                        }}
+                      >
+                        Extend 1 day
+                      </Button>
+                    )}
                     {canDeploy && (
                       <Button
                         type="button"
@@ -357,7 +406,7 @@ export function PreviewsPanel({
                         size="icon-compact"
                         loading={busyAction === `${p.id}:delete`}
                         disabled={rowBusy}
-                        aria-label={`Delete preview ${p.preview_name}`}
+                        aria-label={`Destroy preview ${p.preview_name} now`}
                         className="text-muted-foreground hover:text-fail"
                         onClick={() => {
                           setConfirmDelete({ id: p.id, name: p.preview_name })
@@ -378,16 +427,16 @@ export function PreviewsPanel({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={`Delete preview "${confirmDelete?.name ?? ''}"?`}
-        description="Stops and removes this preview environment and its temporary route. Production is unaffected."
-        confirmLabel="Delete Preview"
+        title={`Destroy preview "${confirmDelete?.name ?? ''}"?`}
+        description="Removes this preview, its route and its throwaway database. Production is unaffected."
+        confirmLabel="Destroy now"
         tone="danger"
         onConfirm={async () => {
           if (!confirmDelete) return
           setBusyAction(`${confirmDelete.id}:delete`)
           try {
             await desktopApi.deleteAppPreview(serverId, appId, confirmDelete.name)
-            toast.success(`Deleted preview ${confirmDelete.name}`)
+            toast.success(`Destroyed preview ${confirmDelete.name}`)
             await qc.invalidateQueries({
               queryKey: ['desktop', serverId, 'app-previews', appId],
             })

@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
+import { Route as AppApprovalsChar123PlanIdChar125RouteImport } from './routes/_app/approvals.{-$planId}'
 import { Route as AppAppsAppIdRouteImport } from './routes/_app/apps/$appId'
 import { Route as AppDatabasesIndexRouteImport } from './routes/_app/databases/index'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
@@ -68,6 +69,12 @@ const AppCatalogRoute = AppCatalogRouteImport.update({
   path: '/catalog',
   getParentRoute: () => AppRoute,
 } as any)
+const AppApprovalsChar123PlanIdChar125Route =
+  AppApprovalsChar123PlanIdChar125RouteImport.update({
+    id: '/approvals/{-$planId}',
+    path: '/approvals/{-$planId}',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppAppsAppIdRoute = AppAppsAppIdRouteImport.update({
   id: '/apps/$appId',
   path: '/apps/$appId',
@@ -191,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/catalog': typeof AppCatalogRoute
+  '/approvals/{-$planId}': typeof AppApprovalsChar123PlanIdChar125Route
   '/apps/$appId': typeof AppAppsAppIdRouteWithChildren
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/settings/account': typeof AppSettingsAccountRoute
@@ -221,6 +229,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/catalog': typeof AppCatalogRoute
   '/': typeof AppIndexRoute
+  '/approvals/{-$planId}': typeof AppApprovalsChar123PlanIdChar125Route
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/alerts': typeof AppSettingsAlertsRoute
@@ -252,6 +261,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/approvals/{-$planId}': typeof AppApprovalsChar123PlanIdChar125Route
   '/_app/apps/$appId': typeof AppAppsAppIdRouteWithChildren
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/_app/settings/account': typeof AppSettingsAccountRoute
@@ -284,6 +294,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/catalog'
+    | '/approvals/{-$planId}'
     | '/apps/$appId'
     | '/projects/$projectId'
     | '/settings/account'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/catalog'
     | '/'
+    | '/approvals/{-$planId}'
     | '/projects/$projectId'
     | '/settings/account'
     | '/settings/alerts'
@@ -344,6 +356,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/_app/catalog'
     | '/_app/'
+    | '/_app/approvals/{-$planId}'
     | '/_app/apps/$appId'
     | '/_app/projects/$projectId'
     | '/_app/settings/account'
@@ -418,6 +431,13 @@ declare module '@tanstack/react-router' {
       path: '/catalog'
       fullPath: '/catalog'
       preLoaderRoute: typeof AppCatalogRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/approvals/{-$planId}': {
+      id: '/_app/approvals/{-$planId}'
+      path: '/approvals/{-$planId}'
+      fullPath: '/approvals/{-$planId}'
+      preLoaderRoute: typeof AppApprovalsChar123PlanIdChar125RouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/apps/$appId': {
@@ -613,6 +633,7 @@ const AppAppsAppIdRouteWithChildren = AppAppsAppIdRoute._addFileChildren(
 interface AppRouteChildren {
   AppCatalogRoute: typeof AppCatalogRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppApprovalsChar123PlanIdChar125Route: typeof AppApprovalsChar123PlanIdChar125Route
   AppAppsAppIdRoute: typeof AppAppsAppIdRouteWithChildren
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppSettingsAccountRoute: typeof AppSettingsAccountRoute
@@ -633,6 +654,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppCatalogRoute: AppCatalogRoute,
   AppIndexRoute: AppIndexRoute,
+  AppApprovalsChar123PlanIdChar125Route: AppApprovalsChar123PlanIdChar125Route,
   AppAppsAppIdRoute: AppAppsAppIdRouteWithChildren,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppSettingsAccountRoute: AppSettingsAccountRoute,

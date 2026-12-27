@@ -619,6 +619,9 @@ pub struct SpecPlan {
     pub created_by: Option<String>,
     pub created_at: String,
     pub expires_at: String,
+    /// Set when the plan needs approval: where a person can decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -736,6 +739,9 @@ pub struct SpecApplyResult {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_phase: Option<String>,
+    /// Set with `pending_approval`: where a person can decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -897,6 +903,22 @@ pub struct PreviewInfo {
     pub sleep_after_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
+    /// Lifetime last asked for, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u64>,
+    /// The connection or API token that created this preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by_connection_id: Option<String>,
+    /// Its name, for the client badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by_client: Option<String>,
+    /// Throwaway database that lives and dies with this preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ephemeral_db_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_engine: Option<crate::DatabaseEngine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_status: Option<crate::DatabaseStatus>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -917,6 +939,25 @@ pub struct CreatePreviewRequest {
     /// immediately (used by local folder/image deploys that upload right after).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_deploy: bool,
+    /// Seconds until the preview is destroyed (60 to 2592000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u64>,
+    /// Stop the preview after this many idle seconds. It wakes on the next request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_after_idle_secs: Option<u64>,
+    /// Start an empty database that only this preview uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<crate::DatabaseEngine>,
+    /// RAM limit of the preview, in MB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct ExtendPreviewRequest {
+    /// Keep the preview for at least this many seconds from now.
+    pub ttl_seconds: u64,
 }
 
 #[cfg(test)]

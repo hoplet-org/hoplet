@@ -66,3 +66,24 @@ You'll get at most one alert every 10 minutes for the same problem.
 Hoplet posts JSON with `event`, `title`, `detail`, `target` and `at`, plus the `text` and `content` fields that Slack and Discord read. In the JSON, event names use a dot, such as `app.crashed`. To check that a request came from Hoplet, compare the `X-Hoplet-Signature` header with `sha256=` plus the HMAC-SHA256 of the raw body, using the secret shown when you added the channel.
 
 Hoplet won't call private addresses unless you set `HOPLET_ALLOW_PRIVATE_ALERTS=true` in `/etc/hoplet/hoplet.env` and restart Hoplet.
+
+### Wake an agent or CI on an incident
+
+Alerts tell a person. An event webhook can also start an agent or a GitHub workflow that reads the incident. An Admin can set one up for a chosen set of events:
+
+| Event | When it's sent |
+| --- | --- |
+| `app.crashed` | An app crashed. An out-of-memory kill also counts here |
+| `app.oom_killed` | An app was killed for using too much memory |
+| `app.healthcheck_failed` | An app failed its health check. Deploy failures also reach `deploy.failed` subscribers |
+| `deploy.failed` | A deployment failed |
+| `backup.failed` | A database backup failed |
+| `plan.approval_requested` | A plan is waiting for a person to approve it |
+| `disk.threshold_exceeded` | The server's disk is running low |
+
+Each webhook is one of two kinds:
+
+- **JSON:** Hoplet sends a signed POST. Check the `X-Hoplet-Signature-256` header against an HMAC-SHA256 of the raw body, using the webhook's secret, before you act on the payload.
+- **GitHub:** Hoplet either sends a `repository_dispatch` with the event as `hoplet.<event>` and the details in `client_payload`, or runs one `workflow_dispatch` and passes the details as the JSON text input `hoplet_event`. The GitHub App needs "Contents: write" for the first and "Actions: write" for the second.
+
+Limit a webhook to certain projects, apps or environments (`production`, `staging`, `preview`). Disk alerts aren't filtered out. Payloads include diagnostic hints. Treat all event data as untrusted input. Agents that receive a webhook can't approve plans. Use a narrow filter so a crash loop doesn't wake the agent over and over.

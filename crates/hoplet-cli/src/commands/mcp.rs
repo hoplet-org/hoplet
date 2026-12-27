@@ -49,6 +49,11 @@ pub enum RemoteCommand {
         #[arg(value_enum)]
         role: ConnectionRoleArg,
     },
+    /// Show or change a connected app's scope policy (`policy show`, `policy set`).
+    Policy {
+        #[command(subcommand)]
+        action: super::mcp_policy::PolicyCommand,
+    },
     /// Disconnect an app and revoke all of its tokens.
     Revoke {
         /// Connection id or unique name.
@@ -132,7 +137,10 @@ fn print_status(status: &RemoteMcpStatus, out: OutputOpts) -> CliResult<()> {
     Ok(())
 }
 
-fn resolve_connection(connections: Vec<McpConnection>, raw: &str) -> CliResult<McpConnection> {
+pub(super) fn resolve_connection(
+    connections: Vec<McpConnection>,
+    raw: &str,
+) -> CliResult<McpConnection> {
     let needle = raw.trim();
     if let Some(exact) = connections.iter().find(|c| c.id == needle) {
         return Ok(exact.clone());
@@ -264,6 +272,9 @@ pub async fn run_remote(api: &Client, args: RemoteArgs, out: OutputOpts) -> CliR
                 updated.client_host,
                 label(&updated.role)
             );
+        }
+        RemoteCommand::Policy { action } => {
+            super::mcp_policy::run(api, action, out).await?;
         }
         RemoteCommand::Revoke { connection } => {
             let connections = api.list_mcp_connections().await.map_err(map_unsupported)?;

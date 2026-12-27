@@ -22,7 +22,28 @@ hoplet deploy --preview fix-login    # from Git
 hoplet previews open fix-login
 ```
 
-A preview sleeps after 10 idle minutes and is deleted 7 days after its last deploy. Change that with `ttl` and `sleep_after` under `[previews]`. To remove one early:
+A preview sleeps after 10 idle minutes and is deleted 7 days after its last deploy. Every deploy restarts that 7-day clock. Set both limits under `[previews]`:
+
+```toml
+[previews]
+domain = "preview.example.com"
+ttl = "7d"
+sleep_after = "10m"
+```
+
+## Disposable previews for agents
+
+An agent can make a short-lived preview of a branch or image with the `create_ephemeral_preview` tool. Hoplet destroys it when its time runs out. Unlike a preview from `hoplet.toml`, it doesn't use the app's variables or secrets, and it can get its own empty database (PostgreSQL, MySQL, MariaDB, Redis or MongoDB).
+
+- **Lifetime:** `ttl_seconds` sets how long it lives, from 60 seconds to 30 days. The default is 4 hours.
+- **Extending:** `extend_preview_ttl` keeps a preview for at least a given time from now.
+- **Cleanup:** `delete_preview` removes it at any time.
+- **CI migration:** API-token previews are isolated from their parent app. They no longer inherit variables, build secrets or project network access. Use the same credential to update or delete a preview. After rotating a token, clean up existing previews from the dashboard or let them expire.
+- **Limits:** the agent's connection can cap how many previews it has at once and their combined RAM, including temporary databases. See [Limit what a connection can do](/docs/mcp/remote/#limit-what-a-connection-can-do).
+
+Creating, extending and deleting previews need the Developer role.
+
+To remove one early:
 
 ```sh
 hoplet previews ls

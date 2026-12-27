@@ -5,6 +5,19 @@
  * bearer tokens. All networking, TLS pinning, keychain access, and stream
  * buffering happen in Rust.
  */
+import type {
+  CreateWebhookInput,
+  UpdateWebhookInput,
+  WebhookDeliveryInfo,
+  WebhookInfo,
+} from '@hoplet/ui/app/automation-webhooks'
+import type { AppEnvironment } from '@hoplet/ui/app/app-environment'
+import type {
+  ApprovalChannelConfig,
+  ApprovalChannelInput,
+  ApprovalDecisionKind,
+  ApprovalRequestInfo,
+} from '@hoplet/ui/app/approvals'
 import type { BackupStorageInfo, ConnectStorageInput, OffsiteCopyInfo } from '@hoplet/ui/app/backup-storage'
 import type { TelemetryInfo } from '@hoplet/ui/app/telemetry'
 import { Channel, invoke as tauriInvoke } from '@tauri-apps/api/core'
@@ -119,6 +132,7 @@ import type {
   UploadImageRequest,
   User,
 } from './types'
+import type { McpScopePolicy } from '@hoplet/ui/lib/mcp-policy'
 
 /** Counts something by name. Rust drops it while telemetry is off, or if it isn't on the list. */
 export function countTelemetry(group: 'view' | 'error.ui' | 'error.command', name: string) {
@@ -320,6 +334,10 @@ export const desktopApi = {
       targetId: target.kind === 'host' ? null : target.id,
       range,
     }),
+  getAppEnvironment: (serverId: string, appId: string) =>
+    invoke<{ environment: AppEnvironment }>('get_app_environment', { serverId, appId }),
+  setAppEnvironment: (serverId: string, appId: string, environment: AppEnvironment) =>
+    invoke<{ environment: AppEnvironment }>('set_app_environment', { serverId, appId, req: { environment } }),
   getAppWebhook: (serverId: string, appId: string) =>
     invoke<AppWebhook>('get_app_webhook', { serverId, appId }),
   rotateAppWebhook: (serverId: string, appId: string) =>
@@ -410,6 +428,27 @@ export const desktopApi = {
     invoke<{ ok: boolean; error?: string | null }>('test_alert_channel', { serverId, id }),
   deleteAlertChannel: (serverId: string, id: string) =>
     invoke<void>('delete_alert_channel', { serverId, id }),
+  listApprovals: (serverId: string) => invoke<ApprovalRequestInfo[]>('list_approvals', { serverId }),
+  getApproval: (serverId: string, planId: string) =>
+    invoke<ApprovalRequestInfo>('get_approval', { serverId, planId }),
+  decideApproval: (serverId: string, planId: string, decision: ApprovalDecisionKind, reason?: string) =>
+    invoke<ApprovalRequestInfo>('decide_approval', { serverId, planId, req: { decision, reason } }),
+  getApprovalChannel: (serverId: string, channelId: string) =>
+    invoke<ApprovalChannelConfig | null>('get_approval_channel', { serverId, channelId }),
+  saveApprovalChannel: (serverId: string, channelId: string, req: ApprovalChannelInput) =>
+    invoke<ApprovalChannelConfig>('save_approval_channel', { serverId, channelId, req }),
+  disableApprovalChannel: (serverId: string, channelId: string) =>
+    invoke<void>('disable_approval_channel', { serverId, channelId }),
+  listWebhooks: (serverId: string) => invoke<WebhookInfo[]>('list_webhooks', { serverId }),
+  createWebhook: (serverId: string, req: CreateWebhookInput) =>
+    invoke<{ webhook: WebhookInfo; signing_secret?: string | null }>('create_webhook', { serverId, req }),
+  updateWebhook: (serverId: string, id: string, req: UpdateWebhookInput) =>
+    invoke<WebhookInfo>('update_webhook', { serverId, id, req }),
+  deleteWebhook: (serverId: string, id: string) => invoke<void>('delete_webhook', { serverId, id }),
+  testWebhook: (serverId: string, id: string) =>
+    invoke<WebhookDeliveryInfo>('test_webhook', { serverId, id }),
+  listWebhookDeliveries: (serverId: string, id: string) =>
+    invoke<WebhookDeliveryInfo[]>('list_webhook_deliveries', { serverId, id }),
   createToken: (serverId: string, req: CreateApiTokenRequest) =>
     invoke<CreatedApiToken>('create_token', { serverId, req }),
   revokeToken: (serverId: string, tokenId: string) =>
@@ -674,6 +713,9 @@ export const desktopApi = {
   onBackupReminderOpen: (
     cb: (payload: { server_id: string }) => void,
   ): Promise<UnlistenFn> => listen('hoplet://backup-reminder-open', (ev) => cb(ev.payload as never)),
+  onApprovalOpen: (
+    cb: (payload: { server_id: string; plan_id?: string | null }) => void,
+  ): Promise<UnlistenFn> => listen('hoplet://approval-open', (ev) => cb(ev.payload as never)),
   onHopletTomlChanged: (
     cb: (payload: { dir: string; path: string }) => void,
   ): Promise<UnlistenFn> => listen('hoplet://hoplet-toml-changed', (ev) => cb(ev.payload as never)),
@@ -781,8 +823,8 @@ export const desktopApi = {
     invoke<RemoteMcpStatus>('set_remote_mcp', { serverId, enabled }),
   listMcpConnections: (serverId: string) =>
     invoke<McpConnection[]>('list_mcp_connections', { serverId }),
-  updateMcpConnection: (serverId: string, id: string, role: Role) =>
-    invoke<McpConnection>('update_mcp_connection', { serverId, id, role }),
+  updateMcpConnection: (serverId: string, id: string, role: Role, scopePolicy?: McpScopePolicy) =>
+    invoke<McpConnection>('update_mcp_connection', { serverId, id, role, scopePolicy }),
   revokeMcpConnection: (serverId: string, id: string) =>
     invoke<void>('revoke_mcp_connection', { serverId, id }),
   setDashboardAccess: (serverId: string, access: AccessMode) =>
@@ -806,6 +848,8 @@ export const desktopApi = {
     invoke<PreviewInfo[]>('list_app_previews', { serverId, appId }),
   createAppPreview: (serverId: string, appId: string, req: CreatePreviewRequest) =>
     invoke<PreviewInfo>('create_app_preview', { serverId, appId, req }),
+  extendPreview: (serverId: string, previewId: string, ttlSeconds: number) =>
+    invoke<PreviewInfo>('extend_preview', { serverId, previewId, ttlSeconds }),
   deleteAppPreview: (serverId: string, appId: string, name: string) =>
     invoke<void>('delete_app_preview', { serverId, appId, name }),
   wakeApp: (serverId: string, appId: string) => invoke<unknown>('wake_app', { serverId, appId }),

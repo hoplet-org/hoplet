@@ -89,6 +89,26 @@ fn find_container_memory_high(
     None
 }
 
+/// Whether `report` has room for `app_mb` more of service memory and a new
+/// database of `db_mb`, judged by the same limits as the report itself.
+pub fn check_headroom(report: &BudgetReport, app_mb: u32, db_mb: u32) -> Result<(), String> {
+    let (app, db) = (mb_to_bytes(app_mb), mb_to_bytes(db_mb));
+    let available = report.available_bytes.saturating_sub(db);
+    let guaranteed = report.guaranteed_high_bytes.saturating_add(app / 4 * 3);
+    let worst = report.worst_case_max_bytes.saturating_add(app);
+    if db <= report.available_bytes
+        && guaranteed <= available
+        && worst as f64 <= available as f64 * report.max_overcommit_ratio
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "not enough server RAM: {} more is needed and {} is available to services",
+        hoplet_config::format_bytes(app.saturating_add(db)),
+        hoplet_config::format_bytes(report.available_bytes)
+    ))
+}
+
 /// Compute the host RAM budget, optionally overlaying a proposed [`ProjectSpec`] for `proposed_project_id`.
 pub async fn compute_budget(
     state: &AppState,
@@ -111,7 +131,7 @@ pub async fn compute_budget(
 
     // 1. Existing running/active managed databases in other projects (or all projects if no proposal).
     let db_rows = sqlx::query(
-        "SELECT d.name, d.project_id, p.name AS project_name, d.memory_mb
+        "SELECT d.name, d.project_id, p.name AS project_name, d.memory_mb, d.preview_app_id
            FROM databases d JOIN projects p ON p.id = d.project_id
           WHERE d.org_id = ? AND d.status != 'stopped'",
     )
@@ -121,7 +141,11 @@ pub async fn compute_budget(
 
     for r in db_rows {
         let proj_id: String = r.get("project_id");
-        if proposed_project_id == Some(proj_id.as_str()) && proposed_spec.is_some() {
+        // An apply replaces only declarative databases. Live sandboxes keep their reservation.
+        if proposed_project_id == Some(proj_id.as_str())
+            && proposed_spec.is_some()
+            && r.get::<Option<String>, _>("preview_app_id").is_none()
+        {
             continue;
         }
         let name: String = r.get("name");

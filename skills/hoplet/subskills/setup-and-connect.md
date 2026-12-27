@@ -144,3 +144,36 @@ Key remote MCP differences:
 - Remote OAuth tokens expire after 1 hour, cannot hold `owner`, and cannot approve `pending_approval` plans.
 - Synchronous deploy waits stop after 45 seconds and return an in-progress status with the deployment id.
 - For longer deploys, send `task: {}` in the 2025-11-25 tool call or declare the 2026 tasks extension. Check `tasks/get` with the returned task ID before retrying.
+
+### Limit what a connection can do
+
+Every remote connection has a role ceiling: `viewer`, `developer` or `admin`. Never `owner`. Change it with `hoplet mcp remote access <id-or-name> <role>`.
+
+A connection can also carry a `scope_policy`, which narrows the role further:
+
+| Field | Meaning |
+| --- | --- |
+| `preset` | `observer`, `preview_sandbox`, `project_developer` or `custom`. For every preset except `custom`, Hoplet sets `capabilities`, `environments` and `approvals` itself and ignores what you send. |
+| `project_ids` | Projects in scope. `null` means all projects. Required for `project_developer`. |
+| `environments` | Any of `preview`, `staging`, `production`. |
+| `capabilities` | Any of `apps:read`, `apps:deploy`, `apps:restart`, `previews:manage`, `logs:read`, `env:read_keys`, `env:write`, `databases:read`, `databases:backup`, `databases:mutate`, `storage:manage`, `system:read`. |
+| `approvals` | `destructive`, `prod_deploy` and `ram_increase`, each `block` (default), `require_approval` or `allow`. These only tighten the server-wide approval rules. |
+| `preview_ram_limit_mb`, `max_previews` | Caps on previews this connection creates. |
+| `expires_at` | RFC 3339 time the connection stops working. `null` means never. |
+
+Presets set these values. Confirm them against the connection's stored `scope_policy` rather than assuming them:
+- `observer`: all environments; read capabilities only; every sensitive action `block`.
+- `preview_sandbox`: all environments; `apps:read`, `previews:manage`, `logs:read`, `env:read_keys`; every sensitive action `block`.
+- `project_developer`: all environments; read capabilities plus `apps:deploy`, `apps:restart`, `previews:manage`, `env:write`, `databases:backup`, `databases:mutate`; `destructive` and `ram_increase` `require_approval`, `prod_deploy` `allow`. Needs `project_ids`.
+
+Rules for agents:
+- A connection with `scope_policy: null` is limited by role only. Check `hoplet mcp remote connections --json` before you assume what a connection can reach.
+- Edit the policy in **Settings → Connections**. A policy command in the CLI, if your build has one, does the same. Check `hoplet mcp --help` before you suggest it, and don't guess flags.
+- A policy or role change applies on the connection's next request. It doesn't need a reconnect.
+- A connection can never hold more than the approving person's role.
+
+### Access denials and expiry
+
+- A call outside the policy returns HTTP `403` with `insufficient_scope`. An API token gets a tool error instead. The CLI exits with code 3 and prints `Raise this connection's access in Settings → Connections [insufficient_scope]`.
+- Treat a denial as final for this connection. Report the action that was denied and ask a person to raise access. Don't retry with another token, use the CLI with a different identity, or call REST endpoints directly.
+- Lifetimes: access tokens last 1 hour. Refresh tokens last 60 days from last use. A connection's `expires_at` ends it earlier. Reconnect after expiry with a person present.

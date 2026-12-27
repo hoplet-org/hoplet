@@ -526,6 +526,19 @@ impl ConnectionManager {
 
         // Send native OS notification for high-signal events from ANY paired server
         // when the user has desktop notifications enabled.
+        if self.notifications_enabled() && ev.kind == "plan.approval_requested" {
+            let body = ev.detail.as_deref().unwrap_or(&ev.title);
+            let _ = app
+                .notification()
+                .builder()
+                .title(format!("{server_name} · {}", ev.title))
+                .body(body)
+                .extra("kind", "approval")
+                .extra("server_id", server_id)
+                .extra("plan_id", ev.plan_id.as_deref().unwrap_or_default())
+                .show();
+        }
+
         if self.notifications_enabled()
             && matches!(
                 ev.kind.as_str(),

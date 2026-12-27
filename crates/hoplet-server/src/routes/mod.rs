@@ -1,6 +1,8 @@
 pub mod account;
 mod adopt;
 mod alerts;
+mod app_environment;
+mod approvals;
 pub mod apps;
 pub mod auth;
 mod backup_storage;
@@ -25,6 +27,7 @@ mod spec;
 pub mod system;
 mod terminal;
 mod uploads;
+mod webhooks;
 
 use std::net::SocketAddr;
 
@@ -106,6 +109,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(org::router())
         .merge(projects::router())
         .merge(apps::router())
+        .merge(app_environment::router())
         .merge(databases::router())
         .merge(backup_storage::router())
         .merge(members::router())
@@ -115,6 +119,8 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(hooks::router())
         .merge(github::router())
         .merge(alerts::router())
+        .merge(webhooks::router())
+        .merge(approvals::router())
         .merge(uploads::json_router())
         .merge(snapshot::json_router())
         .merge(adopt::router())
@@ -204,6 +210,10 @@ pub fn app(state: AppState) -> Router {
         .merge(wake_router)
         .merge(uploads::streaming_router())
         .merge(snapshot::streaming_router())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::scope::enforce,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::access::guard,

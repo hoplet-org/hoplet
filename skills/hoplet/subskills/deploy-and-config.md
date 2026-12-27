@@ -134,7 +134,29 @@ hoplet previews open fix-login
 hoplet previews rm fix-login --yes
 ```
 
-MCP equivalents: `list_previews`, `create_preview`, `delete_preview`.
+MCP equivalents: `list_previews` (Viewer), `create_preview` and `delete_preview` (Developer).
+
+**Disposable previews for agents.** `create_ephemeral_preview` (Developer) makes an HTTPS preview of a branch or image that Hoplet destroys when its TTL runs out:
+
+| Argument | Rule |
+| --- | --- |
+| `app`, `name` | Required. `name` is the preview name, such as a branch name. |
+| `branch` | Git branch to build. Defaults to the app's branch. |
+| `image_ref` | Image to run instead of building. Required for image apps. |
+| `ttl_seconds` | 60 to 2,592,000 (30 days). Defaults to 14,400 (4 hours). |
+| `database` | Optional throwaway database: `postgres`, `mysql`, `mariadb`, `redis` or `mongodb`. Its URL is set as `DATABASE_URL` (`REDIS_URL` for redis). |
+| `memory_mb` | RAM limit in MB, 64 to 65,536. |
+
+- An ephemeral preview doesn't inherit the app's variables or secrets. Give it what it needs through its own settings, and never copy production values into it.
+- `extend_preview_ttl` (Developer) takes `app`, `name` and a required `ttl_seconds` (60 to 2,592,000). It keeps the preview for at least that long from now. Use it only when the check genuinely needs more time.
+- `delete_preview` (Developer) removes the container, its domain and the preview. It isn't approval-gated, so delete a preview you no longer need yourself.
+- A connection's policy can cap how many previews it has and their combined RAM, including temporary databases. A denial returns `insufficient_scope`; see [Access denials](setup-and-connect.md#access-denials-and-expiry).
+
+**Verify, then clean up.** Check the preview's health path before you report it working, run your checks, then delete it. Report the preview's name and the result, and say when it will expire.
+
+**Repo-declared previews (`hoplet.toml`).** `ttl = "7d"` under `[previews]` deletes a preview 7 days after its last deploy, and every redeploy restarts the clock. `create_preview` takes `app`, `name`, and optionally `branch` or `pr_number`, with no TTL argument.
+- Use `vault:preview/...` entries in `[previews.env]`. Never point a preview at production databases or production secrets.
+- Previews aren't production. Change `hoplet.toml` and use `hoplet plan` → `hoplet apply` for real changes; don't copy a preview's config into production.
 
 For staging or low-traffic apps on small VPSes, set idle scale-to-zero:
 

@@ -28,6 +28,7 @@ import {
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
 import { BackupStoragePanel } from '../panels/BackupStoragePanel'
+import { WebhooksPanel } from '../panels/WebhooksPanel'
 import { RemoteMcpPanel } from '../panels/RemoteMcpPanel'
 import { ImagePicker } from '../components/ImagePicker'
 import { ServerOrgMark } from '../components/MediaImage'
@@ -36,6 +37,7 @@ import { SegmentedControl } from '../components/SegmentedControl'
 import { ServerSnapshotPanel } from '../panels/ServerSnapshotPanel'
 import { SkeletonRows } from '../components/SkeletonRows'
 import { TlsFingerprintCard } from '../modals/VerifyTlsPinModal'
+import { ApprovalChannelDialog } from '@hoplet/ui/app/approvals'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { EmptyState } from '@hoplet/ui/app/state'
 import { Badge, type BadgeProps } from '@hoplet/ui/badge'
@@ -206,6 +208,7 @@ export function SettingsView({
   const [showBridges, setShowBridges] = useState(false)
   const [addMemberOpen, setAddMemberOpen] = useState(false)
   const [addAlertOpen, setAddAlertOpen] = useState(false)
+  const [approvalsFor, setApprovalsFor] = useState<AlertChannel | null>(null)
 
   const mcpPolicyQuery = useQuery({
     queryKey: ['desktop', server.id, 'mcp-policy'],
@@ -834,7 +837,12 @@ export function SettingsView({
             </div>
           </Panel>
 
-          <RemoteMcpPanel serverId={server.id} role={myRole} isAdmin={isAdmin} />
+          <RemoteMcpPanel
+            serverId={server.id}
+            role={myRole}
+            isAdmin={isAdmin}
+            scopedOAuth={server.meta?.capabilities.includes('scoped_oauth') ?? false}
+          />
 
           <Panel
             title={
@@ -1743,6 +1751,16 @@ export function SettingsView({
                           type="button"
                           variant="ghost"
                           size="icon-compact"
+                          aria-label={`Approval buttons for ${ch.name}`}
+                          title="Approval buttons"
+                          onClick={() => setApprovalsFor(ch)}
+                        >
+                          <ShieldCheck />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-compact"
                           aria-label={`Edit ${ch.name}`}
                           title={`Edit ${ch.name}`}
                           onClick={() => openEditAlert(ch)}
@@ -1780,6 +1798,8 @@ export function SettingsView({
               )}
             </div>
           </Panel>
+
+          {server.meta?.capabilities.includes('event_webhooks') && <WebhooksPanel serverId={server.id} />}
         </div>
       )}
 
@@ -2256,6 +2276,19 @@ export function SettingsView({
           </form>
         </DialogContent>
       </Dialog>
+
+      {approvalsFor ? (
+        <ApprovalChannelDialog
+          channelName={approvalsFor.name}
+          members={(data?.members ?? [])
+            .filter((m) => m.role === 'admin' || m.role === 'owner')
+            .map((m) => ({ user_id: m.user_id, label: m.name || m.email }))}
+          load={() => desktopApi.getApprovalChannel(server.id, approvalsFor.id)}
+          save={(req) => desktopApi.saveApprovalChannel(server.id, approvalsFor.id, req)}
+          disable={() => desktopApi.disableApprovalChannel(server.id, approvalsFor.id)}
+          onClose={() => setApprovalsFor(null)}
+        />
+      ) : null}
 
       {/* Edit Webhook Alert Channel Dialog */}
       <Dialog

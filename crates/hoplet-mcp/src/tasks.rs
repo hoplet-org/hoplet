@@ -167,7 +167,7 @@ pub async fn query(
                         .as_str()
                         .unwrap_or("Human approval required"),
                     Some(
-                        json!({"taskId":req.task_id,"plan_id":task["plan_id"],"status":"input_required"}),
+                        json!({"taskId":req.task_id,"plan_id":task["plan_id"],"approval_url":task["approval_url"],"status":"input_required"}),
                     ),
                 );
             }
@@ -248,6 +248,7 @@ fn projection(name: &str, out: CliResult<Outcome>) -> (&'static str, Value) {
         "deployment_id",
         "status",
         "restored",
+        "backup_id",
         "revision",
         "restore_id",
         "bytes",
@@ -269,7 +270,11 @@ fn projection(name: &str, out: CliResult<Outcome>) -> (&'static str, Value) {
         );
     }
     if value["status"] == "pending_approval" {
-        result["message"] = json!("Review the plan in Hoplet before applying");
+        result["message"] = json!(if name == "restore_backup" {
+            "Approval does not run the restore. Once approved, call restore_backup again with the same backup_id and approval_id set to this plan_id"
+        } else {
+            "Review the plan in Hoplet before applying"
+        });
     }
     if failed || matches!(value["status"].as_str(), Some("failed" | "in progress")) {
         result
@@ -404,7 +409,7 @@ mod tests {
     #[tokio::test]
     async fn result_returns_control_when_waiting_for_a_person() {
         use axum::{Json, Router, routing::get};
-        let router=Router::new().route("/api/v1/mcp/tasks/abc",get(||async{Json(json!({"taskId":"abc","status":"input_required","plan_id":"plan","progress":"Review in Hoplet"}))}));
+        let router=Router::new().route("/api/v1/mcp/tasks/abc",get(||async{Json(json!({"taskId":"abc","status":"input_required","plan_id":"plan","approval_url":"/approvals/plan","progress":"Review in Hoplet"}))}));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut opts =
             hoplet_client::ClientOptions::new(format!("http://{}", listener.local_addr().unwrap()));
@@ -424,6 +429,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(response["error"]["data"]["plan_id"], "plan");
+        assert_eq!(response["error"]["data"]["approval_url"], "/approvals/plan");
         assert_eq!(response["error"]["message"], "Review in Hoplet");
         server.abort();
     }
@@ -533,6 +539,24 @@ mod tests {
         ] {
             assert!(matches!(step,Step::Reply(ref r) if r["error"]["code"]==-32602));
         }
+    }
+
+    #[test]
+    fn a_gated_restore_waits_and_says_how_to_run_it() {
+        let (status, result) = projection(
+            "restore_backup",
+            Ok(Outcome::from(json!({
+                "status":"pending_approval","plan_id":"plan","backup_id":"backup",
+                "approval_url":"https://hoplet.example/approvals/plan"
+            }))),
+        );
+        assert_eq!(status, "input_required");
+        assert_eq!(result["plan_id"], "plan");
+        assert_eq!(result["backup_id"], "backup");
+        assert!(result.get("restored").is_none());
+        let message = result["message"].as_str().unwrap();
+        assert!(message.contains("does not run the restore"));
+        assert!(message.contains("approval_id"));
     }
 
     #[test]

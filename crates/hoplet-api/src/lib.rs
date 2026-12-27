@@ -2,10 +2,16 @@
 //!
 //! Timestamps are RFC 3339 UTC strings. Ids are UUIDv7 strings.
 
+pub mod approvals;
+pub mod environment;
 pub mod incident;
 pub mod spec;
+pub mod webhooks;
+pub use approvals::*;
+pub use environment::*;
 pub use incident::*;
 pub use spec::*;
+pub use webhooks::*;
 
 use serde::{Deserialize, Serialize};
 
@@ -333,6 +339,130 @@ pub struct UpdateRemoteMcpRequest {
     pub enabled: bool,
 }
 
+// --------------------------------------------------------- MCP scope policy
+
+/// One permission a remote MCP connection can be given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub enum McpCapability {
+    #[serde(rename = "apps:read")]
+    AppsRead,
+    #[serde(rename = "apps:deploy")]
+    AppsDeploy,
+    #[serde(rename = "apps:restart")]
+    AppsRestart,
+    #[serde(rename = "previews:manage")]
+    PreviewsManage,
+    #[serde(rename = "logs:read")]
+    LogsRead,
+    #[serde(rename = "env:read_keys")]
+    EnvReadKeys,
+    #[serde(rename = "env:write")]
+    EnvWrite,
+    #[serde(rename = "databases:read")]
+    DatabasesRead,
+    #[serde(rename = "databases:backup")]
+    DatabasesBackup,
+    #[serde(rename = "databases:mutate")]
+    DatabasesMutate,
+    #[serde(rename = "storage:manage")]
+    StorageManage,
+    #[serde(rename = "system:read")]
+    SystemRead,
+}
+
+/// Which apps a connection may touch. Previews are apps with a parent app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum McpEnvironment {
+    Preview,
+    Staging,
+    Production,
+}
+
+/// What happens when a connection asks for a sensitive action.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum McpActionRule {
+    #[default]
+    Block,
+    RequireApproval,
+    Allow,
+}
+
+/// Rules for sensitive actions. They only tighten server-wide approval rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct McpApprovalRules {
+    /// Deleting apps, volumes or databases, and restoring backups.
+    #[serde(default)]
+    pub destructive: McpActionRule,
+    /// Deploying or changing production apps.
+    #[serde(default)]
+    pub prod_deploy: McpActionRule,
+    /// Raising an app's RAM limit.
+    #[serde(default)]
+    pub ram_increase: McpActionRule,
+}
+
+/// Starting point for a policy. For every preset except `custom` the server sets
+/// `capabilities`, `environments` and `approvals` itself and ignores what was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum McpPolicyPreset {
+    Observer,
+    PreviewSandbox,
+    ProjectDeveloper,
+    Custom,
+}
+
+/// Fine-grained limits on a remote MCP connection, applied on top of its role.
+/// A connection without a policy is limited by its role only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct McpScopePolicy {
+    pub preset: McpPolicyPreset,
+    /// Project ids in scope. `null` means all projects. Required for `project_developer`.
+    #[serde(default)]
+    pub project_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub environments: Vec<McpEnvironment>,
+    #[serde(default)]
+    pub capabilities: Vec<McpCapability>,
+    #[serde(default)]
+    pub approvals: McpApprovalRules,
+    /// Combined RAM ceiling in MB for this connection’s previews and their databases.
+    #[serde(default)]
+    pub preview_ram_limit_mb: Option<u32>,
+    /// Most previews this connection may have at once.
+    #[serde(default)]
+    pub max_previews: Option<u32>,
+    /// RFC 3339 time the whole connection stops working. `null` means never.
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+impl McpScopePolicy {
+    /// Discovery and task tracking can offer a developer a restore only if at
+    /// least one permitted database environment requires a human decision.
+    /// The server always checks the specific database again before execution.
+    pub fn can_request_restore(&self) -> bool {
+        use McpActionRule::{Block, RequireApproval};
+        let destructive = self.approvals.destructive;
+        let production = self.approvals.prod_deploy;
+        self.capabilities.contains(&McpCapability::DatabasesMutate)
+            && destructive != Block
+            && ((self.environments.contains(&McpEnvironment::Preview)
+                && destructive == RequireApproval)
+                || (self.environments.contains(&McpEnvironment::Production)
+                    && production != Block
+                    && (destructive == RequireApproval || production == RequireApproval)))
+    }
+}
+
 /// An app connected to remote MCP on your behalf.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
@@ -343,6 +473,9 @@ pub struct McpConnection {
     /// Host approvals are sent back to, e.g. `chatgpt.com`.
     pub client_host: String,
     pub role: Role,
+    /// `null` for connections limited by role only.
+    #[serde(default)]
+    pub scope_policy: Option<McpScopePolicy>,
     pub last_ip: Option<String>,
     pub last_used_at: Option<String>,
     pub created_at: String,
@@ -353,6 +486,9 @@ pub struct McpConnection {
 pub struct UpdateMcpConnectionRequest {
     /// New role ceiling: `viewer`, `developer` or `admin`, never above your own role.
     pub role: Role,
+    /// New policy, effective on the next request. Omit to keep the current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_policy: Option<McpScopePolicy>,
 }
 
 /// A connection request waiting for approval on the consent page.
@@ -378,7 +514,11 @@ pub struct OauthConsent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct ApproveOauthRequest {
+    /// Role ceiling. It must be high enough for what the policy allows.
     pub role: Role,
+    /// Omit for a role-only connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_policy: Option<McpScopePolicy>,
 }
 
 /// Where the consent page sends the browser next.
@@ -448,6 +588,17 @@ pub struct McpTask {
     pub result: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "plan_id")]
     pub plan_id: Option<String>,
+    /// Decision card for the plan this task is waiting on.
+    #[serde(
+        default,
+        rename = "approval_url",
+        alias = "approvalUrl",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub approval_url: Option<String>,
+    /// Why the person rejected the plan, when they said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Response wrapper for `GET /api/v1/mcp/tasks`.
@@ -657,6 +808,9 @@ pub struct ServerEvent {
     pub deployment_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// Set on `plan.approval_requested` and `plan.approval_decided`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_id: Option<String>,
 }
 
 // ------------------------------------------------------------------- audit

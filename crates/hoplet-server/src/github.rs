@@ -730,7 +730,7 @@ async fn remote_head(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::state::test_support::{serve, test_state};
     use axum::{
@@ -743,7 +743,7 @@ mod tests {
     use std::sync::Arc;
 
     // Generate a throwaway 2048-bit key in memory so no private key fixture is committed.
-    fn test_key() -> &'static str {
+    pub(crate) fn test_key() -> &'static str {
         static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         KEY.get_or_init(|| {
             use aws_lc_rs::{

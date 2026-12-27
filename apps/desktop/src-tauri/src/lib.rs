@@ -171,14 +171,17 @@ pub fn run() {
                 let Some(notif) = performed.notification() else {
                     return;
                 };
-                let is_backup = notif
+                let kind = notif.extra().get("kind").and_then(|v| v.as_str());
+                let event = match kind {
+                    Some("backup-reminder") => "hoplet://backup-reminder-open",
+                    Some("approval") => "hoplet://approval-open",
+                    _ => return,
+                };
+                let plan_id = notif
                     .extra()
-                    .get("kind")
+                    .get("plan_id")
                     .and_then(|v| v.as_str())
-                    == Some("backup-reminder");
-                if !is_backup {
-                    return;
-                }
+                    .map(str::to_owned);
                 let server_id = notif
                     .extra()
                     .get("server_id")
@@ -191,8 +194,8 @@ pub fn run() {
                 }
                 if let Some(sid) = server_id {
                     let _ = click_handle.emit(
-                        "hoplet://backup-reminder-open",
-                        serde_json::json!({ "server_id": sid }),
+                        event,
+                        serde_json::json!({ "server_id": sid, "plan_id": plan_id }),
                     );
                 }
             });
@@ -319,6 +322,18 @@ pub fn run() {
             commands::update_alert_channel,
             commands::test_alert_channel,
             commands::delete_alert_channel,
+            commands::list_approvals,
+            commands::get_approval,
+            commands::decide_approval,
+            commands::get_approval_channel,
+            commands::save_approval_channel,
+            commands::disable_approval_channel,
+            commands::list_webhooks,
+            commands::create_webhook,
+            commands::update_webhook,
+            commands::delete_webhook,
+            commands::test_webhook,
+            commands::list_webhook_deliveries,
             commands::create_token,
             commands::revoke_token,
             commands::get_github_status,
@@ -360,6 +375,8 @@ pub fn run() {
             commands::resize_terminal,
             commands::close_terminal,
             commands::get_metrics,
+            commands::get_app_environment,
+            commands::set_app_environment,
             commands::get_app_webhook,
             commands::rotate_app_webhook,
             commands::download_backup,
@@ -418,6 +435,7 @@ pub fn run() {
             commands::reveal_project_secret,
             commands::list_app_previews,
             commands::create_app_preview,
+            commands::extend_preview,
             commands::delete_app_preview,
             commands::wake_app,
             commands::list_adoptable_containers,

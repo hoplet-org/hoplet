@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Plug, Trash2 } from 'lucide-react'
+import { Plug, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { mcpConnectionsQuery, mcpPolicyQuery, meQuery, remoteMcpQuery } from '@/api/queries'
+import { mcpConnectionsQuery, mcpPolicyQuery, meQuery, projectsQuery, remoteMcpQuery } from '@/api/queries'
 import { SegmentedControl } from '@/components/app/segmented-control'
 import { EmptyState, ErrorState } from '@/components/app/state'
 import { McpClientSetup } from '@hoplet/ui/app/mcp-client-setup'
+import { McpPolicyDialog } from '@hoplet/ui/app/mcp-policy-editor'
+import { normalizePolicy, roleForPolicy, summarizePolicy, type McpScopePolicy } from '@hoplet/ui/lib/mcp-policy'
 import { Page, Panel } from '@hoplet/ui/app/page'
 import { Badge } from '@hoplet/ui/badge'
 import { Banner, BannerActions, BannerDescription, BannerTitle } from '@hoplet/ui/banner'
@@ -59,6 +61,7 @@ function ConnectionsPage() {
   const queryClient = useQueryClient()
   const { data: me } = useQuery(meQuery)
   const isAdmin = me ? hasRole(me.role, 'admin') : false
+  const maxRole = me?.role === 'owner' ? 'admin' : (me?.role ?? 'viewer')
 
   const statusQuery = useQuery(remoteMcpQuery)
   const connectionsQuery = useQuery(mcpConnectionsQuery)
@@ -92,6 +95,20 @@ function ConnectionsPage() {
     },
   })
 
+  const [editing, setEditing] = useState<McpConnection | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const projectList = useQuery({ ...projectsQuery, enabled: editorOpen })
+  const updateConnectionPolicy = useMutation({
+    mutationFn: ({ id, scope_policy }: { id: string; scope_policy: McpScopePolicy }) => {
+      const body = { role: roleForPolicy(scope_policy, maxRole), scope_policy }
+      return unwrap(api.PATCH('/api/v1/mcp/connections/{id}', { params: { path: { id } }, body }))
+    },
+    meta: { quietError: true, success: 'Access updated' },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: mcpConnectionsQuery.queryKey })
+    },
+  })
+
   const disconnectConnection = useMutation({
     mutationFn: (id: string) =>
       unwrap(api.DELETE('/api/v1/mcp/connections/{id}', { params: { path: { id } } })),
@@ -111,7 +128,7 @@ function ConnectionsPage() {
   })
 
   const status = statusQuery.data
-  const connections = connectionsQuery.data ?? []
+  const connections: McpConnection[] = connectionsQuery.data ?? []
   const allowedRoles = MCP_ROLE_OPTIONS.filter((opt) => me && hasRole(me.role, opt.value))
   const issueCopy = status?.issue ? REMOTE_MCP_ISSUES[status.issue] : null
   const issueActionLabel = status?.issue ? ISSUE_ACTION_LABEL[status.issue] : undefined
@@ -245,6 +262,10 @@ function ConnectionsPage() {
                 }
                 onRoleChange={(role) => updateConnectionRole.mutate({ id: conn.id, role })}
                 onDisconnect={() => setDisconnecting(conn)}
+                onEditAccess={() => {
+                  setEditing(conn)
+                  setEditorOpen(true)
+                }}
               />
             ))}
           </ul>
@@ -294,6 +315,19 @@ function ConnectionsPage() {
         }}
       />
 
+      <McpPolicyDialog
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        connectionName={editing?.name ?? 'app'}
+        policy={editing?.scope_policy ? normalizePolicy(editing.scope_policy) : null}
+        projects={projectList.data}
+        projectsError={projectList.error?.message}
+        maxRole={maxRole}
+        onSave={async (scope_policy) => {
+          if (editing) await updateConnectionPolicy.mutateAsync({ id: editing.id, scope_policy })
+        }}
+      />
+
       <DisconnectDialog
         connection={disconnecting}
         onClose={() => setDisconnecting(null)}
@@ -311,13 +345,16 @@ function ConnectionRow({
   pendingRole,
   onRoleChange,
   onDisconnect,
+  onEditAccess,
 }: {
   connection: McpConnection
   allowedRoles: readonly { value: McpConnectionRole; label: string; description: string }[]
   pendingRole: boolean
   onRoleChange: (role: McpConnectionRole) => void
   onDisconnect: () => void
+  onEditAccess: () => void
 }) {
+  const scoped = connection.scope_policy
   const roleLabel =
     allowedRoles.find((r) => r.value === connection.role)?.label ??
     MCP_ROLE_OPTIONS.find((r) => r.value === connection.role)?.label ??
@@ -345,11 +382,13 @@ function ConnectionRow({
           ) : (
             <span>Never used</span>
           )}
+          {scoped ? <span> · {summarizePolicy(normalizePolicy(scoped))}</span> : null}
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {canChangeRole ? (
+        {/* A policy sets its own role, so the role picker is only for role-only connections. */}
+        {scoped ? null : canChangeRole ? (
           <Select
             size="compact"
             value={connection.role}
@@ -379,6 +418,17 @@ function ConnectionRow({
             {roleLabel}
           </Badge>
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          aria-label={`Edit access for ${connection.name}`}
+          title="Edit access"
+          onClick={onEditAccess}
+        >
+          <SlidersHorizontal />
+        </Button>
         <Button
           type="button"
           variant="ghost"

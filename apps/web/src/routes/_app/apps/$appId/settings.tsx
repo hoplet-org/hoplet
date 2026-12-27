@@ -7,6 +7,7 @@ import { api, unwrap, type Schemas } from '@/api/client'
 import { appQuery, githubQuery, githubReposQuery, meQuery } from '@/api/queries'
 import { CopyButton } from '@/components/app/copy-button'
 import { BranchField, GithubSource } from '@/components/app/new-app-dialog'
+import { AppEnvironmentPanel, type AppEnvironment } from '@hoplet/ui/app/app-environment'
 import { Panel } from '@hoplet/ui/app/page'
 import { normalizeSleepValue, sleepOptionsFor } from '@hoplet/ui/app/domain'
 import { ErrorState } from '@/components/app/state'
@@ -84,10 +85,38 @@ function AppSettings() {
   return (
     <div className="flex flex-col gap-6">
       <GeneralPanel key={formKey} app={current} canEdit={canEdit} />
+      {canDelete && !current.parent_app_id ? <EnvironmentPanel key={current.id} app={current} /> : null}
       {current.source_kind === 'git' && <PushPanel app={current} canEdit={canEdit} />}
       {canEdit ? <WebhookPanel app={current} /> : null}
       {canDelete ? <DeletePanel app={current} /> : null}
     </div>
+  )
+}
+
+function EnvironmentPanel({ app }: { app: App }) {
+  const queryClient = useQueryClient()
+  const queryKey = ['apps', app.id, 'environment']
+  const params = { path: { id: app.id } }
+  const setting = useQuery({
+    queryKey,
+    queryFn: () => unwrap(api.GET('/api/v1/apps/{id}/environment', { params })),
+  })
+  const save = useMutation({
+    mutationFn: (environment: AppEnvironment) =>
+      unwrap(api.PUT('/api/v1/apps/{id}/environment', { params, body: { environment } })),
+    meta: { success: 'Saved' },
+    onSuccess: (saved) => queryClient.setQueryData(queryKey, saved),
+  })
+
+  return (
+    <AppEnvironmentPanel
+      appName={app.name}
+      value={setting.data?.environment}
+      pending={save.isPending}
+      error={setting.isError ? setting.error.message : null}
+      onRetry={() => void setting.refetch()}
+      onChange={save.mutateAsync}
+    />
   )
 }
 

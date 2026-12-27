@@ -93,6 +93,39 @@ hoplet github repos
 hoplet github branches acme/web
 ```
 
+## Automations
+
+An automation sends signed events to an agent or starts a GitHub workflow when something breaks. Automation commands need the Admin role. See [event webhooks](/docs/platform/monitoring-and-alerts/#get-alerts) for what each event means.
+
+```sh
+hoplet automations ls
+hoplet automations add triage-agent --url https://agent.example.com/hook \
+  --events app.crashed,deploy.failed --app production/web --env production --cooldown 5m --max-per-hour 10
+hoplet automations add ci-triage --github acme/web --workflow triage.yml --ref main \
+  --events plan.approval_requested
+hoplet automations test triage-agent
+hoplet automations logs triage-agent --limit 20
+hoplet automations set triage-agent --disable   # pause without deleting
+hoplet automations rm triage-agent
+```
+
+- `add` prints the HMAC signing secret of a JSON webhook once. Save it.
+- `--events` is required. Use any of `app.crashed`, `app.oom_killed`, `app.healthcheck_failed`, `deploy.failed`, `backup.failed`, `plan.approval_requested`, `disk.threshold_exceeded`.
+- `--cooldown` takes 60 seconds to 24 hours. `--max-per-hour` takes 1 to 60.
+- `--github` sends a `repository_dispatch` by default. Add `--workflow` to run one file instead.
+
+## Approvals
+
+When an agent's plan needs a person's sign-off, decide it from the terminal. Approvals must come from a signed-in person. An agent's own token is refused.
+
+```sh
+hoplet approvals show pln_01HV...
+hoplet approvals approve pln_01HV... --reason "Checked the migration"
+hoplet approvals reject pln_01HV... --reason "Keep the old volume until Monday"
+```
+
+`--reason` is sent back to the waiting agent, at most 500 characters. Pending plans also appear under `hoplet plans ls` (see [Work with hoplet.toml](/docs/cli/auth-and-contexts/#work-with-hoplettoml)).
+
 ## Remote MCP
 
 `hoplet mcp` with no subcommand starts the local stdio MCP server. Use `hoplet mcp remote` to manage remote `/mcp` access and connected apps:
@@ -104,4 +137,9 @@ hoplet mcp remote disable                 # asks before turning off if apps are 
 hoplet mcp remote connections
 hoplet mcp remote access chatgpt viewer   # viewer, developer, or admin
 hoplet mcp remote revoke chatgpt          # disconnects the app and revokes its tokens (--yes skips)
+hoplet mcp remote policy show chatgpt     # -o json prints the raw policy
+hoplet mcp remote policy set chatgpt --preset custom --project web \
+  --env preview --capability previews:manage --preview-ram-mb 512 --max-previews 3 --expires 30d
 ```
+
+`policy set` changes only the options you pass, and takes effect on the connection's next request. Non-custom presets set capabilities, environments and approvals themselves, so pair those flags with `--preset custom`. Use `--file policy.json` to send a complete policy. See [limit what a connection can do](/docs/mcp/remote/#limit-what-a-connection-can-do).
