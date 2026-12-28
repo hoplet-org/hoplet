@@ -684,13 +684,23 @@ pub async fn export_snapshot(
         "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
                 dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis, health_path, status,
                 webhook_secret, auto_deploy, command, entrypoint, extra_networks,
-                service_kind, build_cmd, start_cmd, release_cmd, static_config_json
+                service_kind, build_cmd, start_cmd, release_cmd, static_config_json,
+                EXISTS(SELECT 1 FROM app_build_placement WHERE app_id = apps.id)
+                OR EXISTS(SELECT 1 FROM app_run_placement WHERE app_id = apps.id) AS remote_placement
            FROM apps WHERE org_id = ? AND parent_app_id IS NULL ORDER BY created_at",
     )
     .bind(org_id)
     .fetch_all(&state.db)
     .await?;
 
+    if app_rows
+        .iter()
+        .any(|r| r.get::<bool, _>("remote_placement"))
+    {
+        bail!(
+            "this snapshot format cannot preserve remote machine placement. Export would restore remote workloads on the local host"
+        );
+    }
     let mut apps = Vec::with_capacity(app_rows.len());
     for r in app_rows {
         let app_id: String = r.get("id");
@@ -2001,6 +2011,12 @@ pub async fn restore_snapshot(
         let mut tx = state.db.begin().await?;
 
         if opts.mode == SnapshotRestoreMode::Replace {
+            let remote: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM apps a JOIN app_run_placement p ON p.app_id=a.id WHERE a.org_id=?)"
+            ).bind(org_id).fetch_one(&mut *tx).await?;
+            if remote {
+                bail!("replace would orphan workloads on remote machines. Use merge or evacuate those workloads first");
+            }
             old_app_ids = sqlx::query_scalar("SELECT id FROM apps WHERE org_id = ?")
                 .bind(org_id)
                 .fetch_all(&mut *tx)
@@ -3099,6 +3115,70 @@ mod tests {
             events: Arc::new(crate::events::EventBus::new()),
             idle: Arc::new(crate::activator::IdleTracker::default()),
         }
+    }
+
+    #[tokio::test]
+    async fn remote_workloads_cannot_be_silently_relocated_or_orphaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_server(dir.path(), "org", "Test").await;
+        let request = SnapshotExportRequest::default();
+        let empty = export_snapshot(&state, "org", &request).await.unwrap();
+        sqlx::raw_sql(
+            "
+            INSERT INTO projects(id,org_id,name,slug) VALUES ('p','org','Web','web');
+            INSERT INTO apps(id,org_id,project_id,name,slug,source_kind,image,webhook_secret)
+              VALUES ('app','org','p','Web','web','image','image','sec');
+            INSERT INTO servers(id,org_id,name,kind) VALUES ('m','org','prod','remote');
+            INSERT INTO machine_state(org_id,server_id,lifecycle,can_run,can_build)
+              VALUES ('org','m','ready',1,1);
+            INSERT INTO machine_grants VALUES ('org','m','p');
+            INSERT INTO app_run_placement(app_id,server_id) VALUES ('app','m');
+        ",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let err = export_snapshot(&state, "org", &request)
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("remote machine placement"),
+            "{err:#}"
+        );
+        let err = restore_snapshot(
+            &state,
+            "org",
+            "u1",
+            &empty.archive_path,
+            None,
+            &SnapshotRestoreOptions {
+                mode: SnapshotRestoreMode::Replace,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("orphan workloads"), "{err:#}");
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM app_run_placement")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        sqlx::raw_sql(
+            "DELETE FROM app_run_placement; INSERT INTO app_build_placement VALUES ('app','m');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let err = export_snapshot(&state, "org", &request)
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("remote machine placement"),
+            "{err:#}"
+        );
     }
 
     #[tokio::test]

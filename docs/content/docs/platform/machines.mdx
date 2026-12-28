@@ -1,0 +1,650 @@
+---
+title: Machines
+description: Add a build or run machine, grant it to a project, build a Git Dockerfile on it, and run a stateless service on it. Gateway approval and recovery runbooks. Unreleased.
+---
+
+<Callout type="warn" title="Unreleased">
+Machines is not in any Hoplet release yet. The installer downloads from release
+assets that are not published yet. Two parts are in code but unreleased:
+
+- **Build machines** build a Git app from an explicit Dockerfile. The image runs on the controller.
+- **Run machines** (`--role run`) host a stateless HTTP service, pinned with `placement.run`. The image runs on the machine.
+</Callout>
+
+Machines let one Hoplet workspace build apps on, or run apps on, dedicated Linux
+VPSs. A build machine only builds. A run machine also serves traffic for the
+services you pin to it.
+
+## How a remote build works
+
+1. You add a machine to the controller and grant it to a project.
+2. The machine's agent opens an outbound, authenticated connection to the
+   controller. The controller never connects to the machine.
+3. On deploy, the controller fetches the pinned Git commit and sends a source
+   archive to the build machine. The build machine never receives Git credentials.
+4. The build machine builds the Dockerfile and pushes the image to your registry.
+5. The controller pulls the image by digest, checks its digest and platform, and
+   deploys that digest locally.
+
+## Requirements
+
+**Controller**
+
+- Hoplet started with an agent listener and a build registry (see below).
+- Registry token authentication must use the same host, scheme and port as the registry.
+- A registry you run or rent that allows nested repositories. Docker Hub does not.
+- `docker login` for that registry as the user that runs `hoplet-server`, so the
+  controller can pull and verify images. Use a read-only account if the registry is private.
+
+**Build machine**
+
+- Linux with systemd and Docker with `buildx`, on x86_64 or arm64, with root access for setup.
+- Outbound HTTPS to the controller's agent address and to the registry.
+- At least 5 GiB free disk. Each project keeps up to 10 GiB of build cache.
+
+**Run machine** (in addition to the build machine requirements)
+
+- A private address that the controller can reach, such as a Tailscale or VPN address.
+- Docker's engine socket reachable by the agent, and enough free memory and CPU for the services you pin to it.
+- A `runtime` block in the agent configuration. See [Set up a run machine](#set-up-a-run-machine).
+
+## Set up the controller
+
+Set these three values and restart Hoplet. The agent listener is a separate port
+that serves only enrollment and agent traffic. Open it to the build machine, not to the internet.
+
+```sh
+HOPLET_AGENT_LISTEN=0.0.0.0:8443
+HOPLET_AGENT_URL=https://hoplet.example.com:8443
+HOPLET_BUILD_REGISTRY=registry.example.com/hoplet
+```
+
+`HOPLET_AGENT_URL` is the address the build machine uses. It must start with
+`https://`. Hoplet pushes each app's images to `registry.example.com/hoplet/<project-id>/<app-id>`.
+
+### Edge identity for run machines
+
+Run machines also need the controller's edge identity: a PEM certificate and
+its private key. Only the controller uses them. Hoplet presents this certificate
+to each run machine's gateway, and each gateway accepts only this certificate.
+
+```sh
+HOPLET_EDGE_CERT=/etc/hoplet/edge.crt
+HOPLET_EDGE_KEY=/etc/hoplet/edge.key
+```
+
+Set both or neither. If only one is set, or the key does not match the
+certificate, the agent listener fails to start with an error that names the
+variables. The files must be readable by the user that runs
+`hoplet-server`. Any self-signed key type that Rustls accepts works, for example:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -keyout /etc/hoplet/edge.key -out /etc/hoplet/edge.crt -days 825 -subj /CN=hoplet-edge
+```
+
+Without both files, `hoplet machine add --role run` fails with `remote hosting is
+off`, and no run machine can receive a service. Build machines do not need them.
+
+## Add a build machine
+
+Run the owner commands from a machine with a saved context.
+
+1. **Add the machine and get an invitation.**
+
+   ```sh
+   hoplet machine add build-1 --role build
+   ```
+
+   The name can use letters, digits, `-`, `_` and `.`, and must start with a letter or digit.
+   `build` is the default role. Use `--role run` for a run machine, or repeat the
+   flag to give both: `--role build --role run`. Roles are set only here. To change
+   them, add a new machine. The invitation is shown once and expires after 10 minutes.
+   Paste it when `join` asks for it. Do not save it in a file or put it on a command line.
+
+2. **Install the agent on the VPS, without starting it.**
+
+   ```sh
+   curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-agent.sh | sudo sh
+   ```
+
+   To pin a release, use `sudo sh -s -- --version <version>`. The installer checks
+   SHA-256 sums, creates the `hoplet-agent` user and directories, and installs the
+   systemd unit. It does not write `agent.json` and does not start the service.
+
+3. **Log in to the registry as the agent user.** The agent pushes with this login,
+   and the controller never sends it a credential. Give this account push access only
+   to the `HOPLET_BUILD_REGISTRY` namespace.
+
+   ```sh
+   sudo -u hoplet-agent env HOME=/var/lib/hoplet-agent docker login registry.example.com
+   ```
+
+4. **Enroll the machine.**
+
+   ```sh
+   sudo hoplet-agent join --controller https://hoplet.example.com:8443
+   ```
+
+   Paste the invitation at the prompt. Before it sends the invitation, `join` checks
+   that the controller presents the CA fingerprint that came with it. It then writes
+   `/etc/hoplet-agent/agent.json` and the machine's key and certificate under
+   `/var/lib/hoplet-agent/identity`. The certificate is valid for 30 days. While the
+   service runs, the agent renews it automatically 10 days before it expires.
+
+   If the invitation has expired or was already used, run `hoplet machine invite build-1`
+   and join again.
+
+5. **Start the service.** The installer refuses to start until `agent.json` exists
+   and the `docker` group exists.
+
+   ```sh
+   curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-agent.sh | sudo sh -s -- --start
+   ```
+
+   Membership of the `docker` group gives root-level control of the host. Use a VPS
+   that runs only builds.
+
+6. **Check the machine.**
+
+   ```sh
+   hoplet machine show build-1
+   ```
+
+   Wait for **State** `Ready` and **Connection** `Ready`. The connection shows
+   `Connecting` until the agent sends its first inventory. **Build slots** shows how
+   many builds the machine can take now.
+
+## Set up a run machine
+
+Steps 1 to 5 of [Add a build machine](#add-a-build-machine) apply to a run
+machine too, with `--role run`. Run machines also need the edge identity
+described above on the controller, and a gateway the controller can reach.
+
+### Configure the gateway
+
+The gateway is a private listener on the run machine that only the controller's
+edge can reach. Add a `runtime` block to `/etc/hoplet-agent/agent.json`, then
+restart the service:
+
+```json
+"runtime": {
+  "gateway": {
+    "listen": "100.64.12.7:8444",
+    "allowed_peers": ["100.64.0.2"]
+  }
+}
+```
+
+- `gateway.listen` must be a private address: RFC 1918, loopback, IPv6 unique
+  local, or a `100.64.0.0/10` address such as a Tailscale address. A public or
+  wildcard address is refused.
+- `gateway.allowed_peers` lists the addresses the controller connects from, as the
+  run machine sees them. Connections from any other address are dropped before TLS.
+- `socket` is optional. It names the Docker socket and defaults to `/var/run/docker.sock`.
+- `max_memory_mb` (default `4096`) and `max_cpu_millis` (default `4000`) cap what a
+  service may ask for on this machine. The controller's request is checked again.
+- `max_releases` (default `50`, at most `200`) caps how many services the machine
+  runs at once.
+- `pull_timeout_ms` (default `900000`, 15 minutes) bounds one image pull.
+
+Unknown keys are errors. Without a `runtime` block the agent serves builds only,
+and the machine cannot run services.
+
+The `hoplet-agent` user needs access to Docker, as it does for builds. Docker
+group membership gives root-level control of the host, so use a VPS that runs
+only Hoplet.
+
+### Approve the gateway
+
+After the agent connects, the controller shows the gateway it advertises. Compare
+its address and SHA-256 with the gateway certificate on the machine before you
+approve it:
+
+```sh
+sudo jq -r .certificate_pem /var/lib/hoplet-agent/runtime/gateway.json \
+  | openssl x509 -outform der | sha256sum
+```
+
+Then, on your computer:
+
+```sh
+hoplet machine gateway prod-1
+hoplet machine approve-gateway prod-1 100.64.12.7:8444 "${VERIFIED_SHA256:?Set VERIFIED_SHA256 to the fingerprint from the host}"
+```
+
+`approve-gateway` asks you to confirm, unless you pass `--yes`. Owners only. It
+accepts only the address and SHA-256 that the machine currently advertises. If
+it refuses with "not advertising that gateway", run `hoplet machine gateway` again.
+
+`hoplet machine gateway` shows one of these statuses:
+
+| Status | Meaning |
+| --- | --- |
+| `Unreported` | The agent has not connected as a run machine yet |
+| `Pending` | The agent advertises a gateway that nobody has approved |
+| `Approved` | Routes may use the approved gateway |
+| `Changed` | The agent now advertises a different address or certificate. Routes keep using the old approved gateway until you approve the new one or withdraw trust |
+
+To stop routes through a gateway, run `hoplet machine withdraw-gateway prod-1`.
+Owners only. This can interrupt live traffic to every service on that machine.
+
+## Let a project use the machine
+
+Only owners can grant a machine to a project. A project can use only the machines
+granted to it, and a grant gives it no access to the dashboard or to other projects.
+
+```sh
+hoplet machine grant build-1 acme
+hoplet machine grants build-1
+```
+
+`acme` can be the project's id, slug or name. Remove a grant with
+`hoplet machine ungrant build-1 acme`. That cancels the project's unfinished builds on
+the machine after you confirm.
+
+A grant covers both roles. For a run machine, the controller checks the grant
+when it places each release, so deploys of the project's services to that machine
+fail after the grant is removed. Removing a grant does not stop an existing service or remove its route. Stop the service separately if it should no longer serve traffic.
+
+## Build a service on the machine
+
+A service can use a remote build only when all of these are true:
+
+- Its source is a Git repository (`source = { url = ... }`).
+- Its build type is `dockerfile`, which names the Dockerfile in the repository.
+- It has no build variables (`build_env`). Runtime variables go to the host that runs the service.
+- It is not a static site, a Compose stack, a service built from another service, or a preview.
+
+Pin the service to the machine in `hoplet.toml`:
+
+```toml
+version = 2
+
+[project]
+name = "acme"
+
+[services.web]
+source = { url = "https://github.com/acme/web.git", branch = "main" }
+build = { type = "dockerfile", dockerfile = "Dockerfile" }
+placement = { build = "build-1" }
+```
+
+Then plan, apply and deploy:
+
+```sh
+hoplet plan
+hoplet apply
+hoplet deploy acme/web
+```
+
+The deployment log includes `Building on a remote machine`. Do not use
+`hoplet deploy --local-build`, `--remote-build` or `hoplet up` for this service.
+They upload files from your computer, which a remote builder cannot build.
+
+`placement.build` names the machine by its handle. Hoplet resolves the name when you
+plan, and the build uses the granted machine with that name. Leave out `placement`
+to keep building on the controller.
+
+### Limits
+
+| Limit | Value |
+| --- | --- |
+| Build time | 25 minutes |
+| Build memory and CPU | 4 GiB and 4 CPUs (the agent can set lower limits) |
+| Source tree | 2 GiB before compression. The compressed archive is capped at 1 GiB by default on each agent |
+| Retries | An interrupted build is tried again under a new attempt, up to 3 attempts |
+| Image platform | The controller's platform (`linux/amd64` or `linux/arm64`). Hoplet rejects images for any other platform |
+
+## Run a service on a machine
+
+A run machine hosts a service's containers. The controller still owns the
+domain, the routes and the deployment record. It sends each release to the machine
+and routes requests through the gateway. Pin the service with `placement.run`,
+using the run machine's name:
+
+```toml
+version = 2
+
+[project]
+name = "acme"
+
+[services.api]
+image = "registry.example.com/acme/api@sha256:4f1c0a9e7b2d3c8f5a6e1b0d9c8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a"
+placement = { run = "prod-1" }
+```
+
+To build the image on a build machine first, use a Git source with a Dockerfile
+and set `placement.build` too:
+
+```toml
+[services.api]
+source = { url = "https://github.com/acme/api.git", branch = "main" }
+build = { type = "dockerfile", dockerfile = "Dockerfile" }
+placement = { build = "build-1", run = "prod-1" }
+```
+
+Then plan, apply and deploy as usual with `hoplet plan`, `hoplet apply` and
+`hoplet deploy acme/api`.
+
+A run placement works only when all of these are true:
+
+- The service is stateless and serves HTTP. It has no volumes, no `runtime` options,
+  no `release` command, and no `from` (it is not built from another service).
+- It is not a static site or a Compose stack.
+- It does not sleep when idle (`sleep_after_secs` is 0 or unset).
+- Its source is either an image pinned by digest (`image@sha256:...`), or a Git
+  repository built with `placement.build`.
+- Its memory and CPU limits fit under the run machine's `max_memory_mb` and `max_cpu_millis`.
+- The run machine has the `run` role, is `Ready`, has an approved gateway, and is
+  granted to the project.
+
+Preview deployments of a service that runs on a machine are not supported.
+
+### Run limits
+
+| Limit | Value |
+| --- | --- |
+| Concurrent services per machine | `max_releases` (default 50) |
+| Memory and CPU per service | `max_memory_mb` (default 4096) and `max_cpu_millis` (default 4000) |
+| Image pull | `pull_timeout_ms` (default 15 minutes) |
+| Platform | The image must match the machine's platform. Other images are refused |
+
+## Logs and monitoring
+
+The controller samples CPU and memory on the runtime machine. Network usage,
+restart counts and out-of-memory detection are unavailable for remote releases.
+Remote apps do not support an interactive shell.
+
+Following logs polls the agent every two seconds. A burst of more than 500 lines
+between polls can leave gaps. The agent supplies recent lines without original
+container timestamps. Time-based filtering is unavailable. Incident bundles
+include the latest lines and may miss the time of the incident.
+
+## Day-to-day operations
+
+| Task | Command | Effect |
+| --- | --- | --- |
+| See all machines | `hoplet machine list` | Shows state, connection, roles and last contact |
+| See one machine | `hoplet machine show build-1` | Shows what the agent last reported: version, CPUs, memory, disk and slots |
+| Stop new builds | `hoplet machine drain build-1` | No new builds start on it. Running builds and apps are not affected |
+| Resume builds | `hoplet machine resume build-1` | Lets the machine take new builds again |
+| Get a new invitation | `hoplet machine invite build-1` | Issues a new one-time invitation (10 minutes) for enrolling the machine |
+| Remove a project's access | `hoplet machine ungrant build-1 acme` | Cancels that project's unfinished builds on the machine |
+| Revoke a machine | `hoplet machine revoke build-1` | Permanently ends the machine's identity. Its certificates and invitations are deleted. Its containers keep running |
+| Show a run machine's gateway | `hoplet machine gateway prod-1` | Shows the advertised and approved address and SHA-256, and the status |
+| Approve a gateway | `hoplet machine approve-gateway prod-1 <address> <sha256>` | Routes may use the gateway. Owners only |
+| Withdraw a gateway | `hoplet machine withdraw-gateway prod-1` | Stops routes through the gateway. Can interrupt live traffic. Owners only |
+
+To upgrade, drain the machine, re-run the installer with `--version`, and run
+`sudo systemctl restart hoplet-agent`. The installer warns you if the service is still running the old binary.
+
+To remove the agent, run the installer with `--uninstall`. That keeps the config,
+keys and state. Add `--purge` only if you want to delete `/etc/hoplet-agent`,
+`/var/lib/hoplet-agent` and the `hoplet-agent` account. Purging cannot be undone.
+Uninstalling never removes build containers.
+
+### Errors
+
+| Message (starts with) | What it means | What to do |
+| --- | --- | --- |
+| `configure the agent listener and build registry before selecting a remote builder` | The controller is missing `HOPLET_AGENT_LISTEN`, `HOPLET_AGENT_URL` or `HOPLET_BUILD_REGISTRY` | Set them and restart Hoplet |
+| `HOPLET_BUILD_REGISTRY must be host[:port]/namespace` | The registry value is not a host and namespace, or is Docker Hub | Use a registry that allows nested repositories |
+| `builder build-1 is unavailable to this project` | The project has no grant, the machine is not ready, it lacks the build role, or it has no free slot | Run `hoplet machine show` and `hoplet machine grants` |
+| `this app's build machine is not available (offline, draining or revoked)` | The machine cannot take the build right now | Bring it back online or `resume` it. Apps already running are not affected |
+| `remote builds for web require a Git Dockerfile service without build variables` | The service uses a non-Git source, a non-Dockerfile build, or `build_env` | Change the service to match the requirements above |
+| `a remote builder only supports Git services built from a Dockerfile` | The service is a Compose stack, a static site or a service built from another service | Remove the placement or change the service |
+| `build variable KEY is a secret or reference, which a remote builder cannot receive` | A build variable uses `vault:` or `${...}` | Remove the build variable |
+| `preview deployments of an app with a remote builder are not supported yet` | A preview was requested for a placed app | Deploy the placed app without `--preview` |
+| `no Dockerfile found at ... A remote builder needs one` | The `dockerfile` path does not exist in the commit | Fix the path in `hoplet.toml` |
+| `this app builds on a remote machine from Git, so a local upload cannot be built` | You used a local upload flag | Push the commit and deploy from Git |
+| `service web requests remote hosting, which is unavailable` | `placement.run` is set, but the controller has no edge identity | Set `HOPLET_EDGE_CERT` and `HOPLET_EDGE_KEY` and restart Hoplet, or remove `run` |
+| `remote hosting for web requires a stateless HTTP service with a digest-pinned image or remote builder` | The service has volumes, runtime options, a release command, `from`, sleep, a static or Compose source, or an image without a digest | Change the service to match the run requirements above |
+| `runtime prod-1 is unavailable to this project` | No run machine with that name is granted to the project, or it is not `Ready` | Run `hoplet machine grants prod-1` and `hoplet machine show prod-1` |
+| `runtime prod-1 must be connected with an approved gateway` | The machine has no approved gateway, or it changed | Run `hoplet machine gateway prod-1` and approve the advertised one |
+| `runtime is not available to this project` | The grant or the run role was removed while the deploy was being placed | Restore the grant or choose another machine, then deploy again |
+| `this project may no longer run apps on this app's machine` | The grant is gone, or the machine has no run role or is not ready | Restore the project's access or change where the app runs |
+| `this app's machine is not connected` | The run machine is offline | Bring the machine back online, then deploy again |
+| `preview deployments of an app that runs remotely are not supported yet` | A preview was requested for a service on a run machine | Deploy without `--preview` |
+| `the machine is not advertising that gateway; review it again` | The `approve-gateway` address or SHA-256 does not match what the machine advertises | Run `hoplet machine gateway` and copy the current values |
+| `remote hosting is off; start Hoplet with HOPLET_EDGE_CERT and HOPLET_EDGE_KEY` | `--role run` was used on a controller without the edge identity | Set both variables and restart Hoplet |
+| `the remote build failed` | The build failed on the machine. The message gives the code and reason | Read the deployment log, fix the cause and deploy again |
+| `the builder returned an image for a different request` or `verifying the pushed image` | The image does not match the job's repository, commit or platform | Check the registry login and the platform, then deploy again. Do not promote the image by hand |
+| `not enrolled: /etc/hoplet-agent/agent.json is missing` | `--start` ran before `join` | Run `join`, then run the installer with `--start` |
+
+## Security notes
+
+- The build machine builds code from the repository, so treat it as a place that runs that code. Grant it only to projects you trust with that. Do not share it with untrusted pull requests.
+- Builds never see the Docker socket. Build steps get no registry login and no app secrets.
+- The machine's registry login is its only push credential. Scope it to the namespace.
+- Revoking a machine ends its access at once. It does not delete its containers or the images it pushed.
+- A run machine's gateway accepts only the controller's edge certificate. The
+  controller sends that certificate's fingerprint to the machine over its
+  authenticated connection. The gateway accepts no other client. Its listen address
+  must be private, so do not open it to the internet.
+- Run machines receive runtime secrets over that authenticated connection. Treat
+  them as exposed if the machine is compromised, and rotate them.
+
+## Snapshot limitations
+
+Hoplet blocks [snapshot exports](/docs/operations/snapshots/) for workspaces
+with remote placements. A replace restore also stops before it can orphan
+remote services. Keep separate backups of application data and controller state.
+
+## Recovery runbooks
+
+Use these runbooks when part of the setup fails. Some steps name mechanisms
+that are still being built, including registry cleanup, drift reports, runtime
+stop requests and quarantine. Treat those steps as the planned procedure until they ship.
+
+## Before you start
+
+- **The controller is the only authority.** Machines report to it and act only on
+  its instructions. Recover the controller first when it is involved.
+- **Revoking a machine never deletes its containers.** Containers keep running
+  until you remove them deliberately. Plan for workloads that stay up on a machine
+  you have revoked.
+- **Losing the edge machine or the only production host can interrupt service.**
+  Hoplet cannot hide that. Apps that use these machines are unreachable until
+  service is restored or traffic is moved.
+- **Keep a current backup of the controller.** Recovery from controller loss
+  depends on it.
+
+For each runbook, work through the steps in order. Record what you did and when,
+because the evidence step depends on it.
+
+## Lost builder
+
+A builder is down, unreachable or stopped mid-build.
+
+**Containment**
+
+- Drain the builder so no new builds are assigned to it.
+- Leave deployed apps alone. A builder failure does not affect running apps.
+- Cancel builds that were running on it. A canceled build cannot be promoted, even
+  if its image arrives late.
+
+**Credential rotation**
+
+- Rotate the builder's enrollment credential if you cannot confirm it stayed
+  private. Rotation does not affect running apps.
+
+**Evidence collection**
+
+- Note the builds that were in progress, their attempt numbers and their source
+  commits.
+- Keep the controller's record of each build outcome. Results from superseded
+  attempts are ignored and should not be used as evidence of what was deployed.
+
+**Restoration**
+
+- Bring up a replacement builder or wait for the original to reconnect. Hoplet
+  retries a build under a new attempt. It uses a separate registry reference, so
+  a retried build cannot overwrite an earlier result.
+- Confirm that the new build's digest is the one you intend to deploy.
+
+**Final health check**
+
+- Confirm that the builder reports ready and has a fresh inventory.
+- Trigger no deployment until you have checked the builder and its queue.
+- Confirm the affected apps still respond on their normal addresses.
+
+## Compromised agent
+
+You suspect an agent's machine or its credentials are in someone else's hands.
+
+**Containment**
+
+- Revoke the machine. Revocation closes its active connections and rejects its
+  certificate on every reconnect.
+- Drain the machine to stop it from receiving work while you investigate.
+- Do not remove its containers during containment. Removal destroys evidence and
+  can stop apps you still need.
+
+**Credential rotation**
+
+- Rotate every secret delivered to the machine. Runtime secrets were sent to it
+  over its authenticated session, so treat them as exposed.
+- Issue new enrollment for any replacement machine. An invitation can be used only
+  once and expires.
+
+**Evidence collection**
+
+- Record the machine's identity, last-seen time and the projects it had grants for.
+- Keep the audit entries for enrollment, revocation and job activity.
+- Note any containers the machine reported that you did not expect. Unknown
+  resources are quarantined, not removed.
+
+**Restoration**
+
+- Enroll a clean machine and grant it only the projects it needs.
+- Move workloads to the replacement through a normal deployment, so the route
+  switch is verified.
+- Remove the compromised machine's leftover workloads only after you have
+  collected evidence and confirmed the replacement serves traffic.
+
+**Final health check**
+
+- Confirm that apps respond on their normal addresses and that no revoked
+  certificate can reconnect.
+- Confirm that secrets rotated in the previous step are the ones in use.
+
+## Registry outage
+
+The registry that stores built images cannot be reached or is returning errors.
+
+**Containment**
+
+- Pause new deployments. A deployment that needs a pull will fail or wait, so do
+  not start more of them.
+- Leave running apps alone. Apps that already pulled their image by digest keep
+  running.
+
+**Credential rotation**
+
+- Rotate registry credentials only if you suspect they leaked or have expired.
+  Build steps never receive registry credentials.
+
+**Evidence collection**
+
+- Note the time the outage started and which machines reported registry errors.
+- Record the digests you were trying to deploy.
+
+**Restoration**
+
+- Restore the registry or point Hoplet at a working one. Confirm that the digests
+  you need are present.
+- Do not rebuild to work around the outage. A rebuild can produce a different
+  image than the one you tested.
+- Keep the active and rollback images. Registry cleanup retains them.
+
+**Final health check**
+
+- Deploy one known digest to a non-critical app. Confirm that it pulls and passes
+  its health check.
+- Confirm that a rollback to the previous digest works without a rebuild.
+
+## Runtime loss
+
+A production machine loses its container runtime, or its containers stop reporting
+to the controller.
+
+**Containment**
+
+- Drain the machine so that the controller stops scheduling work onto it.
+- If the machine is reachable and stateless, the controller can move its apps to
+  another machine. Confirm that the new route is healthy before you rely on it.
+- If the machine is unreachable and runs a writer, do not start a replacement until
+  you have confirmed the original is isolated. Two writers can corrupt data.
+
+**Credential rotation**
+
+- Rotate runtime secrets if the machine was reachable by an attacker. Otherwise
+  rotation is optional.
+
+**Evidence collection**
+
+- Note which containers the controller last saw and the generation of each.
+- Keep drift reports. Containers the controller does not recognize are
+  quarantined.
+
+**Restoration**
+
+- When the runtime returns, the controller compares desired and observed state.
+  It reports drift and waits for your confirmation before removing anything.
+- Restore the failed machine or move its apps to a replacement. Old-generation
+  stop requests are ignored, so a late stop cannot replace a newer release.
+
+**Final health check**
+
+- Confirm that every app on the machine reports healthy and serves its normal
+  address.
+- Confirm that no quarantined resource remains unreviewed.
+
+## Controller recovery
+
+The controller is lost, corrupted or restored from a backup.
+
+**Containment**
+
+- Make sure the previous controller cannot command any machine before you bring
+  up a new one. Fencing the old controller is a required step, not an option.
+- Pause new jobs while you recover.
+
+**Credential rotation**
+
+- If the old controller may be compromised, rotate the controller trust root,
+  registry credentials and exposed application secrets before reconnecting hosts.
+- Treat controller keys and configuration as sensitive. Keep them separate from
+  the database backup.
+- Machine identities and outstanding invitations are not in portable snapshots.
+  Expect to reattach each machine explicitly.
+
+**Evidence collection**
+
+- Keep the damaged database and logs before you restore over them.
+- Record the backup time you restored from.
+
+**Restoration**
+
+- Restore the database from a consistent backup. Remote bindings are quarantined
+  on restore, and jobs that were in flight are invalidated.
+- Reattach each machine explicitly after the old controller is fenced. Check each
+  machine's identity before accepting it.
+- Do not downgrade the database in place. Use a controller build that is
+  compatible with the database.
+- A restored copy of a snapshot cannot command production until you reattach its
+  machines.
+
+**Final health check**
+
+- Confirm that every reattached machine reports a fresh inventory.
+- Confirm that no job was dispatched twice and that each app runs the digest you
+  expect.
+- Confirm that the public addresses of your apps respond.
+
+## Related pages
+
+- [Databases and backups](/docs/platform/databases-and-backups/)
+- [Monitoring and alerts](/docs/platform/monitoring-and-alerts/)
+- [Previews and sleeping apps](/docs/platform/previews-and-sleep/)

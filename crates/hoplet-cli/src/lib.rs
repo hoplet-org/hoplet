@@ -170,6 +170,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Top(args) => commands::metrics::run_top(&api, args, out).await,
                 Command::Tokens(args) => commands::tokens::run(&api, args, out).await,
                 Command::Devices(args) => commands::devices::run(&api, args, out).await,
+                Command::Machine(args) => commands::machines::run(&api, args, out).await,
                 Command::Members(args) => commands::members::run(&api, args, out).await,
                 Command::Audit(args) => commands::audit::run(&api, args, out).await,
                 Command::Alerts(args) => commands::alerts::run(&api, args, out).await,

@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 204 endpoints, the role each one needs, and which refuse API tokens.
+description: All 217 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -8,6 +8,24 @@ description: All 204 endpoints, the role each one needs, and which refuse API to
 For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).
 
 Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API tokens. Use a browser session or a paired device.
+
+## Machines
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /machines` | Developer | List machines in this workspace |
+| `GET /machines/{id}` | Developer | Show a machine and its last reported capacity |
+| `POST /machines` | Owner, signed in | Add a machine and return the one-time invitation that enrolls it |
+| `POST /machines/{id}/invitation` | Owner, signed in | A new invitation, to enroll a pending machine or recover one whose certificate expired |
+| `POST /machines/{id}/drain` | Owner | Stop assigning new jobs to this machine |
+| `POST /machines/{id}/resume` | Owner | Allow this machine to accept new jobs again |
+| `POST /machines/{id}/revoke` | Owner, signed in | Revoke the machine identity and disconnect its agent |
+| `GET /machines/{id}/gateway` | Developer | Show the gateway a machine advertises and the one approved for it |
+| `PUT /machines/{id}/gateway` | Owner, signed in | Let the edge send traffic to the advertised gateway |
+| `DELETE /machines/{id}/gateway` | Owner, signed in | Stop the edge using this machine's gateway |
+| `GET /machines/{id}/projects` | Developer | List the projects allowed to use a machine |
+| `PUT /machines/{id}/projects/{project_id}` | Owner, signed in | Allow a project to use this machine |
+| `DELETE /machines/{id}/projects/{project_id}` | Owner, signed in | Stop a project using this machine and cancel its unfinished jobs there |
 
 ## Migrations
 

@@ -17,6 +17,20 @@ export const meQuery = queryOptions({
   staleTime: 5 * 60_000,
 })
 
+/** Feature negotiation. `mode` is only present on an authenticated reply. */
+export const metaQuery = queryOptions({
+  queryKey: ['meta'],
+  queryFn: () => unwrap(api.GET('/api/v1/meta')),
+  staleTime: 60_000,
+})
+
+/** Developers and up. */
+export const machinesQuery = queryOptions({
+  queryKey: ['machines'],
+  queryFn: () => unwrap(api.GET('/api/v1/machines')),
+  refetchInterval: 5_000,
+})
+
 export const alertChannelsQuery = queryOptions({
   queryKey: ['alert-channels'],
   queryFn: () => unwrap(api.GET('/api/v1/alerts/channels')),

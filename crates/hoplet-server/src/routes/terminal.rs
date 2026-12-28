@@ -156,6 +156,15 @@ async fn open(
         ));
     };
 
+    if crate::machines::remote::current(&state.db, &id)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::Conflict(
+            "a shell is not available for apps on a remote machine yet".into(),
+        ));
+    }
+
     let requested_service = size
         .service
         .as_deref()

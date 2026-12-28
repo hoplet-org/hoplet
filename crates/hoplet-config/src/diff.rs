@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
 use hoplet_api::{
-    DatabaseEngine, DatabaseSpec, DefaultsSpec, HealthSpec, MemorySpec, PreviewsSpec, ProjectSpec,
-    RuntimeOptionsSpec, ServiceKind, ServiceSourceSpec, ServiceSpec, SpecChange, SpecPatchOp,
-    StaticSiteSpec,
+    DatabaseEngine, DatabaseSpec, DefaultsSpec, HealthSpec, MemorySpec, PlacementSpec,
+    PreviewsSpec, ProjectSpec, RuntimeOptionsSpec, ServiceKind, ServiceSourceSpec, ServiceSpec,
+    SpecChange, SpecPatchOp, StaticSiteSpec,
 };
 use serde_json::{Value, json};
 
@@ -131,6 +131,14 @@ pub fn flatten_fields(spec: &ProjectSpec) -> BTreeMap<String, Value> {
         }
         for (k, v) in &svc.build_env {
             map.insert(format!("{p}.build_env.{k}"), json!(v));
+        }
+        if let Some(pl) = &svc.placement {
+            if let Some(v) = &pl.build {
+                map.insert(format!("{p}.placement.build"), json!(v));
+            }
+            if let Some(v) = &pl.run {
+                map.insert(format!("{p}.placement.run"), json!(v));
+            }
         }
         if let Some(rt) = &svc.runtime {
             if let Some(v) = rt.shm_size_bytes {
@@ -511,6 +519,17 @@ fn apply_service_patch(svc: &mut ServiceSpec, rest: &[&str], value: Option<&Valu
                     .redirects = serde_json::from_value(v.clone())?;
             } else if let Some(st) = svc.static_site.as_mut() {
                 st.redirects.clear();
+            }
+        }
+        ["placement", sub] => {
+            let pl = svc.placement.get_or_insert_with(PlacementSpec::default);
+            match *sub {
+                "build" => pl.build = as_string(value),
+                "run" => pl.run = as_string(value),
+                _ => bail!("unknown placement field `{sub}`"),
+            }
+            if pl.is_empty() {
+                svc.placement = None;
             }
         }
         ["env", k] => match as_string(value) {

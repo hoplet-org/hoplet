@@ -25,6 +25,7 @@ import { Route as AppSettingsAlertsRouteImport } from './routes/_app/settings/al
 import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/audit'
 import { Route as AppSettingsConnectionsRouteImport } from './routes/_app/settings/connections'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
+import { Route as AppSettingsMachinesRouteImport } from './routes/_app/settings/machines'
 import { Route as AppSettingsNetworkRouteImport } from './routes/_app/settings/network'
 import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/storage'
 import { Route as AppSettingsTeamRouteImport } from './routes/_app/settings/team'
@@ -120,6 +121,11 @@ const AppSettingsGeneralRoute = AppSettingsGeneralRouteImport.update({
   path: '/settings/general',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsMachinesRoute = AppSettingsMachinesRouteImport.update({
+  id: '/settings/machines',
+  path: '/settings/machines',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsNetworkRoute = AppSettingsNetworkRouteImport.update({
   id: '/settings/network',
   path: '/settings/network',
@@ -206,6 +212,7 @@ export interface FileRoutesByFullPath {
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
+  '/settings/machines': typeof AppSettingsMachinesRoute
   '/settings/network': typeof AppSettingsNetworkRoute
   '/settings/storage': typeof AppSettingsStorageRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -236,6 +243,7 @@ export interface FileRoutesByTo {
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/connections': typeof AppSettingsConnectionsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
+  '/settings/machines': typeof AppSettingsMachinesRoute
   '/settings/network': typeof AppSettingsNetworkRoute
   '/settings/storage': typeof AppSettingsStorageRoute
   '/settings/team': typeof AppSettingsTeamRoute
@@ -269,6 +277,7 @@ export interface FileRoutesById {
   '/_app/settings/audit': typeof AppSettingsAuditRoute
   '/_app/settings/connections': typeof AppSettingsConnectionsRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
+  '/_app/settings/machines': typeof AppSettingsMachinesRoute
   '/_app/settings/network': typeof AppSettingsNetworkRoute
   '/_app/settings/storage': typeof AppSettingsStorageRoute
   '/_app/settings/team': typeof AppSettingsTeamRoute
@@ -302,6 +311,7 @@ export interface FileRouteTypes {
     | '/settings/audit'
     | '/settings/connections'
     | '/settings/general'
+    | '/settings/machines'
     | '/settings/network'
     | '/settings/storage'
     | '/settings/team'
@@ -332,6 +342,7 @@ export interface FileRouteTypes {
     | '/settings/audit'
     | '/settings/connections'
     | '/settings/general'
+    | '/settings/machines'
     | '/settings/network'
     | '/settings/storage'
     | '/settings/team'
@@ -364,6 +375,7 @@ export interface FileRouteTypes {
     | '/_app/settings/audit'
     | '/_app/settings/connections'
     | '/_app/settings/general'
+    | '/_app/settings/machines'
     | '/_app/settings/network'
     | '/_app/settings/storage'
     | '/_app/settings/team'
@@ -501,6 +513,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/general'
       fullPath: '/settings/general'
       preLoaderRoute: typeof AppSettingsGeneralRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/machines': {
+      id: '/_app/settings/machines'
+      path: '/settings/machines'
+      fullPath: '/settings/machines'
+      preLoaderRoute: typeof AppSettingsMachinesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/network': {
@@ -641,6 +660,7 @@ interface AppRouteChildren {
   AppSettingsAuditRoute: typeof AppSettingsAuditRoute
   AppSettingsConnectionsRoute: typeof AppSettingsConnectionsRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
+  AppSettingsMachinesRoute: typeof AppSettingsMachinesRoute
   AppSettingsNetworkRoute: typeof AppSettingsNetworkRoute
   AppSettingsStorageRoute: typeof AppSettingsStorageRoute
   AppSettingsTeamRoute: typeof AppSettingsTeamRoute
@@ -662,6 +682,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsAuditRoute: AppSettingsAuditRoute,
   AppSettingsConnectionsRoute: AppSettingsConnectionsRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
+  AppSettingsMachinesRoute: AppSettingsMachinesRoute,
   AppSettingsNetworkRoute: AppSettingsNetworkRoute,
   AppSettingsStorageRoute: AppSettingsStorageRoute,
   AppSettingsTeamRoute: AppSettingsTeamRoute,

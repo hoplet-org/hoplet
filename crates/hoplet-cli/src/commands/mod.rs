@@ -21,6 +21,7 @@ pub mod exec;
 pub mod github;
 pub mod link;
 pub mod logs;
+pub mod machines;
 pub mod mcp;
 pub mod mcp_policy;
 pub mod members;
@@ -149,6 +150,9 @@ pub enum Command {
     Top(metrics::TopArgs),
     /// Manage your API tokens (`ls`, `create`, `revoke`).
     Tokens(tokens::TokensArgs),
+    /// Manage build machines (`list`, `show`, `add`, `invite`, `drain`, `resume`, `revoke`).
+    #[command(visible_alias = "machines")]
+    Machine(machines::MachinesArgs),
     /// Pair and manage Hoplet Desktop / mobile devices (`pair`, `ls`, `revoke`).
     Devices(devices::DevicesArgs),
     /// Manage organization members and roles (`ls`, `add`, `role`, `rm`, `reset-password`).

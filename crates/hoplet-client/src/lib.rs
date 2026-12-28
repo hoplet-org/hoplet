@@ -28,20 +28,21 @@ use hoplet_api::{
     BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, ChangePasswordRequest,
     CheckBlobsRequest, CheckBlobsResponse, ComposeFileView, ComposeServiceStatus,
     ConnectBackupStorageRequest, ConnectedBackupStorage, CreateAlertChannelRequest,
-    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
-    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
-    DashboardDomainRequest, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
-    DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar, ErrorBody, ExchangePairingRequest,
-    GithubBranch, GithubCloneToken, GithubManifest, GithubManifestComplete, GithubManifestRequest,
-    GithubRepo, GithubStatus, ImportBackupRequest, IncidentBundle, LocalImageDeployRequest,
-    LocalSourceDeployRequest, Me, Member, MemberWithPassword, MetricRange, MetricSeries,
-    NetworkInfo, OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project,
-    RecoveryCodes, RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest,
-    SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
-    SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo,
-    TotpCode, TotpDisable, TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest,
-    UpdateMemberRequest, UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest,
-    UploadImageRequest, User,
+    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreateMachineRequest,
+    CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken,
+    DashboardAccessRequest, DashboardDomainRequest, Database, DatabaseCredentials,
+    DatabaseEngineInfo, Deployment, DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar,
+    ErrorBody, ExchangePairingRequest, GithubBranch, GithubCloneToken, GithubManifest,
+    GithubManifestComplete, GithubManifestRequest, GithubRepo, GithubStatus, ImportBackupRequest,
+    IncidentBundle, LocalImageDeployRequest, LocalSourceDeployRequest, Machine, MachineInvitation,
+    MachineProject, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
+    OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project, RecoveryCodes,
+    RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest, SetupRequest,
+    SetupStatus, SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions,
+    SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo, TotpCode, TotpDisable,
+    TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
+    UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest,
+    User,
 };
 use hoplet_api::{
     CreateMigrationRequest, MigrationActionRequest, MigrationEvent, MigrationRun,
@@ -459,6 +460,93 @@ impl Client {
     pub async fn revoke_device(&self, device_id: &str) -> ClientResult<()> {
         self.delete(&format!("/api/v1/devices/{}", segment(device_id)))
             .await
+    }
+
+    // --------------------------------------------------------------- machines
+
+    pub async fn machine_gateway(&self, id: &str) -> ClientResult<hoplet_api::MachineGateway> {
+        self.get(&format!("/api/v1/machines/{}/gateway", segment(id)))
+            .await
+    }
+
+    pub async fn approve_machine_gateway(
+        &self,
+        id: &str,
+        endpoint: &hoplet_api::GatewayEndpoint,
+    ) -> ClientResult<hoplet_api::MachineGateway> {
+        self.put(
+            &format!("/api/v1/machines/{}/gateway", segment(id)),
+            endpoint,
+        )
+        .await
+    }
+
+    pub async fn withdraw_machine_gateway(&self, id: &str) -> ClientResult<()> {
+        self.delete(&format!("/api/v1/machines/{}/gateway", segment(id)))
+            .await
+    }
+
+    pub async fn list_machines(&self) -> ClientResult<Vec<Machine>> {
+        self.get("/api/v1/machines").await.map_err(|err| match err {
+            ClientError::NotFound(_) => ClientError::not_found(
+                "this server does not support machines; upgrade it and try again",
+            ),
+            other => other,
+        })
+    }
+
+    pub async fn get_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.get(&format!("/api/v1/machines/{}", segment(id))).await
+    }
+
+    /// The invitation in the reply cannot be read again.
+    pub async fn create_machine(
+        &self,
+        req: &CreateMachineRequest,
+    ) -> ClientResult<MachineInvitation> {
+        self.post("/api/v1/machines", Some(req)).await
+    }
+
+    /// A new invitation for a pending machine or one whose certificate expired.
+    pub async fn invite_machine(&self, id: &str) -> ClientResult<MachineInvitation> {
+        self.machine_action(id, "invitation").await
+    }
+
+    pub async fn drain_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "drain").await
+    }
+
+    pub async fn resume_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "resume").await
+    }
+
+    pub async fn revoke_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "revoke").await
+    }
+
+    /// The projects allowed to use a machine.
+    pub async fn list_machine_projects(&self, id: &str) -> ClientResult<Vec<MachineProject>> {
+        self.get(&format!("/api/v1/machines/{}/projects", segment(id)))
+            .await
+    }
+
+    /// Allow a project to use a machine (owner). Safe to repeat.
+    pub async fn grant_machine_project(&self, id: &str, project_id: &str) -> ClientResult<()> {
+        let path = machine_project_path(id, project_id);
+        self.send(Method::PUT, &path, None::<&()>, false, None)
+            .await
+            .map(drop)
+    }
+
+    /// Stop a project using a machine and cancel its unfinished jobs there
+    /// (owner). Safe to repeat.
+    pub async fn ungrant_machine_project(&self, id: &str, project_id: &str) -> ClientResult<()> {
+        self.delete(&machine_project_path(id, project_id)).await
+    }
+
+    async fn machine_action<T: DeserializeOwned>(&self, id: &str, action: &str) -> ClientResult<T> {
+        let path = format!("/api/v1/machines/{}/{action}", segment(id));
+        self.post(&path, None::<&()>).await
     }
 
     // ------------------------------------------------------------- migrations
@@ -2407,11 +2495,55 @@ impl Client {
         .await
     }
 
+    // Older JSON decoders silently discard unknown ServiceSpec fields.
+    async fn check_machine_targets<'a>(
+        &self,
+        spec: Option<&hoplet_api::ProjectSpec>,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> ClientResult<()> {
+        let mut build = false;
+        let mut run = false;
+        if let Some(spec) = spec {
+            for target in spec
+                .services
+                .values()
+                .filter_map(|svc| svc.placement.as_ref())
+            {
+                build |= target.build.is_some();
+                run |= target.run.is_some();
+            }
+        }
+        for path in paths {
+            match path.split('.').collect::<Vec<_>>().as_slice() {
+                ["services", _, "placement", "build"] => build = true,
+                ["services", _, "placement", "run"] => run = true,
+                ["services", _, "placement"] => (build, run) = (true, true),
+                _ => {}
+            }
+        }
+        if build || run {
+            let meta = self.meta().await?;
+            for (needed, capability) in [(build, "remote_builds"), (run, "remote_runtimes")] {
+                if needed && !meta.capabilities.iter().any(|c| c == capability) {
+                    return Err(ClientError::conflict(format!(
+                        "server does not support {capability}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn plan_project_spec(
         &self,
         project_id: &str,
         req: &hoplet_api::SpecPlanRequest,
     ) -> ClientResult<hoplet_api::SpecPlan> {
+        self.check_machine_targets(
+            req.spec.as_ref(),
+            req.patch.iter().flatten().map(|op| op.path.as_str()),
+        )
+        .await?;
         self.post(
             &format!("/api/v1/projects/{}/spec/plan", segment(project_id)),
             Some(req),
@@ -2424,6 +2556,13 @@ impl Client {
         project_id: &str,
         req: &hoplet_api::SpecMergeRequest,
     ) -> ClientResult<hoplet_api::SpecMergeResponse> {
+        self.check_machine_targets(
+            req.spec.as_ref(),
+            req.overrides
+                .iter()
+                .flat_map(|map| map.keys().map(String::as_str)),
+        )
+        .await?;
         self.post(
             &format!("/api/v1/projects/{}/spec/merge", segment(project_id)),
             Some(req),
@@ -3142,6 +3281,14 @@ fn detect_raster_image_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn machine_project_path(id: &str, project_id: &str) -> String {
+    format!(
+        "/api/v1/machines/{}/projects/{}",
+        segment(id),
+        segment(project_id)
+    )
 }
 
 /// Percent-encodes one path segment or query value.

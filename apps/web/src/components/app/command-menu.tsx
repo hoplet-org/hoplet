@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Boxes, Database, Rocket, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Schemas } from '@/api/client'
-import { appsQuery, databasesQuery, projectsQuery } from '@/api/queries'
+import { appsQuery, databasesQuery, metaQuery, projectsQuery } from '@/api/queries'
 import { THEMES } from '@/components/app/theme-toggle'
 import {
   CommandMenu as FluidCommandMenu,
@@ -31,11 +31,13 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
   const apps = useQuery({ ...appsQuery, enabled: open, staleTime: 30_000 })
   const databases = useQuery({ ...databasesQuery, enabled: open, staleTime: 30_000 })
 
+  const meta = useQuery(metaQuery).data
+
   const items = useMemo<CommandMenuItemData[]>(() => {
     const projectList = projects.data ?? []
     const projectById = new Map(projectList.map((p) => [p.id, p]))
 
-    const navItems: CommandMenuItemData[] = navFor(me.role).flatMap((group) =>
+    const navItems: CommandMenuItemData[] = navFor(me.role, meta?.mode ? (meta.capabilities ?? []) : []).flatMap((group) =>
       group.items.map((item) => ({
         value: `nav:${item.to}`,
         label: item.title,
@@ -106,7 +108,7 @@ export function CommandMenu({ me }: { me: Schemas['Me'] }) {
     }))
 
     return [...navItems, ...projectItems, ...appItems, ...dbItems, ...themeItems]
-  }, [apps.data, databases.data, me.role, navigate, projects.data, setTheme])
+  }, [apps.data, databases.data, me.role, meta, navigate, projects.data, setTheme])
 
   const loadingResources = open && (projects.isPending || apps.isPending || databases.isPending)
 

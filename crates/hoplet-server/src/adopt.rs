@@ -559,7 +559,8 @@ fn export_adopt_quadlets(
     spec: &hoplet_api::ProjectSpec,
     app_name: &str,
 ) -> (String, String, Vec<AdoptQuadletFile>) {
-    let units = hoplet_config::export_quadlet(spec, Some(app_name));
+    let units = hoplet_config::export_quadlet(spec, Some(app_name))
+        .expect("adopted services have no placement");
     let quadlet_container = units
         .iter()
         .find(|u| u.filename.ends_with(".container"))

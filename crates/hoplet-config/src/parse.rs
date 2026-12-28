@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, anyhow, bail};
 use hoplet_api::{
     Access, DatabaseBackupSpec, DatabaseEngine, DatabaseSpec, DefaultsSpec, HealthSpec, MemorySpec,
-    PreviewsSpec, ProjectMetaSpec, ProjectSpec, RuntimeOptionsSpec, ServiceKind, ServiceSourceSpec,
-    ServiceSpec, StaticRedirect, StaticSiteSpec, SyncSpec, TlsMode,
+    PlacementSpec, PreviewsSpec, ProjectMetaSpec, ProjectSpec, RuntimeOptionsSpec, ServiceKind,
+    ServiceSourceSpec, ServiceSpec, StaticRedirect, StaticSiteSpec, SyncSpec, TlsMode,
 };
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value as TomlValue};
 
@@ -267,6 +267,7 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
             "env",
             "build_env",
             "runtime",
+            "placement",
         ],
     )?;
     let source = if let Some(img) = get_str_like(tbl, "image") {
@@ -455,6 +456,11 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
         None => None,
     };
 
+    let placement = match tbl.get("placement") {
+        Some(item) => Some(parse_placement(item)?),
+        None => None,
+    };
+
     Ok(ServiceSpec {
         source,
         from: get_str_like(tbl, "from"),
@@ -479,6 +485,27 @@ fn parse_service_table(tbl: &dyn TableLike) -> Result<ServiceSpec> {
         env: get_string_map_like(tbl, "env")?,
         build_env: get_string_map_like(tbl, "build_env")?,
         runtime,
+        placement,
+    })
+}
+
+fn parse_placement(item: &Item) -> Result<PlacementSpec> {
+    let tbl = item
+        .as_table_like()
+        .ok_or_else(|| anyhow!("`placement` must be a table {{ build, run }}"))?;
+    reject_unknown_keys(tbl, "placement table", &["build", "run"])?;
+    let handle = |key: &str| -> Result<Option<String>> {
+        let Some(item) = tbl.get(key) else {
+            return Ok(None);
+        };
+        match item.as_str().filter(|s| !s.trim().is_empty()) {
+            Some(s) => Ok(Some(s.to_string())),
+            None => bail!("`placement.{key}` must be a non-empty machine name"),
+        }
+    };
+    Ok(PlacementSpec {
+        build: handle("build")?,
+        run: handle("run")?,
     })
 }
 
@@ -1049,6 +1076,15 @@ pub fn render_v2(spec: &ProjectSpec) -> String {
         }
         if let Some(sa) = svc.sleep_after_secs {
             out.push_str(&format!("sleep_after = {:?}\n", format_duration(sa)));
+        }
+        if let Some(pl) = &svc.placement
+            && !pl.is_empty()
+        {
+            let parts: Vec<String> = [("build", &pl.build), ("run", &pl.run)]
+                .into_iter()
+                .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k} = {v:?}")))
+                .collect();
+            out.push_str(&format!("placement = {{ {} }}\n", parts.join(", ")));
         }
 
         if !svc.env.is_empty() {

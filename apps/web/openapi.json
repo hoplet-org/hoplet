@@ -5173,6 +5173,638 @@
         }
       }
     },
+    "/api/v1/machines": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "List machines in this workspace.",
+        "operationId": "list_machines",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Machine"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Add a machine and return the one-time invitation that enrolls it.",
+        "operationId": "create_machine",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMachineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineInvitation"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Show a machine and its last reported capacity.",
+        "operationId": "get_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Machine"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/drain": {
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Stop assigning new jobs to this machine.",
+        "operationId": "drain_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Machine"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/gateway": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Show the gateway a machine advertises and the one approved for it.",
+        "operationId": "get_machine_gateway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineGateway"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Let the edge send traffic to the advertised gateway. The body repeats what\nwas reviewed, so a change in between is refused.",
+        "operationId": "approve_machine_gateway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEndpoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineGateway"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Stop the edge using this machine's gateway.",
+        "operationId": "withdraw_machine_gateway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/invitation": {
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "A new invitation, to enroll a pending machine or recover one whose\ncertificate expired.",
+        "operationId": "invite_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineInvitation"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/projects": {
+      "get": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "List the projects allowed to use a machine.",
+        "operationId": "list_machine_projects",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MachineProject"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/projects/{project_id}": {
+      "put": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Allow a project to use this machine.",
+        "operationId": "grant_machine_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Stop a project using this machine and cancel its unfinished jobs there.",
+        "operationId": "ungrant_machine_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/resume": {
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Allow this machine to accept new jobs again.",
+        "operationId": "resume_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Machine"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/machines/{id}/revoke": {
+      "post": {
+        "tags": [
+          "machines"
+        ],
+        "summary": "Revoke the machine identity and disconnect its agent.",
+        "operationId": "revoke_machine",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Machine"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mcp": {
       "get": {
         "tags": [
@@ -11339,6 +11971,25 @@
           }
         }
       },
+      "CreateMachineRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Unique handle: letters, digits, `-`, `_` and `.`."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineRole"
+            },
+            "description": "Defaults to `[\"build\"]`."
+          }
+        }
+      },
       "CreateMcpTaskRequest": {
         "type": "object",
         "description": "Request body for `POST /api/v1/mcp/tasks`.",
@@ -12777,6 +13428,33 @@
           }
         }
       },
+      "GatewayEndpoint": {
+        "type": "object",
+        "description": "Where the edge reaches a machine's gateway and the certificate it trusts.",
+        "required": [
+          "address",
+          "certificate_sha256"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Private `ip:port`."
+          },
+          "certificate_sha256": {
+            "type": "string",
+            "description": "SHA-256 of the certificate's DER, lowercase hex."
+          }
+        }
+      },
+      "GatewayStatus": {
+        "type": "string",
+        "enum": [
+          "unreported",
+          "pending",
+          "approved",
+          "changed"
+        ]
+      },
       "GithubAppInfo": {
         "type": "object",
         "required": [
@@ -13690,6 +14368,216 @@
             "type": "string"
           }
         }
+      },
+      "Machine": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "local",
+          "lifecycle",
+          "connectivity",
+          "roles"
+        ],
+        "properties": {
+          "agent_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fields below are the last values the agent reported."
+          },
+          "available_slots": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "connectivity": {
+            "$ref": "#/components/schemas/MachineConnectivity"
+          },
+          "cpus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "engine": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "free_disk_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/MachineLifecycle"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "The controller's own host."
+          },
+          "memory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineRole"
+            }
+          },
+          "slots": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "MachineConnectivity": {
+        "type": "string",
+        "enum": [
+          "offline",
+          "connecting",
+          "ready",
+          "stale"
+        ]
+      },
+      "MachineGateway": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "advertised": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GatewayEndpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approved": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GatewayEndpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/GatewayStatus"
+          }
+        }
+      },
+      "MachineInvitation": {
+        "type": "object",
+        "description": "Returned once. The invitation is not stored and cannot be read again.",
+        "required": [
+          "machine",
+          "invitation",
+          "expires_at",
+          "controller_url"
+        ],
+        "properties": {
+          "controller_url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "invitation": {
+            "type": "string",
+            "description": "Secret input for `hoplet-agent join`."
+          },
+          "machine": {
+            "$ref": "#/components/schemas/Machine"
+          }
+        }
+      },
+      "MachineLifecycle": {
+        "type": "string",
+        "description": "Administrative state, tracked separately from connectivity.",
+        "enum": [
+          "pending",
+          "ready",
+          "draining",
+          "revoked"
+        ]
+      },
+      "MachineProject": {
+        "type": "object",
+        "description": "A project allowed to use a machine.",
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "MachineRole": {
+        "type": "string",
+        "enum": [
+          "build",
+          "run"
+        ]
       },
       "McpActionRule": {
         "type": "string",
@@ -14994,6 +15882,27 @@
           }
         }
       },
+      "PlacementSpec": {
+        "type": "object",
+        "description": "Machine handles a service is pinned to. Omitted means this server.",
+        "properties": {
+          "build": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine that builds the image."
+          },
+          "run": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine that runs the service."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlanValidationIssue": {
         "type": "object",
         "required": [
@@ -15975,6 +16884,16 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MemorySpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementSpec"
               },
               {
                 "type": "null"

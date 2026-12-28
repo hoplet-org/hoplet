@@ -49,6 +49,8 @@
     "./app/database": "./src/app/database.ts",
     "./app/domain": "./src/app/domain.ts",
     "./app/logo": "./src/app/logo.tsx",
+    "./app/machines": "./src/app/machines.tsx",
+    "./app/machine-gateway": "./src/app/machine-gateway.tsx",
     "./app/mcp-client-setup": "./src/app/mcp-client-setup.tsx",
     "./app/mcp-policy-editor": "./src/app/mcp-policy-editor.tsx",
     "./app/page": "./src/app/page.tsx",

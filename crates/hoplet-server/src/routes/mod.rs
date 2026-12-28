@@ -12,6 +12,7 @@ pub mod devices;
 mod events;
 pub mod github;
 pub mod hooks;
+mod machines;
 mod mcp;
 pub(crate) mod mcp_http;
 mod mcp_tasks;
@@ -131,6 +132,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(spec::router())
         .merge(secrets::router())
         .merge(previews::router())
+        .merge(machines::router())
         .merge(mcp::router())
         .merge(mcp_tasks::router())
         .merge(migrations::router())

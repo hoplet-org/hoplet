@@ -19,6 +19,7 @@ mod error;
 mod events;
 mod github;
 mod incident;
+mod machines;
 mod mcp_tasks;
 mod metrics;
 mod migration;
@@ -141,6 +142,20 @@ struct Cli {
     /// them or requesting certificates until routing is activated.
     #[arg(long, env = "HOPLET_MIGRATION", global = true)]
     migration: bool,
+
+    /// Listen for machine agents here, over TLS with their own certificates.
+    /// Off unless set.
+    #[arg(
+        long,
+        env = "HOPLET_AGENT_LISTEN",
+        global = true,
+        requires = "agent_url"
+    )]
+    agent_listen: Option<SocketAddr>,
+
+    /// The https://host:port machine agents reach the agent listener on.
+    #[arg(long, env = "HOPLET_AGENT_URL", global = true)]
+    agent_url: Option<String>,
 
     /// The address people open Hoplet on, used in the setup message.
     #[arg(long, env = "HOPLET_PUBLIC_URL", global = true)]
@@ -380,6 +395,7 @@ async fn main() -> Result<()> {
                 listen_port: cli.listen.port(),
             }),
         };
+        machines::edge::load(&state).await?;
         proxy::sync(&state).await?;
         return Ok(());
     }
@@ -433,6 +449,10 @@ async fn main() -> Result<()> {
     };
 
     telemetry::init(&state);
+    if let (Some(addr), Some(url)) = (cli.agent_listen, &cli.agent_url) {
+        machines::listen(state.clone(), addr, url).await?;
+        tracing::info!("listening for machine agents on {addr}");
+    }
     if let Some(token) = setup::issue_token_if_needed(&state.db).await? {
         let url = cli
             .public_url

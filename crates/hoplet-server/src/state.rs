@@ -67,6 +67,8 @@ pub struct RuntimeCaches {
     pub mcp_limiter: crate::routes::mcp_http::McpLimiter,
     /// Wakes the off-site copier when there is something new to do.
     pub offsite_wake: tokio::sync::Notify,
+    /// Agent sessions; idle unless the agent listener is running.
+    pub machines: crate::machines::Hub,
 }
 
 impl RuntimeCaches {

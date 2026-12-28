@@ -175,7 +175,11 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
                 compose_path, compose_service,
                 port, memory_mb, memory_high_mb, cpu_millis, health_path, health_grace_secs,
                 framework, service_kind, build_cmd, start_cmd, release_cmd, from_service,
-                sleep_after_secs, static_config_json, build_env_json, runtime_opts_json
+                sleep_after_secs, static_config_json, build_env_json, runtime_opts_json,
+                (SELECT s.name FROM app_build_placement b JOIN servers s ON s.id = b.server_id
+                 WHERE b.app_id = apps.id) AS build_machine,
+                (SELECT s.name FROM app_run_placement p JOIN servers s ON s.id = p.server_id
+                 WHERE p.app_id = apps.id) AS run_machine
            FROM apps
           WHERE project_id = ? AND parent_app_id IS NULL
           ORDER BY name COLLATE NOCASE",
@@ -323,6 +327,13 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
                 env,
                 build_env,
                 runtime,
+                placement: {
+                    let target = hoplet_api::PlacementSpec {
+                        build: r.get("build_machine"),
+                        run: r.get("run_machine"),
+                    };
+                    (!target.is_empty()).then_some(target)
+                },
             },
         );
     }
@@ -715,6 +726,134 @@ pub async fn merge_spec(
     }
 }
 
+async fn resolve_runtimes(
+    state: &AppState,
+    org: &str,
+    project: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<BTreeMap<String, String>> {
+    let mut runtimes = BTreeMap::new();
+    for (name, service) in &spec.services {
+        let Some(target) = &service.placement else {
+            continue;
+        };
+        let Some(handle) = &target.run else { continue };
+        if !crate::machines::remote_hosting_enabled(state) {
+            return Err(ApiError::Conflict(format!(
+                "service {name} requests remote hosting, which is unavailable"
+            )));
+        }
+        let immutable_image = match &service.source {
+            Some(ServiceSourceSpec::Image { image }) => {
+                image.rsplit_once('@').is_some_and(|(repo, digest)| {
+                    !repo.is_empty() && hoplet_agent_protocol::is_image_digest(digest)
+                })
+            }
+            Some(ServiceSourceSpec::Git { .. }) => target.build.is_some(),
+            _ => false,
+        };
+        if !immutable_image
+            || !service.volumes.is_empty()
+            || service.runtime.is_some()
+            || service.kind == Some(ServiceKind::Static)
+            || service.static_site.is_some()
+            || service.compose_path.is_some()
+            || service.from.is_some()
+            || service.release.is_some()
+            || service
+                .sleep_after_secs
+                .or_else(|| spec.defaults.as_ref()?.sleep_after_secs)
+                .unwrap_or(0)
+                > 0
+        {
+            return Err(ApiError::Conflict(format!(
+                "remote hosting for {name} requires a stateless HTTP service with a digest-pinned image or remote builder"
+            )));
+        }
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT s.id FROM servers s JOIN machine_state m ON m.server_id=s.id
+             JOIN machine_grants g ON g.server_id=s.id
+             WHERE s.org_id=? AND g.project_id=? AND s.name=? AND s.kind='remote'
+             AND m.lifecycle='ready' AND m.can_run=1",
+        )
+        .bind(org)
+        .bind(project)
+        .bind(handle)
+        .fetch_optional(&state.db)
+        .await?;
+        let id = id.ok_or_else(|| {
+            ApiError::Conflict(format!("runtime {handle} is unavailable to this project"))
+        })?;
+        if !crate::machines::runtime_session::ready(state, &id)
+            || crate::machines::runtime_session::gateway(state, &id).is_err()
+        {
+            return Err(ApiError::Conflict(format!(
+                "runtime {handle} must be connected with an approved gateway"
+            )));
+        }
+        runtimes.insert(name.clone(), id);
+    }
+    Ok(runtimes)
+}
+
+async fn resolve_builders(
+    state: &AppState,
+    org: &str,
+    project: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<BTreeMap<String, String>> {
+    let mut builders = BTreeMap::new();
+    for (name, service) in &spec.services {
+        let Some(target) = &service.placement else {
+            continue;
+        };
+        let Some(handle) = &target.build else {
+            continue;
+        };
+        if !matches!(service.source, Some(ServiceSourceSpec::Git { .. }))
+            || service.build_type != Some(hoplet_api::BuildType::Dockerfile)
+            || service.kind == Some(ServiceKind::Static)
+            || service.static_site.is_some()
+            || service.compose_path.is_some()
+            || service.from.is_some()
+            || !service.build_env.is_empty()
+        {
+            return Err(ApiError::Conflict(format!(
+                "remote builds for {name} require a Git Dockerfile service without build variables"
+            )));
+        }
+        if !crate::machines::artifacts::configured() || state.caches.machines.endpoint().is_err() {
+            return Err(ApiError::Conflict(
+                "configure the agent listener and build registry before selecting a remote builder"
+                    .into(),
+            ));
+        }
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT s.id FROM servers s JOIN machine_state m ON m.server_id=s.id
+             JOIN machine_grants g ON g.server_id=s.id
+             WHERE s.org_id=? AND g.project_id=? AND s.name=? AND s.kind='remote'
+             AND m.lifecycle='ready' AND m.can_build=1",
+        )
+        .bind(org)
+        .bind(project)
+        .bind(handle)
+        .fetch_optional(&state.db)
+        .await?;
+        let id = id
+            .filter(|id| {
+                state
+                    .caches
+                    .machines
+                    .schedulable(id, hoplet_agent_protocol::Capability::Build)
+            })
+            .ok_or_else(|| {
+                ApiError::Conflict(format!("builder {handle} is unavailable to this project"))
+            })?;
+        builders.insert(name.clone(), id);
+    }
+    Ok(builders)
+}
+
 /// Plan a proposed spec change (`POST /api/v1/projects/{id}/spec/plan`), storing a 15-min `spec_plan`.
 pub async fn create_plan<M: crate::auth::MinRole>(
     state: &AppState,
@@ -753,6 +892,35 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         normalize(&raw_proposed)
     };
 
+    let runtimes = resolve_runtimes(state, &auth.org_id, project_id, &effective_spec).await?;
+    for (name, old) in &head.spec.services {
+        let before = old.placement.as_ref().and_then(|p| p.run.as_ref());
+        let after = effective_spec
+            .services
+            .get(name)
+            .and_then(|s| s.placement.as_ref())
+            .and_then(|p| p.run.as_ref());
+        if before != after {
+            return Err(ApiError::Conflict(format!(
+                "moving or removing {name} requires a separate runtime evacuation"
+            )));
+        }
+    }
+    let builders = resolve_builders(state, &auth.org_id, project_id, &effective_spec).await?;
+    // Older JSON clients omit fields they do not know about.
+    for (name, old) in &head.spec.services {
+        if old.placement.as_ref().is_some_and(|p| p.build.is_some())
+            && effective_spec.services.contains_key(name)
+            && !builders.contains_key(name)
+            && !req.patch.iter().flatten().any(|op| {
+                op.path == format!("services.{name}.placement.build") && op.value.is_none()
+            })
+        {
+            return Err(ApiError::Conflict(format!(
+                "remove services.{name}.placement.build explicitly with a patch before switching to local builds"
+            )));
+        }
+    }
     let mut validation_issues = validate(&effective_spec);
 
     // Validate [databases.*] versions, engine immutability, and service name collisions.
@@ -899,6 +1067,7 @@ pub async fn create_plan<M: crate::auth::MinRole>(
                 "source"
                     | "build"
                     | "build_type"
+                    | "placement.build"
                     | "dockerfile"
                     | "compose_path"
                     | "compose_service"
@@ -944,8 +1113,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
             id, project_id, base_revision, head_revision, spec_json, ops_json,
             budget_json, validation_json, rendered_diff, requires_approval,
             approval_status, created_by, origin, created_at, expires_at,
-            destructive_ops_json, rebuild_services_json
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            destructive_ops_json, rebuild_services_json, builders_json, runtimes_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&plan_id)
     .bind(project_id)
@@ -964,6 +1133,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
     .bind(&expires_at)
     .bind(serde_json::to_string(&destructive_ops).map_err(|e| ApiError::Internal(e.into()))?)
     .bind(serde_json::to_string(&rebuild_services).map_err(|e| ApiError::Internal(e.into()))?)
+    .bind(serde_json::to_string(&builders).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&runtimes).map_err(anyhow::Error::from)?)
     .execute(&state.db)
     .await?;
 
@@ -1143,7 +1314,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
                 approval_status, created_by, origin, created_at, expires_at, applied_at,
-                destructive_ops_json, rebuild_services_json
+                destructive_ops_json, rebuild_services_json, builders_json, runtimes_json
            FROM spec_plans WHERE id = ? AND project_id = ?",
     )
     .bind(plan_id)
@@ -1170,6 +1341,22 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     }
 
     let mut plan = plan_from_row(&row)?;
+    let runtimes = resolve_runtimes(state, &auth.org_id, project_id, &plan.spec).await?;
+    if serde_json::to_string(&runtimes).map_err(anyhow::Error::from)?
+        != row.get::<String, _>("runtimes_json")
+    {
+        return Err(ApiError::Conflict(
+            "runtime identity changed, create a new plan".into(),
+        ));
+    }
+    let builders = resolve_builders(state, &auth.org_id, project_id, &plan.spec).await?;
+    if serde_json::to_string(&builders).map_err(anyhow::Error::from)?
+        != row.get::<String, _>("builders_json")
+    {
+        return Err(ApiError::Conflict(
+            "builder identity changed, create a new plan".into(),
+        ));
+    }
     if private
         && (plan.spec.databases != head.spec.databases
             || plan.spec.services.values().any(|s| !s.domains.is_empty()))
@@ -1525,6 +1712,62 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             .await?;
             (id, false)
         };
+
+        if let Some(runtime_id) = runtimes.get(svc_name) {
+            if !existing_by_name.contains_key(svc_name) {
+                sqlx::query("INSERT INTO app_run_placement(app_id,server_id) VALUES (?,?)")
+                    .bind(&app_id)
+                    .bind(runtime_id)
+                    .execute(&mut *tx)
+                    .await?;
+            } else {
+                let bound: Option<String> =
+                    sqlx::query_scalar("SELECT server_id FROM app_run_placement WHERE app_id=?")
+                        .bind(&app_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                if bound.as_ref() != Some(runtime_id) {
+                    return Err(ApiError::Conflict(
+                        "runtime binding changed, create a new plan".into(),
+                    ));
+                }
+            }
+        }
+        let builder = svc.placement.as_ref().and_then(|p| p.build.as_deref());
+        let old_builder = head
+            .spec
+            .services
+            .get(svc_name)
+            .and_then(|s| s.placement.as_ref())
+            .and_then(|p| p.build.as_deref());
+        if builder != old_builder {
+            sqlx::query("DELETE FROM app_build_placement WHERE app_id = ?")
+                .bind(&app_id)
+                .execute(&mut *tx)
+                .await?;
+            if let Some(name) = builder {
+                let inserted = sqlx::query(
+                    "INSERT INTO app_build_placement (app_id, server_id)
+                     SELECT ?, s.id FROM servers s
+                     JOIN machine_state m ON m.server_id = s.id
+                     JOIN machine_grants g ON g.server_id = s.id AND g.project_id = ?
+                     WHERE s.org_id = ? AND s.name = ? AND s.id = ? AND s.kind = 'remote'
+                       AND m.lifecycle = 'ready' AND m.can_build = 1",
+                )
+                .bind(&app_id)
+                .bind(project_id)
+                .bind(&auth.org_id)
+                .bind(name)
+                .bind(builders.get(svc_name))
+                .execute(&mut *tx)
+                .await?;
+                if inserted.rows_affected() != 1 {
+                    return Err(ApiError::Conflict(format!(
+                        "builder {name} is unavailable to this project"
+                    )));
+                }
+            }
+        }
 
         // Sync root domains (`port IS NULL AND path = '/'`) for this service, preserving
         // custom TLS/access attributes on retained hosts and leaving custom-port/subpath routes intact.

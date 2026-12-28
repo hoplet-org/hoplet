@@ -13,11 +13,12 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hoplet_api::{Access, DashboardDomain, StaticRedirect, TlsMode};
 use serde_json::{Value, json};
 use sqlx::Row;
 
-use crate::{access, state::AppState};
+use crate::{access, machines::edge, state::AppState};
 
 /// Returned when Caddy's admin API explicitly rejects a `/load` payload with a non-2xx HTTP status.
 #[derive(Debug)]
@@ -58,6 +59,8 @@ pub enum RouteTarget {
         activator_port: u16,
         container_port: Option<u16>,
     },
+    /// A release on a remote machine, through its gateway over mutual TLS.
+    Gateway(Box<edge::Upstream>),
     /// Hoplet's own dashboard/API upstream (strips internal wake headers from external clients).
     Dashboard(u16),
 }
@@ -595,6 +598,25 @@ fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
                 }
             }
         })]),
+        Some(RouteTarget::Gateway(g)) => prepend_path_rewrites(
+            r,
+            vec![json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": g.address.to_string() }],
+                // Caddy would otherwise send the gateway address as Host.
+                "headers": { "request": { "set": { "Host": ["{http.request.hostport}"] } } },
+                "transport": {
+                    "protocol": "http",
+                    "versions": ["1.1"],
+                    "tls": {
+                        "server_name": g.server_name,
+                        "ca": { "provider": "inline", "trusted_ca_certs": [STANDARD.encode(&g.trusted)] },
+                        "client_certificate_file": g.client_certificate,
+                        "client_certificate_key_file": g.client_key,
+                    },
+                },
+            })],
+        ),
         Some(RouteTarget::UpstreamAddr(addr)) => prepend_path_rewrites(
             r,
             vec![json!({
@@ -728,11 +750,14 @@ async fn sync_inner(state: &AppState, activate: bool) -> Result<()> {
                 d.container_port, d.service_name,
                 a.id AS app_id, a.build_type, a.port AS app_port, a.service_kind, a.sleeping,
                 a.static_root, a.static_config_json, a.parent_app_id,
-                dep.container_id, dep.host_port
+                dep.container_id, dep.host_port,
+                remote.server_id AS remote_server, remote.route_name
            FROM domains d
            JOIN apps a ON a.id = d.app_id
            LEFT JOIN deployments dep ON dep.id = a.current_deployment_id
+           LEFT JOIN machine_releases remote ON remote.app_id = a.id AND remote.state = 'active'
           WHERE a.status = 'running'
+             OR (a.status = 'deploying' AND remote.app_id IS NOT NULL)
              OR (a.status = 'deploying' AND dep.status = 'running'
                  AND a.sleeping = 0 AND a.build_type != 'compose')
           ORDER BY d.host, d.path",
@@ -781,6 +806,33 @@ async fn sync_inner(state: &AppState, activate: bool) -> Result<()> {
             .entry(host.to_ascii_lowercase())
             .or_default()
             .push((path.clone(), app_id.clone()));
+
+        // An active remote release replaces anything this host still has. If it
+        // cannot be reached the host gets no route, never the stale local one.
+        if let Some(machine) = r.get::<Option<String>, _>("remote_server") {
+            let target = edge::route(state, &machine, r.get("route_name"));
+            match target {
+                Ok(target) => {
+                    *applied_routes.entry(app_id.clone()).or_default() += 1;
+                    routes.push(Route {
+                        host,
+                        tls,
+                        upstream_port: 0,
+                        access,
+                        port,
+                        path,
+                        strip_path,
+                        internal_path,
+                        target: Some(RouteTarget::Gateway(Box::new(target))),
+                        on_demand_tls,
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!(app = %app_id, machine, "remote release not routed: {e:#}")
+                }
+            }
+            continue;
+        }
 
         if service_kind == "static" {
             let Some(root) = r.get::<Option<String>, _>("static_root") else {

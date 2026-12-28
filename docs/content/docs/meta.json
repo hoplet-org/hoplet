@@ -8,6 +8,7 @@
     "architecture",
     "---Deploy---",
     "platform/apps-and-deployments",
+    "platform/machines",
     "platform/local-deploys",
     "platform/git-and-webhooks",
     "platform/hoplet-toml",

@@ -11,6 +11,7 @@ on:
       - scripts/package.sh
       - scripts/vm-test.sh
       - scripts/test-install-cli.sh
+      - scripts/test-install-agent.sh
       - scripts/release/**
       - packaging/**
       - apps/desktop/src-tauri/tauri.conf.json
@@ -141,8 +142,10 @@ jobs:
       matrix:
         include:
           - arch: x86_64
+            agent_arch: x64
             os: ubuntu-24.04
           - arch: aarch64
+            agent_arch: arm64
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -185,6 +188,9 @@ jobs:
             sudo rm -rf -- "$dir"
           fi
 
+      - name: Test agent installer offline
+        run: scripts/test-install-agent.sh
+
       - name: Build server release bundle
         env:
           RUST_IMAGE: docker.io/library/rust:1.95-bookworm
@@ -215,7 +221,9 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
-          subject-path: dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz*
+          subject-path: |
+            dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz*
+            dist/hoplet-agent-linux-${{ matrix.agent_arch }}.tar.gz
 
       - name: Upload server bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -225,6 +233,7 @@ jobs:
           path: |
             dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz
             dist/hoplet-${{ needs.verify.outputs.version }}-${{ matrix.arch }}-linux.tar.gz.sha256
+            dist/hoplet-agent-linux-${{ matrix.agent_arch }}.tar.gz
 
   cli:
     name: CLI (${{ matrix.name }})
@@ -689,8 +698,8 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
           MACOS_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
         run: |
-          cp packaging/install.sh packaging/install-cli.sh packaging/install-cli.ps1 release-assets/
-          chmod 0755 release-assets/install.sh release-assets/install-cli.sh
+          cp packaging/install.sh packaging/install-agent.sh packaging/hoplet-agent.service packaging/install-cli.sh packaging/install-cli.ps1 release-assets/
+          chmod 0755 release-assets/install-agent.sh release-assets/install.sh release-assets/install-cli.sh
           scripts/release/check-assets.sh release-assets "$VERSION"
           scripts/release/notes.sh "$VERSION" "$MACOS_SIGNED" > release-notes.md
 
@@ -701,6 +710,7 @@ jobs:
             release-assets/SHA256SUMS
             release-assets/latest.json
             release-assets/install*
+            release-assets/hoplet-agent.service
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

@@ -7,6 +7,15 @@ A snapshot holds your projects, apps, variables, databases and alert channels. U
 
 You need the Owner role on both servers.
 
+## Remote placement (unreleased)
+
+A portable snapshot cannot preserve [machine assignments](/docs/platform/machines/).
+Hoplet blocks export when any app uses a remote builder or runtime. It also
+blocks **Replace** when the destination hosts apps on remote runtimes, because
+removing their records would leave containers running without a controller.
+**Merge** keeps existing apps. Back up managed databases separately while these
+limits apply.
+
 ## Move to a new server
 
 <Steps>

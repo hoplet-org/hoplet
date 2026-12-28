@@ -1833,6 +1833,157 @@ pub async fn revoke_device(
         .map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------------ machines
+
+#[tauri::command]
+pub async fn list_machines(
+    state: State<'_, DesktopState>,
+    server_id: String,
+) -> Result<Vec<hoplet_api::Machine>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client.list_machines().await.map_err(|e| e.to_string())
+}
+
+/// The reply carries the one-time invitation. It is shown once and never stored.
+#[tauri::command]
+pub async fn create_machine(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    name: String,
+    roles: Vec<hoplet_api::MachineRole>,
+) -> Result<hoplet_api::MachineInvitation, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .create_machine(&hoplet_api::CreateMachineRequest { name, roles })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn invite_machine(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<hoplet_api::MachineInvitation, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .invite_machine(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn drain_machine(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<hoplet_api::Machine, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .drain_machine(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn resume_machine(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<hoplet_api::Machine, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .resume_machine(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn revoke_machine(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<hoplet_api::Machine, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .revoke_machine(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_machine_projects(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<Vec<hoplet_api::MachineProject>, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .list_machine_projects(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_machine_grant(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+    project_id: String,
+    granted: bool,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    if granted {
+        client.grant_machine_project(&machine_id, &project_id).await
+    } else {
+        client
+            .ungrant_machine_project(&machine_id, &project_id)
+            .await
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_machine_gateway(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<hoplet_api::MachineGateway, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .machine_gateway(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// `endpoint` is what the operator reviewed; the server refuses anything newer.
+#[tauri::command]
+pub async fn approve_machine_gateway(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+    endpoint: hoplet_api::GatewayEndpoint,
+) -> Result<hoplet_api::MachineGateway, String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .approve_machine_gateway(&machine_id, &endpoint)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn withdraw_machine_gateway(
+    state: State<'_, DesktopState>,
+    server_id: String,
+    machine_id: String,
+) -> Result<(), String> {
+    let (_, client) = client_for_server(&state, &server_id).await?;
+    client
+        .withdraw_machine_gateway(&machine_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 // -------------------------------------------------- high-perf Rust log engine
 
 #[tauri::command]

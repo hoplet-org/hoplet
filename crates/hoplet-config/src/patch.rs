@@ -148,8 +148,10 @@ fn apply_change_to_doc(
     if table_parts.len() >= 2
         && matches!(
             *table_parts.last().unwrap(),
-            "memory" | "health" | "static" | "backups"
+            "memory" | "health" | "static" | "backups" | "placement"
         )
+        // `services.placement.<field>` is a service that happens to be named "placement".
+        && !(table_parts.len() == 2 && table_parts[1] == "placement")
     {
         let parent_parts = &table_parts[..table_parts.len() - 1];
         let sub_key = *table_parts.last().unwrap();

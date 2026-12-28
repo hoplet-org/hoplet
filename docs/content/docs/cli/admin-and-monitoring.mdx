@@ -143,3 +143,20 @@ hoplet mcp remote policy set chatgpt --preset custom --project web \
 ```
 
 `policy set` changes only the options you pass, and takes effect on the connection's next request. Non-custom presets set capabilities, environments and approvals themselves, so pair those flags with `--preset custom`. Use `--file policy.json` to send a complete policy. See [limit what a connection can do](/docs/mcp/remote/#limit-what-a-connection-can-do).
+
+## Machines (unreleased)
+
+Use `hoplet machine list` to see machines in the current workspace. Use
+`hoplet machine show builder-01` to check a builder's status and capacity.
+Both commands accept `--json`.
+
+With the controller's agent listener configured, a signed-in owner can run
+`hoplet machine add builder-01 --role build`. Run the printed join command on
+the builder and paste the invitation at the prompt. The invitation is secret
+and appears in structured output too. Keep it out of CI logs. If it expires,
+run `hoplet machine invite builder-01` for a replacement.
+
+Before maintenance, run `hoplet machine drain builder-01` to stop new
+assignments. Wait for active jobs to finish. Run `hoplet machine resume builder-01`
+after maintenance. To permanently invalidate the agent's identity, run
+`hoplet machine revoke builder-01`. Revoking access leaves containers on the host.

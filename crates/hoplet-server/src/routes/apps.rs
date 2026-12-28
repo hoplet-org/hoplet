@@ -30,6 +30,7 @@ use crate::{
     crypto::random_token,
     deploy::{self, NewDeployment, validate_git_url_with, validate_relative_path},
     error::{ApiError, ApiResult},
+    machines::{remote, rollout},
     proxy,
     routes::auth::{slugify, validate_name},
     runtime::LogOptions,
@@ -1974,6 +1975,8 @@ async fn stop_app(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
+    // In the same transaction, so nothing restarts a remote release after this.
+    rollout::retire_active(&mut tx, &id).await?;
     tx.commit().await?;
     sync_proxy(&state, "stopping an app").await;
     deploy::remove_app_containers(&state, &id).await.map_err(|e| {
@@ -2585,8 +2588,22 @@ async fn app_logs(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let remote = remote::current(&state.db, &id).await?;
+    if remote.is_some() && requested_service.is_some() {
+        return Err(ApiError::validation(
+            "apps on a remote machine have no compose services",
+        ));
+    }
+    if remote.is_some() && since.is_some() {
+        return Err(ApiError::validation(
+            "logs from a remote machine cannot be filtered by time. Use tail instead",
+        ));
+    }
+
     // Build the list of `(optional_service_prefix, container_id)` streams to follow.
-    let targets: Vec<(Option<String>, String)> = if let Some(svc) = requested_service {
+    let targets: Vec<(Option<String>, String)> = if remote.is_some() {
+        Vec::new()
+    } else if let Some(svc) = requested_service {
         if svc.eq_ignore_ascii_case("all") {
             let list = crate::compose::list_service_containers(&state, &id)
                 .await
@@ -2645,7 +2662,11 @@ async fn app_logs(
                 .runtime
                 .logs_with(&cid, opts)
                 .map(move |item| (prefix.clone(), item));
-            merged.push(s);
+            merged.push(s.boxed());
+        }
+        if let Some(target) = remote {
+            let s = remote::logs(state.clone(), target, opts.tail, opts.follow);
+            merged.push(s.map(|item| (None, item)).boxed());
         }
         let mut seq = 0i64;
         let mut reported_error_sources: HashSet<Option<String>> = HashSet::new();

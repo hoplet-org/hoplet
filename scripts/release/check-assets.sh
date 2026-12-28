@@ -41,6 +41,10 @@ expected=(
   "hoplet-desktop-linux-arm64.rpm"
   "latest.json"
   "install.sh"
+  "install-agent.sh"
+  "hoplet-agent.service"
+  "hoplet-agent-linux-x64.tar.gz"
+  "hoplet-agent-linux-arm64.tar.gz"
   "install-cli.sh"
   "install-cli.ps1"
 )

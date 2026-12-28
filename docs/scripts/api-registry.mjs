@@ -63,6 +63,7 @@ const STREAMING = [
 ];
 
 const SECTIONS = [
+  ['Machines', ['machines']],
   ['Migrations', ['migrations']],
   ['Sign-in and setup', ['auth']],
   ['Your account', ['account']],

@@ -120,6 +120,10 @@ fn normalize_service(
     vols.dedup();
     svc.volumes = vols;
 
+    if svc.placement.as_ref().is_some_and(|p| p.is_empty()) {
+        svc.placement = None;
+    }
+
     if let Some(rt) = svc.runtime.as_mut() {
         rt.cap_add.sort();
         rt.cap_add.dedup();
@@ -330,6 +334,19 @@ pub fn validate(spec: &ProjectSpec) -> Vec<PlanValidationIssue> {
                     message: "host root bind mount `/` is not permitted".into(),
                     fix_hint: None,
                 });
+            }
+        }
+
+        if let Some(pl) = &svc.placement {
+            for (field, handle) in [("build", &pl.build), ("run", &pl.run)] {
+                if handle.as_ref().is_some_and(|h| h.trim().is_empty()) {
+                    issues.push(PlanValidationIssue {
+                        severity: "error".into(),
+                        path: format!("services.{name}.placement.{field}"),
+                        message: "machine name cannot be empty".into(),
+                        fix_hint: Some(format!("name a machine, or remove `placement.{field}`")),
+                    });
+                }
             }
         }
 
