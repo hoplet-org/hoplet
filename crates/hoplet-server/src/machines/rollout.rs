@@ -475,7 +475,8 @@ async fn switch(
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query("UPDATE apps SET status = 'deploying', current_deployment_id = ? WHERE id = ?")
+    sqlx::query("UPDATE apps SET status = CASE WHEN ? IS NULL THEN 'deploying' ELSE 'running' END, current_deployment_id = ? WHERE id = ?")
+        .bind(&previous)
         .bind(&previous)
         .bind(app)
         .execute(&mut *tx)

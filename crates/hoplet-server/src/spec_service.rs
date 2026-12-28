@@ -797,6 +797,7 @@ async fn resolve_runtimes(
 }
 
 async fn resolve_builders(
+    runtimes: &BTreeMap<String, String>,
     state: &AppState,
     org: &str,
     project: &str,
@@ -849,6 +850,13 @@ async fn resolve_builders(
             .ok_or_else(|| {
                 ApiError::Conflict(format!("builder {handle} is unavailable to this project"))
             })?;
+        crate::machines::artifacts::target_platform(
+            &state.db,
+            &id,
+            runtimes.get(name).map(String::as_str),
+        )
+        .await
+        .map_err(|e| ApiError::Conflict(format!("cannot build {name}: {e}")))?;
         builders.insert(name.clone(), id);
     }
     Ok(builders)
@@ -906,7 +914,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
             )));
         }
     }
-    let builders = resolve_builders(state, &auth.org_id, project_id, &effective_spec).await?;
+    let builders =
+        resolve_builders(&runtimes, state, &auth.org_id, project_id, &effective_spec).await?;
     // Older JSON clients omit fields they do not know about.
     for (name, old) in &head.spec.services {
         if old.placement.as_ref().is_some_and(|p| p.build.is_some())
@@ -1349,7 +1358,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             "runtime identity changed, create a new plan".into(),
         ));
     }
-    let builders = resolve_builders(state, &auth.org_id, project_id, &plan.spec).await?;
+    let builders = resolve_builders(&runtimes, state, &auth.org_id, project_id, &plan.spec).await?;
     if serde_json::to_string(&builders).map_err(anyhow::Error::from)?
         != row.get::<String, _>("builders_json")
     {

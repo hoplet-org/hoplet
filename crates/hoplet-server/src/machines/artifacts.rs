@@ -206,6 +206,12 @@ fn source_files(root: &Path, limit: u64) -> Result<Vec<(PathBuf, fs::Metadata)>>
             let relative = path.strip_prefix(root)?.to_path_buf();
             if meta.is_dir() {
                 pending.push(path);
+            } else if meta.is_symlink() {
+                ensure!(
+                    hoplet_agent_protocol::safe_source_link(&relative, &fs::read_link(path)?),
+                    "unsafe source link: {}",
+                    relative.display()
+                );
             } else if meta.is_file() {
                 bytes = bytes.saturating_add(meta.len());
             } else {
@@ -230,7 +236,17 @@ fn archive(root: &Path, dest: &Path, limit: u64) -> Result<(u64, String)> {
     for (relative, meta) in source_files(root, limit)? {
         let mut header = tar::Header::new_gnu();
         header.set_mtime(0);
-        if meta.is_dir() {
+        if meta.is_symlink() {
+            let link = fs::read_link(root.join(&relative))?;
+            ensure!(
+                hoplet_agent_protocol::safe_source_link(&relative, &link),
+                "unsafe source link"
+            );
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_mode(0o777);
+            header.set_size(0);
+            tar.append_link(&mut header, &relative, link)?;
+        } else if meta.is_dir() {
             header.set_entry_type(tar::EntryType::Directory);
             header.set_mode(0o755);
             header.set_size(0);
@@ -425,6 +441,33 @@ fn local_platform() -> Result<&'static str> {
     }
 }
 
+/// Checked both during planning and just before packing the checkout.
+pub(crate) async fn target_platform(
+    db: &sqlx::SqlitePool,
+    builder: &str,
+    runtime: Option<&str>,
+) -> Result<String> {
+    async fn reported(db: &sqlx::SqlitePool, id: &str) -> Result<String> {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT platform FROM machine_state WHERE server_id=?",
+        )
+        .bind(id)
+        .fetch_one(db)
+        .await?
+        .context("machine has not reported its platform")
+    }
+    let platform = match runtime {
+        Some(id) => reported(db, id).await?,
+        None => local_platform()?.to_owned(),
+    };
+    let actual = reported(db, builder).await?;
+    ensure!(
+        actual == platform,
+        "builder platform {actual} does not match runtime {platform}"
+    );
+    Ok(platform)
+}
+
 pub struct BuildRequest<'a> {
     pub machine_id: &'a str,
     pub deployment_id: &'a str,
@@ -467,7 +510,13 @@ pub async fn build(
         "this app's build machine is not available (offline, draining or revoked). \
          Bring it back or change where the app builds"
     );
-    let platform = local_platform()?;
+    let runtime: Option<String> =
+        sqlx::query_scalar("SELECT server_id FROM app_run_placement WHERE app_id=?")
+            .bind(request.app_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let target = target_platform(&state.db, request.machine_id, runtime.as_deref()).await?;
+    let platform = target.as_str();
     let repository = registry.repository(request.project_id, request.app_id)?;
 
     // Agents download by path, and `--data-dir` may be relative.
@@ -786,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn archive_holds_the_checkout_without_git_data_or_links() {
+    fn archive_preserves_safe_links_and_excludes_git_data() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("src");
         let long = "n".repeat(160);
@@ -797,6 +846,7 @@ mod tests {
         std::fs::write(src.join("Dockerfile"), "FROM scratch").unwrap();
         std::fs::write(src.join("sub").join(&long), "x").unwrap();
 
+        std::os::unix::fs::symlink("../Dockerfile", src.join("sub/config")).unwrap();
         let tar = dir.path().join("a.tar.zst");
         let (bytes, hash) = archive(&src, &tar, 1 << 20).unwrap();
         let written = std::fs::read(&tar).unwrap();
@@ -809,6 +859,10 @@ mod tests {
             .map_err(|e| e.message)
             .unwrap();
         assert!(out.join("Dockerfile").is_file() && out.join("sub").join(&long).is_file());
+        assert_eq!(
+            std::fs::read_link(out.join("sub/config")).unwrap(),
+            Path::new("../Dockerfile")
+        );
         assert!(!out.join(".git").exists() && !out.join("sub/.git").exists());
 
         assert!(archive(&src, &tar, 4).is_err(), "over the size limit");

@@ -129,7 +129,7 @@ test('MCP tools page documents every tool in the Rust registry', async ({ page }
   const toolTable = page.locator('table').filter({
     has: page.getByRole('columnheader', { name: 'Effect' }),
   });
-  await expect(toolTable.locator('tbody tr')).toHaveCount(53);
+  await expect(toolTable.locator('tbody tr')).toHaveCount(55);
 
   for (const toolName of [
     'diagnose_app',

@@ -139,22 +139,20 @@ fn inherit_owner(path: &Path) -> Result<()> {
 
 /// Replace `path` in one step.
 fn write(path: &Path, contents: &str, mode: u32) -> Result<()> {
-    let temp = path.with_extension("tmp");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().context("missing identity directory")?)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(mode);
+        use std::os::unix::fs::PermissionsExt;
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+        inherit_owner(file.path())?;
     }
-    let mut file = options
-        .open(&temp)
-        .with_context(|| format!("writing {}", temp.display()))?;
     file.write_all(contents.as_bytes())?;
-    file.sync_all()?;
-    #[cfg(unix)]
-    inherit_owner(&temp)?;
-    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
+    file.as_file().sync_all()?;
+    file.persist(path)
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
 }
 
 fn expiry_file(config_cert: &Path) -> PathBuf {

@@ -9,12 +9,12 @@ You need the Owner role on both servers.
 
 ## Remote placement (unreleased)
 
-A portable snapshot cannot preserve [machine assignments](/docs/platform/machines/).
-Hoplet blocks export when any app uses a remote builder or runtime. It also
-blocks **Replace** when the destination hosts apps on remote runtimes, because
-removing their records would leave containers running without a controller.
-**Merge** keeps existing apps. Back up managed databases separately while these
-limits apply.
+Snapshots include app configuration for remote builds and runtimes. The restored
+apps stay idle with automatic deployment off. [Assign machines](/docs/platform/machines/)
+on the destination before deploying. Machine identities and grants stay on the source.
+
+**Replace** refuses to remove apps assigned to remote runtimes. Move those apps
+first or use **Merge** to keep them under the destination controller.
 
 ## Move to a new server
 

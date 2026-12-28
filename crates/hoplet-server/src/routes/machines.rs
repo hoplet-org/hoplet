@@ -143,6 +143,7 @@ async fn drain_machine(
     auth: Auth<Owner>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Machine>> {
+    auth.require_interactive(INTERACTIVE)?;
     set_draining(&state, &auth, &id, true).await
 }
 
@@ -155,6 +156,7 @@ async fn resume_machine(
     auth: Auth<Owner>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Machine>> {
+    auth.require_interactive(INTERACTIVE)?;
     set_draining(&state, &auth, &id, false).await
 }
 

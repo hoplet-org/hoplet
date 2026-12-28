@@ -19,6 +19,10 @@ async fn machines_legacy_upgrade() -> anyhow::Result<()> {
     )
     .execute(&db)
     .await?;
+    migrations.run_to(35, &db).await?;
+    sqlx::query("SELECT id FROM migration_runs LIMIT 0")
+        .execute(&db)
+        .await?;
     migrations.run(&db).await?;
     migrations.run(&db).await?;
     sqlx::raw_sql("INSERT INTO servers(id,org_id,name) VALUES ('t','b','local')")

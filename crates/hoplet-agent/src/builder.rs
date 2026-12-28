@@ -195,8 +195,8 @@ impl DockerBuilder {
             .encode(format!("{}:{}", credential.username, credential.password));
         let auths = BTreeMap::from([(&credential.registry, BTreeMap::from([("auth", auth)]))]);
         let json = serde_json::json!({ "auths": auths }).to_string();
-        std::fs::create_dir(&dir)
-            .and_then(|_| std::fs::write(dir.join("config.json"), json))
+        crate::journal::create_private_dir(&dir)
+            .and_then(|_| crate::journal::atomic_write(&dir.join("config.json"), json.as_bytes()))
             .map_err(|e| build_error(format!("writing the registry credential: {e}")))?;
         Ok(dir)
     }
@@ -269,7 +269,7 @@ impl Executor for DockerBuilder {
                 "source archive is over this machine's limit",
             ));
         }
-        std::fs::create_dir_all(self.work_dir())
+        crate::journal::create_private_dir(&self.work_dir())
             .map_err(|e| build_error(format!("creating the workspace: {e}")))?;
         // Removed when this future finishes or is dropped.
         // Unpacking cannot be aborted, so its thread owns this until it is done.

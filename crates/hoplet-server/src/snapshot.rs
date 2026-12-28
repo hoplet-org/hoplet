@@ -134,6 +134,8 @@ pub struct SnapshotApp {
     pub memory_mb: Option<u32>,
     pub cpu_millis: Option<u32>,
     pub health_path: Option<String>,
+    #[serde(default)]
+    pub remote_placement: bool,
     pub auto_deploy: bool,
     pub was_running: bool,
     pub webhook_secret: String,
@@ -693,14 +695,6 @@ pub async fn export_snapshot(
     .fetch_all(&state.db)
     .await?;
 
-    if app_rows
-        .iter()
-        .any(|r| r.get::<bool, _>("remote_placement"))
-    {
-        bail!(
-            "this snapshot format cannot preserve remote machine placement. Export would restore remote workloads on the local host"
-        );
-    }
     let mut apps = Vec::with_capacity(app_rows.len());
     for r in app_rows {
         let app_id: String = r.get("id");
@@ -797,8 +791,10 @@ pub async fn export_snapshot(
                 .get::<Option<i64>, _>("cpu_millis")
                 .and_then(|v| u32::try_from(v).ok()),
             health_path: r.get("health_path"),
-            auto_deploy: r.get::<i64, _>("auto_deploy") != 0,
-            was_running: status == "running",
+            remote_placement: r.get("remote_placement"),
+            auto_deploy: !r.get::<bool, _>("remote_placement")
+                && r.get::<i64, _>("auto_deploy") != 0,
+            was_running: !r.get::<bool, _>("remote_placement") && status == "running",
             webhook_secret,
             command: r.get("command"),
             entrypoint: r.get("entrypoint"),
@@ -1284,6 +1280,7 @@ pub async fn inspect_snapshot(
         .apps
         .iter()
         .map(|a| {
+            if a.remote_placement { warnings.push(format!("App `{}` used remote machine placement. Restore leaves it idle with auto-deploy off. Assign machines before deploying.", a.name)); }
             if a.source_kind == SourceKind::Local {
                 warnings.push(format!(
                     "App `{}` uses local source deploys; config, env vars, and domains will be restored, then re-push code via `hoplet up` or Local Git.",
@@ -2490,7 +2487,7 @@ pub async fn restore_snapshot(
             .bind(a.cpu_millis.map(i64::from))
             .bind(&a.health_path)
             .bind(&sa.webhook_enc)
-            .bind(if a.auto_deploy { 1i64 } else { 0i64 })
+            .bind(if a.auto_deploy && !a.remote_placement { 1i64 } else { 0i64 })
             .bind(&a.command)
             .bind(&a.entrypoint)
             .bind(&a.extra_networks)
@@ -2594,7 +2591,8 @@ pub async fn restore_snapshot(
                 domains_restored += 1;
             }
 
-            if opts.deploy_running_apps && a.was_running {
+            if a.remote_placement { warnings.push(format!("Reassign machines for `{}` before deploying. Auto-deploy is off.", a.name)); }
+            if opts.deploy_running_apps && a.was_running && !a.remote_placement {
                 apps_to_deploy.push((
                     sa.app_id.clone(),
                     a.project_slug.clone(),
@@ -3138,13 +3136,16 @@ mod tests {
         .execute(&state.db)
         .await
         .unwrap();
-        let err = export_snapshot(&state, "org", &request)
+        let archive = export_snapshot(&state, "org", &request).await.unwrap();
+        let preview = inspect_snapshot(&state, "org", &archive.archive_path, None)
             .await
-            .err()
             .unwrap();
+        assert!(!preview.apps[0].was_running);
         assert!(
-            err.to_string().contains("remote machine placement"),
-            "{err:#}"
+            preview
+                .warnings
+                .iter()
+                .any(|w| w.contains("remote machine placement"))
         );
         let err = restore_snapshot(
             &state,
@@ -3171,13 +3172,16 @@ mod tests {
         .execute(&state.db)
         .await
         .unwrap();
-        let err = export_snapshot(&state, "org", &request)
+        let archive = export_snapshot(&state, "org", &request).await.unwrap();
+        let preview = inspect_snapshot(&state, "org", &archive.archive_path, None)
             .await
-            .err()
             .unwrap();
+        assert!(!preview.apps[0].was_running);
         assert!(
-            err.to_string().contains("remote machine placement"),
-            "{err:#}"
+            preview
+                .warnings
+                .iter()
+                .any(|w| w.contains("remote machine placement"))
         );
     }
 

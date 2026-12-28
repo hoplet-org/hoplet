@@ -109,8 +109,7 @@ impl Source for HttpSource {
     }
 }
 
-/// Unpack into `dest`, accepting only plain files and directories inside it.
-/// No links are ever created, so later entries cannot escape through one.
+/// Create validated links last so archive writes never traverse a link.
 pub fn unpack(archive: &Path, dest: &Path, max_bytes: u64) -> Result<(), JobError> {
     let failed = |e: io::Error| source_error(format!("unpacking source: {e}"));
     let decoder = zstd::stream::read::Decoder::new(fs::File::open(archive).map_err(failed)?)
@@ -118,6 +117,8 @@ pub fn unpack(archive: &Path, dest: &Path, max_bytes: u64) -> Result<(), JobErro
     // Also bounds headers and long names, which the per-file count misses.
     let bounded = decoder.take(max_bytes.saturating_add(MAX_ENTRIES as u64 * 1024));
     let mut tar = tar::Archive::new(bounded);
+    #[cfg(unix)]
+    let mut links = Vec::new();
     let mut total = 0u64;
     for (index, entry) in tar.entries().map_err(failed)?.enumerate() {
         let mut entry = entry.map_err(failed)?;
@@ -139,6 +140,25 @@ pub fn unpack(archive: &Path, dest: &Path, max_bytes: u64) -> Result<(), JobErro
             continue;
         }
         let target = dest.join(&path);
+        #[cfg(unix)]
+        if kind.is_symlink() {
+            let link = entry
+                .link_name()
+                .map_err(failed)?
+                .ok_or_else(|| source_error("missing link target"))?
+                .into_owned();
+            if !hoplet_agent_protocol::safe_source_link(&path, &link) {
+                return Err(source_error("unsafe source link"));
+            }
+            fs::create_dir_all(
+                target
+                    .parent()
+                    .ok_or_else(|| source_error("invalid link path"))?,
+            )
+            .map_err(failed)?;
+            links.push((link, target));
+            continue;
+        }
         if kind.is_dir() {
             fs::create_dir_all(&target).map_err(failed)?;
         } else if kind.is_file() {
@@ -162,6 +182,10 @@ pub fn unpack(archive: &Path, dest: &Path, max_bytes: u64) -> Result<(), JobErro
         } else {
             return Err(source_error("source contains a link or special file"));
         }
+    }
+    #[cfg(unix)]
+    for (link, target) in links {
+        std::os::unix::fs::symlink(link, target).map_err(failed)?;
     }
     Ok(())
 }

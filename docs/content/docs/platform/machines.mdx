@@ -294,7 +294,7 @@ to keep building on the controller.
 | Build memory and CPU | 4 GiB and 4 CPUs (the agent can set lower limits) |
 | Source tree | 2 GiB before compression. The compressed archive is capped at 1 GiB by default on each agent |
 | Retries | An interrupted build is tried again under a new attempt, up to 3 attempts |
-| Image platform | The controller's platform (`linux/amd64` or `linux/arm64`). Hoplet rejects images for any other platform |
+| Image platform | The builder must match the runtime platform (`linux/amd64` or `linux/arm64`). For local runs it must match the controller. |
 
 ## Run a service on a machine
 
@@ -427,9 +427,9 @@ Uninstalling never removes build containers.
 
 ## Snapshot limitations
 
-Hoplet blocks [snapshot exports](/docs/operations/snapshots/) for workspaces
-with remote placements. A replace restore also stops before it can orphan
-remote services. Keep separate backups of application data and controller state.
+[Snapshots](/docs/operations/snapshots/) include remotely placed apps. Restore
+leaves them idle with automatic deployment off until you reassign machines and
+redeploy. Replace refuses to orphan remote services on the destination.
 
 ## Recovery runbooks
 
