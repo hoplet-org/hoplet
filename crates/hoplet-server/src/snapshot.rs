@@ -3130,6 +3130,7 @@ mod tests {
             INSERT INTO machine_state(org_id,server_id,lifecycle,can_run,can_build)
               VALUES ('org','m','ready',1,1);
             INSERT INTO machine_grants VALUES ('org','m','p');
+            UPDATE apps SET status='running', auto_deploy=1 WHERE id='app';
             INSERT INTO app_run_placement(app_id,server_id) VALUES ('app','m');
         ",
         )
@@ -3147,6 +3148,28 @@ mod tests {
                 .iter()
                 .any(|w| w.contains("remote machine placement"))
         );
+        let target_dir = tempfile::tempdir().unwrap();
+        let target = test_server(target_dir.path(), "dest", "Destination").await;
+        let report = restore_snapshot(
+            &target,
+            "dest",
+            "u1",
+            &archive.archive_path,
+            None,
+            &SnapshotRestoreOptions {
+                deploy_running_apps: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(report.app_deployments.is_empty());
+        let restored: (String, bool) =
+            sqlx::query_as("SELECT status, auto_deploy FROM apps WHERE slug='web'")
+                .fetch_one(&target.db)
+                .await
+                .unwrap();
+        assert_eq!(restored, ("idle".into(), false));
         let err = restore_snapshot(
             &state,
             "org",
