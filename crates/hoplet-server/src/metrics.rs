@@ -154,7 +154,10 @@ async fn refresh_system_snapshot(
         }
     });
     let engine = tokio::time::timeout(Duration::from_secs(3), state.runtime.info());
-    let (usage, engine, proxy_ready) = tokio::join!(usage, engine, state.proxy.ready());
+    let (usage, engine, proxy_ready) = tokio::join!(usage, engine, async {
+        matches!(crate::proxy::routing_staged(&state.db).await, Ok(false))
+            && state.proxy.ready().await
+    });
     let usage = usage.map_err(|e| anyhow::anyhow!("sampling host usage: {e}"))??;
     let engine = engine.ok().and_then(Result::ok);
     let snap = SystemSnapshot {

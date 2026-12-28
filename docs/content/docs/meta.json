@@ -12,6 +12,7 @@
     "platform/git-and-webhooks",
     "platform/hoplet-toml",
     "platform/previews-and-sleep",
+    "platform/migration",
     "platform/adopt-containers",
     "platform/catalog",
     "---Run---",

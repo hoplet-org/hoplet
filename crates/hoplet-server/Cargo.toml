@@ -8,6 +8,7 @@ homepage.workspace = true
 description = "Hoplet control plane server with Axum, SQLite, Caddy, and Docker/Podman runtime support"
 
 [dependencies]
+hoplet-migrate = { path = "../hoplet-migrate" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 async-trait = "0.1.92"

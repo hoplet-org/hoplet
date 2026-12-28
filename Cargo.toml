@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/hoplet-api",
+    "crates/hoplet-migrate",
     "crates/hoplet-config",
     "crates/hoplet-client",
     "crates/hoplet-mcp",
@@ -12,6 +13,7 @@ members = [
 ]
 default-members = [
     "crates/hoplet-api",
+    "crates/hoplet-migrate",
     "crates/hoplet-config",
     "crates/hoplet-client",
     "crates/hoplet-mcp",

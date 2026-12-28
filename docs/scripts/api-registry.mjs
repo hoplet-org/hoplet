@@ -63,6 +63,7 @@ const STREAMING = [
 ];
 
 const SECTIONS = [
+  ['Migrations', ['migrations']],
   ['Sign-in and setup', ['auth']],
   ['Your account', ['account']],
   ['Tokens and devices', ['tokens', 'devices']],
@@ -101,7 +102,20 @@ export function parseRustApi(repoRoot) {
   const dir = path.join(repoRoot, 'crates/hoplet-server/src/routes');
   const endpoints = [];
   for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.rs')).sort()) {
-    const src = fs.readFileSync(path.join(dir, file), 'utf8');
+    let src = fs.readFileSync(path.join(dir, file), 'utf8');
+    // Migration actions share a Rust handler template. Resolve each invocation
+    // before scanning attributes so every literal route and role is documented.
+    if (src.includes('macro_rules! action_route')) {
+      const template = /macro_rules! action_route \{[\s\S]*?=> \{([\s\S]*?)\n    \};\n\}/.exec(src);
+      if (!template) throw new Error('Cannot read migration action template');
+      src = src.replace(template[0], '').replace(
+        /action_route!\(\s*(\/\/\/[^\n]+)\s*(\w+),\s*("[^"]+"),\s*(\w+),\s*(Action::\w+)\s*\);/g,
+        (_, doc, handler, route, role, action) => template[1]
+          .replace('$(#[$doc])*', doc).replace('$handler', handler).replace('$path', route)
+          .replace('$role', role).replace('$action', action),
+      );
+      if (src.includes('action_route!(')) throw new Error('Unrecognized migration action');
+    }
     const starts = [...src.matchAll(/#\[utoipa::path\(/g)].map((m) => m.index);
     starts.forEach((start, index) => {
       const open = src.indexOf('(', start);
@@ -135,7 +149,7 @@ export function parseRustApi(repoRoot) {
         file,
         summary,
         role: signature.includes('Result<Auth<') ? 'Public' : signature.match(/Auth<(?:\w+::)*(\w+)>/)?.[1] ?? 'Public',
-        interactive: /\b(?:require_interactive|interactive_only)\(/.test(body),
+        interactive: (tag === "migrations" && body.includes("act(state,")) || /\b(?:require_interactive|interactive_only)\(/.test(body),
       });
     });
   }

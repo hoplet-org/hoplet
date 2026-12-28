@@ -7,8 +7,8 @@ use axum::{
 };
 use hoplet_api::{
     Backup, BackupOffsite, BackupStatus, CreateDatabaseRequest, Database, DatabaseCredentials,
-    DatabaseEngine, DatabaseEngineInfo, DatabaseStatus, ErrorBody, OffsiteStatus, PendingRestore,
-    Role,
+    DatabaseEngine, DatabaseEngineInfo, DatabaseImport, DatabaseStatus, ErrorBody, OffsiteStatus,
+    PendingRestore, Role,
 };
 use serde::Deserialize;
 use sqlx::{Row, sqlite::SqliteRow};
@@ -18,7 +18,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     auth::{Admin, Auth, Developer, Viewer},
-    backups,
+    backups, database_import,
     databases::{self, ENGINES, engine_spec},
     error::{ApiError, ApiResult},
     offsite,
@@ -40,6 +40,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(delete_backup))
         .routes(routes!(download_backup))
         .routes(routes!(restore_backup))
+}
+
+/// Raw dump uploads, outside the JSON body limit and the OpenAPI document.
+pub fn streaming_router() -> axum::Router<AppState> {
+    axum::Router::new().route(
+        "/api/v1/databases/import",
+        axum::routing::post(import_database),
+    )
 }
 
 /// The shared column list, spliced into literal queries at compile time.
@@ -188,30 +196,8 @@ async fn create_database(
             })?,
     };
 
-    let project: Option<String> =
-        sqlx::query_scalar("SELECT id FROM projects WHERE id = ? AND org_id = ?")
-            .bind(&req.project_id)
-            .bind(&auth.org_id)
-            .fetch_optional(&state.db)
-            .await?;
-    if project.is_none() {
-        return Err(ApiError::NotFound("project"));
-    }
-    // Apps and databases share the project's DNS names.
-    let taken: i64 = sqlx::query_scalar(
-        "SELECT (SELECT COUNT(*) FROM databases WHERE project_id = ?1 AND (slug = ?2 OR name = ?3))
-              + (SELECT COUNT(*) FROM apps WHERE project_id = ?1 AND slug = ?2)",
-    )
-    .bind(&req.project_id)
-    .bind(&slug)
-    .bind(&name)
-    .fetch_one(&state.db)
-    .await?;
-    if taken > 0 {
-        return Err(ApiError::Conflict(format!(
-            "this project already has an app or database called {name}. Choose another name"
-        )));
-    }
+    require_project(&state, &auth.org_id, &req.project_id).await?;
+    require_free_name(&state, &req.project_id, &name, &slug).await?;
 
     let id = new_id();
     let (username, db_name) = databases::identifiers(req.engine, &slug);
@@ -250,6 +236,103 @@ async fn create_database(
         StatusCode::ACCEPTED,
         Json(load(&state, &auth.org_id, &id).await?),
     ))
+}
+
+#[derive(Deserialize)]
+struct ImportQuery {
+    project_id: String,
+    /// Name of the database to create. An existing one is never touched.
+    name: String,
+    version: Option<String>,
+    /// SHA-256 of the dump file, to catch a damaged upload.
+    sha256: Option<String>,
+}
+
+/// `POST /api/v1/databases/import`: restore a `pg_dump --format=custom` file
+/// into a new PostgreSQL database. Answers once the restore is checked.
+async fn import_database(
+    State(state): State<AppState>,
+    auth: Auth<Admin>,
+    Query(q): Query<ImportQuery>,
+    body: Body,
+) -> ApiResult<(StatusCode, Json<DatabaseImport>)> {
+    auth.require_interactive("importing a database dump needs a signed-in person")?;
+    let name = validate_name("database name", &q.name, 64)?;
+    let target = database_import::Target::new(&name, q.version.as_deref())?;
+    require_project(&state, &auth.org_id, &q.project_id).await?;
+    require_free_name(&state, &q.project_id, &name, &target.slug).await?;
+
+    let spool = database_import::receive(&state, body, q.sha256.as_deref()).await?;
+    // A large upload can outlive the session or an administrator's role.
+    if !crate::auth::verify_still_valid(&state, &auth.snapshot(), Role::Admin).await {
+        return Err(ApiError::Forbidden("admin access expired during upload"));
+    }
+    let id = database_import::claim(&state, &auth.org_id, &q.project_id, &name, &target).await?;
+    // On its own task: a client that hangs up must not stop a restore half way.
+    tokio::spawn(async move {
+        // Recorded before anything runs, so a failed import is still on file.
+        let audited = auth
+            .audit(&state, "database.import", Some(&id), Some(&name))
+            .await;
+        let validation = match audited {
+            Ok(()) => database_import::run(&state, &id, &target, &spool).await,
+            Err(e) => {
+                database_import::discard(&state, &id).await;
+                Err(e)
+            }
+        }?;
+        let _ = crate::spec_service::record_mutation(
+            &state,
+            &q.project_id,
+            auth.spec_origin(),
+            Some(&auth.user_id),
+            &format!("+database {name}"),
+        )
+        .await;
+        Ok((
+            StatusCode::CREATED,
+            Json(DatabaseImport {
+                database: load(&state, &auth.org_id, &id).await?,
+                validation,
+            }),
+        ))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.into()))?
+}
+
+async fn require_project(state: &AppState, org_id: &str, project_id: &str) -> ApiResult<()> {
+    let project: Option<String> =
+        sqlx::query_scalar("SELECT id FROM projects WHERE id = ? AND org_id = ?")
+            .bind(project_id)
+            .bind(org_id)
+            .fetch_optional(&state.db)
+            .await?;
+    project.map(drop).ok_or(ApiError::NotFound("project"))
+}
+
+/// Apps and databases share the project's DNS names.
+async fn require_free_name(
+    state: &AppState,
+    project_id: &str,
+    name: &str,
+    slug: &str,
+) -> ApiResult<()> {
+    let taken: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM databases WHERE project_id = ?1 AND (slug = ?2 OR name = ?3))
+              + (SELECT COUNT(*) FROM apps WHERE project_id = ?1 AND slug = ?2)",
+    )
+    .bind(project_id)
+    .bind(slug)
+    .bind(name)
+    .fetch_one(&state.db)
+    .await?;
+    if taken > 0 {
+        return Err(ApiError::Conflict(format!(
+            "this project already has an app or database called {name}. Choose another name"
+        )));
+    }
+    Ok(())
 }
 
 /// Get one database.

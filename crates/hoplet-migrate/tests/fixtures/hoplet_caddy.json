@@ -1,0 +1,32 @@
+{
+  "Id": "e5f4d3c2b1a0998877665544332211ffeeddccbbaa99887766554433221100f",
+  "Created": "2026-12-06T06:00:00.000000000Z",
+  "Name": "/hoplet-caddy",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Image": "caddy:2",
+    "Env": ["CADDY_ADMIN_TOKEN=HOPLET_CANARY_ENV_CADDY"],
+    "Labels": {
+      "hoplet.system": "HOPLET_CANARY_LABEL_VALUE"
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "bind",
+      "Source": "/var/lib/hoplet/HOPLET_CANARY_MOUNT_PATH/caddy",
+      "Destination": "/data",
+      "Mode": "",
+      "RW": true,
+      "Propagation": "rprivate"
+    }
+  ],
+  "NetworkSettings": {
+    "Networks": {
+      "hoplet-proxy": { "IPAddress": "172.21.0.2" }
+    }
+  }
+}

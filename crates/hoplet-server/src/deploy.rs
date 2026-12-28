@@ -1090,6 +1090,10 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     );
 
     match proxy::sync(state).await {
+        Ok(()) if proxy::routing_staged(&state.db).await.unwrap_or(true) => {
+            log.line("deploy", "Routes staged. Public routing is inactive.")
+                .await
+        }
         Ok(()) => log.line("deploy", "Proxy routes updated").await,
         Err(e) => {
             log.line(
@@ -1769,6 +1773,10 @@ async fn run_compose_pipeline(
     );
 
     match proxy::sync(state).await {
+        Ok(()) if proxy::routing_staged(&state.db).await.unwrap_or(true) => {
+            log.line("deploy", "Routes staged. Public routing is inactive.")
+                .await
+        }
         Ok(()) => log.line("deploy", "Proxy routes updated").await,
         Err(e) => {
             log.line(

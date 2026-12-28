@@ -1,0 +1,33 @@
+{
+  "Id": "9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b",
+  "Created": "2026-11-20T12:00:00.000000000Z",
+  "Name": "/coolify-proxy",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Image": "traefik:v3.1",
+    "Env": ["TRAEFIK_LOG_TOKEN=HOPLET_CANARY_ENV_PROXY"],
+    "Labels": {
+      "coolify.managed": "true",
+      "coolify.proxy": "HOPLET_CANARY_LABEL_VALUE"
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "bind",
+      "Source": "/data/HOPLET_CANARY_MOUNT_PATH/proxy",
+      "Destination": "/etc/traefik",
+      "Mode": "",
+      "RW": true,
+      "Propagation": "rprivate"
+    }
+  ],
+  "NetworkSettings": {
+    "Networks": {
+      "coolify": { "IPAddress": "10.0.1.2" }
+    }
+  }
+}

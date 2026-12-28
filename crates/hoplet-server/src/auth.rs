@@ -127,6 +127,26 @@ impl<R: MinRole> Auth<R> {
         }
     }
 
+    /// The same principal without the route's role marker, for work that
+    /// outlives the request. `role` is unchanged.
+    pub fn as_viewer(&self) -> Auth<Viewer> {
+        Auth {
+            user_id: self.user_id.clone(),
+            org_id: self.org_id.clone(),
+            email: self.email.clone(),
+            role: self.role,
+            via: self.via,
+            ip: self.ip.clone(),
+            csrf_token: self.csrf_token.clone(),
+            credential_hash: self.credential_hash.clone(),
+            token_id: self.token_id.clone(),
+            token_kind: self.token_kind,
+            token_name: self.token_name.clone(),
+            must_change_password: self.must_change_password,
+            _min: PhantomData,
+        }
+    }
+
     pub fn snapshot(&self) -> AuthSnapshot {
         AuthSnapshot {
             user_id: self.user_id.clone(),

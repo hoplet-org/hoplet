@@ -1,0 +1,29 @@
+{
+  "Id": "5a7e2c1d9f0b4e3a8c6d5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e",
+  "Created": "2026-12-02T08:30:00.000000000Z",
+  "Name": "/app-x7k2m9",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Image": "example.test/acme/api:latest",
+    "Env": [
+      "API_KEY=HOPLET_CANARY_ENV_API_KEY",
+      "LOG_LEVEL=info"
+    ],
+    "Labels": {
+      "coolify.managed": "true",
+      "coolify.applicationId": "HOPLET_CANARY_LABEL_VALUE",
+      "coolify.type": "application",
+      "coolify.name": "api"
+    }
+  },
+  "Mounts": [],
+  "NetworkSettings": {
+    "Networks": {
+      "coolify": { "IPAddress": "10.0.1.20" }
+    }
+  }
+}

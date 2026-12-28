@@ -12,6 +12,7 @@ mod crypto;
 mod dashboard;
 #[cfg(test)]
 mod data_safety_tests;
+mod database_import;
 mod databases;
 mod deploy;
 mod error;
@@ -20,6 +21,7 @@ mod github;
 mod incident;
 mod mcp_tasks;
 mod metrics;
+mod migration;
 mod oauth;
 mod offsite;
 #[cfg(test)]
@@ -134,6 +136,11 @@ struct Cli {
     /// set, otherwise on the HTTP port at any address of this machine.
     #[arg(long, env = "HOPLET_PROXY_DASHBOARD", global = true)]
     proxy_dashboard: bool,
+
+    /// Installed beside another platform: record app routes without publishing
+    /// them or requesting certificates until routing is activated.
+    #[arg(long, env = "HOPLET_MIGRATION", global = true)]
+    migration: bool,
 
     /// The address people open Hoplet on, used in the setup message.
     #[arg(long, env = "HOPLET_PUBLIC_URL", global = true)]
@@ -332,6 +339,9 @@ async fn main() -> Result<()> {
     if let Some(Command::Devices { action }) = &cli.command {
         return run_devices_command(&db, action).await;
     }
+    if cli.migration {
+        proxy::stage_routing(&db).await?;
+    }
     let server_mode =
         hoplet_api::ServerMode::parse(&cli.mode).unwrap_or(hoplet_api::ServerMode::Full);
     if matches!(cli.command, Some(Command::ProxyDetachDashboard)) {
@@ -448,6 +458,7 @@ async fn main() -> Result<()> {
     }
     databases::recover(&state).await?;
     backups::recover(&state).await?;
+    migration::Coordinator::default().recover(&state).await?;
     tokio::spawn(deploy::worker(state.clone()));
     tokio::spawn(metrics::sampler(state.clone()));
     tokio::spawn(metrics::system_poller(state.clone()));

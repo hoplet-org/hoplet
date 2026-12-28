@@ -16,6 +16,7 @@ name = "hoplet"
 path = "src/main.rs"
 
 [dependencies]
+hoplet-migrate = { path = "../hoplet-migrate" }
 anyhow = "1.0.104"
 time.workspace = true
 clap = { version = "4.6.7", features = ["derive", "env"] }

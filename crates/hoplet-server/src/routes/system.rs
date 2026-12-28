@@ -60,6 +60,7 @@ const CAPABILITIES: &[&str] = &[
     "ephemeral_previews",
     "plan_approvals",
     "restore_approvals",
+    "migration_runs",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {

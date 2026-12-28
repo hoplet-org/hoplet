@@ -2205,6 +2205,7 @@ dependencies = [
  "hoplet-client",
  "hoplet-config",
  "hoplet-mcp",
+ "hoplet-migrate",
  "hoplet-telemetry",
  "ignore",
  "indicatif",
@@ -2322,6 +2323,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoplet-migrate"
+version = "0.0.1-pre.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "hex",
+ "hoplet-api",
+ "hoplet-config",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "hoplet-server"
 version = "0.0.1-pre.1"
 dependencies = [
@@ -2346,6 +2366,7 @@ dependencies = [
  "hoplet-client",
  "hoplet-config",
  "hoplet-mcp",
+ "hoplet-migrate",
  "hoplet-telemetry",
  "mime_guess",
  "qrcode",

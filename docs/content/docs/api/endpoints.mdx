@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 193 endpoints, the role each one needs, and which refuse API tokens.
+description: All 204 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -8,6 +8,22 @@ description: All 193 endpoints, the role each one needs, and which refuse API to
 For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).
 
 Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API tokens. Use a browser session or a paired device.
+
+## Migrations
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /migrations` | Admin | Migration runs, newest first |
+| `POST /migrations` | Admin | Start a draft run |
+| `GET /migrations/{id}` | Admin | A run with its plan, steps and checkpoints |
+| `POST /migrations/{id}/plan` | Admin | Store the plan to approve |
+| `POST /migrations/{id}/prepare` | Owner, signed in | Copy into a private target |
+| `POST /migrations/{id}/verify` | Admin, signed in | Check the prepared target, or the switched one |
+| `POST /migrations/{id}/cutover` | Owner, signed in | Hand the workload and its routes to Hoplet |
+| `POST /migrations/{id}/rollback` | Owner, signed in | Return to the source |
+| `POST /migrations/{id}/finalize` | Owner, signed in | Run the approved cleanup and release the run's locks |
+| `POST /migrations/{id}/cancel` | Admin | Stop before the next step |
+| `POST /migrations/{id}/reconcile` | Owner, signed in | Look again at steps whose outcome is unknown |
 
 ## Sign-in and setup
 

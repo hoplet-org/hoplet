@@ -25,6 +25,8 @@ pub mod mcp;
 pub mod mcp_policy;
 pub mod members;
 pub mod metrics;
+pub mod migrate;
+pub mod migrate_journal;
 pub mod network;
 pub mod open;
 pub mod projects;
@@ -106,6 +108,9 @@ pub enum Command {
     Up(up::UpArgs),
     /// Discover and adopt running Docker/Podman containers into Hoplet with zero downtime.
     Adopt(adopt::AdoptArgs),
+    /// Assess and plan a move without changing anything, or follow a server's migration runs.
+    #[command(subcommand)]
+    Migrate(migrate::Action),
     /// Browse and deploy curated one-click apps (`ls`, `deploy`).
     Catalog(catalog::CatalogArgs),
     /// Start a stopped app.
@@ -128,7 +133,7 @@ pub enum Command {
     Env(env::EnvArgs),
     /// Manage an app's custom domains (`ls`, `add`, `rm`).
     Domains(domains::DomainsArgs),
-    /// Manage databases (`ls`, `engines`, `create`, `show`, `start`, `stop`, `rm`, `url`, `connect`).
+    /// Manage databases (`ls`, `engines`, `create`, `show`, `start`, `stop`, `rm`, `url`, `connect`, `import`).
     #[command(alias = "databases")]
     Db(databases::DbArgs),
     /// Manage database backups (`ls`, `create`, `download`, `restore`, `import`, `rm`).

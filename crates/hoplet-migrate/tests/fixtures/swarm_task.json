@@ -1,0 +1,26 @@
+{
+  "Id": "7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a09f8e",
+  "Created": "2026-12-04T14:45:00.000000000Z",
+  "Name": "/worker.1.abc123xyz",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Image": "example.test/jobs/worker:2",
+    "Env": ["QUEUE_PASSWORD=HOPLET_CANARY_ENV_QUEUE"],
+    "Labels": {
+      "com.docker.swarm.service.id": "svc_synthetic_1",
+      "com.docker.swarm.task.id": "task_synthetic_1",
+      "com.docker.swarm.task.name": "worker.1",
+      "com.docker.stack.namespace": "HOPLET_CANARY_LABEL_VALUE"
+    }
+  },
+  "Mounts": [],
+  "NetworkSettings": {
+    "Networks": {
+      "jobs_default": { "IPAddress": "10.3.0.8" }
+    }
+  }
+}

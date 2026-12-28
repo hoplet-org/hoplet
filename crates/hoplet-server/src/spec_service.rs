@@ -1072,7 +1072,38 @@ pub async fn approve_and_apply_plan<M: crate::auth::MinRole>(
     plan_id: &str,
     acknowledge_warnings: bool,
 ) -> ApiResult<SpecApplyResult> {
-    apply_plan_inner(state, auth, project_id, plan_id, None, acknowledge_warnings).await
+    apply_plan_inner(
+        state,
+        auth,
+        project_id,
+        plan_id,
+        None,
+        acknowledge_warnings,
+        false,
+    )
+    .await
+}
+
+/// Commit a plan's revision and nothing else: no deployment, restart,
+/// container, database or route change. Refuses plans that would need one of
+/// those to be true: any domain, or any database change.
+pub(crate) async fn apply_private_plan<M: crate::auth::MinRole>(
+    state: &AppState,
+    auth: &Auth<M>,
+    project_id: &str,
+    plan_id: &str,
+    expected_head: i64,
+) -> ApiResult<SpecApplyResult> {
+    apply_plan_inner(
+        state,
+        auth,
+        project_id,
+        plan_id,
+        Some(expected_head),
+        false,
+        true,
+    )
+    .await
 }
 
 /// Transactionally apply a planned spec revision (`POST /api/v1/projects/{id}/spec/apply`).
@@ -1089,6 +1120,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         &req.plan_id,
         Some(req.expected_head),
         req.acknowledge_warnings,
+        false,
     )
     .await
 }
@@ -1102,6 +1134,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     plan_id: &str,
     expected_head: Option<i64>,
     acknowledge_warnings: bool,
+    private: bool,
 ) -> ApiResult<SpecApplyResult> {
     require_project(state, &auth.org_id, project_id).await?;
     let head = get_head(state, &auth.org_id, project_id).await?;
@@ -1137,6 +1170,14 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     }
 
     let mut plan = plan_from_row(&row)?;
+    if private
+        && (plan.spec.databases != head.spec.databases
+            || plan.spec.services.values().any(|s| !s.domains.is_empty()))
+    {
+        return Err(ApiError::Conflict(
+            "a private apply cannot change databases or routes".into(),
+        ));
+    }
     let approve = expected_head.is_none();
     let expected_head = expected_head.unwrap_or(plan.head_revision);
     if approve {
@@ -1820,6 +1861,11 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
 
     tx.commit().await?;
 
+    if private {
+        removed_app_ids.clear();
+        created_or_changed_apps.clear();
+    }
+
     // 4. Retire deleted service containers, reconcile databases, & sync proxy once.
     for old_id in removed_app_ids {
         if let Ok(cids) = state
@@ -1842,7 +1888,9 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     for db_id in dbs_to_provision {
         tokio::spawn(crate::databases::provision(state.clone(), db_id));
     }
-    let _ = proxy::sync(state).await;
+    if !private {
+        let _ = proxy::sync(state).await;
+    }
 
     // 5. Queue deployments for changed image/git/`from` services, and restart/flag changed local services.
     let mut deployment_ids = Vec::new();

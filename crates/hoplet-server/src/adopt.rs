@@ -616,6 +616,11 @@ pub async fn preview_adopt(
         .await
         .map_err(|e| ApiError::Unavailable(format!("inspecting container: {e:#}")))?
         .ok_or(ApiError::NotFound("container"))?;
+    if hoplet_migrate::blocked(&raw.name, &raw.image, raw.labels.keys().map(String::as_str)) {
+        return Err(ApiError::validation(
+            "Controller, proxy or orchestrated workload requires coordinated handover and cannot be adopted directly",
+        ));
+    }
     if is_hoplet_internal(&raw) {
         return Err(ApiError::validation(
             "this container is a Hoplet system or managed container and cannot be adopted",
@@ -819,12 +824,22 @@ pub async fn execute_adopt(
     auth: &Auth<Admin>,
     req: &AdoptExecuteRequest,
 ) -> ApiResult<AdoptExecuteResult> {
+    if crate::proxy::routing_staged(&state.db).await? {
+        return Err(ApiError::validation(
+            "Routing is staged. Use adoption preview until routing is active.",
+        ));
+    }
     let raw = state
         .runtime
         .inspect_container_full(&req.container_id)
         .await
         .map_err(|e| ApiError::Unavailable(format!("inspecting container: {e:#}")))?
         .ok_or(ApiError::NotFound("container"))?;
+    if hoplet_migrate::blocked(&raw.name, &raw.image, raw.labels.keys().map(String::as_str)) {
+        return Err(ApiError::validation(
+            "Controller, proxy or orchestrated workload requires coordinated handover and cannot be adopted directly",
+        ));
+    }
     if is_hoplet_internal(&raw) {
         return Err(ApiError::validation(
             "this container is a Hoplet system or managed container and cannot be adopted",

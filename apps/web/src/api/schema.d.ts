@@ -1917,6 +1917,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/migrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Migration runs, newest first. */
+        get: operations["list_migrations"];
+        put?: never;
+        /** Start a draft run. */
+        post: operations["create_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A run with its plan, steps and checkpoints. */
+        get: operations["get_migration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop before the next step. A run that changed something must be rolled back. */
+        post: operations["cancel_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hand the workload and its routes to Hoplet. */
+        post: operations["cutover_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/finalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the approved cleanup and release the run's locks. */
+        post: operations["finalize_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store the plan to approve. Replacing it changes the digest. */
+        post: operations["plan_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy into a private target. */
+        post: operations["prepare_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look again at steps whose outcome is unknown. Changes nothing outside Hoplet. */
+        post: operations["reconcile_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return to the source. */
+        post: operations["rollback_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migrations/{id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check the prepared target, or the switched one. */
+        post: operations["verify_migration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/oauth/requests/{id}": {
         parameters: {
             query?: never;
@@ -3441,6 +3612,12 @@ export interface components {
              */
             ttl?: number | null;
         };
+        CreateMigrationRequest: {
+            /** @description Repeating a key returns the run it already created. */
+            idempotency_key: string;
+            name: string;
+            source_instance: string;
+        };
         CreatePairingRequest: {
             /**
              * Format: int32
@@ -4347,6 +4524,142 @@ export interface components {
              */
             step_seconds: number;
         };
+        /** @description Body of prepare, verify, cutover, rollback and finalize. */
+        MigrationActionRequest: {
+            idempotency_key: string;
+            /** @description The plan being approved. Target revisions are part of the digest. */
+            plan_digest: string;
+            /** Format: int64 */
+            version: number;
+        };
+        /**
+         * @description One app to create, undeployed and unrouted, by the `app_draft` step
+         *     `step_key`. Settings without a field here are not carried over.
+         */
+        MigrationAppDraft: {
+            build_type?: components["schemas"]["BuildType"] | null;
+            /** @description Repository-relative path, for `dockerfile` builds. */
+            dockerfile?: string | null;
+            environment: string;
+            health_path?: string | null;
+            /** Format: int64 */
+            memory_bytes?: number | null;
+            /** @description Service name: lowercase letters, digits and hyphens. */
+            name: string;
+            native_id: string;
+            /** Format: int32 */
+            port: number;
+            /** @description A target project holding no other apps or databases. */
+            project_id: string;
+            /** @description With `environment` and `native_id`, names an `application` resource. */
+            server_id: string;
+            source: components["schemas"]["MigrationAppSource"];
+            step_key: string;
+        };
+        /** @description Where an app draft gets its code or image. Credentials are never part of it. */
+        MigrationAppSource: {
+            branch?: string | null;
+            /** @enum {string} */
+            type: "git";
+            url: string;
+        } | {
+            image: string;
+            /** @enum {string} */
+            type: "image";
+        };
+        /** @description What an executor observed. Never a raw response. */
+        MigrationCheckpoint: {
+            observed_digest?: string | null;
+            observed_ref?: string | null;
+        };
+        /** @enum {string} */
+        MigrationDisposition: "migrate" | "retain" | "exclude" | "blocked" | "awaiting_input";
+        /** @enum {string} */
+        MigrationLockKind: "project" | "mount" | "service" | "route";
+        MigrationLockRef: {
+            key: string;
+            kind: components["schemas"]["MigrationLockKind"];
+        };
+        /** @enum {string} */
+        MigrationPhase: "prepare" | "verify" | "cutover" | "post_verify" | "rollback" | "finalize";
+        MigrationPlan: {
+            apps?: components["schemas"]["MigrationAppDraft"][];
+            /** @description Project locks for `targets` are added by the server. */
+            locks: components["schemas"]["MigrationLockRef"][];
+            /**
+             * Format: int64
+             * @description Free disk the server must have before each step.
+             */
+            required_bytes: number;
+            resources: components["schemas"]["MigrationResourceRef"][];
+            source_fingerprint: string;
+            /** @description Ordered. Every phase needs at least one step. */
+            steps: components["schemas"]["MigrationPlanStep"][];
+            targets: components["schemas"]["MigrationTargetRevision"][];
+        };
+        MigrationPlanStep: {
+            /** @description Names the server executor that performs the step. */
+            action: string;
+            /** @description Unique within the plan. */
+            key: string;
+            phase: components["schemas"]["MigrationPhase"];
+        };
+        /** @description A source resource, identified by (source instance, server, environment, kind, native ID). */
+        MigrationResourceRef: {
+            disposition: components["schemas"]["MigrationDisposition"];
+            environment: string;
+            kind: string;
+            native_id: string;
+            server_id: string;
+        };
+        MigrationRun: {
+            /** @description A server task is working on the run. */
+            busy: boolean;
+            cancel_requested: boolean;
+            created_at: string;
+            id: string;
+            name: string;
+            phase?: components["schemas"]["MigrationPhase"] | null;
+            plan_digest?: string | null;
+            source_instance: string;
+            state: components["schemas"]["MigrationRunState"];
+            updated_at: string;
+            verified: boolean;
+            /**
+             * Format: int64
+             * @description Send back with every change.
+             */
+            version: number;
+        };
+        MigrationRunDetail: {
+            plan?: components["schemas"]["MigrationPlan"] | null;
+            run: components["schemas"]["MigrationRun"];
+            steps: components["schemas"]["MigrationStep"][];
+        };
+        /** @enum {string} */
+        MigrationRunState: "draft" | "planned" | "preparing" | "prepared" | "switching" | "verifying" | "active" | "finalized" | "paused" | "failed" | "rolling_back" | "rolled_back" | "reconciliation_required" | "cancelled";
+        MigrationStep: {
+            action: string;
+            checkpoint?: components["schemas"]["MigrationCheckpoint"] | null;
+            /** @description Why the step failed. */
+            code?: string | null;
+            key: string;
+            phase: components["schemas"]["MigrationPhase"];
+            status: components["schemas"]["MigrationStepStatus"];
+        };
+        /** @enum {string} */
+        MigrationStepStatus: "pending" | "running" | "succeeded" | "failed" | "ambiguous";
+        /** @description The revision of a target project the plan was compiled against. */
+        MigrationTargetRevision: {
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+        };
+        /** @description Body of cancel and reconcile. */
+        MigrationVersionRequest: {
+            /** Format: int64 */
+            version: number;
+        };
         /** @description Where this machine can be reached, to help pick a domain. */
         NetworkInfo: {
             /** @description Who may open the dashboard. */
@@ -4971,6 +5284,11 @@ export interface components {
             output: string;
             redirects?: components["schemas"]["StaticRedirect"][];
             spa?: boolean;
+        };
+        SubmitMigrationPlanRequest: {
+            plan: components["schemas"]["MigrationPlan"];
+            /** Format: int64 */
+            version: number;
         };
         SyncSpec: {
             annotate?: boolean;
@@ -9783,6 +10101,493 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerMeta"];
+                };
+            };
+        };
+    };
+    list_migrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"][];
+                };
+            };
+        };
+    };
+    create_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMigrationRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRunDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationVersionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cutover_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finalize_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitMigrationPlanRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reconcile_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationVersionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rollback_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verify_migration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationRun"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

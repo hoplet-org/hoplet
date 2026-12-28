@@ -179,7 +179,11 @@ pub(crate) mod test_support {
     pub const TOKEN: &str = "hoplet_test_device";
 
     #[derive(Default)]
-    pub struct RecordingProxy(pub std::sync::Mutex<Vec<Route>>);
+    pub struct RecordingProxy(
+        pub std::sync::Mutex<Vec<Route>>,
+        /// How many times routes were pushed.
+        pub std::sync::atomic::AtomicUsize,
+    );
 
     #[async_trait::async_trait]
     impl Proxy for RecordingProxy {
@@ -194,6 +198,7 @@ pub(crate) mod test_support {
             _: &[String],
         ) -> Result<()> {
             *self.0.lock().unwrap() = routes.to_vec();
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
 

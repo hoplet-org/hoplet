@@ -3,14 +3,20 @@
 //! Timestamps are RFC 3339 UTC strings. Ids are UUIDv7 strings.
 
 pub mod approvals;
+pub mod database_import;
 pub mod environment;
 pub mod incident;
+pub mod migration;
 pub mod spec;
+pub mod transfer;
 pub mod webhooks;
 pub use approvals::*;
+pub use database_import::*;
 pub use environment::*;
 pub use incident::*;
+pub use migration::*;
 pub use spec::*;
+pub use transfer::*;
 pub use webhooks::*;
 
 use serde::{Deserialize, Serialize};

@@ -672,8 +672,53 @@ pub fn parse_tls(s: &str) -> TlsMode {
     }
 }
 
+/// `staged` keeps a `--migration` install from touching any proxy; `active` once
+/// routing has been handed over. No row means a regular install.
+const ROUTING_KEY: &str = "migration_routing";
+/// The routes a staged server would publish: host to (path, app id).
+const STAGED_ROUTES_KEY: &str = "migration_staged_routes";
+
+/// Holds routing back, unless it was already activated on this server.
+pub async fn stage_routing(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, 'staged') ON CONFLICT (key) DO NOTHING",
+    )
+    .bind(ROUTING_KEY)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn routing_staged(db: &sqlx::SqlitePool) -> sqlx::Result<bool> {
+    let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind(ROUTING_KEY)
+        .fetch_optional(db)
+        .await?;
+    Ok(value.as_deref() == Some("staged"))
+}
+
+/// Publishes staged routes. The cutover step calls this once the proxy is ready to
+/// own the server's ports; a rejected configuration leaves routing staged.
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn activate_routing(state: &AppState) -> Result<()> {
+    sync_inner(state, true).await
+}
+
+async fn set_routing(db: &sqlx::SqlitePool, value: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE settings SET value = ? WHERE key = ?")
+        .bind(value)
+        .bind(ROUTING_KEY)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Rebuild the proxy's routes from the database and load them.
 pub async fn sync(state: &AppState) -> Result<()> {
+    sync_inner(state, false).await
+}
+
+async fn sync_inner(state: &AppState, activate: bool) -> Result<()> {
     // Serialize the snapshot and apply together so an older refresh cannot undo a cutover.
     let _refresh = state.caches.proxy_refresh.lock().await;
     // During a redeploy the current deployment still serves traffic until cutover.
@@ -859,7 +904,6 @@ pub async fn sync(state: &AppState) -> Result<()> {
             on_demand_tls,
         });
     }
-    state.idle.update_host_map(host_map);
     if let Ok(db_access) = access::load(&state.db).await {
         let prev = state.access.get();
         if db_access != prev {
@@ -871,6 +915,25 @@ pub async fn sync(state: &AppState) -> Result<()> {
             state.access.set(db_access);
         }
     }
+    if !activate
+        && routing_staged(&state.db)
+            .await
+            .context("reading the migration routing state")?
+    {
+        let intents: BTreeMap<_, _> = host_map.into_iter().collect();
+        sqlx::query(
+            "INSERT INTO settings (key, value) VALUES (?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(STAGED_ROUTES_KEY)
+        .bind(serde_json::to_string(&intents)?)
+        .execute(&state.db)
+        .await
+        .context("storing staged routes")?;
+        state.caches.record_proxy_sync_ok(HashMap::new());
+        return Ok(());
+    }
+    state.idle.update_host_map(host_map);
     let dashboard = dashboard_domain(&state.db)
         .await
         .context("reading the dashboard domain")?;
@@ -890,6 +953,9 @@ pub async fn sync(state: &AppState) -> Result<()> {
         .await
     {
         Ok(()) => {
+            if activate {
+                set_routing(&state.db, "active").await?;
+            }
             state.caches.record_proxy_sync_ok(applied_routes);
             Ok(())
         }
@@ -1425,5 +1491,78 @@ mod tests {
             .idle
             .record_host_hit("shared.example.test", "/dashboard");
         assert!(state.idle.idle_for("app-root").is_some());
+    }
+
+    #[tokio::test]
+    async fn migration_staging_publishes_nothing_until_activated() {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct Recording {
+            applied: Mutex<Vec<usize>>,
+            reject: std::sync::atomic::AtomicBool,
+        }
+        #[async_trait]
+        impl Proxy for Recording {
+            async fn ready(&self) -> bool {
+                true
+            }
+            async fn apply(
+                &self,
+                routes: &[Route],
+                _: Option<&DashboardDomain>,
+                _: &[String],
+            ) -> Result<()> {
+                if self.reject.load(std::sync::atomic::Ordering::Relaxed) {
+                    anyhow::bail!("port 80 is taken");
+                }
+                self.applied.lock().unwrap().push(routes.len());
+                Ok(())
+            }
+            fn ports(&self) -> (u16, u16) {
+                (80, 443)
+            }
+        }
+
+        let (_dir, mut state, _) = crate::state::test_support::test_state().await;
+        let recording = Arc::new(Recording::default());
+        state.proxy = recording.clone();
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, status, service_kind, static_root, webhook_secret)
+             VALUES ('app', 'org', 'project', 'Web', 'web', 'local', 'running', 'static', '/tmp', '');
+             INSERT INTO domains (id, org_id, app_id, host, tls_mode, path)
+             VALUES ('d', 'org', 'app', 'site.example.test', 'auto', '/');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        stage_routing(&state.db).await.unwrap();
+        sync(&state).await.unwrap();
+        assert!(recording.applied.lock().unwrap().is_empty());
+        assert!(state.caches.proxy_sync_status().applied_routes.is_empty());
+        let intents: String =
+            sqlx::query_scalar("SELECT value FROM settings WHERE key = 'migration_staged_routes'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert!(intents.contains("site.example.test"), "{intents}");
+
+        // A failed activation stays staged.
+        recording
+            .reject
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(activate_routing(&state).await.is_err());
+        assert!(routing_staged(&state.db).await.unwrap());
+
+        recording
+            .reject
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        activate_routing(&state).await.unwrap();
+        assert_eq!(*recording.applied.lock().unwrap(), vec![1]);
+
+        // Restarts and upgrades stage again; an activated server stays live.
+        stage_routing(&state.db).await.unwrap();
+        assert!(!routing_staged(&state.db).await.unwrap());
     }
 }

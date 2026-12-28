@@ -5,10 +5,12 @@
 //! pinning, and version negotiation in a single crate.
 
 pub(crate) mod atomic_download;
+mod database_import;
 pub mod error;
 pub mod seal;
 pub mod sse;
 pub mod tls;
+mod transfer;
 
 use std::path::Path;
 use std::sync::{
@@ -40,6 +42,10 @@ use hoplet_api::{
     TotpCode, TotpDisable, TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest,
     UpdateMemberRequest, UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest,
     UploadImageRequest, User,
+};
+use hoplet_api::{
+    CreateMigrationRequest, MigrationActionRequest, MigrationEvent, MigrationRun,
+    MigrationRunDetail, MigrationVersionRequest, SubmitMigrationPlanRequest,
 };
 use reqwest::{Method, Response, StatusCode, header};
 use serde::{Serialize, de::DeserializeOwned};
@@ -455,6 +461,145 @@ impl Client {
             .await
     }
 
+    // ------------------------------------------------------------- migrations
+
+    pub async fn list_migrations(&self) -> ClientResult<Vec<MigrationRun>> {
+        self.get("/api/v1/migrations")
+            .await
+            .map_err(|err| match err {
+                ClientError::NotFound(_) => ClientError::not_found(
+                    "this server does not support migrations; upgrade it and try again",
+                ),
+                other => other,
+            })
+    }
+
+    pub async fn create_migration(
+        &self,
+        req: &CreateMigrationRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.post("/api/v1/migrations", Some(req)).await
+    }
+
+    /// A run with its plan, steps and checkpoints.
+    pub async fn get_migration(&self, id: &str) -> ClientResult<MigrationRunDetail> {
+        self.get(&format!("/api/v1/migrations/{}", segment(id)))
+            .await
+    }
+
+    pub async fn plan_migration(
+        &self,
+        id: &str,
+        req: &SubmitMigrationPlanRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "plan", req).await
+    }
+
+    /// Approving a phase needs an Owner's session or paired device.
+    pub async fn prepare_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "prepare", req).await
+    }
+
+    pub async fn verify_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "verify", req).await
+    }
+
+    pub async fn cutover_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "cutover", req).await
+    }
+
+    pub async fn rollback_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "rollback", req).await
+    }
+
+    pub async fn finalize_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "finalize", req).await
+    }
+
+    pub async fn cancel_migration(
+        &self,
+        id: &str,
+        req: &MigrationVersionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "cancel", req).await
+    }
+
+    /// Look again at steps whose outcome is unknown.
+    pub async fn reconcile_migration(
+        &self,
+        id: &str,
+        req: &MigrationVersionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "reconcile", req).await
+    }
+
+    async fn migration_post<B: Serialize>(
+        &self,
+        id: &str,
+        action: &str,
+        req: &B,
+    ) -> ClientResult<MigrationRun> {
+        let path = format!("/api/v1/migrations/{}/{action}", segment(id));
+        self.post(&path, Some(req)).await
+    }
+
+    /// Follows a run's journal after event `after`, resuming dropped
+    /// connections, until the server says the run is finished.
+    pub async fn migration_events(
+        &self,
+        id: &str,
+        after: Option<i64>,
+        mut on_event: impl FnMut(MigrationEvent),
+    ) -> ClientResult<()> {
+        let path = format!("/api/v1/migrations/{}/events", segment(id));
+        let mut last = after;
+        let start = after.map(|id| id.to_string());
+        let ended = self
+            .resume_events(&path, start, |ev| match ev.event.as_str() {
+                "migration" => {
+                    let event: MigrationEvent = serde_json::from_str(&ev.data).map_err(|_| {
+                        ClientError::network("could not read a migration event from the server")
+                    })?;
+                    last = Some(event.id);
+                    on_event(event);
+                    Ok(())
+                }
+                "revoked" => Err(ClientError::auth(
+                    "your access was revoked or is no longer allowed to read migrations",
+                )),
+                _ => Ok(()),
+            })
+            .await?;
+        if ended {
+            return Ok(());
+        }
+        let resume = last.map(|id| format!(" (resume after event {id})"));
+        Err(ClientError::network(format!(
+            "the event stream closed before the run finished{}",
+            resume.unwrap_or_default()
+        )))
+    }
+
     // --------------------------------------------------------- local uploads
 
     pub async fn check_blobs(&self, hashes: &[String]) -> ClientResult<CheckBlobsResponse> {
@@ -822,7 +967,22 @@ impl Client {
         base_path: &str,
         mut on_event: impl FnMut(SseEvent),
     ) -> ClientResult<()> {
-        let mut last_id: Option<String> = None;
+        self.resume_events(base_path, None, |ev| {
+            on_event(ev);
+            Ok(())
+        })
+        .await
+        .map(drop)
+    }
+
+    /// [`Self::events_resumable`] starting after `last_id`. An error from
+    /// `on_event` stops the stream. Returns whether `end` arrived.
+    async fn resume_events(
+        &self,
+        base_path: &str,
+        mut last_id: Option<String>,
+        mut on_event: impl FnMut(SseEvent) -> ClientResult<()>,
+    ) -> ClientResult<bool> {
         let mut attempt: usize = 0;
 
         loop {
@@ -850,6 +1010,7 @@ impl Client {
 
             let mut parser = SseParser::default();
             let mut ended = false;
+            let mut failed = None;
             let mut stream_err: Option<String> = None;
 
             loop {
@@ -857,14 +1018,20 @@ impl Client {
                     Ok(Some(chunk)) => {
                         attempt = 0;
                         parser.push(&chunk, |ev| {
+                            if failed.is_some() {
+                                return;
+                            }
                             if let Some(id) = &ev.id {
                                 last_id = Some(id.clone());
                             }
                             ended |= ev.event == "end";
-                            on_event(ev);
+                            failed = on_event(ev).err();
                         });
+                        if let Some(err) = failed.take() {
+                            return Err(err);
+                        }
                         if ended {
-                            return Ok(());
+                            return Ok(true);
                         }
                     }
                     Ok(None) => break,
@@ -886,7 +1053,7 @@ impl Client {
                 Some(e) => Err(ClientError::network(format!(
                     "the log stream was interrupted and could not be resumed: {e}"
                 ))),
-                None => Ok(()),
+                None => Ok(false),
             };
         }
     }

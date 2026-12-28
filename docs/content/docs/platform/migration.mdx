@@ -1,0 +1,244 @@
+---
+title: Migration preview
+description: Scan an existing Docker or Podman server, or a Coolify or Dokploy instance, without changing it, then install Hoplet privately beside a running platform.
+---
+
+Use this preview to inventory workloads before moving them. You can scan without installing Hoplet, then install privately on a Docker host while the existing proxy keeps serving traffic.
+
+**Scanning does not move data or traffic.** While routing is staged, you can [preview adoption](/docs/platform/adopt-containers/) with `hoplet adopt --dry-run`. Hoplet blocks adoption execution in this mode. Staging controls Hoplet’s proxy only. A workload you deploy yourself can still publish host ports or write to external services.
+
+## Before you start
+
+| You need | For |
+| --- | --- |
+| Read access to the container engine (the `docker` group or root, or the rootless Podman user that owns the containers) | Runtime scan |
+| An API token with read access on the platform | Coolify or Dokploy scan |
+| Docker running on the server, with `ss` (package `iproute2`) | Private install |
+| `sudo` on the server | Private install |
+
+The scan doesn't need a Hoplet server or a Hoplet login. The private install needs a Linux server that the installer supports: Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+, on x86_64 or aarch64.
+
+## Scan the container runtime
+
+```sh
+hoplet migrate scan --engine docker
+hoplet migrate scan --engine podman
+```
+
+The scan lists every container the engine reports, stopped ones included. For each one it reads the container's inspect data and prints one line. Output looks like this:
+
+```
+review     coolify    running      billing-api (1 writable mounts)
+blocked    unknown    running      traefik (0 writable mounts)
+```
+
+- **Status** is the scan's classification. `review` means a person should decide what to do with it. `blocked` covers proxy and platform containers (Traefik, Coolify, Dokploy) and Swarm or Kubernetes workloads. `excluded` covers containers already managed by Hoplet.
+- **Source** shows which platform labelled the container (`coolify`, `dokploy`, `swarm`, `compose`) or `unknown`.
+- **Writable mounts** counts the mounts the container can write to. Hoplet counts a mount as writable unless the engine explicitly marks it read-only.
+
+Use `-o name` to print only names, or `--json` for the full report. The JSON carries `resources` and `uninspected`.
+
+If any container can't be inspected, the scan still prints the rest, then exits with an error and lists the unreadable IDs under `uninspected`. Treat that run as incomplete.
+
+What the runtime scan reads: the list of container IDs, then each container's inspect data. It does not print environment values, commands or label values. It runs no other engine command.
+
+## Scan Coolify or Dokploy through its API
+
+```sh
+hoplet migrate scan --source coolify --url https://coolify.example.com
+hoplet migrate scan --source dokploy --url https://dokploy.example.com --token-stdin < token.txt
+```
+
+- `--source` and `--url` must be used together. `--source` can't be combined with `--engine`.
+- Without `--token-stdin`, the scan asks for the token at a prompt. With it, the scan reads one line from standard input. Keep the token file readable only by you, and delete it after the scan.
+- `--url` can be the dashboard address or the API base. The scan strips `/api/v1` or `/api` itself.
+- Use `https://`. Plain `http://` is accepted only for loopback, for example `http://127.0.0.1:8000` through an SSH tunnel.
+- The address must not contain credentials, a query or a fragment. Redirects are not followed. Cloud metadata and link-local addresses are refused. Private network addresses are allowed, because you name the address yourself.
+
+Each resource is printed with its kind, name, number of variables and mounts. Below them, every gap in the scan is printed as `code affected remedy`. The scan ends with a summary line that says it is an API inventory only.
+
+Environment values are never printed. Each variable is reduced to one state: `present`, `empty`, `masked`, `hidden` or `reference`.
+
+The scan sends only `GET` requests. A rejected token, redirect or fatal connection error can stop the scan. If some probes fail, the CLI can print a partial report and exit with an error.
+
+### Gap codes
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `runtime_not_inspected` | The API cannot inspect the host | Run a runtime scan on each server |
+| `values_unreadable` | Some variables are hidden or masked | Locate the original values before moving the app |
+| `access_denied` | The token can't read this object | Grant read access to the token and scan again |
+| `not_available` | The object or endpoint is missing | Check the object and the platform version |
+| `rate_limited` | The platform refused the request | Wait, then scan again |
+| `unreachable` | The address didn't answer | Check the address and scan again |
+| `response_too_large` | A response was over 8 MiB | Review that object by hand |
+| `unexpected_response` | The response shape wasn't recognised | Check the platform version |
+| `request_limit` | The scan reached its 5,000-request cap | Review the remaining objects by hand |
+
+The API scan has a 10-minute time limit after connection setup. Individual requests have a 30-second timeout and can take up to three attempts.
+
+### What an API scan does not prove
+
+- An API scan always reports `coverage.complete: false` because it records `runtime_not_inspected`. Check `coverage.api_complete` to see whether the API probes returned expected responses.
+- Runtime dependencies are not checked: volumes shared between apps, cron jobs outside the platform, external databases, DNS records, webhooks and build secrets. Check those yourself.
+
+## Plan a move and export draft configuration
+
+Run these commands against a Coolify or Dokploy API. Each command scans the source again. Compare the plan digest in the export with the plan you reviewed.
+
+```sh
+hoplet migrate plan --source coolify --url https://coolify.example.com --json
+hoplet migrate export --source coolify --url https://coolify.example.com --dir ./migration-draft
+```
+
+By default, the plan includes every workload. Pass `--select <id>` repeatedly to choose projects, environments or workloads. Use `--inputs decisions.json` on both commands to supply information the API cannot provide. For example, if the application ID is `web` and the database ID is `db`, this file declares that the app depends on the database.
+
+```json
+{
+  "depends": [["web", "db"]],
+  "ports": {"web": 3000},
+  "data_bytes": {"db": 1073741824},
+  "target": {"disk_free_bytes": 8589934592, "domains": ["existing.example.com"]}
+}
+```
+
+Capacity and conflict checks use your inputs. The planner does not query a destination server. It can infer shared storage and variable references but may miss service connections.
+
+Choose a new or empty output directory. Read `README.md` and `report.json` first. An incomplete API scan can still write files before the command exits with an error. Check the report for blocked resources, omitted Compose workloads and proposed routes. The project TOML files omit production domains. Add reviewed routes only when switching traffic.
+
+**Every export is incomplete.** The variable template contains keys only. You still need to supply secrets, verify builds and ports, and transfer database and volume contents. A successful export does not mean the project is ready to deploy.
+
+## Install Hoplet privately beside a running platform
+
+Use `--migration` to install Hoplet in a mode that never touches the platform's proxy. You need Docker already running. The installer will not install or switch the container engine for this mode.
+
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --migration --docker
+```
+
+To install a specific release, add `--version <ver>`. The installer stops if that release doesn't support `--migration`, so pick one that does.
+
+Migration mode is non-interactive. The installer:
+
+- picks the first free loopback port from 7460 for the dashboard, and the first free port from 2019 for the Caddy admin API;
+- binds the dashboard to `127.0.0.1` only, with access set to `local`. Only direct loopback connections reach the API and dashboard;
+- starts no proxy, and leaves ports 80 and 443, DNS and certificates alone;
+- stages app routes so none are published.
+
+When it finishes, it prints the tunnel to use. The port is the one it picked:
+
+```sh
+ssh -L 7460:127.0.0.1:7460 <user>@<server-ip>
+```
+
+Then open `http://localhost:7460`. The installer prints the exact port, so use that if it differs.
+
+### Limits of the private install
+
+- `--migration` works only with `--docker`. It can't be combined with `--podman`, `--domain`, `--tls`, or `--access` set to anything except `local`.
+- It is for a new install. An existing regular Hoplet install can't be converted to migration mode.
+- Re-running the installer on a migration install keeps migration mode, with the same port, even without `--migration`.
+- If Docker buildx is missing, the installer warns. Repositories without a Dockerfile won't build until it is installed.
+- Hoplet's data lives in `/var/lib/hoplet`, and config in `/etc/hoplet/hoplet.env`. Back up `/var/lib/hoplet`, including `master.key`. Without it, the encrypted secrets can't be read.
+
+### Remove the private install
+
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --uninstall
+```
+
+This stops and removes Hoplet and keeps `/var/lib/hoplet` and `/etc/hoplet`. It never touches the platform's proxy and doesn't suggest removing one.
+
+## Prepare private app drafts
+
+Choose an empty project on the destination. Create a separate `apps.json` for the Git or image apps you reviewed. The exported `report.json` is not a draft input file. Replace the example identifiers and copy `source_fingerprint` from your report.
+
+```json
+{
+  "name": "Shop migration",
+  "source_instance": "coolify.example.com",
+  "source_fingerprint": "replace-with-report-fingerprint",
+  "apps": [{
+    "server_id": "s1",
+    "environment": "production",
+    "native_id": "web-1",
+    "name": "web",
+    "port": 80,
+    "source": {"type": "image", "image": "nginx:1.27"}
+  }]
+}
+```
+
+```sh
+hoplet migrate apps preview --input apps.json --project shop
+hoplet migrate apps prepare --input apps.json --project shop --digest <preview-digest>
+```
+
+Use the digest from the draft preview. If the input or target changed, preview again. The CLI does not rescan the source for you. Preparation requires an Owner at a terminal. It creates idle apps with no routes, deployment or auto-deploy. Configure secrets, volumes and commands separately.
+
+To discard untouched drafts, run `hoplet migrate apps rollback <run-id>`. Review the run before confirming. This does not reverse database imports or remove staged files.
+
+## Stage application files on Linux
+
+Run the CLI on a trusted Linux machine with access to the source files. Use an Owner's paired device on the destination over HTTPS or loopback. The project ID must belong to the unfinished run. Choose a separate tree label for each directory.
+
+```sh
+hoplet migrate stage-files --run <run-id> --project <project-id> --tree uploads --root /srv/shop/uploads
+```
+
+Check the destination, file count and exclusions at the prompt. Exclude database directories explicitly with repeated `--exclude` paths relative to the root. Automatic database detection can miss files. Use a database dump for database contents.
+
+Repeat the command with the same run, project and tree to resume or refresh the staged copy. Pause writers before the final scan. A successful refresh replaces the staged tree, including removing files that disappeared from the source. It does not mount the files into an app or switch traffic. Closing a transfer session leaves the staged data on disk.
+
+## Import a PostgreSQL database
+
+Use an Admin or Owner account on the destination and sign in or pair the CLI. An ordinary API token cannot import a dump. Check the current Hoplet server and choose an unused database name in an existing project.
+
+Create a custom-format dump from a trusted source. Keep the file private. This example uses PostgreSQL's standard connection settings.
+
+```sh
+umask 077
+pg_dump --format=custom --file=shop.dump shop
+hoplet db import shop-copy shop.dump --project production
+```
+
+The CLI streams the file and waits for the server to restore it into a new managed PostgreSQL database. Existing databases are never overwritten. The upload limit is 20 GiB. Use `--version` to choose a supported PostgreSQL version and `--sha256` to supply the expected hexadecimal digest.
+
+Compare table, index and sequence counts with the source. Check important rows and test the application login separately. The restore skips original owners and grants. Review required roles and permissions before switching applications.
+
+If the connection drops, check `hoplet db ls` before trying again. The server can finish after the CLI disconnects. Importing a dump does not capture later writes or change your application's connection string.
+
+## Inspect a server migration run
+
+Use a Hoplet context with Admin or Owner access. Local scans, plans and exports do not create server runs. An empty list is expected if nobody has registered a run on the server.
+
+```sh
+hoplet migrate list
+hoplet migrate status <run-id>
+hoplet migrate events <run-id> --json
+```
+
+The event stream prints one JSON object per line and resumes after a dropped connection. It stays open while a run is planned or paused. Press Ctrl-C to stop watching without cancelling the run. To resume later, pass the last event ID you received.
+
+```sh
+hoplet migrate events <run-id> --after 42
+```
+
+If a run shows `reconciliation_required`, Hoplet could not confirm the outcome of a previous step. Check the source and destination before repeating any operation. The journal records progress. It does not prove that data or traffic moved.
+
+## Prepare app drafts
+
+Through the `/api/v1/migrations` API, a server run can create Git and image apps as drafts. A draft appears in the project with no domain, deployment or auto-deploy. There is no CLI command for this yet, and `hoplet migrate export` does not submit a plan.
+
+List each app under `apps` in the plan, with one `prepare` step per app using the `app_draft` action and a `rollback` step using `app_draft_discard`. Then call `prepare`.
+
+- A draft carries a name, a port, an HTTPS Git address and branch or an image, and optionally a build type (`auto`, `dockerfile` or `railpack`), Dockerfile path, memory limit and health path.
+- Environment variables, secrets, domains, volumes, commands, commits, build paths, Compose and static sites are refused. Add them by hand.
+- Each target project must have a spec revision and no other apps or databases.
+- Git addresses are not checked for access until you deploy.
+
+`rollback` removes the drafts. It stops with `draft_in_use` if a draft was deployed or changed. Delete that app yourself, then roll back again. `verify`, `cutover` and `finalize` are not available, so a prepared run keeps its project locks until you roll it back.
+
+## Next steps
+
+Read the scan output before you plan anything. Decide per container what happens to it: leave it where it is, rebuild it on Hoplet, or leave it out. Each decision is yours to make, and this preview doesn't make it for you.

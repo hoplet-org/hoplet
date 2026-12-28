@@ -265,7 +265,7 @@ pub async fn provision(state: AppState, id: String) {
     }
 }
 
-async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
+pub(crate) async fn start(state: &AppState, id: &str) -> Result<(String, u16)> {
     let row = load(state, id).await?;
     let spec = engine_spec(row.engine);
     let password = state
@@ -408,6 +408,8 @@ pub async fn destroy_project(state: &AppState, project_id: &str) -> Result<()> {
 /// Databases caught mid-start or mid-operation by a restart: adopt any
 /// container that already finished starting, or fail the row if it never came up.
 pub async fn recover(state: &AppState) -> Result<()> {
+    // Imports first: a half-restored database must never be adopted below.
+    crate::database_import::recover(state).await?;
     let creating: Vec<String> =
         sqlx::query_scalar("SELECT id FROM databases WHERE status = 'creating'")
             .fetch_all(&state.db)
@@ -450,7 +452,8 @@ pub async fn recover(state: &AppState) -> Result<()> {
             .await?;
         }
     }
-    sqlx::query("UPDATE databases SET busy_op = NULL WHERE busy_op IS NOT NULL")
+    // An import that could not be cleaned up stays locked until it is.
+    sqlx::query("UPDATE databases SET busy_op = NULL WHERE busy_op != 'importing'")
         .execute(&state.db)
         .await?;
     Ok(())
