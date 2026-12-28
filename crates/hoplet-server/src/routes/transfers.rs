@@ -197,6 +197,11 @@ async fn create(
                 "another owner is transferring into this target".into(),
             ));
         }
+        for previous in held.values().filter(|s| same(s)) {
+            let mut open = previous.open.lock().await;
+            open.closed = true;
+            open.session.take();
+        }
         held.retain(|_, s| !same(s));
         if held.len() >= sessions.limits.sessions {
             return Err(ApiError::RateLimited);

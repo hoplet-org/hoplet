@@ -599,6 +599,7 @@ async fn cancel_migration(
     Json(req): Json<MigrationVersionRequest>,
 ) -> ApiResult<Json<MigrationRun>> {
     people(&auth)?;
+    auth.require_interactive("cancelling a migration requires a signed-in person")?;
     let run = journal::run(&state.db, &auth.org_id, &id).await?;
     if run.state == MigrationRunState::Cancelled {
         return Ok(Json(run));

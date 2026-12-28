@@ -22,7 +22,7 @@ Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API t
 | `POST /migrations/{id}/cutover` | Owner, signed in | Hand the workload and its routes to Hoplet |
 | `POST /migrations/{id}/rollback` | Owner, signed in | Return to the source |
 | `POST /migrations/{id}/finalize` | Owner, signed in | Run the approved cleanup and release the run's locks |
-| `POST /migrations/{id}/cancel` | Admin | Stop before the next step |
+| `POST /migrations/{id}/cancel` | Admin, signed in | Stop before the next step |
 | `POST /migrations/{id}/reconcile` | Owner, signed in | Look again at steps whose outcome is unknown |
 
 ## Sign-in and setup
