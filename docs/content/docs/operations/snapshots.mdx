@@ -7,6 +7,20 @@ A snapshot holds your projects, apps, variables, databases and alert channels. U
 
 You need the Owner role on both servers.
 
+## Check app storage first
+
+**Snapshots exclude app files**, including uploads and SQLite databases. Managed database dumps are separate. Before downloading, check each app’s mounts, image declarations and Compose files. Inspect the archive on the destination before changing DNS.
+
+Version 2 inventory covers mounts recorded by Hoplet. Inspection lists the app, mount path and access mode. Managed named volume data is **excluded**, adopted volumes and binds are **external** (even read-only), and image volumes are **unsupported**. No app mount data is included. Runtime changes outside Hoplet may be invisible.
+
+Both Merge and Replace reject the entire archive for these mounts, Compose apps with unverified storage, or incomplete inventories, even with `--no-deploy`. Older servers reject version 2. Version 1 archives with apps lack image inventory. Inspect them on an upgraded server and export again from an upgraded source. Replace also refuses targets with recorded app mounts or Compose apps.
+
+### Recover mounted apps on a clean server
+
+1. Keep the old host intact. Stop writers and make separate consistent backups of each volume and bind source. Use SQLite’s backup command for live databases. Record paths, ownership, permissions, read-only flags and file checksums.
+2. For a blocked archive, recreate projects and services manually from your configuration and recover managed databases from separate backups. Keep app deployment off. Provision and populate the destination storage first, then attach it at the original paths. For image volumes, configure explicit persistent mounts before first launch.
+3. Verify hashes, permissions and SQLite integrity on the destination. Start the apps, check existing uploads and records, then switch traffic. If verification fails, keep the old host and backups.
+
 ## Move to a new server
 
 <Steps>

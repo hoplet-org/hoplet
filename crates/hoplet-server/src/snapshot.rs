@@ -25,10 +25,10 @@ use chacha20poly1305::{
 };
 use hoplet_api::{
     Access, DatabaseEngine, SnapshotAlertChannelPreview, SnapshotAppDeployOutcome,
-    SnapshotAppPreview, SnapshotDatabaseDumpState, SnapshotDatabasePreview,
+    SnapshotAppPreview, SnapshotAppVolume, SnapshotDatabaseDumpState, SnapshotDatabasePreview,
     SnapshotDatabaseRestoreOutcome, SnapshotExportRequest, SnapshotInspectResult,
     SnapshotProjectPreview, SnapshotRestoreMode, SnapshotRestoreOptions, SnapshotRestoreReport,
-    SnapshotTargetResource, SourceKind, TlsMode,
+    SnapshotTargetResource, SnapshotVolumeCoverage, SourceKind, TlsMode,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -41,7 +41,7 @@ use crate::{
     state::{AppState, new_id, now},
 };
 
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 1;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 2;
 pub const SNAPSHOT_ENC_MAGIC: &[u8; 8] = b"HOPSNAP1";
 const ENC_FLAG_PASSPHRASE: u8 = 0x01;
 const ENC_FLAG_PASSPHRASE_CHUNKED: u8 = 0x02;
@@ -154,7 +154,7 @@ pub struct SnapshotApp {
     #[serde(default)]
     pub static_config_json: Option<String>,
     #[serde(default)]
-    pub volumes: Vec<SnapshotAppVolume>,
+    pub volumes: Option<Vec<SnapshotAppVolume>>,
     #[serde(default)]
     pub domains: Vec<SnapshotDomain>,
     #[serde(default)]
@@ -163,14 +163,6 @@ pub struct SnapshotApp {
 
 fn default_snapshot_compose_path() -> String {
     crate::compose::DEFAULT_COMPOSE_FILE.to_string()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SnapshotAppVolume {
-    pub mount_path: String,
-    pub kind: String,
-    pub read_only: bool,
-    pub owned: bool,
 }
 
 fn default_snapshot_domain_path() -> String {
@@ -553,13 +545,20 @@ fn extract_snapshot_archive(
         bail!("snapshot manifest exceeds size limit");
     }
     let manifest_raw = fs::read_to_string(&manifest_path).context("reading manifest.json")?;
-    let manifest: SnapshotManifest =
+    let mut manifest: SnapshotManifest =
         serde_json::from_str(&manifest_raw).context("parsing snapshot manifest.json")?;
     if manifest.format_version > SNAPSHOT_FORMAT_VERSION {
         bail!(
             "snapshot format v{} is newer than this Hoplet server supports (v{SNAPSHOT_FORMAT_VERSION})",
             manifest.format_version
         );
+    }
+    // Normalize legacy rows and ignore untrusted claims of included bytes.
+    for app in &mut manifest.apps {
+        for v in app.volumes.iter_mut().flatten() {
+            v.metadata = SnapshotVolumeCoverage::Included;
+            v.coverage = volume_coverage(&v.kind, v.owned);
+        }
     }
     Ok((manifest, encrypted))
 }
@@ -680,6 +679,9 @@ pub async fn export_snapshot(
     }
 
     // Preview lifetimes and ownership cannot be restored as permanent workloads.
+    // Read apps and mounts from one SQLite snapshot so a concurrent app
+    // deletion cannot turn a mounted app into a stateless archive entry.
+    let mut app_tx = state.db.begin().await?;
     let app_rows = sqlx::query(
         "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
                 dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis, health_path, status,
@@ -688,7 +690,7 @@ pub async fn export_snapshot(
            FROM apps WHERE org_id = ? AND parent_app_id IS NULL ORDER BY created_at",
     )
     .bind(org_id)
-    .fetch_all(&state.db)
+    .fetch_all(&mut *app_tx)
     .await?;
 
     let mut apps = Vec::with_capacity(app_rows.len());
@@ -705,14 +707,19 @@ pub async fn export_snapshot(
         let status: String = r.get("status");
 
         let vol_rows = sqlx::query(
-            "SELECT mount_path, kind, read_only, owned FROM app_volumes WHERE app_id = ? ORDER BY mount_path",
+            "SELECT mount_path, kind, read_only, owned FROM app_volumes WHERE app_id = ?1
+             UNION ALL
+             SELECT mount_path, 'image', 0, 1 FROM app_image_volumes WHERE app_id = ?1
+             ORDER BY mount_path, kind",
         )
         .bind(&app_id)
-        .fetch_all(&state.db)
+        .fetch_all(&mut *app_tx)
         .await?;
         let volumes = vol_rows
             .into_iter()
             .map(|vr| SnapshotAppVolume {
+                metadata: SnapshotVolumeCoverage::Included,
+                coverage: volume_coverage(vr.get("kind"), vr.get::<i64, _>("owned") != 0),
                 mount_path: vr.get("mount_path"),
                 kind: vr.get("kind"),
                 read_only: vr.get::<i64, _>("read_only") != 0,
@@ -725,7 +732,7 @@ pub async fn export_snapshot(
                FROM domains WHERE app_id = ? ORDER BY host, path",
         )
         .bind(&app_id)
-        .fetch_all(&state.db)
+        .fetch_all(&mut *app_tx)
         .await?;
         let domains = dom_rows
             .into_iter()
@@ -750,7 +757,7 @@ pub async fn export_snapshot(
             "SELECT key, value_enc, is_secret FROM env_vars WHERE app_id = ? ORDER BY key",
         )
         .bind(&app_id)
-        .fetch_all(&state.db)
+        .fetch_all(&mut *app_tx)
         .await?;
         let mut env = Vec::with_capacity(env_rows.len());
         for er in env_rows {
@@ -798,11 +805,13 @@ pub async fn export_snapshot(
             start_cmd: r.try_get("start_cmd").ok().flatten(),
             release_cmd: r.try_get("release_cmd").ok().flatten(),
             static_config_json: r.try_get("static_config_json").ok().flatten(),
-            volumes,
+            volumes: Some(volumes),
             domains,
             env,
         });
     }
+
+    app_tx.commit().await?;
 
     // Databases + live dumps (or latest ok backup fallback if stopped)
     let db_rows = sqlx::query(
@@ -1186,7 +1195,21 @@ pub async fn inspect_snapshot(
             .fetch_optional(&state.db)
             .await?;
 
-    let mut warnings = Vec::new();
+    let mut warnings = mount_blockers(&manifest);
+    let mut blocked_modes = Vec::new();
+    if !warnings.is_empty() {
+        blocked_modes.extend([SnapshotRestoreMode::Merge, SnapshotRestoreMode::Replace]);
+    }
+    if sqlx::query_scalar::<_, bool>(TARGET_MOUNTS)
+        .bind(org_id)
+        .fetch_one(&state.db)
+        .await?
+    {
+        if blocked_modes.is_empty() {
+            blocked_modes.push(SnapshotRestoreMode::Replace);
+        }
+        warnings.push(REPLACE_BLOCKED.into());
+    }
 
     let project_secret_count = manifest.project_secrets.len();
     let mut project_secret_conflict_paths = Vec::new();
@@ -1297,7 +1320,8 @@ pub async fn inspect_snapshot(
                 was_running: a.was_running,
                 env_count: a.env.len(),
                 domain_count: a.domains.len(),
-                volume_count: a.volumes.len(),
+                volumes: a.volumes.clone().unwrap_or_default(),
+                volume_count: a.volumes.as_ref().map_or(0, Vec::len),
                 exists_on_target,
             }
         })
@@ -1344,6 +1368,7 @@ pub async fn inspect_snapshot(
         .collect();
 
     Ok(SnapshotInspectResult {
+        blocked_modes,
         format_version: manifest.format_version,
         encrypted,
         created_at: manifest.created_at,
@@ -1653,7 +1678,50 @@ struct StagedGithubApp {
     private_key_enc: String,
 }
 
+// No app mount payload exists in this format. Never trust an archive's own
+// coverage claim to authorize restore, even for read-only mounts.
+fn volume_coverage(kind: &str, owned: bool) -> SnapshotVolumeCoverage {
+    match (kind, owned) {
+        ("volume", true) => SnapshotVolumeCoverage::Excluded,
+        ("volume", false) | ("bind", _) => SnapshotVolumeCoverage::External,
+        _ => SnapshotVolumeCoverage::Unsupported,
+    }
+}
+
+fn mount_blockers(manifest: &SnapshotManifest) -> Vec<String> {
+    let mut blockers = Vec::new();
+    for app in &manifest.apps {
+        let id = format!("{}/{}", app.project_slug, app.slug);
+        if manifest.format_version < 2 || app.volumes.is_none() {
+            blockers.push(format!("Restore blocked for {id}. Mount inventory is missing or incomplete. Re-export from an upgraded server."));
+        }
+        if app.build_type == hoplet_api::BuildType::Compose {
+            blockers.push(format!(
+                "Restore blocked for {id}. Compose mount discovery is unsupported."
+            ));
+        }
+        for v in app.volumes.iter().flatten() {
+            let status = volume_coverage(&v.kind, v.owned).as_str();
+            let access = if v.read_only { "read-only" } else { "writable" };
+            blockers.push(format!("Restore blocked for {id} at {:?} ({}, {access}). Data is {status}. Recover separately.", v.mount_path, v.kind));
+        }
+    }
+    blockers
+}
+
+const TARGET_MOUNTS: &str = "SELECT EXISTS (
+    SELECT 1 FROM apps a WHERE a.org_id = ? AND (
+        a.build_type = 'compose'
+        OR EXISTS (SELECT 1 FROM app_volumes WHERE app_id = a.id)
+        OR EXISTS (SELECT 1 FROM app_image_volumes WHERE app_id = a.id)
+    )
+)";
+const REPLACE_BLOCKED: &str = "Replace blocked. Target apps have mounts or unverified Compose storage. Use Merge to preserve them.";
+
 fn validate_manifest_before_restore(manifest: &SnapshotManifest) -> Result<()> {
+    if let Some(reason) = mount_blockers(manifest).first() {
+        bail!("{reason}");
+    }
     let mut project_slugs = HashSet::new();
     for p in &manifest.projects {
         if p.slug.trim().is_empty() || p.name.trim().is_empty() {
@@ -1795,6 +1863,17 @@ pub async fn restore_snapshot(
             completed_steps.join("; ")
         )
     })?;
+
+    // Reject known target conflicts before staging any decrypted dumps.
+    // The transaction below repeats this check to close the race with deployment.
+    if opts.mode == SnapshotRestoreMode::Replace
+        && sqlx::query_scalar::<_, bool>(TARGET_MOUNTS)
+            .bind(org_id)
+            .fetch_one(&state.db)
+            .await?
+    {
+        bail!("{REPLACE_BLOCKED}");
+    }
 
     let unpacked_dir = work_dir.path().join("unpacked");
     let mut staged_backup_paths: Vec<PathBuf> = Vec::new();
@@ -1968,7 +2047,6 @@ pub async fn restore_snapshot(
     let mut warnings: Vec<String> = Vec::new();
     let mut unused_staged_files: Vec<PathBuf> = Vec::new();
     let mut old_app_ids: Vec<String> = Vec::new();
-    let mut old_owned_app_volumes: Vec<String> = Vec::new();
     let mut old_dbs: Vec<(String, String)> = Vec::new();
     let mut old_project_ids: Vec<String> = Vec::new();
 
@@ -1991,7 +2069,6 @@ pub async fn restore_snapshot(
     let mut apps_skipped = 0usize;
     let mut env_vars_restored = 0usize;
     let mut domains_restored = 0usize;
-    let mut volumes_restored = 0usize;
     let mut apps_to_deploy: Vec<(String, String, String, String, SourceKind)> = Vec::new();
     let mut alerts_created = 0usize;
     let mut alerts_skipped = 0usize;
@@ -2001,25 +2078,15 @@ pub async fn restore_snapshot(
         let mut tx = state.db.begin().await?;
 
         if opts.mode == SnapshotRestoreMode::Replace {
+            // Recheck in the same SQLite transaction as deletion. Inspection
+            // may have run before a concurrent deployment registered a mount.
+            if sqlx::query_scalar::<_, bool>(TARGET_MOUNTS).bind(org_id).fetch_one(&mut *tx).await? {
+                bail!("{REPLACE_BLOCKED}");
+            }
             old_app_ids = sqlx::query_scalar("SELECT id FROM apps WHERE org_id = ?")
                 .bind(org_id)
                 .fetch_all(&mut *tx)
                 .await?;
-            old_owned_app_volumes = sqlx::query_scalar(
-                "SELECT av.name
-                   FROM app_volumes av
-                   JOIN apps a ON a.id = av.app_id
-                  WHERE a.org_id = ? AND av.kind = 'volume' AND av.owned = 1
-                 UNION
-                 SELECT iv.name
-                   FROM app_image_volumes iv
-                   JOIN apps a ON a.id = iv.app_id
-                  WHERE a.org_id = ?",
-            )
-            .bind(org_id)
-            .bind(org_id)
-            .fetch_all(&mut *tx)
-            .await?;
             old_dbs = sqlx::query_as("SELECT id, volume FROM databases WHERE org_id = ?")
                 .bind(org_id)
                 .fetch_all(&mut *tx)
@@ -2493,29 +2560,6 @@ pub async fn restore_snapshot(
             .await?;
             apps_created += 1;
 
-            for v in &a.volumes {
-                let vid = new_id();
-                sqlx::query(
-                    "INSERT INTO app_volumes (id, app_id, name, mount_path, kind, read_only, owned, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                )
-                .bind(&vid)
-                .bind(&sa.app_id)
-                .bind(format!("hoplet-app-{vid}"))
-                .bind(&v.mount_path)
-                .bind(if v.kind == "bind" {
-                    "volume"
-                } else {
-                    v.kind.as_str()
-                })
-                .bind(if v.read_only { 1i64 } else { 0i64 })
-                .bind(if v.owned { 1i64 } else { 0i64 })
-                .bind(&at)
-                .execute(&mut *tx)
-                .await?;
-                volumes_restored += 1;
-            }
-
             for (key, value_enc, is_secret) in &sa.env_enc {
                 sqlx::query(
                     "INSERT INTO env_vars (id, org_id, app_id, key, value_enc, is_secret, updated_at)
@@ -2665,10 +2709,7 @@ pub async fn restore_snapshot(
     // Phase 3: Tracked Replace runtime teardown (only runs AFTER SQLite commit succeeded,
     // tearing down the old IDs snapshotted prior to deletion while surfacing any errors).
     if opts.mode == SnapshotRestoreMode::Replace
-        && (!old_app_ids.is_empty()
-            || !old_owned_app_volumes.is_empty()
-            || !old_dbs.is_empty()
-            || !old_project_ids.is_empty())
+        && (!old_app_ids.is_empty() || !old_dbs.is_empty() || !old_project_ids.is_empty())
     {
         let mut teardown_failures = 0usize;
         for aid in &old_app_ids {
@@ -2676,14 +2717,6 @@ pub async fn restore_snapshot(
                 teardown_failures += 1;
                 warnings.push(format!(
                     "Previous app container teardown warning for `{aid}`: {e:#}"
-                ));
-            }
-        }
-        for vol in &old_owned_app_volumes {
-            if let Err(e) = state.runtime.remove_volume(vol).await {
-                teardown_failures += 1;
-                warnings.push(format!(
-                    "Previous app volume teardown warning for `{vol}`: {e:#}"
                 ));
             }
         }
@@ -2804,7 +2837,7 @@ pub async fn restore_snapshot(
         project_secrets_restored,
         project_secrets_skipped,
         domains_restored,
-        volumes_restored,
+        volumes_restored: 0,
         databases_created,
         databases_skipped,
         databases_provisioning,
@@ -3152,13 +3185,219 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn snapshot_http_mount_inventory_blocks_both_modes_and_protects_target() {
+        use crate::state::test_support::{TOKEN, serve, test_state};
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use sha2::{Digest, Sha256};
+
+        let (src_dir, source, _) = test_state().await;
+        let (dst_dir, target, _) = test_state().await;
+        let (src, _src_task) = serve(crate::routes::app(source.clone())).await;
+        let (dst, _dst_task) = serve(crate::routes::app(target.clone())).await;
+        let client = reqwest::Client::new();
+        let post = |host: &str, action: &str| {
+            client
+                .post(format!("{host}/api/v1/system/snapshot/{action}"))
+                .bearer_auth(TOKEN)
+        };
+        // A safe archive inspected before any target mounts exist.
+        let clean = post(&dst, "export")
+            .json(&SnapshotExportRequest::default())
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        let before: SnapshotInspectResult = post(&src, "inspect")
+            .body(clean.clone())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(!before.warnings.iter().any(|w| w == REPLACE_BLOCKED));
+
+        sqlx::raw_sql(
+            "INSERT INTO servers (id, org_id, name, kind) VALUES ('s', 'org', 'Local', 'local');
+             INSERT INTO apps (id, org_id, project_id, server_id, name, slug, source_kind, image, port, status, webhook_secret)
+             VALUES ('a', 'org', 'project', 's', 'API', 'api', 'image', 'fixture', 8080, 'running', 'secret');
+             INSERT INTO app_volumes (id, app_id, name, mount_path, kind, owned, read_only, created_at)
+             VALUES ('v', 'a', 'managed', '/data', 'volume', 1, 0, '2026-01-01'),
+                    ('e', 'a', 'adopted', '/files', 'volume', 0, 0, '2026-01-01');
+             INSERT INTO app_image_volumes (app_id, mount_path, name, created_at)
+             VALUES ('a', '/image', 'image', '2026-01-01');"
+        ).execute(&source.db).await.unwrap();
+        let fixtures = ["managed", "adopted", "image", "bind"].map(|name| {
+            let dir = src_dir.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            let bytes = format!("unique fixture contents for {name}");
+            fs::write(dir.join("upload"), &bytes).unwrap();
+            (dir, Sha256::digest(bytes.as_bytes()))
+        });
+        sqlx::query("INSERT INTO app_volumes (id, app_id, name, mount_path, kind, owned, read_only, created_at) VALUES ('b', 'a', ?, '/config', 'bind', 0, 1, '2026-01-01')")
+            .bind(fixtures[3].0.to_str().unwrap()).execute(&source.db).await.unwrap();
+
+        let response = post(&src, "export")
+            .json(&SnapshotExportRequest::default())
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        assert_eq!(
+            response.headers()["x-hoplet-snapshot-app-volume-data"],
+            "excluded"
+        );
+        let archive = response.bytes().await.unwrap();
+        let preview: SnapshotInspectResult = post(&dst, "inspect")
+            .body(archive.clone())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            preview.blocked_modes,
+            [SnapshotRestoreMode::Merge, SnapshotRestoreMode::Replace]
+        );
+        assert_eq!(preview.apps[0].volume_count, 4);
+        assert!(
+            preview.apps[0]
+                .volumes
+                .iter()
+                .all(|v| v.metadata == SnapshotVolumeCoverage::Included
+                    && v.coverage != SnapshotVolumeCoverage::Included)
+        );
+        for (path, status) in [
+            ("/data", "excluded"),
+            ("/files", "external"),
+            ("/config", "read-only"),
+            ("/image", "unsupported"),
+        ] {
+            assert!(
+                preview
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains(path) && w.contains(status))
+            );
+        }
+
+        let restore = |host: &str, mode| {
+            let opts = SnapshotRestoreOptions {
+                mode,
+                deploy_running_apps: true,
+                ..Default::default()
+            };
+            post(host, "restore").header(
+                "x-hoplet-snapshot-options",
+                STANDARD.encode(serde_json::to_vec(&opts).unwrap()),
+            )
+        };
+        let (merge, replace) = tokio::join!(
+            restore(&dst, SnapshotRestoreMode::Merge)
+                .body(archive.clone())
+                .send(),
+            restore(&dst, SnapshotRestoreMode::Replace)
+                .body(archive.clone())
+                .send()
+        );
+        for result in [merge, replace] {
+            let response = result.unwrap();
+            assert!(response.status().is_client_error());
+            assert!(response.text().await.unwrap().contains("Restore blocked"));
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM apps")
+                .fetch_one(&target.db)
+                .await
+                .unwrap(),
+            0
+        );
+        let after: SnapshotInspectResult = post(&src, "inspect")
+            .body(clean.clone())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after.blocked_modes, [SnapshotRestoreMode::Replace]);
+        let response = restore(&src, SnapshotRestoreMode::Replace)
+            .body(clean)
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_client_error());
+        assert!(response.text().await.unwrap().contains(REPLACE_BLOCKED));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM app_volumes")
+                .fetch_one(&source.db)
+                .await
+                .unwrap(),
+            3
+        );
+        for (dir, hash) in fixtures {
+            assert_eq!(Sha256::digest(fs::read(dir.join("upload")).unwrap()), hash);
+        }
+
+        let file = dst_dir.path().join("fixture.zst");
+        fs::write(&file, archive).unwrap();
+        let (manifest, _) = extract_snapshot_archive(&file, dst_dir.path(), None).unwrap();
+        assert_eq!(manifest.format_version, 2);
+        let raw = fs::read_to_string(dst_dir.path().join("unpacked/manifest.json")).unwrap();
+        assert!(!raw.contains(src_dir.path().to_str().unwrap()));
+        assert!(!raw.contains("unique fixture contents"));
+    }
+
+    #[test]
+    fn snapshot_legacy_missing_and_untrusted_mount_inventory() {
+        let mut json = serde_json::json!({
+            "format_version": 1, "created_at": now(), "hoplet_version": "1",
+            "org": {"name":"Source","slug":"source","accent_color":"emerald"},
+            "projects":[{"slug":"demo","name":"Demo","description":""}],
+            "apps":[{"project_slug":"demo","name":"API","slug":"api","source_kind":"image",
+                "dockerfile_path":"Dockerfile","port":80,"auto_deploy":true,
+                "was_running":true,"webhook_secret":"fixture","volumes":[
+                    {"kind":"bind","mount_path":"/data","owned":false,"read_only":true}
+                ]}]
+        });
+        let legacy: SnapshotManifest = serde_json::from_value(json.clone()).unwrap();
+        assert!(validate_manifest_before_restore(&legacy).is_err());
+        json["format_version"] = serde_json::json!(2);
+        json["apps"][0]["volumes"][0]["coverage"] = serde_json::json!("included");
+        let mut manifest: SnapshotManifest = serde_json::from_value(json).unwrap();
+        let volumes = manifest.apps[0].volumes.as_mut().unwrap();
+        assert_eq!(volumes[0].coverage, SnapshotVolumeCoverage::Included);
+        assert!(mount_blockers(&manifest)[0].contains("external"));
+        manifest.apps[0].volumes.as_mut().unwrap()[0].kind = "unknown".into();
+        assert!(mount_blockers(&manifest)[0].contains("unsupported"));
+        assert!(validate_manifest_before_restore(&manifest).is_err());
+        manifest.apps[0].volumes = None;
+        assert!(validate_manifest_before_restore(&manifest).is_err());
+        manifest.apps[0].volumes = Some(vec![]);
+        assert!(validate_manifest_before_restore(&manifest).is_ok());
+        manifest.apps[0].build_type = hoplet_api::BuildType::Compose;
+        assert!(mount_blockers(&manifest)[0].contains("Compose"));
+        manifest.apps[0].build_type = hoplet_api::BuildType::Auto;
+        manifest.format_version = 1;
+        assert!(!mount_blockers(&manifest).is_empty());
+        manifest.apps.clear();
+        assert!(mount_blockers(&manifest).is_empty());
+    }
+
+    #[tokio::test]
     async fn cross_server_encrypted_snapshot_reencrypts_secrets_for_new_vault() {
         let dir_a = tempfile::tempdir().unwrap();
         let dir_b = tempfile::tempdir().unwrap();
         let server_a = test_server(dir_a.path(), "org-a", "Source Cloud").await;
         let server_b = test_server(dir_b.path(), "org-b", "Fresh Target").await;
 
-        // Populate server A with a project, app, encrypted env secret, volume, domain, and database
+        // Populate server A with a project, app, encrypted env secret, domain, and database
         sqlx::query("INSERT INTO projects (id, org_id, name, slug, description) VALUES ('p1', 'org-a', 'Core', 'core', 'Main workloads')")
             .execute(&server_a.db)
             .await
@@ -3178,13 +3417,6 @@ mod tests {
              VALUES ('e1', 'org-a', 'a1', 'API_SECRET', ?, 1)",
         )
         .bind(&secret_enc)
-        .execute(&server_a.db)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO app_volumes (id, app_id, name, mount_path, created_at)
-             VALUES ('v1', 'a1', 'hoplet-app-v1', '/data', '2026-11-24T00:00:00Z')",
-        )
         .execute(&server_a.db)
         .await
         .unwrap();
@@ -3300,7 +3532,7 @@ mod tests {
         assert_eq!(report.apps_created, 1);
         assert_eq!(report.env_vars_restored, 1);
         assert_eq!(report.domains_restored, 1);
-        assert_eq!(report.volumes_restored, 1);
+        assert_eq!(report.volumes_restored, 0);
         assert_eq!(report.databases_created, 1);
 
         // Verify Server B's Vault can decrypt the re-encrypted secrets!

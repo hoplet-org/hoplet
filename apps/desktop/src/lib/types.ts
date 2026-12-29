@@ -335,6 +335,8 @@ export interface SnapshotProjectPreview {
   exists_on_target: boolean
 }
 
+type SnapshotVolumeCoverage = 'included' | 'excluded' | 'external' | 'unsupported'
+
 export interface SnapshotAppPreview {
   project_slug: string
   name: string
@@ -347,6 +349,14 @@ export interface SnapshotAppPreview {
   env_count: number
   domain_count: number
   volume_count: number
+  volumes?: {
+    mount_path: string
+    kind: string
+    read_only: boolean
+    owned: boolean
+    metadata: SnapshotVolumeCoverage
+    coverage: SnapshotVolumeCoverage
+  }[]
   exists_on_target: boolean
 }
 
@@ -375,6 +385,7 @@ export interface SnapshotAlertChannelPreview {
 }
 
 export interface SnapshotInspectResult {
+  blocked_modes?: SnapshotRestoreMode[]
   format_version: number
   encrypted: boolean
   created_at: string

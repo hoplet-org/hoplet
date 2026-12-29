@@ -638,13 +638,19 @@ export function ServerSnapshotPanel({
             </Banner>
           )}
 
-          {/* 1. Download Full Server Snapshot */}
+          <Banner status="warning" contrast="high" size="compact">
+            <BannerTitle>App volume contents are excluded</BannerTitle>
+            <BannerDescription>
+              Back up uploads and SQLite files separately. Snapshots with app mounts cannot be restored.
+            </BannerDescription>
+          </Banner>
+
           {canManageSnapshot ? (
           <Panel
             title={
               <>
                 <HardDriveDownload className="size-4 text-muted-foreground" />
-                Download Full Server Snapshot
+                Download Server Snapshot
               </>
             }
             flush
@@ -796,7 +802,7 @@ export function ServerSnapshotPanel({
             <Banner status="info" contrast="low" size="compact">
               <BannerTitle>Server snapshot export is owner only</BannerTitle>
               <BannerDescription>
-                Only server owners can export or restore full server snapshots. Local reminder
+                Only server owners can export or restore server snapshots. Local reminder
                 preferences below stay available on this device.
               </BannerDescription>
             </Banner>
@@ -1339,6 +1345,7 @@ export function ServerSnapshotPanel({
                       type="button"
                       variant={restoreMode === 'replace' ? 'destructive' : 'primary'}
                       leadingIcon={RotateCcw}
+                      disabled={preview.blocked_modes?.includes(restoreMode)}
                       onClick={() => setConfirmOpen(true)}
                     >
                       Restore onto {targetServer.name}…

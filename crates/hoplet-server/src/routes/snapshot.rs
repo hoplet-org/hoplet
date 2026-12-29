@@ -104,6 +104,10 @@ async fn export_snapshot(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/octet-stream"),
     );
+    headers.insert(
+        "x-hoplet-snapshot-app-volume-data",
+        HeaderValue::from_static("excluded"),
+    );
     headers.insert(header::CONTENT_LENGTH, size.into());
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
