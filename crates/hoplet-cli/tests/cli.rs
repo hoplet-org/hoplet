@@ -54,6 +54,7 @@ struct MockState {
     rolled_back: Mutex<Vec<String>>,
     /// Controls which deployment id `POST /apps/{id}/deploy` returns.
     next_deploy_id: Mutex<String>,
+    reveals: Mutex<Vec<String>>,
     /// Stored env vars per app.
     env_vars: Mutex<HashMap<String, Vec<EnvVar>>>,
     /// Gate to keep `DEP_SLOW` open until released (for MCP concurrency/cancel tests).
@@ -691,9 +692,19 @@ async fn start_mock_server() -> (String, Arc<MockState>) {
             .route(
                 "/api/v1/apps/{id}/env/{key}/reveal",
                 post(
-                    |headers: HeaderMap, Path((_id, key)): Path<(String, String)>| async move {
+                    |State(st): State<Arc<MockState>>,
+                     headers: HeaderMap,
+                     Path((_id, key)): Path<(String, String)>| async move {
                         if let Some(r) = check_auth(&headers) {
                             return r;
+                        }
+                        st.reveals.lock().unwrap().push(key.clone());
+                        if key == "RESTRICTED" {
+                            return api_error(
+                                StatusCode::FORBIDDEN,
+                                "forbidden",
+                                "interactive sign-in required",
+                            );
                         }
                         Json(RevealedEnvVar {
                             key,
@@ -1093,6 +1104,97 @@ async fn deployments_show_logs_and_strict_rollback() {
         state.rolled_back.lock().unwrap().last().map(String::as_str),
         Some(DEP_OLD)
     );
+}
+
+#[tokio::test]
+async fn isolation_export_stops_before_writing_a_partially_revealed_file() {
+    let (url, state) = start_mock_server().await;
+    let dir = TempDir::new().unwrap();
+    let cfg = dir.path().join("config.toml");
+    let path = dir.path().join(".env");
+    std::fs::write(&path, "KEEP=local\n").unwrap();
+    state.env_vars.lock().unwrap().insert(
+        APP_API.into(),
+        ["FIRST", "RESTRICTED"]
+            .into_iter()
+            .map(|key| EnvVar {
+                key: key.into(),
+                value: None,
+                is_secret: true,
+                updated_at: "2026-11-22T12:00:00Z".into(),
+            })
+            .collect(),
+    );
+    let run = |args: &[&str]| {
+        let mut cmd = hoplet_cmd(&cfg);
+        cmd.env("HOPLET_TOKEN", VALID_TOKEN)
+            .args(["--server", &url])
+            .args(args);
+        cmd
+    };
+    let listed = run(&["--json", "env", "pull", "api"])
+        .output()
+        .await
+        .unwrap();
+    assert!(listed.status.success());
+    let vars: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(vars.as_array().unwrap().len(), 2);
+    assert!(
+        vars.as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["value"].is_null())
+    );
+
+    let mut child = run(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#, "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_env","arguments":{"app":"api"}}}"#, "\n",
+    ).as_bytes()).await.unwrap();
+    let output = child.wait_with_output().await.unwrap();
+    assert!(output.status.success());
+    let reply = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|msg| msg["id"] == 2)
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    assert!(
+        reply["result"]["content"]
+            .to_string()
+            .contains("RESTRICTED")
+    );
+    assert!(state.reveals.lock().unwrap().is_empty());
+
+    // FIRST succeeds before the server denies the second reveal.
+    for args in [
+        vec![
+            "env",
+            "pull",
+            "api",
+            "--reveal",
+            "--file",
+            path.to_str().unwrap(),
+        ],
+        vec!["--json", "env", "pull", "api", "--reveal"],
+    ] {
+        let out = run(&args).output().await.unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("interactive sign-in required"));
+        for stream in [&out.stdout, &out.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains("revealed-secret-val"));
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "KEEP=local\n");
+        assert_eq!(
+            std::mem::take(&mut *state.reveals.lock().unwrap()),
+            ["FIRST", "RESTRICTED"]
+        );
+    }
 }
 
 #[tokio::test]
