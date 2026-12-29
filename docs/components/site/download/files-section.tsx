@@ -19,6 +19,12 @@ const ROWS = (['macos', 'windows', 'linux'] as const).flatMap((os) =>
   (os === 'macos' ? (['arm64', 'x64'] as const) : (['x64', 'arm64'] as const)).map((arch) => ({ os, arch })),
 );
 
+const AGENT_FILES = [
+  { name: 'hoplet-agent-linux-x64.tar.gz', label: 'x64 .tar.gz' },
+  { name: 'hoplet-agent-linux-arm64.tar.gz', label: 'ARM64 .tar.gz' },
+  { name: 'hoplet-agent.service', label: 'systemd unit' },
+];
+
 const rowCls =
   'grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] sm:items-center sm:px-5';
 
@@ -127,6 +133,18 @@ export function FilesSection({
             </a>
           )}
         </div>
+        {release && AGENT_FILES.some(({ name }) => release.assets[name]) && (
+          <div className={rowCls}>
+            <h3 className="text-[15px] font-medium text-paper">
+              Machine agent <span className="font-normal text-ash-300">Linux only</span>
+            </h3>
+            <div className="flex flex-wrap gap-x-5 sm:col-span-2">
+              {AGENT_FILES.map(({ name, label }) => (
+                <FileLink key={name} name={name} label={label} state={releaseState} />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-6">
