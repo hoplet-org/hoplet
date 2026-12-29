@@ -3,8 +3,8 @@
 //! Deployments are rows in SQLite with status `queued`; one worker takes them
 //! oldest first. A deployment builds or pulls an image, starts a new
 //! container beside the old one, waits for it to answer, switches the proxy,
-//! and only then stops the old container. A failed deployment never touches
-//! the container that is already serving.
+//! and only then stops the old container. With writable mounts we instead
+//! stop the previous writer before release and try to restart it on failure.
 
 use std::{
     collections::HashMap,
@@ -260,10 +260,12 @@ pub async fn recover(state: &AppState) {
 
     for r in &interrupted_rows {
         let dep_id: String = r.get("id");
-        if let Ok(cids) = state.runtime.list_by_label(LABEL_DEPLOYMENT, &dep_id).await {
-            for cid in cids {
-                let _ = state.runtime.remove(&cid).await;
-            }
+        if let Err(e) = remove_candidates(state, &dep_id).await {
+            tracing::error!(error = %e, %dep_id, "Inspect and remove remaining deployment containers before restarting the app");
+            let _ = sqlx::query("UPDATE apps SET status = 'failed' WHERE id = ?")
+                .bind(r.get::<String, _>("app_id"))
+                .execute(&state.db)
+                .await;
         }
         if let Some(sd) = r.get::<Option<String>, _>("source_dir") {
             let _ = tokio::fs::remove_dir_all(&sd).await;
@@ -566,10 +568,11 @@ async fn run(state: &AppState, deployment_id: &str) {
     let mut cancel_rx = state.deploys.register_cancel(deployment_id);
     let mut shutdown_rx = state.deploys.subscribe_shutdown();
 
+    let mut paused = None;
     let cancelled;
     let shutting_down;
     let outcome = tokio::select! {
-        res = tokio::time::timeout(DEPLOY_TIMEOUT, pipeline(state, deployment_id, &log)) => {
+        res = tokio::time::timeout(DEPLOY_TIMEOUT, pipeline(state, deployment_id, &log, &mut paused)) => {
             cancelled = false;
             shutting_down = false;
             match res {
@@ -592,8 +595,20 @@ async fn run(state: &AppState, deployment_id: &str) {
     };
     state.deploys.unregister_cancel(deployment_id);
 
-    if cancelled || shutting_down || outcome.is_err() {
-        cleanup_aborted_deployment(state, deployment_id, &log).await;
+    if (cancelled || shutting_down || outcome.is_err())
+        && let Err(e) =
+            cleanup_aborted_deployment(state, deployment_id, paused.as_deref(), &log).await
+    {
+        log.line("deploy", format!("Recovery incomplete ({e:#}). Inspect deployment containers, stop any remaining writer, then start the previous app and verify proxy routes and database compatibility.")).await;
+        if paused.is_some() {
+            let _ = sqlx::query(
+                "UPDATE apps SET status = 'failed' WHERE status = 'deploying'
+                 AND id = (SELECT app_id FROM deployments WHERE id = ?)",
+            )
+            .bind(deployment_id)
+            .execute(&state.db)
+            .await;
+        }
     }
 
     if cancelled {
@@ -609,7 +624,8 @@ async fn run(state: &AppState, deployment_id: &str) {
         let _ = sqlx::query(
             "UPDATE apps SET updated_at = ?,
                     status = CASE WHEN current_deployment_id IS NULL THEN 'idle' ELSE 'running' END
-              WHERE id = (SELECT app_id FROM deployments WHERE id = ?) AND status = 'deploying'",
+              WHERE id = (SELECT app_id FROM deployments WHERE id = ?) AND status = 'deploying'
+                AND NOT EXISTS (SELECT 1 FROM deployments WHERE app_id = apps.id AND status IN ('queued','building','deploying'))",
         )
         .bind(now())
         .bind(deployment_id)
@@ -666,7 +682,8 @@ async fn run(state: &AppState, deployment_id: &str) {
         let _ = sqlx::query(
             "UPDATE apps SET updated_at = ?,
                     status = CASE WHEN current_deployment_id IS NULL THEN 'failed' ELSE 'running' END
-              WHERE id = (SELECT app_id FROM deployments WHERE id = ?) AND status = 'deploying'",
+              WHERE id = (SELECT app_id FROM deployments WHERE id = ?) AND status = 'deploying'
+                AND NOT EXISTS (SELECT 1 FROM deployments WHERE app_id = apps.id AND status IN ('queued','building','deploying'))",
         )
         .bind(now())
         .bind(deployment_id)
@@ -770,7 +787,12 @@ async fn ensure_disk_space_with_engine(state: &AppState, engine_name: Option<&st
     Ok(())
 }
 
-async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Result<()> {
+async fn pipeline(
+    state: &AppState,
+    deployment_id: &str,
+    log: &LogSink,
+    paused: &mut Option<String>,
+) -> Result<()> {
     let (app, preset) = load_app(state, deployment_id).await?;
     let short = &deployment_id[deployment_id.len().saturating_sub(8)..];
 
@@ -793,8 +815,16 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
 
     // ---- image / static build
     // A rollback runs the exact image it ran before, if the engine still has it.
-    let pinned = match &preset.image_id {
-        Some(id) => state.runtime.image_id(id).await?,
+    let pinned = match preset
+        .image_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+    {
+        Some(id) => state
+            .runtime
+            .image_id(id)
+            .await?
+            .filter(|found| found == id),
         None => None,
     };
 
@@ -860,7 +890,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
                 image
             }
             (Some(image), "git" | "local") => {
-                log.line("build", format!("Reusing image {image}")).await;
+                log.line("build", format!("Exact image unavailable. Checking local tag {image}. If missing, rebuild the original revision.")).await;
                 image
             }
             (Some(image), _) => {
@@ -911,6 +941,39 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     let env = load_and_resolve_env(state, &app).await?;
     let volumes = resolve_volumes(state, &app.id, &image_id, log).await?;
 
+    // Release commands mount the same volumes as the replacement. Record
+    // only the live, previously running writer across cancellation/timeout.
+    let has_writable_volumes = volumes.iter().any(|v| !v.read_only);
+    // Capture retirement targets before commit releases the unique slot. A
+    // later listing can include the next deployment's new container.
+    let mut stale_ids = state.runtime.list_by_label(LABEL_APP, &app.id).await?;
+    if has_writable_volumes {
+        let previous: Option<String> = sqlx::query_scalar(
+            "SELECT container_id FROM deployments WHERE id = ? AND container_id IS NOT NULL",
+        )
+        .bind(&app.current_deployment_id)
+        .fetch_optional(&state.db)
+        .await?;
+        if let Some(id) = &previous
+            && !stale_ids.contains(id)
+        {
+            stale_ids.push(id.clone());
+        }
+        for id in &stale_ids {
+            if previous.as_ref() == Some(id)
+                && state.runtime.state(id).await? == ContainerState::Running
+            {
+                *paused = Some(id.clone());
+            }
+            log.line(
+                "deploy",
+                "Stopping the running container: this app has writable volumes",
+            )
+            .await;
+            state.runtime.stop(id, STOP_GRACE_SECS).await?;
+        }
+    }
+
     // ---- release command (migrations etc.) runs in a one-off container BEFORE traffic switch
     if let Some(release_cmd) = app.release_cmd.as_deref().filter(|s| !s.trim().is_empty()) {
         log.enter("release_command");
@@ -943,7 +1006,7 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
             .context("running release command")?;
         if code != 0 {
             bail!(
-                "release command `{release_cmd}` exited with code {code}; aborting deploy (previous version kept)"
+                "release command `{release_cmd}` exited with code {code}; aborting deploy. Check the database before retrying. Migrations are not reversed"
             );
         }
         log.line("deploy", "Release command succeeded").await;
@@ -995,31 +1058,9 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
         runtime_opts: app.runtime_opts.clone(),
     };
 
-    // Two containers must never write one volume, so stateful apps with writable
-    // mounts stop the old container first and accept a few seconds of downtime.
-    let has_writable_volumes = volumes.iter().any(|v| !v.read_only);
-    let mut paused = Vec::new();
-    if has_writable_volumes {
-        for id in state.runtime.list_by_label(LABEL_APP, &app.id).await? {
-            log.line(
-                "deploy",
-                "Stopping the running container: this app has writable volumes",
-            )
-            .await;
-            state.runtime.stop(&id, STOP_GRACE_SECS).await?;
-            paused.push(id);
-        }
-    }
-
     log.line("deploy", format!("Starting container {}", spec.name))
         .await;
-    let started = match state.runtime.run(&spec).await {
-        Ok(started) => started,
-        Err(e) => {
-            resume(state, &paused, log).await;
-            return Err(e);
-        }
-    };
+    let started = state.runtime.run(&spec).await?;
 
     // Best-effort cgroup v2 memory.high throttle threshold.
     if let Some(high_mb) = app.memory_high_mb {
@@ -1038,8 +1079,6 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
 
     if let Err(e) = wait_healthy(state, &started, &app, log).await {
         tail_container(state, &started.id, log).await;
-        let _ = state.runtime.remove(&started.id).await;
-        resume(state, &paused, log).await;
         return Err(e);
     }
 
@@ -1096,11 +1135,15 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
                 "deploy",
                 format!(
                     "Warning: the proxy was not updated ({e:#}). The app is running on 127.0.0.1:{} \
-                     and its domains will work once the proxy is reachable.",
+                     Check Caddy and resync routes before retiring old containers.",
                     started.host_port
                 ),
             )
             .await;
+            // Caddy may still be routing to the previous upstream.
+            if !has_writable_volumes {
+                return Ok(());
+            }
         }
     }
 
@@ -1110,14 +1153,6 @@ async fn pipeline(state: &AppState, deployment_id: &str, log: &LogSink) -> Resul
     // ---- retire everything else that belongs to this app
     // Traffic has already switched to the new container, so graceful draining/removal of old
     // stateless containers runs in the background instead of adding up to 10s to every deploy.
-    let stale_ids: Vec<String> = state
-        .runtime
-        .list_by_label(LABEL_APP, &app.id)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|id| *id != started.id)
-        .collect();
     if !stale_ids.is_empty() {
         let runtime = state.runtime.clone();
         let retire = async move {
@@ -1198,63 +1233,73 @@ async fn pull_or_reuse_local_adopted(
     }
 }
 
-/// Restart containers stopped for a stateful swap after the new one failed.
-async fn resume(state: &AppState, ids: &[String], log: &LogSink) {
-    for id in ids {
-        match state.runtime.start(id).await {
-            Ok(()) => log.line("deploy", "Restarted the previous container").await,
-            Err(e) => {
-                log.line(
-                    "deploy",
-                    format!("Could not restart the previous container: {e:#}"),
-                )
-                .await;
-            }
-        }
-    }
-}
-
-/// Remove any half-started container from an aborted/failed deployment and
-/// make sure the app's previous live container (if it was paused for a volume
-/// swap) is running again.
-async fn cleanup_aborted_deployment(state: &AppState, deployment_id: &str, log: &LogSink) {
-    let is_live: Option<String> =
-        sqlx::query_scalar("SELECT id FROM apps WHERE current_deployment_id = ?")
-            .bind(deployment_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten();
-    if is_live.is_some() {
-        return;
-    }
-    if let Ok(ids) = state
+/// A failed release command may also own the writable mounts. Do not restart
+/// any previous writer until the engine confirms cleanup.
+async fn remove_candidates(state: &AppState, deployment_id: &str) -> Result<()> {
+    let ids = state
         .runtime
         .list_by_label(LABEL_DEPLOYMENT, deployment_id)
-        .await
-    {
-        for id in ids {
-            let _ = state.runtime.remove(&id).await;
-        }
+        .await?;
+    for id in ids {
+        state.runtime.remove(&id).await?;
     }
-    let prev_cid: Option<String> = sqlx::query_scalar(
-        "SELECT prev.container_id
-           FROM deployments cur
-           JOIN apps a ON a.id = cur.app_id
-           JOIN deployments prev ON prev.id = a.current_deployment_id
-          WHERE cur.id = ? AND prev.container_id IS NOT NULL",
+    Ok(())
+}
+
+async fn cleanup_aborted_deployment(
+    state: &AppState,
+    deployment_id: &str,
+    paused: Option<&str>,
+    log: &LogSink,
+) -> Result<()> {
+    let live: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM apps WHERE current_deployment_id = ?)")
+            .bind(deployment_id)
+            .fetch_one(&state.db)
+            .await?;
+    if live {
+        return Ok(());
+    }
+    remove_candidates(state, deployment_id).await?;
+    let Some(cid) = paused else { return Ok(()) };
+    let previous: String = sqlx::query_scalar(
+        "SELECT prev.id FROM deployments cur
+         JOIN apps a ON a.id = cur.app_id
+         JOIN deployments prev ON prev.id = a.current_deployment_id
+         WHERE cur.id = ? AND prev.container_id = ?",
     )
     .bind(deployment_id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
-    if let Some(cid) = prev_cid
-        && let Ok(Some(h)) = state.runtime.health(&cid).await
-        && !matches!(h.state, ContainerState::Running)
-    {
-        resume(state, std::slice::from_ref(&cid), log).await;
+    .bind(cid)
+    .fetch_one(&state.db)
+    .await?;
+    state
+        .runtime
+        .start(cid)
+        .await
+        .context("restarting previous container")?;
+    let health = state
+        .runtime
+        .health(cid)
+        .await?
+        .context("previous container disappeared")?;
+    if health.state != ContainerState::Running {
+        bail!("previous container did not stay running");
     }
+    let port = health
+        .host_port
+        .context("previous container has no published port")?;
+    sqlx::query("UPDATE deployments SET host_port = ? WHERE id = ?")
+        .bind(i64::from(port))
+        .bind(previous)
+        .execute(&state.db)
+        .await?;
+    proxy::sync(state).await.context("restoring proxy routes")?;
+    log.line(
+        "deploy",
+        "Restarted the previous container. Check application health and migration compatibility.",
+    )
+    .await;
+    Ok(())
 }
 
 /// Volume/bind mounts attached to an app.
@@ -2089,7 +2134,8 @@ pub async fn wait_container_healthy_with_timeout(
     let mut attempt: usize = 0;
     let mut last_http_status: Option<u16> = None;
     loop {
-        match state.runtime.state(&started.id).await? {
+        let container = state.runtime.state(&started.id).await?;
+        match container {
             ContainerState::Exited(code) => bail!(
                 "the container exited{} before it became healthy. Its last output is above",
                 code.map(|c| format!(" with code {c}")).unwrap_or_default()
@@ -2111,7 +2157,11 @@ pub async fn wait_container_healthy_with_timeout(
             }
             None => tcp_ready(started.host_port).await,
         };
-        passes = if ok { passes + 1 } else { 0 };
+        passes = if ok && container == ContainerState::Running {
+            passes + 1
+        } else {
+            0
+        };
         if passes >= 2 {
             log.line(
                 "deploy",
@@ -2855,6 +2905,7 @@ mod tests {
             removed: Vec<String>,
             started: Vec<String>,
             prev_running: bool,
+            fail_remove: bool,
         }
 
         struct MockRuntime(Arc<Mutex<MockState>>);
@@ -2916,7 +2967,11 @@ mod tests {
                 Ok(())
             }
             async fn remove(&self, id: &str) -> Result<()> {
-                self.0.lock().unwrap().removed.push(id.to_string());
+                let mut s = self.0.lock().unwrap();
+                if s.fail_remove {
+                    bail!("engine refused removal");
+                }
+                s.removed.push(id.to_string());
                 Ok(())
             }
             fn logs_with(
@@ -3040,6 +3095,29 @@ mod tests {
         .await
         .unwrap();
 
+        let (tx, _rx) = mpsc::channel(16);
+        let log = LogSink::new(tx);
+        mock.lock().unwrap().fail_remove = true;
+        let err = cleanup_aborted_deployment(&state, "dep-interrupted", Some("cid-prev"), &log)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("refused removal"));
+        assert!(mock.lock().unwrap().started.is_empty());
+        mock.lock().unwrap().fail_remove = false;
+        // Neither a cancellation before pausing nor a late cancellation after
+        // commit may restart an unrelated container or remove the live one.
+        cleanup_aborted_deployment(&state, "dep-prev", Some("cid-prev"), &log)
+            .await
+            .unwrap();
+        cleanup_aborted_deployment(&state, "dep-interrupted", None, &log)
+            .await
+            .unwrap();
+        {
+            let mut s = mock.lock().unwrap();
+            assert!(s.started.is_empty());
+            assert_eq!(s.removed, ["cid-half-new"]);
+            s.removed.clear();
+        }
         recover(&state).await;
 
         {
@@ -3063,6 +3141,24 @@ mod tests {
         .unwrap();
         assert_eq!(dep_status, "failed");
         assert_eq!(port, 24567);
+
+        sqlx::query("UPDATE deployments SET status='deploying' WHERE id='dep-interrupted'")
+            .execute(&db)
+            .await
+            .unwrap();
+        {
+            let mut s = mock.lock().unwrap();
+            s.fail_remove = true;
+            s.prev_running = false;
+            s.started.clear();
+        }
+        recover(&state).await;
+        assert!(mock.lock().unwrap().started.is_empty());
+        let status: String = sqlx::query_scalar("SELECT status FROM apps WHERE id='app1'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(status, "failed");
     }
 
     #[tokio::test]

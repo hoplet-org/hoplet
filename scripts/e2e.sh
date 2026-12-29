@@ -7,6 +7,7 @@
 # database, and clean up. Needs docker, curl and jq.
 #
 #   scripts/e2e.sh            run everything
+#   scripts/e2e.sh deployment-strategy   focused rollout and recovery checks
 #   KEEP=1 scripts/e2e.sh     leave the server running afterwards for poking
 #   ENGINE=podman scripts/e2e.sh   run against rootless Podman instead of Docker
 set -uo pipefail
@@ -179,6 +180,11 @@ case $LOGS in *"event: end"*) pass "deployment log stream ends with a result" ;;
 CID=$(docker ps -q -f "label=hoplet.app=$APP")
 check "container gets the secret" "$(docker exec "$CID" printenv API_KEY)" s3cret-value
 check "container port is bound to loopback only" "$(docker port "$CID" 80/tcp | cut -d: -f1 | sort -u)" 127.0.0.1
+
+if [[ ${1:-} == deployment-strategy ]]; then
+  source scripts/e2e/deployment-strategy.sh
+  exit "$fails"
+fi
 
 echo "== network access"
 # Caddy runs on the host network, so it sees each client's real address.

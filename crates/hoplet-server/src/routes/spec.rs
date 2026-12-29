@@ -492,6 +492,11 @@ services = ["web"]
         )
         .await;
         assert_eq!(st, StatusCode::OK, "plan response: {plan}");
+        let summary = plan["rendered_diff"].as_str().unwrap();
+        assert!(summary.contains("web: Stateless switch"));
+        assert!(summary.contains("TCP connect twice"));
+        assert!(summary.contains("no prior deployment"));
+        assert!(summary.contains("migrations are never reversed"));
         let plan_id = plan["id"].as_str().unwrap();
 
         let (st, applied) = call(
