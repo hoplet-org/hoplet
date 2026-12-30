@@ -2351,6 +2351,7 @@ dependencies = [
  "qrcode",
  "rand 0.10.4",
  "reqwest",
+ "rustix",
  "rusty-s3",
  "serde",
  "serde_json",

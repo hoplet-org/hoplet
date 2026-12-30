@@ -79,6 +79,12 @@ async fn check_blobs(
     Ok(Json(CheckBlobsResponse { present, missing }))
 }
 
+async fn require_upload_space(state: &AppState) -> ApiResult<()> {
+    crate::deploy::ensure_disk_space(state)
+        .await
+        .map_err(|e| ApiError::Unavailable(e.to_string()))
+}
+
 /// Stream a single blob (optionally `zstd`-compressed via `Content-Type: application/zstd`
 /// or `Content-Encoding: zstd`) into the server's content-addressed blob cache.
 async fn upload_blob(
@@ -89,6 +95,7 @@ async fn upload_blob(
     body: Body,
 ) -> ApiResult<(StatusCode, Json<StoredBlob>)> {
     uploads::validate_sha256(&sha256).map_err(|e| ApiError::validation(format!("{e:#}")))?;
+    require_upload_space(&state).await?;
     let is_zstd = is_zstd_request(&headers);
 
     let data_dir = state.config.data_dir.clone();
@@ -107,6 +114,7 @@ async fn upload_blob_batch(
     _auth: Auth<Developer>,
     body: Body,
 ) -> ApiResult<(StatusCode, Json<StoredBlobBatch>)> {
+    require_upload_space(&state).await?;
     let data_dir = state.config.data_dir.clone();
     let (stored, bytes) =
         stream_body_into_blocking(body, uploads::MAX_BATCH_BYTES, move |reader| {
@@ -197,7 +205,8 @@ fn format_error_with_logs(prefix: &str, err: anyhow::Error, logs: &[(String, Str
         (status = 202, body = Deployment),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody),
-        (status = 422, body = ErrorBody)
+        (status = 422, body = ErrorBody),
+        (status = 503, body = ErrorBody)
     )
 )]
 async fn deploy_local_image(
@@ -207,6 +216,7 @@ async fn deploy_local_image(
     Json(req): Json<LocalImageDeployRequest>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     require_app(&state, &auth.org_id, &id).await?;
+    require_upload_space(&state).await?;
     let image_ref = req.image_ref.trim();
     if image_ref.is_empty() || image_ref.len() > 255 {
         return Err(ApiError::validation("image_ref is required"));
@@ -278,7 +288,8 @@ async fn deploy_local_image(
         (status = 202, body = Deployment),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody),
-        (status = 422, body = ErrorBody)
+        (status = 422, body = ErrorBody),
+        (status = 503, body = ErrorBody)
     )
 )]
 async fn deploy_local_source(
@@ -288,6 +299,7 @@ async fn deploy_local_source(
     Json(req): Json<LocalSourceDeployRequest>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     require_app(&state, &auth.org_id, &id).await?;
+    require_upload_space(&state).await?;
     let validated_df = req
         .dockerfile
         .as_deref()
@@ -320,7 +332,7 @@ async fn deploy_local_source(
         .execute(&state.db)
         .await
         {
-            let _ = tokio::fs::remove_dir_all(&staged).await;
+            uploads::remove_context(&state.config.data_dir, &staged).await;
             return Err(e.into());
         }
     }
@@ -345,7 +357,7 @@ async fn deploy_local_source(
     {
         Ok(d) => d,
         Err(e) => {
-            let _ = tokio::fs::remove_dir_all(&staged).await;
+            uploads::remove_context(&state.config.data_dir, &staged).await;
             return Err(e);
         }
     };
@@ -366,7 +378,8 @@ async fn deploy_local_source(
         (status = 202, body = Deployment),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody),
-        (status = 422, body = ErrorBody)
+        (status = 422, body = ErrorBody),
+        (status = 503, body = ErrorBody)
     )
 )]
 async fn deploy_binary(
@@ -407,6 +420,7 @@ async fn deploy_binary(
             .map_err(|e| ApiError::validation(format!("{e:#}")))?;
     }
 
+    require_upload_space(&state).await?;
     let tag = format!("hoplet/{}:bin-{}", app.slug, &req.sha256[..12]);
     let (tx, rx) = mpsc::channel(128);
     let collector = spawn_log_collector(rx);

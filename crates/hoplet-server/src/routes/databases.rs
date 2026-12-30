@@ -852,6 +852,17 @@ mod tests {
         let http = reqwest::Client::new();
         let token = crate::state::test_support::TOKEN;
 
+        // Refusing a new backup must leave the existing recovery copy accessible.
+        *state.deploys.disk_sample.lock().unwrap() = Some((1, 1 << 30));
+        let refused = http
+            .post(format!("{base}/api/v1/databases/db-redis/backups"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(refused.text().await.unwrap().contains("1024 MiB"));
+
         // 1. Listing marks Redis backup as ok and non-restorable.
         let res = http
             .get(format!("{base}/api/v1/databases/db-redis/backups"))

@@ -64,6 +64,8 @@ fn auto_build_concurrency() -> usize {
 
 /// Wakes the worker and per-deployment log followers.
 pub struct Deployer {
+    #[cfg(test)]
+    pub(crate) disk_sample: std::sync::Mutex<Option<(u64, u64)>>,
     queued: Notify,
     /// Per-deployment watch channels bumped whenever log lines or status change.
     activity: std::sync::Mutex<HashMap<String, watch::Sender<u64>>>,
@@ -85,6 +87,8 @@ impl Deployer {
     pub fn new() -> Result<Self> {
         let concurrency = auto_build_concurrency();
         Ok(Self {
+            #[cfg(test)]
+            disk_sample: Default::default(),
             queued: Notify::new(),
             activity: std::sync::Mutex::new(HashMap::new()),
             http: reqwest::Client::builder()
@@ -268,7 +272,7 @@ pub async fn recover(state: &AppState) {
                 .await;
         }
         if let Some(sd) = r.get::<Option<String>, _>("source_dir") {
-            let _ = tokio::fs::remove_dir_all(&sd).await;
+            crate::uploads::remove_context(&state.config.data_dir, Path::new(&sd)).await;
         }
     }
 
@@ -634,7 +638,17 @@ async fn run(state: &AppState, deployment_id: &str) {
     } else if let Err(e) = &outcome {
         // The alternate form includes the cause chain, which is what tells
         // the user whether the image, the build or the container failed.
-        let message = format!("{e:#}");
+        let mut message = format!("{e:#}");
+        if e.chain().any(|cause| {
+            cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::StorageFull)
+        }) || message
+            .to_ascii_lowercase()
+            .contains("no space left on device")
+        {
+            message.push_str(". Check free space and inodes on the data and engine filesystems before retrying. Keep backups, volumes and rollback images.");
+        }
         let is_oom = message.contains("OOM-killed") || message.contains("exit 137");
         log.line("deploy", format!("Deployment failed: {message}"))
             .await;
@@ -759,29 +773,25 @@ pub fn short_of_disk(total: u64, used: u64) -> Option<u64> {
 
 /// Fail early, with a useful message, when the data disk is nearly full.
 pub async fn ensure_disk_space(state: &AppState) -> Result<()> {
-    ensure_disk_space_with_engine(state, None).await
+    #[cfg(test)]
+    if let Some((used, total)) = *state.deploys.disk_sample.lock().unwrap() {
+        return check_disk_space(&state.config.data_dir, total, used);
+    }
+    let dir = state.config.data_dir.clone();
+    let (used, total) =
+        tokio::task::spawn_blocking(move || crate::metrics::sample_disk(&dir)).await?;
+    check_disk_space(&state.config.data_dir, total, used)
 }
 
-async fn ensure_disk_space_with_engine(state: &AppState, engine_name: Option<&str>) -> Result<()> {
-    let dir = state.config.data_dir.clone();
-    let (disk_used, disk_total) =
-        tokio::task::spawn_blocking(move || crate::metrics::sample_disk(&dir)).await?;
-    if let Some(free) = short_of_disk(disk_total, disk_used) {
-        let engine = match engine_name {
-            Some(name) => name.to_owned(),
-            None => state
-                .runtime
-                .info()
-                .await
-                .map(|e| e.name)
-                .unwrap_or_else(|_| "docker".into()),
-        };
+fn check_disk_space(dir: &Path, total: u64, used: u64) -> Result<()> {
+    if let Some(free) = short_of_disk(total, used) {
+        const MIB: u64 = 1024 * 1024;
         bail!(
-            "only {} MB free on the disk that holds {}. Remove old backups, or run \
-             `{engine} system prune` if the engine stores its images on the same disk, \
-             then try again",
-            free / (1024 * 1024),
-            state.config.data_dir.display()
+            "only {} MiB free on the filesystem holding {}. At least {} MiB required. \
+             Expand storage or move files you know are disposable, then retry. Keep backups, volumes and rollback images.",
+            free / MIB,
+            dir.display(),
+            MIN_FREE_DISK / MIB,
         );
     }
     Ok(())
@@ -803,6 +813,7 @@ async fn pipeline(
         .execute(&state.db)
         .await?;
 
+    ensure_disk_space(state).await?;
     let engine = state.runtime.info().await.context(
         "the container engine is not reachable. Check that Docker or Podman is running and that Hoplet can use its socket",
     )?;
@@ -811,7 +822,6 @@ async fn pipeline(
         format!("Using {} {}", engine.name, engine.version),
     )
     .await;
-    ensure_disk_space_with_engine(state, Some(&engine.name)).await?;
 
     // ---- image / static build
     // A rollback runs the exact image it ran before, if the engine still has it.
@@ -880,7 +890,7 @@ async fn pipeline(
         let _build_permit = acquire_build_permit(state, log).await?;
         let tag = format!("hoplet/{}:{short}", app.slug);
         let res = build_from_local_dir(state, &app, Path::new(source_dir), &tag, log).await;
-        let _ = tokio::fs::remove_dir_all(source_dir).await;
+        crate::uploads::remove_context(&state.config.data_dir, Path::new(source_dir)).await;
         res?;
         tag
     } else {
@@ -1452,7 +1462,15 @@ async fn acquire_build_permit<'a>(
     if let Ok(p) = state.deploys.build_lock.try_acquire() {
         return Ok(p);
     }
+    // Dropping the pipeline on cancellation also leaves the queue.
+    struct Waiting<'a>(&'a std::sync::atomic::AtomicUsize);
+    impl Drop for Waiting<'_> {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
     let pos = state.deploys.build_waiting.fetch_add(1, Ordering::SeqCst) + 1;
+    let waiting = Waiting(&state.deploys.build_waiting);
     log.line(
         "build",
         format!("Build queued (position #{pos}); waiting for a build slot"),
@@ -1464,8 +1482,11 @@ async fn acquire_build_permit<'a>(
         .acquire()
         .await
         .context("build queue closed");
-    state.deploys.build_waiting.fetch_sub(1, Ordering::SeqCst);
-    permit
+    drop(waiting);
+    let permit = permit?;
+    // Another build may have filled the filesystem while we waited.
+    ensure_disk_space(state).await?;
+    Ok(permit)
 }
 
 async fn run_static_pipeline(
@@ -1531,7 +1552,7 @@ async fn run_static_pipeline(
         .await;
 
     if let Some(sd) = preset.source_dir.as_deref() {
-        let _ = tokio::fs::remove_dir_all(sd).await;
+        crate::uploads::remove_context(&state.config.data_dir, Path::new(sd)).await;
     }
     build_res?;
 
@@ -1646,13 +1667,16 @@ async fn run_compose_pipeline(
         }
         if let Some(sd) = preset.source_dir.as_deref() {
             let src = Path::new(sd);
+            if !crate::uploads::owned_context(&state.config.data_dir, src) {
+                bail!("invalid staged compose context");
+            }
             if tokio::fs::rename(src, &next_dir).await.is_err() {
                 let src_owned = src.to_path_buf();
                 let dst_owned = next_dir.clone();
                 tokio::task::spawn_blocking(move || copy_tree(&src_owned, &dst_owned))
                     .await
                     .context("copying uploaded compose context")??;
-                let _ = tokio::fs::remove_dir_all(src).await;
+                crate::uploads::remove_context(&state.config.data_dir, src).await;
             }
             let check = next_dir.clone();
             tokio::task::spawn_blocking(move || verify_no_symlinks(&check))
@@ -2846,6 +2870,56 @@ mod tests {
     }
 
     #[test]
+    fn disk_guard_samples_the_target_and_explains_the_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("data");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        let (used, total) = crate::metrics::sample_disk(&link);
+        assert!(total > 0 && used <= total);
+        assert_eq!(
+            crate::metrics::sample_disk(&dir.path().join("missing")),
+            (0, 0)
+        );
+        assert!(check_disk_space(&link, MIN_FREE_DISK, 0).is_ok());
+        assert!(check_disk_space(&link, 0, 0).is_ok());
+        let msg = check_disk_space(&link, MIN_FREE_DISK, 1)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("1023 MiB") && msg.contains("1024 MiB"));
+        assert!(msg.contains(link.to_str().unwrap()));
+        assert!(!msg.contains("prune"));
+    }
+
+    #[tokio::test]
+    async fn disk_guard_rechecks_queued_builds_and_releases_cancelled_waiters() {
+        use std::sync::atomic::Ordering;
+        let (_dir, state, _) = crate::state::test_support::test_state().await;
+        let slots = state.deploys.build_lock.available_permits();
+        let busy = state
+            .deploys
+            .build_lock
+            .acquire_many(slots as u32)
+            .await
+            .unwrap();
+        let (tx, mut rx) = mpsc::channel(4);
+        let log = LogSink::new(tx);
+        *state.deploys.disk_sample.lock().unwrap() = Some((0, MIN_FREE_DISK));
+        ensure_disk_space(&state).await.unwrap();
+        let mut first = Box::pin(acquire_build_permit(&state, &log));
+        let mut second = Box::pin(acquire_build_permit(&state, &log));
+        assert!(futures_util::poll!(&mut first).is_pending());
+        assert!(futures_util::poll!(&mut second).is_pending());
+        assert!(rx.try_recv().is_ok());
+        drop(first);
+        assert_eq!(state.deploys.build_waiting.load(Ordering::SeqCst), 1);
+        *state.deploys.disk_sample.lock().unwrap() = Some((1, MIN_FREE_DISK));
+        drop(busy);
+        assert!(second.await.unwrap_err().to_string().contains("1024 MiB"));
+        assert_eq!(state.deploys.build_waiting.load(Ordering::SeqCst), 0);
+        assert_eq!(state.deploys.build_lock.available_permits(), slots);
+    }
+
+    #[test]
     fn git_urls() {
         for ok in [
             "https://github.com/acme/app.git",
@@ -2897,7 +2971,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recover_removes_interrupted_container_and_resumes_paused_stateful_app() {
+    async fn disk_guard_preserves_recovered_stateful_app_on_refusal_and_enospc() {
         use std::sync::{Arc, Mutex};
 
         #[derive(Default)]
@@ -2905,6 +2979,7 @@ mod tests {
             removed: Vec<String>,
             started: Vec<String>,
             prev_running: bool,
+            builds: usize,
             fail_remove: bool,
         }
 
@@ -2922,7 +2997,9 @@ mod tests {
                 Ok(())
             }
             async fn build(&self, _: BuildSpec, _: &LogSink) -> Result<()> {
-                Ok(())
+                self.0.lock().unwrap().builds += 1;
+                Err(std::io::Error::from(std::io::ErrorKind::StorageFull))
+                    .context("building local image")
             }
             async fn build_plan(&self, _: PlanSpec, _: &LogSink) -> Result<()> {
                 Ok(())
@@ -2964,7 +3041,7 @@ mod tests {
                 Ok(())
             }
             async fn stop(&self, _: &str, _: u32) -> Result<()> {
-                Ok(())
+                panic!("unexpected stop")
             }
             async fn remove(&self, id: &str) -> Result<()> {
                 let mut s = self.0.lock().unwrap();
@@ -2989,7 +3066,7 @@ mod tests {
                 }
             }
             async fn remove_volume(&self, _: &str) -> Result<()> {
-                Ok(())
+                panic!("unexpected remove_volume")
             }
             async fn remove_network(&self, _: &str) -> Result<()> {
                 Ok(())
@@ -3141,6 +3218,35 @@ mod tests {
         .unwrap();
         assert_eq!(dep_status, "failed");
         assert_eq!(port, 24567);
+
+        let volume = dir.path().join("volume");
+        std::fs::write(&volume, "live").unwrap();
+        for (id, used, expected, builds) in [
+            ("dep-refused", 1, "1024 MiB", 0),
+            ("dep-full", 0, "free space and inodes", 1),
+        ] {
+            let stage = crate::uploads::contexts_dir(dir.path()).join(format!("ctx-{}", new_id()));
+            std::fs::create_dir_all(&stage).unwrap();
+            std::fs::write(stage.join("Dockerfile"), "FROM scratch").unwrap();
+            sqlx::query("INSERT INTO deployments (id, org_id, app_id, status, trigger, source_dir, created_at)
+                VALUES (?, 'org1', 'app1', 'queued', 'local', ?, ?)")
+                .bind(id).bind(stage.to_str().unwrap()).bind(now()).execute(&db).await.unwrap();
+            *state.deploys.disk_sample.lock().unwrap() = Some((used, MIN_FREE_DISK));
+            run(&state, id).await;
+            let row: (String, String, String, String) = sqlx::query_as(
+                "SELECT d.status, d.error, a.status, a.current_deployment_id FROM deployments d JOIN apps a ON a.id=d.app_id WHERE d.id=?"
+            ).bind(id).fetch_one(&db).await.unwrap();
+            assert_eq!(row.0, "failed");
+            assert!(row.1.contains(expected), "{}", row.1);
+            assert_eq!(row.2, "running");
+            assert_eq!(row.3, "dep-prev");
+            assert_eq!(std::fs::read_to_string(&volume).unwrap(), "live");
+            assert_eq!(mock.lock().unwrap().builds, builds);
+            assert_eq!(mock.lock().unwrap().removed, ["cid-half-new"]);
+            if builds == 1 {
+                assert!(!stage.exists());
+            }
+        }
 
         sqlx::query("UPDATE deployments SET status='deploying' WHERE id='dep-interrupted'")
             .execute(&db)

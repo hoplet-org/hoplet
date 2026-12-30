@@ -410,7 +410,7 @@ mod tests {
     #[tokio::test]
     async fn uploads_dedup_delta_source_and_binary_end_to_end() {
         let mock = Arc::new(Mutex::new(MockEngineState::default()));
-        let (_dir, _state, base, http, token, _proj_id, app_id, _) =
+        let (_dir, state, base, http, token, _proj_id, app_id, _) =
             setup_test_env(Arc::clone(&mock)).await;
 
         // 1. Upload a static Linux ELF binary (zstd compressed) and verify dedup check.
@@ -516,23 +516,35 @@ mod tests {
         let batch: StoredBlobBatch = res.json().await.unwrap();
         assert_eq!(batch.stored, 1);
 
-        let res = http
-            .post(format!("{base}/api/v1/apps/{app_id}/deploy/local-source"))
-            .bearer_auth(&token)
-            .json(&LocalSourceDeployRequest {
-                files: vec![ContextFileEntry {
-                    path: "Dockerfile".into(),
-                    sha256: df_sha,
-                    mode: 0o644,
-                    size: df_bytes.len() as u64,
-                }],
-                dockerfile: Some("Dockerfile".into()),
-                label: Some("demo-dir".into()),
-            })
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), 202);
+        let req = LocalSourceDeployRequest {
+            files: vec![ContextFileEntry {
+                path: "Dockerfile".into(),
+                sha256: df_sha,
+                mode: 0o644,
+                size: df_bytes.len() as u64,
+            }],
+            dockerfile: Some("Dockerfile".into()),
+            label: Some("demo-dir".into()),
+        };
+        let url = format!("{base}/api/v1/apps/{app_id}/deploy/local-source");
+        let deploy = || http.post(&url).bearer_auth(&token).json(&req).send();
+        *state.deploys.disk_sample.lock().unwrap() = Some((512 << 20, 1 << 30));
+        let refused = deploy().await.unwrap();
+        assert_eq!(refused.status(), 503);
+        let message = refused.text().await.unwrap();
+        assert!(message.contains("512 MiB") && message.contains("1024 MiB"));
+        let contexts = crate::uploads::contexts_dir(&state.config.data_dir);
+        if contexts.exists() {
+            assert!(
+                !std::fs::read_dir(contexts).unwrap().any(|e| e
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("ctx-"))
+            );
+        }
+        *state.deploys.disk_sample.lock().unwrap() = Some((0, 1 << 30));
+        assert_eq!(deploy().await.unwrap().status(), 202);
     }
 
     #[tokio::test]

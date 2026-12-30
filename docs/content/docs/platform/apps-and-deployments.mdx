@@ -78,7 +78,7 @@ Rolling back doesn't undo database migrations or environment variable changes.
 
 - One deployment runs per app at a time. A second request gets a "conflict" answer until the first ends.
 - Several apps can deploy at once, up to four. On a server with little free memory, builds wait their turn.
-- Hoplet won't start a deploy with less than 1 GB of free disk.
+- Hoplet refuses new builds and pulls when it detects less than 1 GiB (1024 MiB) free on its data filesystem. A build that waits for a slot checks again before starting. [Recover from low disk space](/docs/operations/troubleshooting/#deploys-or-backups-stop-because-the-disk-is-full).
 - A deployment that takes longer than 30 minutes is stopped.
 
 Deploy failing? See [Troubleshooting](/docs/operations/troubleshooting/).
