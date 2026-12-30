@@ -19,7 +19,28 @@ curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install
 
 The installer sees the existing install, skips the questions, and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
 
-Before it switches versions, the installer copies the database to `/var/lib/hoplet/hoplet.db.pre-upgrade-<timestamp>`.
+When the service is active, the installer stops it and copies the main SQLite file to `/var/lib/hoplet/hoplet.db.pre-upgrade-<timestamp>` before starting the new service. It may already have replaced the binaries. That copy alone cannot recover your server.
+
+### Prepare a recovery point
+
+1. Pause deployments and writes to stateful apps. Finish managed database backups and take application-consistent backups of volumes. Keep writers paused until you verify the upgrade or complete recovery. Read-only traffic can continue.
+2. Run `sudo systemctl stop hoplet`. Leave Docker or Podman and Caddy running. As root, archive the following paths together on protected storage with enough free space. Include SQLite sidecar files, permissions and the matching master key. Keep an encrypted copy off the host.
+
+```sh
+umask 077
+tar -cpf /root/hoplet-before.tar -C / var/lib/hoplet etc/hoplet \
+  etc/systemd/system/hoplet.service etc/systemd/system/hoplet.service.d \
+  usr/local/bin/hoplet usr/local/bin/hoplet-server
+sha256sum /root/hoplet-before.tar > /root/hoplet-before.sha256
+```
+
+3. Confirm the archive is readable and restart with `sudo systemctl start hoplet`. Check the existing account, app routes and backups before upgrading.
+
+### Recover after a failed migration
+
+If setup appears again, **do not create another owner**. Stop Hoplet and preserve the failed state and logs. Running the old binary against a migrated database can damage data. If there were writes since the recovery point, reconcile them before restoring or seek a forward fix.
+
+On the original host, as root, verify the trusted archive with `sha256sum -c /root/hoplet-before.sha256`. Move the failed data and settings directories and systemd drop-in directory aside to separate protected locations. Extract the complete matched set with `tar -xpf /root/hoplet-before.tar -C /`. Run `systemctl daemon-reload`, `systemctl reset-failed hoplet` and `systemctl start hoplet`. Confirm `/api/v1/setup` reports `setup_complete: true`, sign in and check projects and domains. Restore affected databases from their matching backups in Hoplet and restore affected volumes with their writers stopped. Verify application data and HTTP responses before resuming writes.
 
 Don't pass `--domain`, `--tls` or `--access` when upgrading. [Change those in Hoplet](/docs/platform/domains-and-networking/#change-the-dashboards-address) instead.
 

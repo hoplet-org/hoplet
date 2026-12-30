@@ -637,10 +637,41 @@ jobs:
           if-no-files-found: error
           path: dist/hoplet-desktop-*
 
+  recovery:
+    name: Systemd release gate (${{ matrix.scenario }})
+    needs: [verify, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [cached, uncached, upgrade]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: server-x86_64
+          path: dist
+      - name: Exercise installer on disposable VM
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          SCENARIO: ${{ matrix.scenario }}
+          HOST_KIND: ${{ runner.environment }}
+        run: |
+          bundle="hoplet-$VERSION-x86_64-linux.tar.gz"
+          (cd dist && sha256sum -c "$bundle.sha256")
+          sudo apt-get update -qq
+          sudo apt-get install -y sqlite3
+          sudo env RUNNER_ENVIRONMENT="$HOST_KIND" bash scripts/release/recovery-gate.sh "dist/$bundle" "$SCENARIO"
+
   publish:
     name: Verify assets and publish release
     if: github.event_name != 'pull_request'
-    needs: [verify, ci, security, server, cli, desktop]
+    needs: [verify, ci, security, server, recovery, cli, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
