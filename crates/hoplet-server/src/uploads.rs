@@ -51,6 +51,37 @@ pub fn contexts_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("uploads").join("contexts")
 }
 
+fn real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+fn context_name(name: &str) -> bool {
+    name.strip_prefix("ctx-")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
+}
+
+/// A stored path may be stale or come from an earlier server version.
+/// Never recursively remove an arbitrary source directory.
+pub fn owned_context(data_dir: &Path, path: &Path) -> bool {
+    let root = contexts_dir(data_dir);
+    path.parent() == Some(root.as_path())
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(context_name)
+        && real_dir(&data_dir.join("uploads"))
+        && real_dir(&root)
+        && real_dir(path)
+}
+
+pub async fn remove_context(data_dir: &Path, path: &Path) {
+    if owned_context(data_dir, path)
+        && let Err(e) = tokio::fs::remove_dir_all(path).await
+    {
+        tracing::warn!(error = %e, "removing staged upload");
+    }
+}
+
 /// Path to one blob inside `<data_dir>/uploads/blobs/<prefix>/<sha256>`.
 pub fn blob_path(data_dir: &Path, sha256: &str) -> Result<PathBuf> {
     validate_sha256(sha256)?;
@@ -221,17 +252,26 @@ pub fn materialize_context(
     if files.len() > MAX_CONTEXT_FILES {
         bail!("context contains more than {MAX_CONTEXT_FILES} files");
     }
-    let root = contexts_dir(data_dir).join(format!("ctx-{staging_id}"));
-    if root.exists() {
-        let _ = fs::remove_dir_all(&root);
+    let name = format!("ctx-{staging_id}");
+    if !context_name(&name) {
+        bail!("invalid staging id");
     }
-    fs::create_dir_all(&root).context("creating staged context directory")?;
+    for dir in [data_dir.join("uploads"), contexts_dir(data_dir)] {
+        if !dir.exists() {
+            fs::create_dir_all(&dir)?;
+        }
+        if !real_dir(&dir) {
+            bail!("invalid upload staging directory");
+        }
+    }
+    let root = contexts_dir(data_dir).join(name);
+    fs::create_dir(&root).context("creating staged context directory")?;
 
     let build_res: Result<()> = (|| {
         for entry in files {
             let rel = validate_context_rel_path(&entry.path)?;
             let blob = blob_path(data_dir, &entry.sha256)?;
-            if !blob.is_file() {
+            if !fs::symlink_metadata(&blob).is_ok_and(|m| m.is_file()) {
                 bail!("missing uploaded blob {} for {}", entry.sha256, entry.path);
             }
             let dest = root.join(&rel);
@@ -242,6 +282,10 @@ pub fn materialize_context(
             // Hardlink when possible (zero-copy!), falling back to copy across filesystems.
             let want_exec = (entry.mode & 0o111) != 0;
             let mut needs_chmod = true;
+            // Never copy over an earlier entry hardlinked to the shared cache.
+            if dest.try_exists()? {
+                bail!("duplicate context path: {}", entry.path);
+            }
             if fs::hard_link(&blob, &dest).is_err() {
                 fs::copy(&blob, &dest).with_context(|| format!("materializing {}", entry.path))?;
             } else {
@@ -418,19 +462,32 @@ const MAX_STAGED_CONTEXT_AGE: std::time::Duration = std::time::Duration::from_se
 
 /// Cleans leftover temp files, abandoned staged contexts, and evicts oldest stale blobs
 /// when the upload blob cache exceeds [`MAX_BLOB_CACHE_BYTES`].
-pub fn prune_blob_cache(data_dir: &Path) {
+pub fn prune_blob_cache(data_dir: &Path, active: &[String]) {
+    if !real_dir(&data_dir.join("uploads")) {
+        return;
+    }
     let now = std::time::SystemTime::now();
 
+    // tempfile's default random suffix is six alphanumeric characters.
+    let random = |s: &str| s.len() == 6 && s.bytes().all(|b| b.is_ascii_alphanumeric());
     // Prune abandoned staged source/binary directories older than 24 hours.
     let ctx_root = contexts_dir(data_dir);
-    if let Ok(entries) = fs::read_dir(&ctx_root) {
+    if real_dir(&ctx_root)
+        && let Ok(entries) = fs::read_dir(&ctx_root)
+    {
         for e in entries.flatten() {
             let name = e.file_name();
             let name_str = name.to_string_lossy();
-            if !(name_str.starts_with("ctx-")
-                || name_str.starts_with("bin-ctx-")
-                || name_str.starts_with("bin-img-"))
-            {
+            let kind = e.file_type().ok();
+            let staged = kind.is_some_and(|k| k.is_dir())
+                && (context_name(&name_str)
+                    || name_str.strip_prefix("bin-ctx-").is_some_and(random));
+            let tar = kind.is_some_and(|k| k.is_file())
+                && name_str
+                    .strip_prefix("bin-img-")
+                    .and_then(|s| s.strip_suffix(".tar"))
+                    .is_some_and(random);
+            if !(staged || tar) || active.iter().any(|p| Path::new(p) == e.path()) {
                 continue;
             }
             if let Ok(m) = e.metadata()
@@ -449,15 +506,21 @@ pub fn prune_blob_cache(data_dir: &Path) {
     }
 
     let root = blobs_dir(data_dir);
-    if !root.is_dir() {
+    if !real_dir(&root) {
         return;
     }
     // Remove abandoned temp files older than 2 hours in `.tmp` / `.incoming`.
     for tmp_name in [".tmp", ".incoming"] {
         let dir = root.join(tmp_name);
-        if let Ok(entries) = fs::read_dir(&dir) {
+        if real_dir(&dir)
+            && let Ok(entries) = fs::read_dir(&dir)
+        {
             for e in entries.flatten() {
-                if let Ok(m) = e.metadata()
+                if e.file_name()
+                    .to_string_lossy()
+                    .strip_prefix(".tmp")
+                    .is_some_and(random)
+                    && let Ok(m) = e.metadata()
                     && m.is_file()
                     && m.modified()
                         .ok()
@@ -478,14 +541,18 @@ pub fn prune_blob_cache(data_dir: &Path) {
     for shard in shards.flatten() {
         let name = shard.file_name();
         let name_str = name.to_string_lossy();
-        if name_str.starts_with('.') {
+        if name_str.len() != 2 || !real_dir(&shard.path()) {
             continue;
         }
         let Ok(entries) = fs::read_dir(shard.path()) else {
             continue;
         };
         for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata()
+            let hash = entry.file_name();
+            let hash = hash.to_string_lossy();
+            if validate_sha256(&hash).is_ok()
+                && hash.starts_with(name_str.as_ref())
+                && let Ok(meta) = entry.metadata()
                 && meta.is_file()
             {
                 let size = meta.len();
@@ -950,7 +1017,7 @@ mod tests {
 
         let ctx = materialize_context(
             dir.path(),
-            "test-1",
+            &crate::state::new_id(),
             &[
                 ContextFileEntry {
                     path: "Dockerfile".into(),
@@ -1162,14 +1229,93 @@ mod tests {
     }
 
     #[test]
+    fn disk_staging_failure_keeps_shared_blobs_and_other_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let bytes = b"FROM scratch";
+        let hash = hex::encode(Sha256::digest(bytes));
+        store_blob_from_reader(data, &hash, &bytes[..], false).unwrap();
+        let entry = |path: &str| ContextFileEntry {
+            path: path.into(),
+            sha256: hash.clone(),
+            mode: 0o644,
+            size: bytes.len() as u64,
+        };
+        let id = crate::state::new_id();
+        let live = materialize_context(data, &id, &[entry("Dockerfile")]).unwrap();
+        assert!(materialize_context(data, &id, &[entry("other")]).is_err());
+        assert!(materialize_context(data, "../bad", &[entry("other")]).is_err());
+        for path in ["./Dockerfile", "../escape"] {
+            let failed = crate::state::new_id();
+            assert!(
+                materialize_context(data, &failed, &[entry("Dockerfile"), entry(path)]).is_err()
+            );
+            assert!(!contexts_dir(data).join(format!("ctx-{failed}")).exists());
+        }
+        assert_eq!(fs::read(live.join("Dockerfile")).unwrap(), bytes);
+        assert_eq!(fs::read(blob_path(data, &hash).unwrap()).unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn disk_cleanup_preserves_active_contexts_and_unrelated_data() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let contexts = contexts_dir(data);
+        let make = || format!("ctx-{}", crate::state::new_id());
+        let abandoned = contexts.join(make());
+        let queued = contexts.join(make());
+        let legacy = contexts.join("ctx-unknown");
+        let backup = data.join("backups");
+        let log = backup.join(".tmpABC123");
+        fs::create_dir_all(&backup).unwrap();
+        fs::write(&log, b"keep").unwrap();
+        fs::File::open(&log)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        for path in [&abandoned, &queued, &legacy] {
+            fs::create_dir_all(path).unwrap();
+            symlink(&backup, path.join("link")).unwrap();
+            fs::File::open(path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+        }
+        let link = contexts.join(make());
+        symlink(&backup, &link).unwrap();
+        fs::create_dir_all(blobs_dir(data)).unwrap();
+        symlink(&backup, blobs_dir(data).join(".tmp")).unwrap();
+        remove_context(data, &link).await;
+        remove_context(data, &backup).await;
+        remove_context(
+            data,
+            &contexts
+                .join("../contexts")
+                .join(queued.file_name().unwrap()),
+        )
+        .await;
+        prune_blob_cache(data, &[queued.to_string_lossy().into_owned()]);
+        assert!(!abandoned.exists());
+        assert!(queued.exists() && legacy.exists() && link.is_symlink());
+        assert_eq!(fs::read(&log).unwrap(), b"keep");
+        let moved = data.join("other");
+        fs::rename(&contexts, &moved).unwrap();
+        symlink(&moved, &contexts).unwrap();
+        remove_context(data, &queued).await;
+        prune_blob_cache(data, &[]);
+        assert!(queued.exists());
+    }
+
+    #[test]
     fn prune_blob_cache_keeps_recent_blobs_and_handles_empty_dirs() {
         let dir = tempfile::tempdir().unwrap();
-        prune_blob_cache(dir.path()); // no-op when cache dir does not exist
+        prune_blob_cache(dir.path(), &[]); // no-op when cache dir does not exist
 
         let payload = b"fresh blob";
         let digest = hex::encode(Sha256::digest(payload));
         store_blob_from_reader(dir.path(), &digest, payload.as_slice(), false).unwrap();
-        prune_blob_cache(dir.path());
+        prune_blob_cache(dir.path(), &[]);
         let (present, missing) = check_blobs(dir.path(), std::slice::from_ref(&digest)).unwrap();
         assert_eq!(present, vec![digest]);
         assert!(missing.is_empty());

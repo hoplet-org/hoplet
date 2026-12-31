@@ -105,19 +105,29 @@ If it keeps climbing after you raise the limit, the app is probably leaking memo
 
 ## Deploys or backups stop because the disk is full
 
-Hoplet pauses them below 1 GB of free space.
+Hoplet warns when free space on its data filesystem falls below 5 GiB or 10%. Below 1 GiB (1024 MiB), it refuses new deployments, upload writes and manual database backups. Scheduled database backups stay due. A reading of exactly 1024 MiB passes.
 
-```sh
-df -h /var/lib/hoplet
-hoplet backup rm <backup-id>
-```
+The check doesn't reserve space. Concurrent jobs, image layers or logs can fill a disk after the check. An unknown disk size doesn't block a job. A separate engine filesystem can also run out of space or inodes.
 
-Then clear unused images:
+1. Pause new deploys and check the failed deployment log. Confirm the previous version still serves traffic. If Hoplet restarted, let it finish recovery before retrying.
+2. Check both bytes and inodes. Replace the default data path below if you changed it. Repeat for the engine storage path shown by `docker info` or `podman info` as the engine user.
 
-```sh
-sudo docker image prune
-sudo -u hoplet XDG_RUNTIME_DIR=/run/user/$(id -u hoplet) podman image prune
-```
+   ```sh
+   df -h /var/lib/hoplet
+   df -i /var/lib/hoplet
+   du -xh --max-depth=1 /var/lib/hoplet
+   ```
+
+3. Expand the affected filesystem or move verified disposable files you own off it. Leave room for the full build and backup workload above the minimum. Use the configured log rotation policy for logs.
+4. Recheck space, retry one deployment and verify its health. Check that scheduled backups resume and that the latest recovery copy is available.
+
+### Which build files can I remove?
+
+Hoplet normally releases temporary build directories. A crash or cancellation can leave files behind. Low space alone never proves a file is abandoned.
+
+- Under the data directory, `builds/build-*`, `builds/static-*`, `builds/local-plan-*` and `uploads/contexts/ctx-<uuid>` are staging candidates. Only remove an individual directory after confirming it belongs to a finished, failed or cancelled job, no queued job or process still references it, and neither it nor its parents are symlinks or mount points. If uncertain, leave it alone.
+- Leave the shared `uploads/blobs` cache to Hoplet. Keep Compose working, next and previous directories, static releases, database files, keys, volumes, backups and snapshots. A previous release or an image without a running container may still be needed for rollback.
+- Avoid broad engine cleanup, wildcard deletion and manual removal of engine storage. Other workloads may share the same engine.
 
 ## "Caddy unreachable"
 

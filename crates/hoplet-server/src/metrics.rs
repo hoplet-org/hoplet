@@ -14,7 +14,7 @@ use std::{
 use anyhow::Result;
 use futures_util::stream::{self, StreamExt};
 use hoplet_api::{MetricPoint, MetricRange, MetricSeries};
-use sysinfo::{Disks, Networks, System};
+use sysinfo::{Networks, System};
 
 use crate::state::{AppState, SystemSnapshot};
 
@@ -67,23 +67,14 @@ fn is_virtual_interface(name: &str) -> bool {
 /// Read `(disk_used, disk_total)` for the filesystem holding `data_dir` without
 /// touching CPU or network samplers.
 pub fn sample_disk(data_dir: &Path) -> (u64, u64) {
-    let data_dir = data_dir
-        .canonicalize()
-        .unwrap_or_else(|_| data_dir.to_path_buf());
-    let disks = Disks::new_with_refreshed_list().ok();
-    let disk = disks.as_ref().and_then(|disks| {
-        disks
-            .iter()
-            .filter(|d| data_dir.starts_with(d.mount_point()))
-            .max_by_key(|d| d.mount_point().as_os_str().len())
-    });
-    disk.map(|d| {
-        (
-            d.total_space().saturating_sub(d.available_space()),
-            d.total_space(),
-        )
-    })
-    .unwrap_or((0, 0))
+    // Ask the kernel about this path directly. Mount lists can omit overlay
+    // and tmpfs mounts or select a parent with a different amount of space.
+    let Ok(stat) = rustix::fs::statvfs(data_dir) else {
+        return (0, 0);
+    };
+    let total = stat.f_blocks.saturating_mul(stat.f_frsize);
+    let available = stat.f_bavail.saturating_mul(stat.f_frsize);
+    (total.saturating_sub(available), total)
 }
 
 /// Stateful host sampler owning its own `sysinfo::System` and `Networks`
@@ -278,9 +269,11 @@ pub async fn sampler(state: AppState) {
             }
             crate::auth::prune_expired(&state.db).await;
             let data_dir = state.config.data_dir.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || crate::uploads::prune_blob_cache(&data_dir))
-                    .await;
+            if let Ok(active) = sqlx::query_scalar::<_, String>(
+                "SELECT source_dir FROM deployments WHERE source_dir IS NOT NULL AND status IN ('queued', 'building', 'deploying')"
+            ).fetch_all(&state.db).await {
+                let _ = tokio::task::spawn_blocking(move || crate::uploads::prune_blob_cache(&data_dir, &active)).await;
+            }
         }
     }
 }
@@ -419,7 +412,7 @@ async fn collect(
                         event: hoplet_api::AlertEvent::DiskLow,
                         title: "Disk space is low".into(),
                         detail: format!(
-                            "{} MB free on the disk that holds Hoplet's data. Deploys and backups pause below 1024 MB.",
+                            "{} MiB free on the disk that holds Hoplet's data. Deploys and backups require at least 1024 MiB.",
                             free / (1024 * 1024)
                         ),
                         target: None,
