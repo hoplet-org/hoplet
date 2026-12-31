@@ -1,3 +1,4 @@
+import { parseRustMcpCatalog } from '../scripts/mcp-registry.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -129,7 +130,8 @@ test('MCP tools page documents every tool in the Rust registry', async ({ page }
   const toolTable = page.locator('table').filter({
     has: page.getByRole('columnheader', { name: 'Effect' }),
   });
-  await expect(toolTable.locator('tbody tr')).toHaveCount(53);
+  const { tools } = parseRustMcpCatalog(join(process.cwd(), '..'));
+  await expect(toolTable.locator('tbody tr')).toHaveCount(tools.length);
 
   for (const toolName of [
     'diagnose_app',
