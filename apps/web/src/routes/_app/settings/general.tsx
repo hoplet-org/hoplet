@@ -245,6 +245,7 @@ function GeneralSettingsPage() {
           <div className="divide-y divide-border/80 text-body">
             <div className="px-4 py-3 text-muted-foreground">
               Portable archives stream directly to local disk via Hoplet Desktop or the CLI.
+              App volume contents are excluded. Back up uploads and SQLite files separately. Snapshots with app mounts cannot be restored.
               {!isOwner ? ' Owner role is required to export or restore; Admins can inspect.' : ''}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

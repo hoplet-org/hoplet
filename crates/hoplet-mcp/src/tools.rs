@@ -655,7 +655,7 @@ pub static TOOLS: [Tool; 55] = [
     write(
         "export_server_snapshot",
         Role::Owner,
-        "Download a full portable server snapshot archive (projects, apps, env vars, domains, volumes, optional database dumps, alerts, org branding) to a local file. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the HOPLET_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.",
+        "Download a full portable server snapshot archive (projects, apps, env vars, domains, mount metadata, optional database dumps, alerts, org branding) to a local file. App volume files are excluded. Snapshots with mounted apps cannot be restored. The archive holds every secret in plain text, so it is encrypted with `passphrase` or the HOPLET_SNAPSHOT_PASSPHRASE environment variable. Refuses to run without one unless allow_unencrypted=true.",
         &[
             param("out_file", Kind::Str, false, "Optional destination file path on disk. Defaults to the server-suggested filename in the current working directory."),
             param("include_databases", Kind::Bool, false, "Include live dumps of managed databases (default true)."),

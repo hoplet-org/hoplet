@@ -2687,6 +2687,42 @@ pub struct SnapshotProjectPreview {
     pub exists_on_target: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SnapshotVolumeCoverage {
+    Included,
+    Excluded,
+    External,
+    #[default]
+    Unsupported,
+}
+
+impl SnapshotVolumeCoverage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Included => "included",
+            Self::Excluded => "excluded",
+            Self::External => "external",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
+pub struct SnapshotAppVolume {
+    pub mount_path: String,
+    pub kind: String,
+    pub read_only: bool,
+    pub owned: bool,
+    #[serde(default)]
+    pub metadata: SnapshotVolumeCoverage,
+    /// Coverage of the mounted files, independent of mount metadata.
+    #[serde(default)]
+    pub coverage: SnapshotVolumeCoverage,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct SnapshotAppPreview {
@@ -2701,6 +2737,8 @@ pub struct SnapshotAppPreview {
     pub env_count: usize,
     pub domain_count: usize,
     pub volume_count: usize,
+    #[serde(default)]
+    pub volumes: Vec<SnapshotAppVolume>,
     pub exists_on_target: bool,
 }
 
@@ -2739,6 +2777,9 @@ pub struct SnapshotAlertChannelPreview {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 pub struct SnapshotInspectResult {
+    /// Modes blocked by mount preflight. See warnings for recovery guidance.
+    #[serde(default)]
+    pub blocked_modes: Vec<SnapshotRestoreMode>,
     pub format_version: u32,
     pub encrypted: bool,
     pub created_at: String,

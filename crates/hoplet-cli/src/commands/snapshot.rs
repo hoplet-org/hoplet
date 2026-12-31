@@ -42,7 +42,7 @@ impl From<CliRestoreMode> for SnapshotRestoreMode {
 
 #[derive(Subcommand)]
 pub enum SnapshotCommand {
-    /// Download a full portable snapshot of the server.
+    /// Download a server snapshot. App volume contents are excluded.
     Download {
         /// Destination file path (defaults to the server-suggested filename).
         #[arg(long, short = 'f')]
@@ -406,6 +406,9 @@ pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult
             no_alerts,
             include_github,
         } => {
+            eprintln!(
+                "Warning: App volume contents are excluded. Back up uploads and SQLite files separately. Snapshots with app mounts cannot be restored."
+            );
             let passphrase = export_passphrase(passphrase, unencrypted)?;
             let req = SnapshotExportRequest {
                 include_database_dumps: !no_databases,
@@ -676,6 +679,14 @@ pub async fn run(api: &Client, args: SnapshotArgs, out: OutputOpts) -> CliResult
                 start_databases: !no_databases,
                 deploy_running_apps: !no_deploy,
             };
+            for warning in &preview.warnings {
+                eprintln!("Warning: {warning}");
+            }
+            if preview.blocked_modes.contains(&opts.mode) {
+                return Err(CliError::message(
+                    "Restore blocked by app storage checks. Review the snapshot inspection warnings.",
+                ));
+            }
             let prompt = format_restore_confirmation(&preview, api.base(), &opts);
             confirm(&prompt, out.yes)?;
             let report = api
@@ -725,6 +736,7 @@ mod tests {
 
     fn sample_preview() -> SnapshotInspectResult {
         SnapshotInspectResult {
+            blocked_modes: Vec::new(),
             format_version: 1,
             encrypted: true,
             created_at: "2026-12-13T00:00:00Z".into(),
