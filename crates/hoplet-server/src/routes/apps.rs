@@ -1908,10 +1908,13 @@ async fn cancel_deployment(
             "this deployment has already finished".into(),
         ));
     }
+    // Keep the active deployment's unique slot until its worker has removed
+    // any candidate and recovered the previous writer. Queued jobs have no worker.
+    let mut activity = state.deploys.subscribe_deployment(&dep_id);
     let finished_at = now();
-    let updated = sqlx::query(
+    let queued = sqlx::query(
         "UPDATE deployments SET status = 'cancelled', error = 'Cancelled by user', finished_at = ?
-          WHERE id = ? AND org_id = ? AND status IN ('queued', 'building', 'deploying')",
+          WHERE id = ? AND org_id = ? AND status = 'queued'",
     )
     .bind(&finished_at)
     .bind(&dep_id)
@@ -1919,21 +1922,44 @@ async fn cancel_deployment(
     .execute(&state.db)
     .await?
     .rows_affected();
-    if updated == 0 {
+    if queued == 1 {
+        sqlx::query(
+            "UPDATE apps SET updated_at = ?,
+                    status = CASE WHEN current_deployment_id IS NULL THEN 'idle' ELSE 'running' END
+              WHERE id = ? AND status = 'deploying'
+              AND NOT EXISTS (SELECT 1 FROM deployments WHERE app_id = apps.id AND status IN ('queued','building','deploying'))",
+        )
+        .bind(&finished_at)
+        .bind(&dep.app_id)
+        .execute(&state.db)
+        .await?;
+    } else if state.deploys.signal_cancel(&dep_id) {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let current = load_deployment(&state, &auth.org_id, &dep_id).await?;
+            if current.status.is_finished() {
+                if current.status != hoplet_api::DeploymentStatus::Cancelled {
+                    return Err(ApiError::Conflict(
+                        "deployment finished before cancellation".into(),
+                    ));
+                }
+                break;
+            }
+            if !matches!(
+                tokio::time::timeout_at(deadline, activity.changed()).await,
+                Ok(Ok(()))
+            ) {
+                return Err(ApiError::Conflict(
+                    "cancellation requested. Check deployment status before retrying".into(),
+                ));
+            }
+        }
+    } else {
         return Err(ApiError::Conflict(
-            "this deployment has already finished".into(),
+            "deployment is starting or finishing. Check its status and retry if still active"
+                .into(),
         ));
     }
-    state.deploys.signal_cancel(&dep_id);
-    sqlx::query(
-        "UPDATE apps SET updated_at = ?,
-                status = CASE WHEN current_deployment_id IS NULL THEN 'idle' ELSE 'running' END
-          WHERE id = ? AND status = 'deploying'",
-    )
-    .bind(&finished_at)
-    .bind(&dep.app_id)
-    .execute(&state.db)
-    .await?;
     state.deploys.touch_deployment(&dep_id);
     auth.audit(
         &state,

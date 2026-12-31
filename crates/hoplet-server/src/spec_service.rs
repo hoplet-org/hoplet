@@ -209,7 +209,8 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
         .await?;
 
         let volumes: Vec<String> = sqlx::query_scalar(
-            "SELECT CASE WHEN kind = 'bind' THEN name || ':' || mount_path ELSE mount_path END
+            "SELECT CASE WHEN read_only = 1 THEN name || ':' || mount_path || ':ro'
+                         WHEN kind = 'bind' THEN name || ':' || mount_path ELSE mount_path END
                FROM app_volumes WHERE app_id = ? ORDER BY mount_path",
         )
         .bind(&app_id)
@@ -715,6 +716,107 @@ pub async fn merge_spec(
     }
 }
 
+fn selected_build(svc: &ServiceSpec) -> hoplet_api::BuildType {
+    use hoplet_api::BuildType;
+    svc.build_type.unwrap_or(
+        if svc.kind == Some(ServiceKind::Static) || svc.static_site.is_some() {
+            BuildType::Spa
+        } else if svc.compose_path.is_some() {
+            BuildType::Compose
+        } else {
+            BuildType::Auto
+        },
+    )
+}
+
+fn strategy(svc: &ServiceSpec, image_mounts: bool, rollback: &str) -> String {
+    use hoplet_api::BuildType;
+    let readiness = match svc.health.as_ref().and_then(|h| h.path.as_deref()) {
+        Some(path) => format!("HTTP GET {path}"),
+        None => "TCP connect".into(),
+    };
+    let build = selected_build(svc);
+    if build == BuildType::Compose {
+        return format!(
+            "Compose updates in place. Downtime possible. Primary readiness: {readiness}. No stack rollback. Redeploy a known-good revision."
+        );
+    }
+    if build == BuildType::Spa || svc.kind == Some(ServiceKind::Static) || svc.static_site.is_some()
+    {
+        return "Static release switch. No container readiness probe. Routing changes may interrupt traffic. Rollback requires a retained release.".into();
+    }
+    let writable = svc.volumes.iter().any(|v| !parse_volume_spec("", v).3);
+    let mode = if writable {
+        "Stateful restart. Expect downtime from stop through release and readiness."
+    } else if image_mounts {
+        "Previously detected image volumes. Expect stateful restart downtime if still mounted."
+    } else {
+        "Stateless switch after readiness. No planned downtime unless the image adds writable mounts."
+    };
+    format!("{mode} Readiness: {readiness} twice. Rollback: {rollback}")
+}
+
+fn rollback_hint(
+    svc: &ServiceSpec,
+    reference: Option<&str>,
+    pin: Option<&str>,
+    resolved: Option<&str>,
+) -> &'static str {
+    if reference.is_none_or(|s| s.trim().is_empty()) {
+        "no usable reference. Rebuild or redeploy a known-good version."
+    } else if pin.is_some_and(|id| !id.trim().is_empty()) && pin == resolved {
+        "exact local image while retained. Current configuration applies."
+    } else if matches!(svc.source, Some(ServiceSourceSpec::Image { .. })) {
+        "exact image unconfirmed. Pull previous reference (tags may change or disappear)."
+    } else {
+        "exact image unconfirmed. Verify local tag or rebuild the previous revision manually."
+    }
+}
+
+async fn deployment_preview(
+    state: &AppState,
+    project_id: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<String> {
+    if spec.services.is_empty() {
+        return Ok(String::new());
+    }
+    let rows = sqlx::query(
+        "SELECT a.name, d.id, d.image_ref, d.image_id,
+                EXISTS(SELECT 1 FROM app_image_volumes v WHERE v.app_id = a.id) AS image_mounts
+         FROM apps a LEFT JOIN deployments d ON a.current_deployment_id = d.id
+         WHERE a.project_id = ? AND a.parent_app_id IS NULL",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    let prior: BTreeMap<String, _> = rows.into_iter().map(|r| (r.get("name"), r)).collect();
+    let mut out = String::from("\nDeployment strategy on next deploy (estimate)\n");
+    for (name, svc) in &spec.services {
+        let row = prior.get(name);
+        let mounts = row.is_some_and(|r| r.get::<bool, _>("image_mounts"));
+        let rollback = if let Some(r) = row.filter(|r| r.get::<Option<String>, _>("id").is_some()) {
+            let reference = r.get::<Option<String>, _>("image_ref");
+            let pin = r.get::<Option<String>, _>("image_id");
+            let resolved = match pin.as_deref().filter(|id| !id.trim().is_empty()) {
+                Some(id) => state.runtime.image_id(id).await.ok().flatten(),
+                None => None,
+            };
+            rollback_hint(
+                svc,
+                reference.as_deref(),
+                pin.as_deref(),
+                resolved.as_deref(),
+            )
+        } else {
+            "no prior deployment."
+        };
+        out.push_str(&format!("  {name}: {}\n", strategy(svc, mounts, rollback)));
+    }
+    out.push_str("Database migrations are never reversed automatically. Check compatibility before rollback.\n");
+    Ok(out)
+}
+
 /// Plan a proposed spec change (`POST /api/v1/projects/{id}/spec/plan`), storing a 15-min `spec_plan`.
 pub async fn create_plan<M: crate::auth::MinRole>(
     state: &AppState,
@@ -929,7 +1031,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         "not_required".to_string()
     };
 
-    let rendered_diff = render_diff(&changes);
+    let mut rendered_diff = render_diff(&changes);
+    rendered_diff.push_str(&deployment_preview(state, project_id, &effective_spec).await?);
     let plan_id = format!("pln_{}", new_id());
     let created_at = now();
     let expires_at = ts(time::OffsetDateTime::now_utc() + time::Duration::seconds(PLAN_TTL_SECS));
@@ -1309,15 +1412,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             }
             _ => ("local", None, None, None),
         };
-        let build_type = svc.build_type.unwrap_or(
-            if svc.kind == Some(ServiceKind::Static) || svc.static_site.is_some() {
-                hoplet_api::BuildType::Spa
-            } else if svc.compose_path.is_some() {
-                hoplet_api::BuildType::Compose
-            } else {
-                hoplet_api::BuildType::Auto
-            },
-        );
+        let build_type = selected_build(svc);
         let service_kind = if build_type == hoplet_api::BuildType::Spa {
             ServiceKind::Static
         } else {
@@ -2412,4 +2507,70 @@ async fn require_project(state: &AppState, org_id: &str, project_id: &str) -> Ap
             .fetch_optional(&state.db)
             .await?;
     found.map(|_| ()).ok_or(ApiError::NotFound("project"))
+}
+
+#[cfg(test)]
+mod strategy_tests {
+    use super::*;
+
+    #[test]
+    fn exact_rollback_requires_reference_and_matching_local_identity() {
+        let svc = ServiceSpec {
+            source: Some(ServiceSourceSpec::Image {
+                image: "web:latest".into(),
+            }),
+            ..Default::default()
+        };
+        let tag = Some("web:latest");
+        let id = Some("sha256:abc");
+        assert!(rollback_hint(&svc, tag, id, id).contains("exact local"));
+        for (pin, found) in [
+            (None, None),
+            (Some(""), Some("")),
+            (id, None),
+            (id, Some("sha256:def")),
+        ] {
+            assert!(rollback_hint(&svc, tag, pin, found).contains("Pull previous"));
+            assert!(rollback_hint(&ServiceSpec::default(), tag, pin, found).contains("rebuild"));
+        }
+        for missing in [None, Some(" ")] {
+            assert!(rollback_hint(&svc, missing, id, id).contains("no usable reference"));
+        }
+    }
+
+    #[test]
+    fn mixed_mounts_and_readiness() {
+        let mut svc = ServiceSpec {
+            volumes: vec!["cache:/cache:ro".into(), "/host:/assets:ro".into()],
+            ..Default::default()
+        };
+        assert!(strategy(&svc, false, "").contains("Stateless switch"));
+        assert!(strategy(&svc, true, "").contains("image volumes"));
+        svc.health = Some(HealthSpec {
+            path: Some("/ready".into()),
+            grace_secs: Some(15),
+        });
+        for mount in ["/data", "cache:/data", "/host:/data:rw", "legacy:a:b:c"] {
+            svc.volumes.push(mount.into());
+            let preview = strategy(&svc, false, "verify tag");
+            assert!(preview.contains("Stateful restart"));
+            assert!(preview.contains("HTTP GET /ready twice"));
+            assert!(preview.contains("verify tag"));
+            svc.volumes.pop();
+        }
+    }
+
+    #[test]
+    fn compose_and_static_do_not_promise_image_rollback() {
+        let mut svc = ServiceSpec {
+            compose_path: Some("compose.yml".into()),
+            volumes: vec!["/data".into()],
+            ..Default::default()
+        };
+        let compose = strategy(&svc, false, "exact image");
+        assert!(compose.contains("No stack rollback"));
+        assert!(!compose.contains("exact image"));
+        svc.build_type = Some(hoplet_api::BuildType::Spa);
+        assert!(strategy(&svc, false, "exact image").contains("retained release"));
+    }
 }
