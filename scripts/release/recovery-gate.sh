@@ -72,6 +72,11 @@ case "$2" in
   upgrade) source_dir=prior ;;
   *) exit 2 ;;
 esac
+# Scope the HTTP-only fixture to the fresh installer, including pre.1.
+export GATE_SS
+GATE_SS=$(command -v ss)
+mkdir fixture
+install -m 0700 "$scripts/gate-ss.sh" fixture/ss
 # Keep the private log and setup credentials inside the root-only workdir.
 # Run the installer with the normal system umask for system-wide files.
 install_bundle() {
@@ -85,7 +90,7 @@ install_bundle() {
   }
 }
 start=$(date +%s%3N)
-HOPLET_PUBLIC_ADDRESS=localhost install_bundle fresh.log "$source_dir/install.sh" --docker --yes --no-telemetry
+PATH="$work/fixture:$PATH" HOPLET_PUBLIC_ADDRESS=localhost install_bundle fresh.log "$source_dir/install.sh" --docker --yes --no-telemetry
 until_ok ready false
 elapsed "$source_dir fresh install through readiness ($2)"
 systemctl is-active --quiet hoplet
