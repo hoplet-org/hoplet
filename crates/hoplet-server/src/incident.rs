@@ -20,6 +20,7 @@ use sqlx::Row;
 use crate::{
     deploy::DEFAULT_APP_MEMORY_MB,
     error::{ApiError, ApiResult},
+    machines::remote,
     routes::apps::load_app,
     runtime::{ContainerState, Health, LogOptions},
     state::{AppState, now},
@@ -155,8 +156,11 @@ pub async fn build(state: &AppState, org_id: &str, app_id: &str) -> ApiResult<In
 
     let (env, secrets) = inventory(state, org_id, app_id, &app).await?;
     let settings_at = settings_changed_at(state, &app.project_id, &env).await?;
-    // The live container, if the app has one.
+    // The live container, if the app has one. A remote release has no
+    // container ID here, so its own ID stands for it.
+    let remote = remote::current(&state.db, app_id).await?;
     let container_id: Option<String> = match &app.current_deployment_id {
+        _ if remote.is_some() => remote.as_ref().map(|t| t.release_id.clone()),
         Some(dep) => sqlx::query_scalar("SELECT container_id FROM deployments WHERE id = ?")
             .bind(dep)
             .fetch_optional(&state.db)
@@ -164,11 +168,14 @@ pub async fn build(state: &AppState, org_id: &str, app_id: &str) -> ApiResult<In
             .flatten(),
         None => None,
     };
-    let (health, inspect_error) = match container_id.as_deref() {
-        Some(cid) => match state.runtime.health(cid).await {
-            Ok(h) => (h, None),
-            Err(_) => (None, Some("Container inspection unavailable".into())),
-        },
+    let inspected = match (&remote, container_id.as_deref()) {
+        (Some(target), _) => Some(remote::health(state, target).await),
+        (None, Some(cid)) => Some(state.runtime.health(cid).await),
+        (None, None) => None,
+    };
+    let (health, inspect_error) = match inspected {
+        Some(Ok(h)) => (h, None),
+        Some(Err(_)) => (None, Some("Container inspection unavailable".into())),
         None => (None, None),
     };
     let mut crash_history=sqlx::query("SELECT at,reason,restarts,oom_killed,exit_code FROM app_crashes WHERE app_id=? ORDER BY at DESC LIMIT 10")
@@ -317,6 +324,11 @@ pub async fn build(state: &AppState, org_id: &str, app_id: &str) -> ApiResult<In
             (0..=limit).contains(&age.whole_seconds())
         });
     let container_lines = match container_id.as_deref() {
+        // Agents cannot select by time: the latest lines stand in.
+        Some(_) if !parked && remote.is_some() => match &remote {
+            Some(target) => remote_lines(state, target, LOG_WINDOW_LINES).await,
+            None => Vec::new(),
+        },
         Some(cid) if !parked => {
             read_container_lines(
                 state,
@@ -575,6 +587,12 @@ pub async fn redacted_logs(
 ) -> ApiResult<Vec<String>> {
     let app = load_app(state, org_id, id).await?;
     let (_, secrets) = inventory(state, org_id, id, &app).await?;
+    if let Some(target) = remote::current(&state.db, id).await? {
+        let lines = remote_lines(state, &target, tail).await;
+        return Ok(redact_lines(&lines, &secrets)
+            .map(|line| clip(&line))
+            .collect());
+    }
     let cid: Option<String> = sqlx::query_scalar(
         "SELECT container_id FROM deployments WHERE id=? AND org_id=? AND app_id=?",
     )
@@ -589,6 +607,14 @@ pub async fn redacted_logs(
     Ok(redact_lines(&lines, &secrets)
         .map(|line| clip(&line))
         .collect())
+}
+
+async fn remote_lines(state: &AppState, target: &remote::Target, tail: u32) -> Vec<String> {
+    tokio::time::timeout(LOG_READ_LIMIT, remote::tail(state, target, tail))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
 }
 
 async fn read_container_lines(

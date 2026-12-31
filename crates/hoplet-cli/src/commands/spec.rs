@@ -1039,7 +1039,8 @@ pub fn run_export(args: ExportArgs, out: OutputOpts) -> CliResult<()> {
             let (_path, _dir, text) = load_local_toml()?;
             let parsed =
                 hoplet_config::parse_toml(&text).map_err(|e| CliError::message(e.to_string()))?;
-            let units = hoplet_config::export_quadlet(&parsed.spec, service.as_deref());
+            let units = hoplet_config::export_quadlet(&parsed.spec, service.as_deref())
+                .map_err(|e| CliError::message(e.to_string()))?;
             if let Some(dir) = out_dir {
                 std::fs::create_dir_all(&dir)?;
                 for u in &units {

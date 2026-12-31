@@ -1,0 +1,34 @@
+{
+  "Id": "b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3d4e5f6071829304a5b6c7d8e9f0",
+  "Created": "2026-12-03T09:15:00.000000000Z",
+  "Name": "/dokploy-site-1",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Image": "example.test/acme/site:3",
+    "Env": ["SESSION_SECRET=HOPLET_CANARY_ENV_SESSION"],
+    "Labels": {
+      "dokploy.project": "HOPLET_CANARY_LABEL_VALUE",
+      "dokploy.service": "site"
+    }
+  },
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "site_cache",
+      "Source": "/var/lib/docker/volumes/site_cache/_data",
+      "Destination": "/cache",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "NetworkSettings": {
+    "Networks": {
+      "dokploy-network": { "IPAddress": "10.2.0.14" }
+    }
+  }
+}

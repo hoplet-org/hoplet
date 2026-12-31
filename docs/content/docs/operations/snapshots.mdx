@@ -21,6 +21,15 @@ Both Merge and Replace reject the entire archive for these mounts, Compose apps 
 2. For a blocked archive, recreate projects and services manually from your configuration and recover managed databases from separate backups. Keep app deployment off. Provision and populate the destination storage first, then attach it at the original paths. For image volumes, configure explicit persistent mounts before first launch.
 3. Verify hashes, permissions and SQLite integrity on the destination. Start the apps, check existing uploads and records, then switch traffic. If verification fails, keep the old host and backups.
 
+## Remote placement (unreleased)
+
+Snapshots include app configuration for remote builds and runtimes. The restored
+apps stay idle with automatic deployment off. [Assign machines](/docs/platform/machines/)
+on the destination before deploying. Machine identities and grants stay on the source.
+
+**Replace** refuses to remove apps assigned to remote runtimes. Move those apps
+first or use **Merge** to keep them under the destination controller.
+
 ## Move to a new server
 
 <Steps>

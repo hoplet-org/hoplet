@@ -1,5 +1,5 @@
 import { Bell, Boxes,
-  CloudUpload, Database, GitBranch, KeyRound, ShieldCheck, LayoutDashboard, LayoutGrid, Network, Plug, ScrollText, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+  CloudUpload, Database, GitBranch, KeyRound, ShieldCheck, LayoutDashboard, LayoutGrid, Network, Plug, ScrollText, Server, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import type { FileRouteTypes } from '@/routeTree.gen'
 import type { Schemas } from '@/api/client'
 
@@ -11,6 +11,8 @@ export interface NavItem {
   icon: LucideIcon
   /** Lowest role that can open the page. Omitted means everyone. */
   minRole?: Role
+  /** Hidden unless the server reports this capability to a signed-in caller. */
+  capability?: string
   keywords?: string
 }
 
@@ -52,6 +54,7 @@ export const SETTINGS_NAV: NavGroup = {
     { title: 'Team', to: '/settings/team', icon: Users, minRole: 'admin', keywords: 'members users roles invite people' },
     { title: 'Network', to: '/settings/network', icon: Network, keywords: 'lan tailscale tailnet access firewall ip' },
     { title: 'Connections', to: '/settings/connections', icon: Plug, keywords: 'remote mcp oauth chatgpt gemini claude connectors api tokens' },
+    { title: 'Machines', to: '/settings/machines', icon: Server, minRole: 'developer', capability: 'machines', keywords: 'servers builders agents enroll drain vps' },
     { title: 'GitHub', to: '/settings/github', icon: GitBranch, minRole: 'developer', keywords: 'git push deploy app repository webhook' },
     { title: 'Alerts', to: '/settings/alerts', icon: Bell, minRole: 'admin', keywords: 'notifications webhook slack discord' },
     { title: 'Backup storage', to: '/settings/storage', icon: CloudUpload, minRole: 'admin', keywords: 's3 r2 b2 minio bucket offsite off-site backups recovery key' },
@@ -68,16 +71,21 @@ export const PERSONAL_NAV: NavGroup = {
   ],
 }
 
-/** Sidebar navigation groups: Workspace + org/server Settings (personal items live in the user menu). */
-export function sidebarNavFor(role: Role): NavGroup[] {
-  return [WORKSPACE_NAV, SETTINGS_NAV]
-    .map((g) => ({ ...g, items: g.items.filter((i) => hasRole(role, i.minRole)) }))
+function visible(groups: NavGroup[], role: Role, capabilities: readonly string[]): NavGroup[] {
+  return groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => hasRole(role, i.minRole) && (!i.capability || capabilities.includes(i.capability))),
+    }))
     .filter((g) => g.items.length > 0)
 }
 
+/** Sidebar navigation groups: Workspace + org/server Settings (personal items live in the user menu). */
+export function sidebarNavFor(role: Role, capabilities: readonly string[] = []): NavGroup[] {
+  return visible([WORKSPACE_NAV, SETTINGS_NAV], role, capabilities)
+}
+
 /** All navigable routes for the command menu. */
-export function navFor(role: Role): NavGroup[] {
-  return [WORKSPACE_NAV, SETTINGS_NAV, PERSONAL_NAV]
-    .map((g) => ({ ...g, items: g.items.filter((i) => hasRole(role, i.minRole)) }))
-    .filter((g) => g.items.length > 0)
+export function navFor(role: Role, capabilities: readonly string[] = []): NavGroup[] {
+  return visible([WORKSPACE_NAV, SETTINGS_NAV, PERSONAL_NAV], role, capabilities)
 }

@@ -156,6 +156,24 @@ async fn open(
         ));
     };
 
+    if let Some(target) = crate::machines::remote::current(&state.db, &id).await? {
+        auth.require_interactive(
+            "remote terminals require an interactive session or paired device",
+        )?;
+        if size.service.is_some() {
+            return Err(ApiError::validation("this release has no Compose service"));
+        }
+        let lease = TerminalLease::acquire(id.clone(), auth.user_id.clone())?;
+        let dims = clamp(size.cols.unwrap_or(80), size.rows.unwrap_or(24));
+        let snap = auth.snapshot();
+        auth.audit(&state, "app.terminal", Some(&name), Some("remote"))
+            .await?;
+        return Ok(upgrade
+            .max_message_size(MAX_FRAME_BYTES)
+            .max_frame_size(MAX_FRAME_BYTES)
+            .on_upgrade(move |socket| remote_session(state, socket, target, snap, lease, dims)));
+    }
+
     let requested_service = size
         .service
         .as_deref()
@@ -203,6 +221,122 @@ async fn open(
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| session(state, socket, shell, snap, lease)))
+}
+
+async fn remote_session(
+    state: AppState,
+    mut socket: WebSocket,
+    target: crate::machines::remote::Target,
+    snap: AuthSnapshot,
+    _lease: TerminalLease,
+    dims: (u16, u16),
+) {
+    use crate::machines::{remote, runtime_session};
+    use hoplet_agent_protocol::{RuntimeAction, RuntimeReply, Secret};
+    let session = crate::state::new_id();
+    let action = |open, close, size, input_hex| RuntimeAction::Terminal {
+        service_id: target.app_id.clone(),
+        release_id: target.release_id.clone(),
+        session: session.clone(),
+        open,
+        close,
+        size,
+        input_hex: Secret::new(input_hex),
+    };
+    let mut open = true;
+    let mut size = Some(dims);
+    let mut input = String::new();
+    let mut last_input = tokio::time::Instant::now();
+    let mut checked = None;
+    let reason = loop {
+        if last_input.elapsed() >= IDLE_TIMEOUT {
+            break "Closed after 30 minutes without input";
+        }
+        if !input.is_empty()
+            || checked.is_none_or(|t: tokio::time::Instant| t.elapsed() >= Duration::from_secs(5))
+        {
+            if !auth::verify_still_valid(&state, &snap, Role::Developer).await
+                || remote::current(&state.db, &target.app_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    != Some(&target)
+            {
+                break "Session revoked or release changed";
+            }
+            let granted = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM apps a JOIN machine_grants g
+                 ON g.project_id=a.project_id AND g.org_id=a.org_id
+                 WHERE a.id=? AND g.server_id=? AND a.status='running' AND a.sleeping=0)",
+            )
+            .bind(&target.app_id)
+            .bind(&target.machine_id)
+            .fetch_one(&state.db)
+            .await;
+            if !matches!(granted, Ok(true)) {
+                break "Machine access withdrawn";
+            }
+            checked = Some(tokio::time::Instant::now());
+        }
+        let request = action(open, false, size.take(), std::mem::take(&mut input));
+        let Ok(Ok(RuntimeReply::Terminal { output_hex, closed })) = tokio::time::timeout(
+            Duration::from_secs(6),
+            runtime_session::execute(&state, &target.machine_id, request),
+        )
+        .await
+        else {
+            break "Terminal unavailable. Check the agent version and connection";
+        };
+        open = false;
+        let Ok(bytes) = hex::decode(output_hex.expose()) else {
+            break "Invalid terminal data";
+        };
+        let wait = if bytes.is_empty() { 100 } else { 1 };
+        if !bytes.is_empty()
+            && !matches!(
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    socket.send(Message::Binary(bytes.into())),
+                )
+                .await,
+                Ok(Ok(()))
+            )
+        {
+            break "Client disconnected";
+        }
+        if closed {
+            break "The shell exited";
+        }
+        match tokio::time::timeout(Duration::from_millis(wait), socket.next()).await {
+            Err(_) => continue,
+            Ok(Some(Ok(Message::Binary(data)))) => {
+                input = hex::encode(data);
+                last_input = tokio::time::Instant::now();
+            }
+            Ok(Some(Ok(Message::Text(text)))) => {
+                if let Ok(Control::Resize { cols, rows }) = serde_json::from_str(&text) {
+                    size = Some(clamp(cols, rows));
+                }
+            }
+            Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
+            _ => break "Client disconnected",
+        }
+    };
+    if !open {
+        let close = action(false, true, None, String::new());
+        let _ = tokio::time::timeout(
+            Duration::from_secs(2),
+            runtime_session::execute(&state, &target.machine_id, close),
+        )
+        .await;
+    }
+    let _ = socket
+        .send(Message::Close(Some(CloseFrame {
+            code: close_code::NORMAL,
+            reason: reason.into(),
+        })))
+        .await;
 }
 
 async fn session(

@@ -239,12 +239,52 @@ pub fn validate_context_rel_path(path: &str) -> Result<PathBuf> {
     Ok(clean)
 }
 
+// Builders may edit staged files in place. A hardlink would expose the cache
+// inode even if the executable bits happened to match at staging time.
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "sparc", target_arch = "sparc64"))
+))]
+fn clone_blob(src: &File, dst: &File) -> std::io::Result<()> {
+    rustix::fs::ioctl_ficlone(dst, src).map_err(Into::into)
+}
+
+#[cfg(not(all(
+    target_os = "linux",
+    not(any(target_arch = "sparc", target_arch = "sparc64"))
+)))]
+fn clone_blob(_: &File, _: &File) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[derive(Debug, Default)]
+struct StagingStats {
+    cloned: usize,
+    copied: usize,
+    copied_bytes: u64,
+    // Raw errno distinguishes EXDEV, EOPNOTSUPP, ENOTTY, EPERM, etc.
+    fallback_errno: HashMap<Option<i32>, usize>,
+}
+
 /// Materializes a staged source context directory from `files` backed by the blob cache.
 /// Returns the directory path (caller/deploy pipeline removes it after building).
 pub fn materialize_context(
     data_dir: &Path,
     staging_id: &str,
     files: &[ContextFileEntry],
+) -> Result<PathBuf> {
+    let mut stats = StagingStats::default();
+    let result = stage_files(data_dir, staging_id, files, clone_blob, &mut stats);
+    tracing::debug!(?stats, success = result.is_ok(), "staged upload context");
+    result
+}
+
+fn stage_files(
+    data_dir: &Path,
+    staging_id: &str,
+    files: &[ContextFileEntry],
+    clone_file: impl Fn(&File, &File) -> std::io::Result<()>,
+    stats: &mut StagingStats,
 ) -> Result<PathBuf> {
     if files.is_empty() {
         bail!("cannot deploy an empty directory");
@@ -279,30 +319,26 @@ pub fn materialize_context(
                 fs::create_dir_all(parent)
                     .with_context(|| format!("creating parent directory for {}", entry.path))?;
             }
-            // Hardlink when possible (zero-copy!), falling back to copy across filesystems.
-            let want_exec = (entry.mode & 0o111) != 0;
-            let mut needs_chmod = true;
-            // Never copy over an earlier entry hardlinked to the shared cache.
-            if dest.try_exists()? {
-                bail!("duplicate context path: {}", entry.path);
-            }
-            if fs::hard_link(&blob, &dest).is_err() {
-                fs::copy(&blob, &dest).with_context(|| format!("materializing {}", entry.path))?;
-            } else {
-                // If hard-linked, avoid mutating mode bits on the shared cache blob;
-                // copy only when executable bit differs from the cached file.
-                let has_exec = (fs::metadata(&dest)?.permissions().mode() & 0o111) != 0;
-                if want_exec != has_exec {
-                    fs::remove_file(&dest)?;
-                    fs::copy(&blob, &dest)?;
-                } else {
-                    needs_chmod = false;
+            let mut src = File::open(&blob)?;
+            // Exclusive creation also rejects duplicate normalized paths.
+            let mut dst = File::create_new(&dest)
+                .with_context(|| format!("creating staged file {}", entry.path))?;
+            match clone_file(&src, &dst) {
+                Ok(()) => stats.cloned += 1,
+                Err(err) => {
+                    *stats.fallback_errno.entry(err.raw_os_error()).or_default() += 1;
+                    dst.set_len(0)?;
+                    stats.copied_bytes += std::io::copy(&mut src, &mut dst)
+                        .with_context(|| format!("materializing {}", entry.path))?;
+                    stats.copied += 1;
                 }
             }
-            if needs_chmod {
-                let mode = if want_exec { 0o755 } else { 0o644 };
-                let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(mode));
-            }
+            let mode = if entry.mode & 0o111 != 0 {
+                0o755
+            } else {
+                0o644
+            };
+            dst.set_permissions(fs::Permissions::from_mode(mode))?;
         }
         Ok(())
     })();
@@ -989,6 +1025,151 @@ mod tests {
         // Mismatched checksum is rejected.
         let wrong = "0".repeat(64);
         assert!(store_blob_from_reader(dir.path(), &wrong, compressed.as_slice(), true).is_err());
+    }
+
+    #[test]
+    fn staged_writes_and_modes_never_change_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = b"cached contents";
+        let hash = hex::encode(Sha256::digest(data));
+        store_blob_from_reader(dir.path(), &hash, data.as_slice(), false).unwrap();
+        let blob = blob_path(dir.path(), &hash).unwrap();
+        let original = fs::metadata(&blob).unwrap().permissions();
+        let entry = |path: &str, mode| ContextFileEntry {
+            path: path.into(),
+            sha256: hash.clone(),
+            mode,
+            size: data.len() as u64,
+        };
+        let files = [entry("a", 0o644), entry("b", 0o755)];
+        for force_copy in [false, true] {
+            let mut stats = StagingStats::default();
+            let root = stage_files(
+                dir.path(),
+                &crate::state::new_id(),
+                &files,
+                |src, dst| {
+                    if force_copy {
+                        Err(std::io::Error::from_raw_os_error(18))
+                    } else {
+                        clone_blob(src, dst)
+                    }
+                },
+                &mut stats,
+            )
+            .unwrap();
+            if force_copy {
+                assert_eq!(stats.fallback_errno[&Some(18)], 2);
+                assert_eq!(stats.copied_bytes, 2 * data.len() as u64);
+            }
+            for file in &files {
+                let path = root.join(&file.path);
+                let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, file.mode);
+            }
+            fs::write(root.join("a"), b"changed").unwrap();
+            assert_eq!(fs::read(root.join("b")).unwrap(), data);
+            assert_eq!(fs::read(&blob).unwrap(), data);
+            assert_eq!(fs::metadata(&blob).unwrap().permissions(), original);
+        }
+        let duplicate = [entry("a", 0o644), entry("./a", 0o755)];
+        let id = crate::state::new_id();
+        assert!(materialize_context(dir.path(), &id, &duplicate).is_err());
+        assert!(!contexts_dir(dir.path()).join(format!("ctx-{id}")).exists());
+        assert_eq!(fs::read(blob).unwrap(), data);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "writes a 256 MiB cache fixture and repeated staged contexts"]
+    fn benchmark_warm_staging() {
+        fn written() -> u64 {
+            fs::read_to_string("/proc/self/io")
+                .unwrap()
+                .lines()
+                .find_map(|line| line.strip_prefix("write_bytes: "))
+                .unwrap()
+                .parse()
+                .unwrap()
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut files = Vec::new();
+        let mut data = vec![0u8; 256 * 1024];
+        for i in 0..1024u32 {
+            for (j, chunk) in data.chunks_exact_mut(32).enumerate() {
+                let seed = ((i as u64) << 32) | j as u64;
+                chunk.copy_from_slice(&Sha256::digest(seed.to_le_bytes()));
+            }
+            let hash = hex::encode(Sha256::digest(&data));
+            store_blob_from_reader(dir.path(), &hash, data.as_slice(), false).unwrap();
+            files.push(ContextFileEntry {
+                path: format!("src/{}/file-{i}", i / 32),
+                sha256: hash,
+                size: data.len() as u64,
+                mode: if i % 8 == 0 { 0o755 } else { 0o644 },
+            });
+        }
+        // Reproduce the old hardlink/mode-mismatch path only on this private
+        // fixture. Never give these paths to a builder.
+        for round in 0..6 {
+            let root = contexts_dir(dir.path()).join("legacy");
+            let before = written();
+            let start = std::time::Instant::now();
+            let mut linked = 0;
+            let mut mismatched = 0;
+            let mut failed = HashMap::new();
+            for entry in &files {
+                let path = root.join(validate_context_rel_path(&entry.path).unwrap());
+                let blob = blob_path(dir.path(), &entry.sha256).unwrap();
+                assert!(blob.is_file());
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                match fs::hard_link(&blob, &path) {
+                    Ok(()) => {
+                        let mode = fs::metadata(&path).unwrap().permissions().mode();
+                        if (mode & 0o111 != 0) == (entry.mode & 0o111 != 0) {
+                            linked += 1;
+                            continue;
+                        }
+                        mismatched += 1;
+                        fs::remove_file(&path).unwrap();
+                    }
+                    Err(err) => *failed.entry(err.raw_os_error()).or_insert(0usize) += 1,
+                }
+                fs::copy(blob, &path).unwrap();
+                fs::set_permissions(path, fs::Permissions::from_mode(entry.mode)).unwrap();
+            }
+            let elapsed = start.elapsed();
+            let bytes = written() - before;
+            println!(
+                "round={round} legacy elapsed={elapsed:?} write_bytes={bytes} linked={linked} mismatched={mismatched} failed={failed:?}"
+            );
+            fs::remove_dir_all(root).unwrap();
+            for auto in [round % 2 == 0, round % 2 != 0] {
+                let mut stats = StagingStats::default();
+                let before = written();
+                let start = std::time::Instant::now();
+                let root = stage_files(
+                    dir.path(),
+                    &crate::state::new_id(),
+                    &files,
+                    |src, dst| {
+                        if auto {
+                            clone_blob(src, dst)
+                        } else {
+                            Err(std::io::ErrorKind::Unsupported.into())
+                        }
+                    },
+                    &mut stats,
+                )
+                .unwrap();
+                let elapsed = start.elapsed();
+                let bytes = written() - before;
+                println!(
+                    "round={round} auto={auto} elapsed={elapsed:?} write_bytes={bytes} {stats:?}"
+                );
+                fs::remove_dir_all(root).unwrap();
+            }
+        }
     }
 
     #[test]

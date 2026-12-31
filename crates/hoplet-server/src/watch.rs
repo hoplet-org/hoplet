@@ -10,6 +10,7 @@ use futures_util::stream::{self, StreamExt};
 use sqlx::Row;
 
 use crate::{
+    machines::rollout::{Condition, Sighting},
     runtime::{ContainerState, Health},
     state::{AppState, now},
 };
@@ -93,6 +94,95 @@ async fn save_crash(
     .bind(id)
     .execute(tx)
     .await?;
+    Ok(())
+}
+
+/// Record what reconciliation saw of releases on remote machines, the same way
+/// local containers are recorded. `down` holds the releases already reported.
+pub async fn record_remote(
+    state: &AppState,
+    seen: Vec<Sighting>,
+    down: &mut HashSet<String>,
+) -> Result<()> {
+    for sighting in seen {
+        let (gone, exit_code, oom_killed) = match sighting.condition {
+            Condition::Running => {
+                down.remove(&sighting.release_id);
+                continue;
+            }
+            Condition::Down {
+                exit_code,
+                oom_killed,
+            } => (false, exit_code, oom_killed),
+            Condition::Missing => (true, None, false),
+        };
+        if !gone && !down.insert(sighting.release_id.clone()) {
+            continue;
+        }
+        let reason = match exit_code {
+            _ if oom_killed => "killed after running out of memory".to_owned(),
+            _ if gone => "the container disappeared. Deploy again to bring the app back".to_owned(),
+            Some(code) if code != 0 => format!("exited with code {code}. Check the logs"),
+            _ => "stopped unexpectedly. Check the logs".to_owned(),
+        };
+        let ts = now();
+        let mut tx = state.db.begin().await?;
+        // Only the release that is still live, of an app still meant to run.
+        let row: Option<(String, String)> = sqlx::query_as(
+            "UPDATE apps SET status = CASE WHEN ?1 THEN 'failed' ELSE status END,
+                    restart_count = restart_count + 1, last_crash_at = ?2,
+                    last_crash_reason = ?3, updated_at = ?2
+              WHERE id = ?4 AND current_deployment_id = ?5 AND status = 'running'
+              RETURNING org_id, name",
+        )
+        .bind(gone)
+        .bind(&ts)
+        .bind(&reason)
+        .bind(&sighting.app_id)
+        .bind(&sighting.release_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((org_id, name)) = row else {
+            // Not recordable right now, so it still counts as unreported.
+            down.remove(&sighting.release_id);
+            continue;
+        };
+        let health = Health {
+            state: ContainerState::Exited(exit_code),
+            restart_count: 0,
+            oom_killed,
+            exit_code,
+            host_port: None,
+            previous_uptime_secs: None,
+        };
+        save_crash(&mut tx, &sighting.app_id, Some(&health)).await?;
+        tx.commit().await?;
+        tracing::warn!("app {name} on a remote machine: {reason}");
+        hoplet_telemetry::count("crash", if gone { "gave_up" } else { "exit" });
+        crate::webhooks::emit(
+            state,
+            &org_id,
+            crate::webhooks::Event::crash(&sighting.app_id, false, exit_code),
+        );
+        crate::alerts::notify(
+            state,
+            &org_id,
+            crate::alerts::Alert {
+                event: if gone {
+                    hoplet_api::AlertEvent::AppDown
+                } else {
+                    hoplet_api::AlertEvent::AppCrashed
+                },
+                title: if gone {
+                    format!("{name} is down")
+                } else {
+                    format!("{name} crashed")
+                },
+                detail: format!("It {reason}."),
+                target: Some(sighting.app_id.clone()),
+            },
+        );
+    }
     Ok(())
 }
 

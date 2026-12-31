@@ -316,6 +316,23 @@
             },
             "type": "object"
           },
+          "placement": {
+            "additionalProperties": false,
+            "description": "Machines this service is pinned to. Omit to use this server.",
+            "properties": {
+              "build": {
+                "description": "Machine that builds the image.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "run": {
+                "description": "Machine that runs the service.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "port": {
             "maximum": 65535,
             "minimum": 1,

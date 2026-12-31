@@ -239,7 +239,7 @@ fn parses_normalizes_validates_and_exports_full_v2_spec() {
     assert_eq!(spec_hash(&parsed.spec), spec_hash(&reparsed.spec));
 
     // Quadlet export produces network + 3 server containers (static site skipped) + volume.
-    let units = export_quadlet(&parsed.spec, None);
+    let units = export_quadlet(&parsed.spec, None).unwrap();
     assert!(units.iter().any(|u| u.filename == "hoplet-acme.network"));
     assert!(
         units

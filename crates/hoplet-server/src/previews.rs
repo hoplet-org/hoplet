@@ -638,6 +638,58 @@ pub async fn create_or_update_preview(
         id
     };
 
+    // Copy the concrete binding inside the creation transaction. The preview
+    // has its own service ID, generation fence, network, route and cleanup.
+    let runtime: Option<String> =
+        sqlx::query_scalar("SELECT server_id FROM app_run_placement WHERE app_id=?")
+            .bind(parent_app_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(machine) = runtime {
+        if database.is_some() || new_engine.is_some() || req.source_dir.is_some() {
+            return Err(ApiError::validation(
+                "remote previews require Git or a pinned image and cannot attach a local database",
+            ));
+        }
+        if let Some(image) = req.image_ref.as_deref() {
+            crate::machines::rollout::parse_image(image).map_err(|_| {
+                ApiError::validation("remote preview images must be pinned by digest")
+            })?;
+        }
+        sqlx::query(
+            "INSERT INTO app_run_placement(app_id, server_id) VALUES (?, ?)
+             ON CONFLICT(app_id) DO NOTHING",
+        )
+        .bind(&preview_app_id)
+        .bind(&machine)
+        .execute(&mut *tx)
+        .await?;
+        let bound: String =
+            sqlx::query_scalar("SELECT server_id FROM app_run_placement WHERE app_id=?")
+                .bind(&preview_app_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if bound != machine {
+            return Err(ApiError::Conflict(
+                "delete this preview before changing its machine".into(),
+            ));
+        }
+        // Preview branches must never run the production migration hook.
+        sqlx::query("UPDATE apps SET release_cmd=NULL WHERE id=?")
+            .bind(&preview_app_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO app_build_placement(app_id,server_id)
+             SELECT ?,server_id FROM app_build_placement WHERE app_id=?
+             ON CONFLICT(app_id) DO NOTHING",
+        )
+        .bind(&preview_app_id)
+        .bind(parent_app_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
     // (id, name, engine) of the throwaway database, and whether it needs starting.
     let mut preview_db: Option<(String, String, DatabaseEngine)> = None;
     let mut start_db = false;

@@ -203,6 +203,10 @@ async fn tls_ask(
     if !peer.ip().is_loopback() {
         return StatusCode::FORBIDDEN;
     }
+    // A staged migration server must not obtain certificates for names it does not serve.
+    if !matches!(crate::proxy::routing_staged(&state.db).await, Ok(false)) {
+        return StatusCode::FORBIDDEN;
+    }
     match previews::is_approved_preview_domain(&state, &q.domain).await {
         Ok(true) => StatusCode::OK,
         _ => StatusCode::NOT_FOUND,
@@ -213,6 +217,34 @@ async fn tls_ask(
 mod tests {
     use super::*;
     use crate::state::test_support::{TOKEN, serve, test_state};
+
+    #[tokio::test]
+    async fn staged_migration_refuses_on_demand_certificates() {
+        let (_dir, state, _) = test_state().await;
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, webhook_secret)
+             VALUES ('parent', 'org', 'project', 'Web', 'web', 'local', '');
+             INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, webhook_secret, parent_app_id)
+             VALUES ('child', 'org', 'project', 'Pr', 'pr', 'local', '', 'parent');
+             INSERT INTO domains (id, org_id, app_id, host, tls_mode, path)
+             VALUES ('d', 'org', 'child', 'pr.example.test', 'auto', '/');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let ask = || {
+            tls_ask(
+                State(state.clone()),
+                ConnectInfo("127.0.0.1:1".parse().unwrap()),
+                Query(TlsAskQuery {
+                    domain: "pr.example.test".into(),
+                }),
+            )
+        };
+        assert_eq!(ask().await, StatusCode::OK);
+        crate::proxy::stage_routing(&state.db).await.unwrap();
+        assert_eq!(ask().await, StatusCode::FORBIDDEN);
+    }
 
     #[tokio::test]
     async fn an_explicit_ttl_isolates_even_a_paired_device() {

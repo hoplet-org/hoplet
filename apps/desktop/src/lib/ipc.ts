@@ -18,6 +18,8 @@ import type {
   ApprovalDecisionKind,
   ApprovalRequestInfo,
 } from '@hoplet/ui/app/approvals'
+import type { MachineGatewayEndpoint, MachineGatewayInfo } from '@hoplet/ui/app/machine-gateway'
+import type { MachineInfo, MachineInvitationInfo, MachineProjectInfo, MachineRole } from '@hoplet/ui/app/machines'
 import type { BackupStorageInfo, ConnectStorageInput, OffsiteCopyInfo } from '@hoplet/ui/app/backup-storage'
 import type { TelemetryInfo } from '@hoplet/ui/app/telemetry'
 import { Channel, invoke as tauriInvoke } from '@tauri-apps/api/core'
@@ -479,6 +481,27 @@ export const desktopApi = {
     }),
   revokeDevice: (serverId: string, deviceId: string) =>
     invoke<void>('revoke_device', { serverId, deviceId }),
+  listMachines: (serverId: string) => invoke<MachineInfo[]>('list_machines', { serverId }),
+  createMachine: (serverId: string, name: string, roles: MachineRole[]) =>
+    invoke<MachineInvitationInfo>('create_machine', { serverId, name, roles }),
+  getMachineGateway: (serverId: string, machineId: string) =>
+    invoke<MachineGatewayInfo>('get_machine_gateway', { serverId, machineId }),
+  approveMachineGateway: (serverId: string, machineId: string, endpoint: MachineGatewayEndpoint) =>
+    invoke<MachineGatewayInfo>('approve_machine_gateway', { serverId, machineId, endpoint }),
+  withdrawMachineGateway: (serverId: string, machineId: string) =>
+    invoke<void>('withdraw_machine_gateway', { serverId, machineId }),
+  inviteMachine: (serverId: string, machineId: string) =>
+    invoke<MachineInvitationInfo>('invite_machine', { serverId, machineId }),
+  drainMachine: (serverId: string, machineId: string) =>
+    invoke<MachineInfo>('drain_machine', { serverId, machineId }),
+  resumeMachine: (serverId: string, machineId: string) =>
+    invoke<MachineInfo>('resume_machine', { serverId, machineId }),
+  revokeMachine: (serverId: string, machineId: string) =>
+    invoke<MachineInfo>('revoke_machine', { serverId, machineId }),
+  listMachineProjects: (serverId: string, machineId: string) =>
+    invoke<MachineProjectInfo[]>('list_machine_projects', { serverId, machineId }),
+  setMachineGrant: (serverId: string, machineId: string, projectId: string, granted: boolean) =>
+    invoke<void>('set_machine_grant', { serverId, machineId, projectId, granted }),
 
   // ---- Rust High-Perf Log Engine ----
   startAppLogs: (

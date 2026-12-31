@@ -5,10 +5,12 @@
 //! pinning, and version negotiation in a single crate.
 
 pub(crate) mod atomic_download;
+mod database_import;
 pub mod error;
 pub mod seal;
 pub mod sse;
 pub mod tls;
+mod transfer;
 
 use std::path::Path;
 use std::sync::{
@@ -26,20 +28,25 @@ use hoplet_api::{
     BinaryDeployRequest, BulkSetEnvRequest, CatalogTemplate, ChangePasswordRequest,
     CheckBlobsRequest, CheckBlobsResponse, ComposeFileView, ComposeServiceStatus,
     ConnectBackupStorageRequest, ConnectedBackupStorage, CreateAlertChannelRequest,
-    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreatePairingRequest,
-    CreateProjectRequest, CreatedAlertChannel, CreatedApiToken, DashboardAccessRequest,
-    DashboardDomainRequest, Database, DatabaseCredentials, DatabaseEngineInfo, Deployment,
-    DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar, ErrorBody, ExchangePairingRequest,
-    GithubBranch, GithubCloneToken, GithubManifest, GithubManifestComplete, GithubManifestRequest,
-    GithubRepo, GithubStatus, ImportBackupRequest, IncidentBundle, LocalImageDeployRequest,
-    LocalSourceDeployRequest, Me, Member, MemberWithPassword, MetricRange, MetricSeries,
-    NetworkInfo, OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project,
-    RecoveryCodes, RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest,
-    SetupRequest, SetupStatus, SnapshotExportRequest, SnapshotInspectResult,
-    SnapshotRestoreOptions, SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo,
-    TotpCode, TotpDisable, TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest,
-    UpdateMemberRequest, UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest,
-    UploadImageRequest, User,
+    CreateApiTokenRequest, CreateAppRequest, CreateDatabaseRequest, CreateMachineRequest,
+    CreatePairingRequest, CreateProjectRequest, CreatedAlertChannel, CreatedApiToken,
+    DashboardAccessRequest, DashboardDomainRequest, Database, DatabaseCredentials,
+    DatabaseEngineInfo, Deployment, DeviceLoginRequest, DiscoveredContainer, Domain, EnvVar,
+    ErrorBody, ExchangePairingRequest, GithubBranch, GithubCloneToken, GithubManifest,
+    GithubManifestComplete, GithubManifestRequest, GithubRepo, GithubStatus, ImportBackupRequest,
+    IncidentBundle, LocalImageDeployRequest, LocalSourceDeployRequest, Machine, MachineInvitation,
+    MachineProject, Me, Member, MemberWithPassword, MetricRange, MetricSeries, NetworkInfo,
+    OffsiteCopy, Organization, PairedDevice, PairingCode, PasswordConfirm, Project, RecoveryCodes,
+    RevealedEnvVar, ServerEvent, ServerMeta, SessionInfo, SetEnvVarRequest, SetupRequest,
+    SetupStatus, SnapshotExportRequest, SnapshotInspectResult, SnapshotRestoreOptions,
+    SnapshotRestoreReport, StoredBlob, StoredBlobBatch, SystemInfo, TotpCode, TotpDisable,
+    TotpEnrollment, TotpStatus, UpdateAlertChannelRequest, UpdateAppRequest, UpdateMemberRequest,
+    UpdateOrganizationRequest, UpdateProfileRequest, UpdateProjectRequest, UploadImageRequest,
+    User,
+};
+use hoplet_api::{
+    CreateMigrationRequest, MigrationActionRequest, MigrationEvent, MigrationRun,
+    MigrationRunDetail, MigrationVersionRequest, SubmitMigrationPlanRequest,
 };
 use reqwest::{Method, Response, StatusCode, header};
 use serde::{Serialize, de::DeserializeOwned};
@@ -455,6 +462,232 @@ impl Client {
             .await
     }
 
+    // --------------------------------------------------------------- machines
+
+    pub async fn machine_gateway(&self, id: &str) -> ClientResult<hoplet_api::MachineGateway> {
+        self.get(&format!("/api/v1/machines/{}/gateway", segment(id)))
+            .await
+    }
+
+    pub async fn approve_machine_gateway(
+        &self,
+        id: &str,
+        endpoint: &hoplet_api::GatewayEndpoint,
+    ) -> ClientResult<hoplet_api::MachineGateway> {
+        self.put(
+            &format!("/api/v1/machines/{}/gateway", segment(id)),
+            endpoint,
+        )
+        .await
+    }
+
+    pub async fn withdraw_machine_gateway(&self, id: &str) -> ClientResult<()> {
+        self.delete(&format!("/api/v1/machines/{}/gateway", segment(id)))
+            .await
+    }
+
+    pub async fn list_machines(&self) -> ClientResult<Vec<Machine>> {
+        self.get("/api/v1/machines").await.map_err(|err| match err {
+            ClientError::NotFound(_) => ClientError::not_found(
+                "this server does not support machines; upgrade it and try again",
+            ),
+            other => other,
+        })
+    }
+
+    pub async fn get_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.get(&format!("/api/v1/machines/{}", segment(id))).await
+    }
+
+    /// The invitation in the reply cannot be read again.
+    pub async fn create_machine(
+        &self,
+        req: &CreateMachineRequest,
+    ) -> ClientResult<MachineInvitation> {
+        self.post("/api/v1/machines", Some(req)).await
+    }
+
+    /// A new invitation for a pending machine or one whose certificate expired.
+    pub async fn invite_machine(&self, id: &str) -> ClientResult<MachineInvitation> {
+        self.machine_action(id, "invitation").await
+    }
+
+    pub async fn drain_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "drain").await
+    }
+
+    pub async fn resume_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "resume").await
+    }
+
+    pub async fn revoke_machine(&self, id: &str) -> ClientResult<Machine> {
+        self.machine_action(id, "revoke").await
+    }
+
+    /// The projects allowed to use a machine.
+    pub async fn list_machine_projects(&self, id: &str) -> ClientResult<Vec<MachineProject>> {
+        self.get(&format!("/api/v1/machines/{}/projects", segment(id)))
+            .await
+    }
+
+    /// Allow a project to use a machine (owner). Safe to repeat.
+    pub async fn grant_machine_project(&self, id: &str, project_id: &str) -> ClientResult<()> {
+        let path = machine_project_path(id, project_id);
+        self.send(Method::PUT, &path, None::<&()>, false, None)
+            .await
+            .map(drop)
+    }
+
+    /// Stop a project using a machine and cancel its unfinished jobs there
+    /// (owner). Safe to repeat.
+    pub async fn ungrant_machine_project(&self, id: &str, project_id: &str) -> ClientResult<()> {
+        self.delete(&machine_project_path(id, project_id)).await
+    }
+
+    async fn machine_action<T: DeserializeOwned>(&self, id: &str, action: &str) -> ClientResult<T> {
+        let path = format!("/api/v1/machines/{}/{action}", segment(id));
+        self.post(&path, None::<&()>).await
+    }
+
+    // ------------------------------------------------------------- migrations
+
+    pub async fn list_migrations(&self) -> ClientResult<Vec<MigrationRun>> {
+        self.get("/api/v1/migrations")
+            .await
+            .map_err(|err| match err {
+                ClientError::NotFound(_) => ClientError::not_found(
+                    "this server does not support migrations; upgrade it and try again",
+                ),
+                other => other,
+            })
+    }
+
+    pub async fn create_migration(
+        &self,
+        req: &CreateMigrationRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.post("/api/v1/migrations", Some(req)).await
+    }
+
+    /// A run with its plan, steps and checkpoints.
+    pub async fn get_migration(&self, id: &str) -> ClientResult<MigrationRunDetail> {
+        self.get(&format!("/api/v1/migrations/{}", segment(id)))
+            .await
+    }
+
+    pub async fn plan_migration(
+        &self,
+        id: &str,
+        req: &SubmitMigrationPlanRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "plan", req).await
+    }
+
+    /// Approving a phase needs an Owner's session or paired device.
+    pub async fn prepare_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "prepare", req).await
+    }
+
+    pub async fn verify_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "verify", req).await
+    }
+
+    pub async fn cutover_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "cutover", req).await
+    }
+
+    pub async fn rollback_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "rollback", req).await
+    }
+
+    pub async fn finalize_migration(
+        &self,
+        id: &str,
+        req: &MigrationActionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "finalize", req).await
+    }
+
+    pub async fn cancel_migration(
+        &self,
+        id: &str,
+        req: &MigrationVersionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "cancel", req).await
+    }
+
+    /// Look again at steps whose outcome is unknown.
+    pub async fn reconcile_migration(
+        &self,
+        id: &str,
+        req: &MigrationVersionRequest,
+    ) -> ClientResult<MigrationRun> {
+        self.migration_post(id, "reconcile", req).await
+    }
+
+    async fn migration_post<B: Serialize>(
+        &self,
+        id: &str,
+        action: &str,
+        req: &B,
+    ) -> ClientResult<MigrationRun> {
+        let path = format!("/api/v1/migrations/{}/{action}", segment(id));
+        self.post(&path, Some(req)).await
+    }
+
+    /// Follows a run's journal after event `after`, resuming dropped
+    /// connections, until the server says the run is finished.
+    pub async fn migration_events(
+        &self,
+        id: &str,
+        after: Option<i64>,
+        mut on_event: impl FnMut(MigrationEvent),
+    ) -> ClientResult<()> {
+        let path = format!("/api/v1/migrations/{}/events", segment(id));
+        let mut last = after;
+        let start = after.map(|id| id.to_string());
+        let ended = self
+            .resume_events(&path, start, |ev| match ev.event.as_str() {
+                "migration" => {
+                    let event: MigrationEvent = serde_json::from_str(&ev.data).map_err(|_| {
+                        ClientError::network("could not read a migration event from the server")
+                    })?;
+                    last = Some(event.id);
+                    on_event(event);
+                    Ok(())
+                }
+                "revoked" => Err(ClientError::auth(
+                    "your access was revoked or is no longer allowed to read migrations",
+                )),
+                _ => Ok(()),
+            })
+            .await?;
+        if ended {
+            return Ok(());
+        }
+        let resume = last.map(|id| format!(" (resume after event {id})"));
+        Err(ClientError::network(format!(
+            "the event stream closed before the run finished{}",
+            resume.unwrap_or_default()
+        )))
+    }
+
     // --------------------------------------------------------- local uploads
 
     pub async fn check_blobs(&self, hashes: &[String]) -> ClientResult<CheckBlobsResponse> {
@@ -822,7 +1055,22 @@ impl Client {
         base_path: &str,
         mut on_event: impl FnMut(SseEvent),
     ) -> ClientResult<()> {
-        let mut last_id: Option<String> = None;
+        self.resume_events(base_path, None, |ev| {
+            on_event(ev);
+            Ok(())
+        })
+        .await
+        .map(drop)
+    }
+
+    /// [`Self::events_resumable`] starting after `last_id`. An error from
+    /// `on_event` stops the stream. Returns whether `end` arrived.
+    async fn resume_events(
+        &self,
+        base_path: &str,
+        mut last_id: Option<String>,
+        mut on_event: impl FnMut(SseEvent) -> ClientResult<()>,
+    ) -> ClientResult<bool> {
         let mut attempt: usize = 0;
 
         loop {
@@ -850,6 +1098,7 @@ impl Client {
 
             let mut parser = SseParser::default();
             let mut ended = false;
+            let mut failed = None;
             let mut stream_err: Option<String> = None;
 
             loop {
@@ -857,14 +1106,20 @@ impl Client {
                     Ok(Some(chunk)) => {
                         attempt = 0;
                         parser.push(&chunk, |ev| {
+                            if failed.is_some() {
+                                return;
+                            }
                             if let Some(id) = &ev.id {
                                 last_id = Some(id.clone());
                             }
                             ended |= ev.event == "end";
-                            on_event(ev);
+                            failed = on_event(ev).err();
                         });
+                        if let Some(err) = failed.take() {
+                            return Err(err);
+                        }
                         if ended {
-                            return Ok(());
+                            return Ok(true);
                         }
                     }
                     Ok(None) => break,
@@ -886,7 +1141,7 @@ impl Client {
                 Some(e) => Err(ClientError::network(format!(
                     "the log stream was interrupted and could not be resumed: {e}"
                 ))),
-                None => Ok(()),
+                None => Ok(false),
             };
         }
     }
@@ -2240,11 +2495,55 @@ impl Client {
         .await
     }
 
+    // Older JSON decoders silently discard unknown ServiceSpec fields.
+    async fn check_machine_targets<'a>(
+        &self,
+        spec: Option<&hoplet_api::ProjectSpec>,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> ClientResult<()> {
+        let mut build = false;
+        let mut run = false;
+        if let Some(spec) = spec {
+            for target in spec
+                .services
+                .values()
+                .filter_map(|svc| svc.placement.as_ref())
+            {
+                build |= target.build.is_some();
+                run |= target.run.is_some();
+            }
+        }
+        for path in paths {
+            match path.split('.').collect::<Vec<_>>().as_slice() {
+                ["services", _, "placement", "build"] => build = true,
+                ["services", _, "placement", "run"] => run = true,
+                ["services", _, "placement"] => (build, run) = (true, true),
+                _ => {}
+            }
+        }
+        if build || run {
+            let meta = self.meta().await?;
+            for (needed, capability) in [(build, "remote_builds"), (run, "remote_runtimes")] {
+                if needed && !meta.capabilities.iter().any(|c| c == capability) {
+                    return Err(ClientError::conflict(format!(
+                        "server does not support {capability}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn plan_project_spec(
         &self,
         project_id: &str,
         req: &hoplet_api::SpecPlanRequest,
     ) -> ClientResult<hoplet_api::SpecPlan> {
+        self.check_machine_targets(
+            req.spec.as_ref(),
+            req.patch.iter().flatten().map(|op| op.path.as_str()),
+        )
+        .await?;
         self.post(
             &format!("/api/v1/projects/{}/spec/plan", segment(project_id)),
             Some(req),
@@ -2257,6 +2556,13 @@ impl Client {
         project_id: &str,
         req: &hoplet_api::SpecMergeRequest,
     ) -> ClientResult<hoplet_api::SpecMergeResponse> {
+        self.check_machine_targets(
+            req.spec.as_ref(),
+            req.overrides
+                .iter()
+                .flat_map(|map| map.keys().map(String::as_str)),
+        )
+        .await?;
         self.post(
             &format!("/api/v1/projects/{}/spec/merge", segment(project_id)),
             Some(req),
@@ -2975,6 +3281,14 @@ fn detect_raster_image_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn machine_project_path(id: &str, project_id: &str) -> String {
+    format!(
+        "/api/v1/machines/{}/projects/{}",
+        segment(id),
+        segment(project_id)
+    )
 }
 
 /// Percent-encodes one path segment or query value.

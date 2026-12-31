@@ -324,6 +324,17 @@ pub trait Runtime: Send + Sync {
     /// Pull `image`, reporting layer progress to `log`.
     async fn pull(&self, image: &str, log: &LogSink) -> Result<()>;
 
+    /// [`Runtime::pull`] with a registry login.
+    async fn pull_with_login(
+        &self,
+        image: &str,
+        _username: &str,
+        _password: &str,
+        _log: &LogSink,
+    ) -> Result<()> {
+        anyhow::bail!("this engine cannot log in to a registry to pull {image}")
+    }
+
     /// Build an image from a local context directory.
     async fn build(&self, spec: BuildSpec, log: &LogSink) -> Result<()>;
 
