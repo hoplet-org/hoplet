@@ -893,3 +893,6 @@ async fn env_read_keys_does_not_return_plain_values() {
     assert!(vars[0]["value"].is_null());
     assert_eq!(s.get(&legacy, path).await.1[0]["value"], "blue");
 }
+
+#[path = "isolation_tests.rs"]
+mod isolation;

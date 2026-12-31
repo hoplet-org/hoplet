@@ -1688,7 +1688,11 @@ mod tests {
         );
         assert!(bundle.incident_id.starts_with("inc_inc-app_"));
 
-        // The same incident is found by its stable id while it is still the latest.
+        // A viewer following the incident link gets the same redacted diagnostics.
+        sqlx::query("UPDATE api_tokens SET role = 'viewer' WHERE id = 'test'")
+            .execute(&db)
+            .await
+            .unwrap();
         let found = reqwest::Client::new()
             .get(format!("{base}/api/v1/incidents/{}", bundle.incident_id))
             .bearer_auth(crate::state::test_support::TOKEN)
@@ -1696,7 +1700,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(found.status(), reqwest::StatusCode::OK);
-        let found: IncidentBundle = serde_json::from_str(&found.text().await.unwrap()).unwrap();
+        let text = found.text().await.unwrap();
+        for value in ["hunter2-pass", "tok-live-9876", "debug-verbose"] {
+            assert!(!text.contains(value));
+        }
+        let found: IncidentBundle = serde_json::from_str(&text).unwrap();
+        assert_eq!(found.logs.lines, bundle.logs.lines);
         assert_eq!(found.incident_id, bundle.incident_id);
 
         // An id for an incident that is no longer the latest is not kept.
