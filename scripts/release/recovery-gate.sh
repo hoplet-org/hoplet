@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Destructive drill. Only the dedicated ephemeral hosted runner may run it.
 set -euo pipefail
+trap 'echo "Recovery gate failed at line $LINENO" >&2' ERR
 umask 077
 export LC_ALL=C
 if [[ $EUID != 0 || ${RUNNER_ENVIRONMENT:-} != github-hosted || $(cat /proc/1/comm) != systemd ]]; then
@@ -71,12 +72,24 @@ case "$2" in
   upgrade) source_dir=prior ;;
   *) exit 2 ;;
 esac
+# Keep the private log and setup credentials inside the root-only workdir.
+# Run the installer with the normal system umask for system-wide files.
+install_bundle() {
+  local log=$1
+  shift
+  (umask 022; "$@") >"$log" 2>&1 || {
+    echo "Installer failed ($log)" >&2
+    grep -E 'error:|^Failed to |^Error response from daemon:' "$log" | grep -viE 'token|password|secret' >&2 || true
+    systemctl show hoplet -p ActiveState -p Result -p ExecMainStatus >&2 || true
+    return 1
+  }
+}
 start=$(date +%s%3N)
-HOPLET_PUBLIC_ADDRESS=localhost "$source_dir/install.sh" --docker --yes --no-telemetry >fresh.log 2>&1
+HOPLET_PUBLIC_ADDRESS=localhost install_bundle fresh.log "$source_dir/install.sh" --docker --yes --no-telemetry
 until_ok ready false
 elapsed "$source_dir fresh install through readiness ($2)"
 systemctl is-active --quiet hoplet
-token=$(awk '/one-time setup token/{found=1;next} found && NF==1 {print;exit}' fresh.log)
+token=$(awk '/[Oo]ne-time setup token/{found=1;next} found && NF==1 {print;exit}' fresh.log)
 test -n "$token"
 csrf=$(curl -fsS -c jar -H 'content-type: application/json' -H "origin: $base" "$base/api/v1/setup" \
   -d "{\"token\":\"$token\",\"email\":\"owner@example.com\",\"name\":\"Owner\",\"password\":\"correct horse battery staple\",\"org_name\":\"VM\"}" | jq -er .csrf_token)
@@ -158,7 +171,7 @@ echo "pre.1 recovery passed"
 
 start=$(date +%s%3N)
 echo "== upgrade"
-next/install.sh >upgrade.log 2>&1
+install_bundle upgrade.log next/install.sh
 until_ok ready true
 elapsed "candidate upgrade through readiness"
 grep -q 'Hoplet is upgraded' upgrade.log
