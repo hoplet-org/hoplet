@@ -135,4 +135,23 @@ if grep -q 'stop that service' "$T/out"; then fail "told the user to stop a live
 reset
 run --docker --yes || true
 grep -q '^docker run -d --name hoplet-caddy' "$T/calls" || fail "regular install skipped the proxy"
+grep -Fq "$T/root/data/machine-edge:$T/root/data/machine-edge:ro" "$T/calls" || fail "missing edge mount"
+
+# A pre.1 proxy has no edge mount. Keep serving traffic until an explicit restart.
+reset
+sed -i '/^case .*inspect) exit 1/d' "$T/stubs/docker"
+cat >> "$T/stubs/docker" <<'STUB'
+case "$*" in
+  *Config.Image*) echo docker.io/library/caddy:2.11.9-alpine ;;
+  *State.Running*) echo true ;;
+  *Mounts*) echo "/data /config" ;;
+esac
+STUB
+run --docker --yes || true
+grep -q 'HOPLET_MOUNT_MACHINE_EDGE=1' "$T/out" || fail "missing legacy proxy warning"
+no_call '^docker (stop|rm|run|restart) '
+: > "$T/calls"
+HOPLET_MOUNT_MACHINE_EDGE=1 run --docker --yes || true
+grep -q '^docker stop -t 10 hoplet-caddy' "$T/calls" || fail "explicit replacement skipped"
+grep -Fq "$T/root/data/machine-edge:$T/root/data/machine-edge:ro" "$T/calls" || fail "replacement missing edge mount"
 echo "ok: migration installer checks passed"

@@ -80,9 +80,15 @@ This replaces the default runtime login source. Keep the directory private.
 ### Edge identity for run machines
 
 When the agent listener starts, Hoplet creates a client certificate and key
-in `machine-edge/identity` under its data directory. The installer mounts only
+in `machine-edge/identity` under its data directory. On fresh installs, the installer mounts only
 `machine-edge` read-only at the same path in Caddy. Custom proxy deployments
 must supply that mount. Keep the machine CA private to the controller.
+
+Upgrades keep a running proxy online if it lacks the mount. Before using
+remote run machines, rerun the installer from the same release bundle with
+`sudo HOPLET_MOUNT_MACHINE_EDGE=1 ./install.sh` during a maintenance window.
+Replacing the proxy briefly interrupts app traffic. Build-only machines do
+not need this mount.
 
 To use an existing identity set both `HOPLET_EDGE_CERT` and `HOPLET_EDGE_KEY`
 to PEM paths readable by Hoplet and Caddy. A partial or mismatched pair stops

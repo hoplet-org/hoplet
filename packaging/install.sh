@@ -784,10 +784,15 @@ install -d -m 700 -o hoplet -g hoplet "$edge_dir"
 recreate_caddy=0
 if [ "$(engine inspect -f '{{.Config.Image}}' "$CADDY_NAME" 2>/dev/null)" != "$CADDY_IMAGE" ]; then
   recreate_caddy=1
-elif ! engine inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$CADDY_NAME" 2>/dev/null | grep -Fwq "$edge_dir"; then
-  recreate_caddy=1
 elif [ "$need_ts_mount" = 1 ] && ! engine inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$CADDY_NAME" 2>/dev/null | grep -qw '/run/tailscale'; then
   recreate_caddy=1
+elif ! engine inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$CADDY_NAME" 2>/dev/null | grep -Fwq "$edge_dir"; then
+  # Adding a bind mount requires replacing the proxy, interrupting live apps.
+  if [ "${HOPLET_MOUNT_MACHINE_EDGE:-0}" = 1 ]; then
+    recreate_caddy=1
+  else
+    warn "Keeping the existing proxy online. Before using remote run machines, rerun the installer with HOPLET_MOUNT_MACHINE_EDGE=1 during maintenance. This briefly interrupts app traffic."
+  fi
 fi
 if [ "$recreate_caddy" = 1 ]; then
   say "starting the proxy ($CADDY_IMAGE)"
