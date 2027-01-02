@@ -1,5 +1,7 @@
 # Hoplet, Dokploy, Coolify and Dokku on a 4 GiB VM
 
+[Optimization report and website figures](report.md) · [Controlled four-platform rerun](direct-routing/README.md)
+
 1 January 2027 · Hoplet team benchmark · Debian 12, 2 vCPUs, one Nginx app
 
 **Hoplet and Caddy used 77 MiB at idle** with the dashboard enabled. Counting each platform’s services and reverse proxy, that was **77% less memory than Dokploy and 88% less than Coolify**. Dokku used the least at 20.7 MiB with its CLI workflow.
