@@ -1,3 +1,4 @@
+import { SiteAnalytics } from '@/components/site/analytics';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { RootProvider } from 'fumadocs-ui/provider/next';
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         >
           {children}
         </RootProvider>
+        <SiteAnalytics />
       </body>
     </html>
   );

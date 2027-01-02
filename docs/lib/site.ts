@@ -18,8 +18,8 @@ export const site = {
   title: 'Hoplet | Deploy apps and databases on your own Linux server',
   tagline: 'Deploy to your own server, light and fast.',
   description:
-    'Hoplet is a lightweight deploy platform for your own Linux server. Push to Git or run hoplet up, and it builds your app, sets up HTTPS and keeps it running.',
-  url: 'https://hoplet.sauravcodes.in',
+    'Deploy from Git or a local folder to your Linux server. Manage apps and databases with Hoplet Desktop, the CLI or your coding agent over MCP.',
+  url: 'https://hoplet.dev',
   repo: GITHUB_REPO,
   repository: GITHUB_URL,
 };

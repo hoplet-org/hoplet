@@ -6,21 +6,20 @@ import { Section, SectionTitle } from './section';
 const limits = [
   'Give it a Viewer token and it can look but not change anything.',
   'It can set a secret, but never read one back.',
-  'It can’t approve its own changes.',
+  'By default, you approve changes to hoplet.toml before the agent applies them.',
 ];
 
 export function Agents() {
   return (
     <Section id="agents" labelledBy="agents-title">
       <SectionTitle id="agents-title">
-        <span className="sm:block">Your agent finds the fix.</span> <span className="sm:block">You approve it.</span>
+        Manage your server from chat
       </SectionTitle>
 
       <div className="agent-layout">
         <div className="agent-copy">
           <p>
-            Connect Claude Code, Cursor or another MCP client. It can deploy, read logs and work out what went
-            wrong. When it wants to change <code>hoplet.toml</code>, it waits for your approval by default.
+            Connect Claude Code, Cursor or another agent to Hoplet’s built-in MCP server. Ask it to deploy a branch, back up a database or investigate a crash without opening the dashboard.
           </p>
           <CopyCommand context="Connect Claude Code" label="Copy MCP command" command={'claude mcp add hoplet \\\n  -e HOPLET_URL=https://hoplet.example.com \\\n  -e HOPLET_TOKEN=hoplet_your_token \\\n  -- hoplet mcp'} />
           <ul>

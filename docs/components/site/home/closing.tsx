@@ -10,8 +10,7 @@ export function Closing() {
           Set up Hoplet on your server
         </SectionTitle>
         <p className="mt-5 max-w-[50ch] text-[17px] leading-relaxed text-ash-300">
-          Install Hoplet on a Linux server, then create your account within 30 minutes before the
-          setup token expires.
+          Run one command on your Linux server, then open the dashboard to create your account.
         </p>
         <div className="launch-actions mt-7">
           <Link href="/download/">Get Hoplet</Link>

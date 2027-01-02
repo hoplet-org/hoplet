@@ -1,9 +1,11 @@
 ---
 title: Quickstart
-description: Claim your server, deploy an app, put it on a domain, and connect your terminal.
+description: Claim your server, deploy a sample app in a disposable project, put it on a domain, connect your terminal, and clean up.
 ---
 
-You need a server with [Hoplet installed](/docs/installation/), and the address and setup token the installer printed.
+You need a server with [Hoplet installed](/docs/installation/) (version `0.0.1-pre.1`) and the address and setup token the installer printed. Using the SSH-only path? Open the tunnel first and use `http://127.0.0.1:7460` as the address.
+
+This guide uses a throwaway project called `sandbox`. The last section deletes it, so you can try Hoplet without leaving anything behind.
 
 <Steps>
   <Step>
@@ -11,7 +13,13 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
 
     Open the address in your browser. Enter the setup token, your name, email, a password of at least 10 characters, and a name for your organization.
 
-    Token expired? Print a new one on the server:
+    Using a headless server? Skip the browser and run this on your workstation instead, with the same token:
+
+    ```sh
+    hoplet setup https://hoplet.example.com
+    ```
+
+    Token expired or already used? Print a new one on the server (see [recovery](/docs/installation/#recovery)):
 
     ```sh
     sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
@@ -19,9 +27,9 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
   </Step>
 
   <Step>
-    ### Create a project
+    ### Create a sample project
 
-    Go to **Projects** and choose **New project**. Call it `production`.
+    Go to **Projects** and choose **New project**. Call it `sandbox`.
 
     A project groups apps and databases that belong together. They can reach each other over a private network. Other projects can't.
   </Step>
@@ -43,31 +51,33 @@ You need a server with [Hoplet installed](/docs/installation/), and the address 
   </Step>
 
   <Step>
-    ### Give it a domain
+    ### Give it a domain (optional)
 
     Point a DNS record such as `app.example.com` at your server. Then open the app's **Domains** tab and add it. Hoplet gets the HTTPS certificate for you.
 
-    No domain? You can [use Tailscale or your LAN](/docs/platform/domains-and-networking/).
+    No domain? Skip this for the sandbox. Tailscale, your LAN and the SSH tunnel work too, see [domains and networking](/docs/platform/domains-and-networking/).
   </Step>
 
   <Step>
     ### Connect your terminal
 
-    Install the [`hoplet` CLI](/docs/cli/#install) on your laptop, then sign in:
+    Install the [`hoplet` CLI](/docs/cli/#install) on your workstation, pinned to the same version as the server:
 
     ```sh
-    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.sh | sh -s -- --version 0.0.1-pre.1
     hoplet login https://hoplet.example.com --email you@example.com
     hoplet status
     ```
 
-    On Windows, install with `irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex`.
+    Over the SSH tunnel, use `hoplet login http://127.0.0.1:7460 --email you@example.com` instead.
+
+    On Windows (PowerShell), run `$env:HOPLET_VERSION="0.0.1-pre.1"; irm https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.ps1 | iex`.
 
     Now you can read logs and redeploy without leaving your editor:
 
     ```sh
-    hoplet logs production/web
-    hoplet deploy production/web
+    hoplet logs sandbox/web
+    hoplet deploy sandbox/web
     ```
   </Step>
 </Steps>
@@ -78,11 +88,28 @@ Link a folder to its app once. Every command you run inside that folder then use
 
 ```sh
 cd ~/code/your-app
-hoplet link production/web
+hoplet link sandbox/web
 hoplet logs
 ```
 
 This writes a small `hoplet.toml`. It has no secrets in it, so you can commit it.
+
+## Clean up the sample
+
+Deleting an app removes its containers, volumes, variables and domains. Deleting a project also deletes its apps. Run these from any folder, in this order:
+
+```sh
+hoplet apps rm sandbox/web
+hoplet projects rm sandbox
+```
+
+Each command asks you to confirm. Add `-y` to skip the prompt. Only the sandbox project is removed.
+
+<Callout type="warn" title="Databases in a project">
+  `hoplet projects rm` asks what to do with the project's databases. `--databases delete` permanently deletes them and all of their backups. Only use it when you're sure. `--databases move --move-to <project>` keeps them.
+</Callout>
+
+If you linked a folder, delete the `hoplet.toml` it created. Your code isn't touched.
 
 ## Where to go next
 

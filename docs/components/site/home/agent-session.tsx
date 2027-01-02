@@ -13,7 +13,7 @@ type Session = {
   thought: string;
   tools: Tool[];
   answer: string;
-  change: { path: string; from: string; to: string };
+  change?: { path: string; from: string; to: string };
   finish: string;
 };
 
@@ -22,40 +22,37 @@ const applied: Tool = { name: 'hoplet_apply_config', result: 'Applied as revisio
 
 const sessions: Session[] = [
   {
+    prompt: 'Give me a two-hour preview of the checkout branch with a fresh Postgres database.',
+    thought: 'I’ll check the branch and create an isolated preview.',
+    tools: [
+      { name: 'list_github_branches', result: 'Found checkout', log: ['acme/web', 'main, checkout'] },
+      { name: 'create_ephemeral_preview', result: 'Preview created', log: ['branch: checkout, ttl_seconds: 7200', 'database: postgres'] },
+      { name: 'list_previews', result: 'Checkout is live', log: ['https://checkout.example.com'] },
+    ],
+    answer: 'Open https://checkout.example.com to test checkout. It has its own empty Postgres database.',
+    finish: 'Hoplet will remove the preview in two hours.',
+  },
+  {
+    prompt: 'Can Hoplet manage the containers on my VPS? Show me what would change.',
+    thought: 'I’ll look for existing containers and run a dry run.',
+    tools: [
+      { name: 'discover_containers', result: 'Found Grafana', log: ['grafana • Docker • port 3000'] },
+      { name: 'preview_adopt', result: 'Data volume preserved', log: ['container_id: grafana', 'mount: /var/lib/grafana'] },
+    ],
+    answer: 'Hoplet can manage Grafana on port 3000 and keep its existing data volume.',
+    finish: 'This was a dry run. Grafana is still running unchanged.',
+  },
+  {
     prompt: 'Why does acme/web keep restarting?',
-    thought: 'I’ll check its last crash first, then see whether memory or an error in the logs explains it.',
+    thought: 'I’ll check the latest incident and see how much memory is available.',
     tools: [
-      { name: 'get_app', result: 'Ran out of memory', log: ['app: "acme/web"', 'last crash: ran out of memory (limit 512 MB)'] },
-      { name: 'get_metrics', result: 'Climbs to 512 MB, then drops', log: ['target: "acme/web", range: "1h"', 'memory peak 512 MB, limit 512 MB'] },
-      { name: 'app_logs', result: 'Report job loads every order', log: ['app: "acme/web", grep: "report"', '09:31:40 report: loading 48215 orders', '09:52:11 report: loading 48231 orders'] },
+      { name: 'diagnose_app', result: 'Memory limit reached', log: ['acme/web: OOM kill', 'limit: 512 MB'] },
+      { name: 'system_status', result: 'Room to raise the limit', log: ['available memory: 2 GB'] },
       planned,
     ],
-    answer: 'It runs out of memory whenever the report job loads all your orders. A 1\u00a0GB limit stops the crashes.',
+    answer: 'The app hit its memory limit. I suggest raising it to 1 GB and watching the next run.',
     change: { path: 'services.web.memory.max', from: '512M', to: '1G' },
-    finish: 'Done. The web app now has a 1\u00a0GB limit.',
-  },
-  {
-    prompt: 'The last deploy of acme/api failed. Why?',
-    thought: 'I need the failed deployment’s id before I can read its logs, so I’ll list the recent ones.',
-    tools: [
-      { name: 'list_deployments', result: 'Newest failed', log: ['app: "acme/api"', 'd41f  failed  6 minutes ago', '9b02  live    yesterday'] },
-      { name: 'deployment_logs', result: 'DATABASE_URL is not set', log: ['deployment_id: "d41f"', 'Error: DATABASE_URL is not set', 'health check failed, keeping 9b02'] },
-      planned,
-    ],
-    answer: 'The new version stops because DATABASE_URL isn’t set. The previous one is still serving. I can link the variable to your Postgres database.',
-    change: { path: 'services.api.env.DATABASE_URL', from: 'not set', to: '${databases.db.url}' },
-    finish: 'Done. DATABASE_URL is set, so you can deploy again.',
-  },
-  {
-    prompt: 'Back up the acme database every day',
-    thought: 'Backup schedules live in hoplet.toml. I’ll read the current file so I only change that part.',
-    tools: [
-      { name: 'hoplet_read_config', result: 'No backup schedule', log: ['project: "acme"', '[databases.db] engine = "postgres"'] },
-      planned,
-    ],
-    answer: 'There’s no schedule yet. This takes one backup a day and keeps the latest seven.',
-    change: { path: 'databases.db.backups', from: 'none', to: '{ schedule = "daily", keep = 7 }' },
-    finish: 'Done. Hoplet will back up the database every day.',
+    finish: 'The new memory limit is 1 GB.',
   },
 ];
 
@@ -64,20 +61,23 @@ type Beat = { at: 'type' | 'send' | 'think' | 'tool' | 'answer' | 'ask' | 'reach
 
 const readingTime = (text: string) => text.split(' ').length * 45;
 
-function beatsFor({ prompt, thought, tools, answer, finish }: Session): Beat[] {
+function beatsFor({ prompt, thought, tools, answer, finish, change }: Session): Beat[] {
   const lines = (at: 'tool' | 'apply', tool: Tool, index: number): Beat[] =>
     [...tool.log.keys(), tool.log.length].map((line) => ({ at, tool: index, line, ms: line === 0 ? 450 : line === tool.log.length ? 750 : 480 }));
+  const approval: Beat[] = change ? [
+    { at: 'ask', ms: 900 },
+    { at: 'reach', ms: 1350 },
+    { at: 'press', ms: 260 },
+    { at: 'approved', ms: 800 },
+    ...lines('apply', applied, 0),
+  ] : [];
   return [
     { at: 'type', ms: prompt.length * 38 + 500 },
     { at: 'send', ms: 260 },
     { at: 'think', ms: readingTime(thought) + 900 },
     ...tools.flatMap((tool, i) => lines('tool', tool, i)),
     { at: 'answer', ms: readingTime(answer) + 500 },
-    { at: 'ask', ms: 900 },
-    { at: 'reach', ms: 1350 },
-    { at: 'press', ms: 260 },
-    { at: 'approved', ms: 800 },
-    ...lines('apply', applied, 0),
+    ...approval,
     { at: 'finish', ms: readingTime(finish) + 3200 },
   ];
 }
@@ -130,8 +130,7 @@ export function AgentSession() {
         )}
       </figcaption>
       <p className="sr-only">
-        An example conversation. You ask why an app keeps restarting. The agent reads its status, metrics and logs with
-        Hoplet’s tools, then plans a higher memory limit. It waits for you to approve the plan before applying it.
+        {session.prompt} {session.answer} {session.finish}
       </p>
       <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
         <div className="agent-transcript">
@@ -192,7 +191,7 @@ function Conversation({ session, beats, beat }: { session: Session; beats: Beat[
           <Enter className="agent-thought" delay={0.25}>
             <AnimatePresence initial={false} mode="popLayout">
               {passed('think') ? (
-                <motion.p key="done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>Thought for 2 seconds</motion.p>
+                <motion.p key="done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>Checked with Hoplet</motion.p>
               ) : (
                 <motion.div key="thinking" exit={{ opacity: 0, height: 0, transition: { duration: 0.35 } }} className="overflow-hidden">
                   <WaveText text="Thinking" className="text-paper" />
@@ -204,7 +203,7 @@ function Conversation({ session, beats, beat }: { session: Session; beats: Beat[
         )}
         {steps.length > 0 && <Enter><AgentSteps steps={steps} /></Enter>}
         {reached('answer') && <Reply text={session.answer} />}
-        {reached('ask') && (
+        {session.change && reached('ask') && (
           <Enter className="agent-plan">
             <h3 className="font-display">Change to acme</h3>
             <p>{approved ? 'hoplet.toml' : 'In your Hoplet dashboard, waiting for you'}</p>
@@ -236,7 +235,7 @@ function Conversation({ session, beats, beat }: { session: Session; beats: Beat[
             </div>
           </Enter>
         )}
-        {reached('apply') && (
+        {session.change && reached('apply') && (
           <Enter><AgentSteps steps={[toStep(applied, 0, now.at === 'apply' ? now.line! : null)]} /></Enter>
         )}
         {reached('finish') && <Reply text={session.finish} />}

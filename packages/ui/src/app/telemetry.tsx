@@ -11,7 +11,7 @@ import {
 import { Switch } from '../components/switch'
 import { Panel } from './page'
 
-export const TELEMETRY_DOCS_URL = 'https://hoplet.sauravcodes.in/docs/operations/telemetry/'
+export const TELEMETRY_DOCS_URL = 'https://hoplet.dev/docs/operations/telemetry/'
 
 export interface TelemetryInfo {
   /** False in builds that cannot send reports. */

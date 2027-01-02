@@ -1,3 +1,4 @@
+import { AnalyticsSettings } from '@/components/site/analytics';
 import Link from 'next/link';
 import { HopletWordmark } from '@/components/hoplet-logo';
 import { site } from '@/lib/site';
@@ -72,9 +73,9 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
-        <div className="flex flex-col gap-2 border-t border-ink-800 py-6 text-[13px] text-ash-400 sm:flex-row sm:justify-between">
+        <div className="flex flex-wrap justify-between gap-3 border-t border-ink-800 py-6 text-[13px] text-ash-400">
           <p>© 2026 Saurav K.</p>
-          <p className="tabular-nums">Open source</p>
+          <AnalyticsSettings className={footerLinkCls} />
         </div>
       </div>
     </footer>

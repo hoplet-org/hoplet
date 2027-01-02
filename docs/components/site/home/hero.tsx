@@ -14,8 +14,7 @@ export function Hero() {
               Deploy to your own server, <Cover>light and fast</Cover>
             </h1>
             <p>
-              Push to Git or run <code>hoplet up</code>. Hoplet builds your app, sets up HTTPS and
-              keeps it running. Hoplet itself starts at about 17 MB of memory.
+              Give Hoplet a Git repository or a folder on your laptop. It builds your app, runs it on your server and sets up HTTPS for your domain.
             </p>
             <div className="launch-actions">
               <Link href="/download/">Get Hoplet</Link>

@@ -15,9 +15,16 @@ test('explore the health check example and deploy sources', async ({ page }) => 
   await binary.focus();
   await expect(page.locator('.source-detail')).toContainText('hoplet up ./target/release/api');
   // Focus pauses the rotation, so the choice is still there after the next change was due.
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(6500);
   await expect(binary).toHaveAttribute('data-active', 'true');
-  await page.getByRole('link', { name: 'Running containers' }).click();
+  const outcome = page.locator('.source-results [data-active]');
+  await expect(outcome).toHaveText('Live app');
+  await page.getByRole('link', { name: 'Compose file', exact: true }).focus();
+  await expect(outcome).toHaveText('App stack');
+  const containers = page.getByRole('link', { name: 'Running containers' });
+  await containers.focus();
+  await expect(outcome).toHaveText('Migration plan');
+  await containers.click();
   await expect(page).toHaveURL(/\/docs\/platform\/adopt-containers\/$/);
 });
 
@@ -75,7 +82,7 @@ test('the changelog timeline links headings to their release', async ({ page }) 
 test('Hoplet is one square of memory at every server size, and apps stop fitting', async ({ page }) => {
   await page.goto('/');
   const memory = page.locator('.memory');
-  await memory.scrollIntoViewIfNeeded();
+  await memory.locator('.memory-grid').scrollIntoViewIfNeeded();
   // 256 + 128 + 64 MB of apps at about 17 MB a square.
   await expect(memory.locator('.memory-used')).toHaveCount(26);
   for (const [gb, squares] of [[1, 60], [2, 119], [4, 240]]) {
@@ -105,21 +112,16 @@ test('the terminal types the command, then prints the result', async ({ page }) 
   expect((await terminal.boundingBox())!.height).toBe(height);
 });
 
-test('the example agent plays by itself, gets approved and loops', async ({ page }) => {
+test('the example agent creates a preview and moves on to a dry run', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   const session = page.locator('.agent-session');
   await session.scrollIntoViewIfNeeded();
   await expect(session).toContainText('Thinking');
-  await expect(session).toContainText('hoplet_plan_config', { timeout: 15_000 });
-  await expect(session).toContainText('Approve change', { timeout: 15_000 });
-  // Nothing is applied before the approval.
-  await expect(session).not.toContainText('hoplet_apply_config');
-  await expect(session).toContainText('You approved this');
-  await expect(session).toContainText('Applied as revision 5');
-  await expect(session).toContainText('The last deploy of acme/api failed', { timeout: 15_000 });
-  await expect(session).not.toContainText('You approved this');
-
+  await expect(session).toContainText('create_ephemeral_preview', { timeout: 15_000 });
+  await expect(session.locator('.agent-transcript')).toContainText('remove the preview in two hours', { timeout: 12_000 });
+  await expect(session).not.toContainText('Approve change');
+  await expect(session).toContainText('discover_containers', { timeout: 12_000 });
   await session.getByRole('button', { name: 'Pause example' }).click();
   const beat = await session.getAttribute('data-beat');
   await page.waitForTimeout(3000);
@@ -130,7 +132,7 @@ test('the example agent stands still with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const session = page.locator('.agent-session');
-  await expect(session).toContainText('Applied as revision 5');
+  await expect(session.locator('.agent-transcript')).toContainText('remove the preview in two hours');
   await expect(session.getByRole('button')).toHaveCount(0);
 });
 
@@ -212,4 +214,82 @@ test('workflow commands match the clipboard and report denied access', async ({ 
   await expect(page.locator('#agents p').filter({ hasText: 'Copy failed.' })).toBeVisible();
   await page.getByRole('tab', { name: 'hoplet.toml', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'hoplet.toml' })).toContainText('${databases.db.url}');
+});
+
+test('the catalog shows a working logo for each app', async ({ page }) => {
+  await page.goto('/');
+  const logos = page.locator('#free img[src^="/catalog-logos/"]');
+  await expect(logos.first()).toBeAttached();
+  const results = await logos.evaluateAll(async (images) => {
+    const unique = new Map(images.map((image) => [image.getAttribute('src'), image as HTMLImageElement]));
+    await Promise.all([...unique.values()].map((image) => {
+      image.loading = 'eager';
+      return image.decode();
+    }));
+    return unique.size;
+  });
+  await expect(page.locator('#free h3')).toContainText(`${results} apps`);
+});
+
+test('the bento demonstrates service independence without changing the hero', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#hero-title')).toHaveText('Deploy to your own server, light and fast');
+  const features = page.locator('#features');
+  await features.getByRole('button', { name: 'Stop Hoplet' }).click();
+  await expect(features).toContainText('Hoplet is offline. Your app is still serving traffic.');
+  await expect(features.getByText('200 OK', { exact: true })).toBeVisible();
+  await features.getByRole('button', { name: 'Start Hoplet' }).click();
+  await expect(features.getByRole('button', { name: 'Stop Hoplet' })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect.poll(() => features.locator('.terminal, ol').evaluateAll((items) =>
+    items.every((item) => item.scrollWidth <= item.clientWidth),
+  )).toBe(true);
+});
+
+test('migration, placement and recovery examples follow the selected step', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const migration = page.locator('#migration');
+  await migration.getByRole('button', { name: 'Plan' }).click();
+  await expect(migration).toContainText('hoplet migrate plan');
+  await migration.getByRole('button', { name: 'Import data' }).click();
+  await expect(migration).toContainText('hoplet db import');
+  const machines = page.locator('#machines');
+  for (const [label, host] of [['Production', 'prod-1'], ['Staging', 'stage-1']]) {
+    await machines.getByRole('button', { name: label }).click();
+    await expect(machines.locator('pre')).toContainText('run = "' + host + '"');
+  }
+  const recovery = page.locator('#recovery');
+  for (const step of ['Inspect', 'Restore', 'Export']) {
+    await recovery.getByRole('button', { name: step }).click();
+    await expect(recovery).toContainText(step === 'Export' ? 'old download' : 'new ' + step.toLowerCase());
+  }
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const section of [migration, machines, recovery]) {
+    await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+test('benchmark compares the same three platforms across metrics', async ({ page }) => {
+  await page.goto('/');
+  const metrics = page.locator('#memory dl');
+  await metrics.scrollIntoViewIfNeeded();
+  for (const [label, values] of [
+    ['Idle RAM', ['80.3 MiB', '335.2 MiB', '639.8 MiB']],
+    ['Idle CPU', ['0.22%', '0.93%', '7.83%']],
+    ['Redeploy', ['2.78 s', '4.38 s', '7.08 s']],
+    ['Throughput', ['12,307 req/s', '9,284 req/s', '10,329 req/s']],
+  ] as const) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect(metrics.locator('dd')).toHaveText([...values]);
+  }
+});
+
+test('deployment route shows the production machine', async ({ page }) => {
+  await page.goto('/');
+  const machines = page.locator('#machines');
+  await machines.getByRole('button', { name: 'Production' }).click();
+  const route = machines.getByRole('list', { name: 'Deployment route' });
+  await expect(route.getByText('prod-1')).toBeVisible();
+  await expect(route.getByText('stage-1')).toHaveCount(0);
 });

@@ -14,7 +14,7 @@ Hoplet itself starts at [about 17 MB of memory](docs/performance-optimization-20
 [![CI](https://img.shields.io/github/actions/workflow/status/hoplet-org/hoplet/ci.yml?branch=main&style=flat-square&label=checks&labelColor=0a0a0a)](https://github.com/hoplet-org/hoplet/actions/workflows/ci.yml)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache_2.0-525252?style=flat-square&labelColor=0a0a0a)](LICENSE)
 
-[**Install**](#install) &nbsp;·&nbsp; [**Quickstart**](docs/content/docs/quickstart.mdx) &nbsp;·&nbsp; [**Docs**](https://hoplet.sauravcodes.in/docs/) &nbsp;·&nbsp; [**Discussions**](https://github.com/hoplet-org/hoplet/discussions) &nbsp;·&nbsp; [**Contribute**](CONTRIBUTING.md)
+[**Install**](#install) &nbsp;·&nbsp; [**Quickstart**](docs/content/docs/quickstart.mdx) &nbsp;·&nbsp; [**Docs**](https://hoplet.dev/docs/) &nbsp;·&nbsp; [**Discussions**](https://github.com/hoplet-org/hoplet/discussions) &nbsp;·&nbsp; [**Contribute**](CONTRIBUTING.md)
 
 <br>
 
