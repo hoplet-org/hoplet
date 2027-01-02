@@ -1,0 +1,154 @@
+old 1798791266.064077540
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     2.19ms    1.79ms  32.66ms   82.55%
+    Req/Sec     4.03k   568.55     8.24k    78.07%
+  Latency Distribution
+     50%    1.84ms
+     75%    2.87ms
+     90%    4.16ms
+     99%    8.23ms
+  120811 requests in 15.10s, 129.85MB read
+Requests/sec:   8000.75
+Transfer/sec:      8.60MB
+optimized 1798791286.355375854
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.54ms    1.31ms  24.17ms   85.65%
+    Req/Sec     5.89k   673.45    11.98k    86.71%
+  Latency Distribution
+     50%    1.23ms
+     75%    1.97ms
+     90%    2.95ms
+     99%    6.57ms
+  176410 requests in 15.10s, 189.60MB read
+Requests/sec:  11682.73
+Transfer/sec:     12.56MB
+tracked 1798791306.662146784
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     2.30ms    1.80ms  28.10ms   79.90%
+    Req/Sec     3.86k   502.76     5.28k    68.00%
+  Latency Distribution
+     50%    1.92ms
+     75%    3.01ms
+     90%    4.39ms
+     99%    8.90ms
+  115073 requests in 15.00s, 123.68MB read
+Requests/sec:   7670.17
+Transfer/sec:      8.24MB
+tracked 1798791326.867141285
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     2.08ms    1.66ms  31.94ms   80.89%
+    Req/Sec     4.27k   598.65     8.64k    78.07%
+  Latency Distribution
+     50%    1.71ms
+     75%    2.74ms
+     90%    4.02ms
+     99%    7.94ms
+  127981 requests in 15.10s, 137.55MB read
+Requests/sec:   8475.56
+Transfer/sec:      9.11MB
+optimized 1798791347.070088795
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.54ms    1.29ms  17.72ms   85.00%
+    Req/Sec     5.88k   565.81    11.10k    76.41%
+  Latency Distribution
+     50%    1.25ms
+     75%    1.97ms
+     90%    2.94ms
+     99%    6.53ms
+  176077 requests in 15.10s, 189.25MB read
+Requests/sec:  11660.68
+Transfer/sec:     12.53MB
+old 1798791367.357354961
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     2.38ms    1.97ms  38.04ms   83.98%
+    Req/Sec     3.73k   498.70     5.45k    72.67%
+  Latency Distribution
+     50%    1.99ms
+     75%    3.07ms
+     90%    4.50ms
+     99%    9.34ms
+  111353 requests in 15.00s, 119.68MB read
+Requests/sec:   7422.54
+Transfer/sec:      7.98MB
+optimized 1798791387.570085203
+Running 15s test @ http://127.0.0.1/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.50ms    1.18ms  15.89ms   80.27%
+    Req/Sec     5.91k   462.51     7.34k    74.67%
+  Latency Distribution
+     50%    1.24ms
+     75%    1.97ms
+     90%    2.90ms
+     99%    5.78ms
+  176350 requests in 15.00s, 189.54MB read
+Requests/sec:  11755.78
+Transfer/sec:     12.64MB
+127.0.0.1:26201 1798791402.579088719
+Running 10s test @ http://127.0.0.1:26201/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   600.52us  661.84us  19.21ms   96.14%
+    Req/Sec    14.85k     2.72k   27.49k    84.08%
+  Latency Distribution
+     50%  520.00us
+     75%  691.00us
+     90%    0.92ms
+     99%    2.48ms
+  297149 requests in 10.10s, 321.64MB read
+Requests/sec:  29422.94
+Transfer/sec:     31.85MB
+10.0.4.2 1798791412.685873281
+Running 10s test @ http://10.0.4.2/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   452.02us  460.84us  15.99ms   96.67%
+    Req/Sec    19.14k     2.38k   30.80k    79.21%
+  Latency Distribution
+     50%  390.00us
+     75%  503.00us
+     90%  650.00us
+     99%    1.46ms
+  384624 requests in 10.10s, 416.32MB read
+Requests/sec:  38083.73
+Transfer/sec:     41.22MB
+10.0.4.2 1798791422.793436726
+Running 10s test @ http://10.0.4.2/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   424.50us  217.88us   8.10ms   82.60%
+    Req/Sec    19.37k     2.00k   26.14k    73.27%
+  Latency Distribution
+     50%  390.00us
+     75%  489.00us
+     90%  652.00us
+     99%    1.12ms
+  389161 requests in 10.10s, 421.23MB read
+Requests/sec:  38531.92
+Transfer/sec:     41.71MB
+127.0.0.1:26201 1798791432.900905725
+Running 10s test @ http://127.0.0.1:26201/
+  2 threads and 16 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   590.19us  714.60us  19.61ms   96.87%
+    Req/Sec    15.34k     2.38k   20.18k    69.80%
+  Latency Distribution
+     50%  499.00us
+     75%  655.00us
+     90%    0.88ms
+     99%    2.70ms
+  308349 requests in 10.10s, 333.76MB read
+Requests/sec:  30530.38
+Transfer/sec:     33.05MB

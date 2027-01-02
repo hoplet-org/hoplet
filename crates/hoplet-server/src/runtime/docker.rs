@@ -1,5 +1,7 @@
 //! [`Runtime`] over the Docker Engine API, which Podman also serves.
 
+mod direct;
+
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -44,6 +46,7 @@ const LONG_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone)]
 pub struct DockerRuntime {
+    direct: direct::Slots,
     api: Docker,
     long: Docker,
     /// Engine socket path, handed to the `docker buildx` CLI for plan builds.
@@ -102,7 +105,14 @@ impl DockerRuntime {
             .with_context(|| format!("connecting to engine socket {path}"))?;
         let long = api.clone().with_timeout(LONG_TIMEOUT);
         tracing::info!(socket = %path, "container engine socket");
+        let direct = std::env::var("HOPLET_DIRECT_ROUTES")
+            .ok()
+            .map(|s| direct::parse(&s))
+            .transpose()
+            .context("invalid HOPLET_DIRECT_ROUTES")?
+            .unwrap_or_default();
         Ok(Self {
+            direct,
             api,
             long,
             socket: path,
@@ -491,6 +501,28 @@ impl Runtime for DockerRuntime {
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
         Ok(None)
+    }
+
+    fn direct_enabled(&self, app: &str) -> bool {
+        self.direct.contains_key(app)
+    }
+
+    async fn direct_ip(
+        &self,
+        id: &str,
+        app: &str,
+        dep: &str,
+        network: &str,
+        port: u16,
+        host: u16,
+    ) -> Option<std::net::Ipv4Addr> {
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            self.resolve_direct(id, app, dep, network, port, host),
+        )
+        .await
+        .ok()
+        .flatten()
     }
 
     async fn container_bridge_ip(&self, id: &str) -> Result<Option<String>> {
@@ -922,6 +954,10 @@ impl Runtime for DockerRuntime {
             stop_signal_opt = rt.stop_signal.clone();
             stop_timeout_opt = rt.stop_timeout_secs.map(i64::from);
         }
+        let slot = tokio::time::timeout(Duration::from_secs(1), self.available_slot(spec))
+            .await
+            .ok()
+            .flatten();
         let mut body = ContainerCreateBody {
             image: Some(spec.image.clone()),
             env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
@@ -936,6 +972,10 @@ impl Runtime for DockerRuntime {
                 endpoints_config: Some(HashMap::from([(
                     network.clone(),
                     EndpointSettings {
+                        ipam_config: slot.map(|ip| bollard::models::EndpointIpamConfig {
+                            ipv4_address: Some(ip.to_string()),
+                            ..Default::default()
+                        }),
                         aliases: Some(spec.aliases.clone()),
                         ..Default::default()
                     },
@@ -947,6 +987,16 @@ impl Runtime for DockerRuntime {
         let mut last_err = None;
         for attempt in 0..3 {
             if attempt > 0 {
+                // A concurrent deployment may have taken the static slot.
+                if let Some(nets) = body
+                    .networking_config
+                    .as_mut()
+                    .and_then(|c| c.endpoints_config.as_mut())
+                {
+                    for ep in nets.values_mut() {
+                        ep.ipam_config = None;
+                    }
+                }
                 let fallback_port = if attempt == 1 {
                     allocate_loopback_port()
                         .map(|p| p.to_string())
@@ -967,11 +1017,13 @@ impl Runtime for DockerRuntime {
             let opts = CreateContainerOptionsBuilder::default()
                 .name(&spec.name)
                 .build();
-            let created = self
-                .api
-                .create_container(Some(opts), body.clone())
-                .await
-                .with_context(|| format!("creating container {}", spec.name))?;
+            let created = match self.api.create_container(Some(opts), body.clone()).await {
+                Err(e) if slot.is_some() && attempt == 0 && is_status(&e, 400) => {
+                    last_err = Some(anyhow!(e));
+                    continue;
+                }
+                result => result.with_context(|| format!("creating container {}", spec.name))?,
+            };
             let id = created.id;
             if let Err(e) = self.api.start_container(&id, None).await {
                 let _ = self.remove(&id).await;

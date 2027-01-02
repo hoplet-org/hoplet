@@ -1,0 +1,36 @@
+coolify 201cd1bf 31 150.03 180.02
+platform 507.92 532.53 723.08
+proxy 114.76 114.77 124.68
+platform proxy 622.86 647.32 838.02
+runtime 304.26 305.81 320.23
+app 6.5 6.52 6.52
+platform proxy runtime app 936.14 959.5 1151.28
+guest 988.4 1017.98 1208.68
+{'runtime/containerd': 68.38, 'runtime/dockerd': 121.83, 'runtime/containerd-shim': 56.89, 'platform/coolify-redis': 15.67, 'platform/coolify-db': 38.74, 'platform/coolify': 464.71, 'runtime/docker-proxy': 58.9, 'platform/coolify-proxy-error-pages': 0.69, 'app/k6vjulqdkasb0i26gnhdzarx-20261231T194253': 6.52, 'platform/coolify-sentinel': 12.74, 'proxy/coolify-proxy': 114.77}
+dokku 201cd1bf 31 150.02 180.01
+platform 16.33 16.33 16.33
+proxy 4.34 4.34 4.34
+platform proxy 20.67 20.67 20.67
+runtime 180.38 181.59 181.66
+app 7.62 7.62 7.62
+platform proxy runtime app 208.66 209.88 209.94
+guest 435.43 435.76 435.8
+{'runtime/containerd': 61.6, 'proxy/nginx': 4.34, 'runtime/dockerd': 107.37, 'runtime/containerd-shim': 12.62, 'app/bench': 7.62, 'platform/dokku-event-listener': 16.33}
+dokploy 201cd1bf 31 150.01 180.01
+platform 221.93 222.46 223.31
+proxy 112.38 112.38 112.38
+platform proxy 334.32 334.84 335.69
+runtime 252.04 252.08 262.89
+app 7.07 7.07 7.07
+platform proxy runtime app 593.42 593.99 605.65
+guest 679.08 686.29 687.34
+{'runtime/containerd': 58.55, 'runtime/dockerd': 122.11, 'runtime/containerd-shim': 34.87, 'proxy/dokploy-traefik': 112.38, 'runtime/docker-proxy': 36.54, 'platform/dokploy-postgres': 44.9, 'platform/dokploy': 177.55, 'app/app-reboot-multi-byte-system-e41pzw': 7.07}
+hoplet 201cd1bf 31 150.01 180.01
+platform 30.03 30.13 30.27
+proxy 46.86 46.86 46.86
+platform proxy 76.88 76.99 77.12
+runtime 186.11 186.11 186.17
+app 7.03 7.03 7.03
+platform proxy runtime app 270.05 270.15 270.26
+guest 423.89 429.51 429.75
+{'runtime/containerd': 56.9, 'runtime/dockerd': 107.11, 'runtime/containerd-shim': 14.89, 'app/hoplet-web-a86bc604': 7.03, 'runtime/docker-proxy': 7.2, 'proxy/caddy': 46.86, 'platform/hoplet': 30.13}

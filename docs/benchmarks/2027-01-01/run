@@ -1,0 +1,5 @@
+set -e
+docker ps --format '{{.Names}} {{.Image}} {{.Status}}' >"$1.stack"
+docker inspect --format '{{.Image}}' $(docker ps -q) >>"$1.stack"
+sleep 15
+python3 measure.py "$1" web.test >"$1.log"

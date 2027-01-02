@@ -4,7 +4,10 @@
 use std::{
     collections::HashMap,
     net::SocketAddr,
-    sync::RwLock,
+    sync::{
+        RwLock,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
@@ -17,7 +20,7 @@ use axum::{
 };
 use sqlx::Row;
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     sync::watch,
 };
 
@@ -43,22 +46,43 @@ type WakeWatchRx = watch::Receiver<Option<std::result::Result<u16, String>>>;
 pub struct IdleTracker {
     /// Per-boot secret shared only with host Caddy to authenticate `/__hoplet/wake/*`.
     wake_secret: String,
-    /// app_id -> (monotonic last request Instant, RFC3339 wall timestamp)
-    last_request: RwLock<HashMap<String, (Instant, String)>>,
-    /// lowercase hostname -> sorted list of `(path_prefix, app_id)` (longest prefix first, `/` last)
-    host_to_app: RwLock<HashMap<String, Vec<(String, String)>>>,
+    epoch: Instant,
+    tracking: RwLock<Tracking>,
     /// app_id -> in-flight wake watch receiver (race-free single-flight)
     waking: tokio::sync::Mutex<HashMap<String, WakeWatchRx>>,
     /// app_id -> completion instant so requests already in-flight at Caddy during reload succeed
     recently_woke: RwLock<HashMap<String, Instant>>,
 }
 
+#[derive(Default)]
+struct Tracking {
+    hosts: HashMap<String, Vec<(String, String)>>,
+    apps: HashMap<String, Activity>,
+    streams: usize,
+    ready: bool,
+}
+
+struct Activity {
+    observed_since: Instant,
+    // Zero means no request. Round up to avoid sleeping early.
+    last_second: AtomicU64,
+}
+
+impl Tracking {
+    fn restart_window(&mut self) {
+        let start = Instant::now();
+        for activity in self.apps.values_mut() {
+            activity.observed_since = start;
+        }
+    }
+}
+
 impl Default for IdleTracker {
     fn default() -> Self {
         Self {
             wake_secret: crate::crypto::random_token(24),
-            last_request: RwLock::new(HashMap::new()),
-            host_to_app: RwLock::new(HashMap::new()),
+            epoch: Instant::now(),
+            tracking: RwLock::default(),
             waking: tokio::sync::Mutex::new(HashMap::new()),
             recently_woke: RwLock::new(HashMap::new()),
         }
@@ -107,34 +131,46 @@ impl IdleTracker {
             && constant_time_eq(self.wake_secret.as_bytes(), candidate.as_bytes())
     }
 
+    fn touch(&self, activity: &Activity) {
+        let second = self.epoch.elapsed().as_secs() + 1;
+        if activity.last_second.load(Relaxed) < second {
+            activity.last_second.fetch_max(second, Relaxed);
+        }
+    }
+
     pub fn record_app_hit(&self, app_id: &str) {
-        self.last_request
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(app_id.to_string(), (Instant::now(), now()));
+        let state = self.tracking.read().unwrap_or_else(|p| p.into_inner());
+        if let Some(activity) = state.apps.get(app_id) {
+            self.touch(activity);
+        }
     }
 
     pub fn record_host_hit(&self, host: &str, uri: &str) {
-        let lower = host
-            .split(':')
-            .next()
-            .unwrap_or(host)
-            .trim()
-            .to_ascii_lowercase();
-        let req_path = uri.split('?').next().unwrap_or("/");
-        let req_path = if req_path.is_empty() { "/" } else { req_path };
-        let app_id = {
-            let guard = self.host_to_app.read().unwrap_or_else(|p| p.into_inner());
-            guard.get(&lower).and_then(|entries| {
-                entries
-                    .iter()
-                    .find(|(prefix, _)| path_matches_prefix(req_path, prefix))
-                    .map(|(_, id)| id.clone())
-            })
+        let host = host.split(':').next().unwrap_or(host).trim();
+        let lower;
+        let host = if host.bytes().any(|b| b.is_ascii_uppercase()) {
+            lower = host.to_ascii_lowercase();
+            &lower
+        } else {
+            host
         };
-        if let Some(id) = app_id {
-            self.record_app_hit(&id);
+        let path = uri.split('?').next().unwrap_or("/");
+        let state = self.tracking.read().unwrap_or_else(|p| p.into_inner());
+        if let Some(entries) = state.hosts.get(host)
+            && let Some((_, id)) = entries
+                .iter()
+                .find(|(prefix, _)| path_matches_prefix(path, prefix))
+            && let Some(activity) = state.apps.get(id)
+        {
+            self.touch(activity);
         }
+    }
+
+    pub fn tracking_failed(&self) {
+        self.tracking
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .ready = false;
     }
 
     pub fn update_host_map(&self, mut map: HashMap<String, Vec<(String, String)>>) {
@@ -152,23 +188,72 @@ impl IdleTracker {
             });
             entries.dedup();
         }
-        *self.host_to_app.write().unwrap_or_else(|p| p.into_inner()) = map;
+        let mut state = self.tracking.write().unwrap_or_else(|p| p.into_inner());
+        if state.ready && state.hosts == map {
+            return;
+        }
+        // Unrelated deployments must not keep resetting idle timers.
+        let changed: std::collections::HashSet<_> = map
+            .iter()
+            .filter(|(host, paths)| !state.ready || state.hosts.get(*host) != Some(*paths))
+            .flat_map(|(_, paths)| paths.iter().map(|(_, id)| id))
+            .collect();
+        let mut apps = HashMap::new();
+        for (_, id) in map.values().flatten() {
+            apps.entry(id.clone()).or_insert_with(|| Activity {
+                observed_since: if changed.contains(id) {
+                    Instant::now()
+                } else {
+                    state
+                        .apps
+                        .get(id)
+                        .map_or_else(Instant::now, |a| a.observed_since)
+                },
+                last_second: AtomicU64::new(
+                    state
+                        .apps
+                        .get(id)
+                        .map_or(0, |a| a.last_second.load(Relaxed)),
+                ),
+            });
+        }
+        state.apps = apps;
+        state.hosts = map;
+        state.ready = true;
     }
 
+    fn elapsed(&self, a: &Activity) -> Option<Duration> {
+        let second = a.last_second.load(Relaxed);
+        (second != 0).then(|| {
+            self.epoch
+                .elapsed()
+                .saturating_sub(Duration::from_secs(second))
+        })
+    }
+
+    #[cfg(test)]
     pub fn idle_for(&self, app_id: &str) -> Option<Duration> {
-        self.last_request
-            .read()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(app_id)
-            .map(|(t, _)| t.elapsed())
+        let state = self.tracking.read().unwrap_or_else(|p| p.into_inner());
+        self.elapsed(state.apps.get(app_id)?)
+    }
+
+    fn observed_idle(&self, app_id: &str) -> Option<Duration> {
+        let state = self.tracking.read().unwrap_or_else(|p| p.into_inner());
+        if !state.ready || state.streams == 0 {
+            return None;
+        }
+        let a = state.apps.get(app_id)?;
+        Some(
+            a.observed_since
+                .elapsed()
+                .min(self.elapsed(a).unwrap_or(Duration::MAX)),
+        )
     }
 
     pub fn last_request_at(&self, app_id: &str) -> Option<String> {
-        self.last_request
-            .read()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(app_id)
-            .map(|(_, ts)| ts.clone())
+        let state = self.tracking.read().unwrap_or_else(|p| p.into_inner());
+        let elapsed = self.elapsed(state.apps.get(app_id)?)?;
+        Some(crate::state::ts(time::OffsetDateTime::now_utc() - elapsed))
     }
 
     pub fn mark_recently_woke(&self, app_id: &str) {
@@ -221,17 +306,69 @@ pub async fn access_log_listener(listener: tokio::net::TcpListener, state: AppSt
         };
         let idle = state.idle.clone();
         tokio::spawn(async move {
-            let mut lines = BufReader::new(stream).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line)
-                    && let Some(req) = v.get("request")
-                    && let Some(host) = req.get("host").and_then(|h| h.as_str())
-                {
-                    let uri = req.get("uri").and_then(|u| u.as_str()).unwrap_or("/");
-                    idle.record_host_hit(host, uri);
+            {
+                let mut t = idle.tracking.write().unwrap_or_else(|p| p.into_inner());
+                if t.streams == 0 {
+                    t.restart_window();
                 }
+                t.streams += 1;
             }
+            read_events(stream, &idle).await;
+            idle.tracking
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .streams -= 1;
         });
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct AccessEvent<'a> {
+    #[serde(borrow)]
+    request: AccessRequest<'a>,
+}
+#[derive(serde::Deserialize)]
+struct AccessRequest<'a> {
+    #[serde(borrow)]
+    host: std::borrow::Cow<'a, str>,
+    #[serde(borrow)]
+    uri: std::borrow::Cow<'a, str>,
+}
+
+async fn read_events(stream: impl tokio::io::AsyncRead + Unpin, idle: &IdleTracker) {
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::with_capacity(2048);
+    let mut discarding = false;
+    loop {
+        line.clear();
+        match (&mut reader)
+            .take(256 * 1024)
+            .read_until(b'\n', &mut line)
+            .await
+        {
+            Ok(0) | Err(_) => return,
+            _ => {}
+        }
+        if !line.ends_with(b"\n") {
+            idle.tracking
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .restart_window();
+            discarding = true;
+            continue;
+        }
+        if discarding {
+            discarding = false;
+            continue;
+        }
+        match serde_json::from_slice::<AccessEvent>(&line) {
+            Ok(event) => idle.record_host_hit(&event.request.host, &event.request.uri),
+            Err(_) => idle
+                .tracking
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .restart_window(),
+        }
     }
 }
 
@@ -281,16 +418,8 @@ pub async fn sweep_once(state: &AppState) -> Result<usize> {
             continue;
         }
         let cid: Option<String> = r.get("container_id");
-        let idle = match state.idle.idle_for(&app_id) {
-            Some(d) => d,
-            None => {
-                // Fall back to `updated_at` when no request has hit since server start.
-                let updated: String = r.get("updated_at");
-                hoplet_api::parse_timestamp(&updated)
-                    .ok()
-                    .and_then(|dt| (time::OffsetDateTime::now_utc() - dt).try_into().ok())
-                    .unwrap_or_default()
-            }
+        let Some(idle) = state.idle.observed_idle(&app_id) else {
+            continue;
         };
         if idle < Duration::from_secs(sleep_after) {
             continue;
@@ -827,6 +956,44 @@ mod tests {
     use super::*;
     use crate::runtime::{ContainerState, Health};
 
+    #[tokio::test]
+    async fn access_events_recover_after_invalid_and_oversized_lines() {
+        let idle = IdleTracker::default();
+        idle.update_host_map(HashMap::from([(
+            "web.test".into(),
+            vec![("/api".into(), "app".into())],
+        )]));
+        let mut lines = vec![b'x'; 300 * 1024];
+        lines.extend_from_slice(
+            br#"
+invalid
+{"request":{"host":"WEB.test:80","uri":"/api/users?q=1","headers":{"ignored":["value"]}}}
+"#,
+        );
+        read_events(lines.as_slice(), &idle).await;
+        assert!(idle.idle_for("app").is_some());
+        assert!(idle.last_request_at("app").is_some());
+    }
+
+    #[test]
+    fn idle_requires_continuous_observation() {
+        let idle = IdleTracker::default();
+        let map = HashMap::from([("web.test".into(), vec![("/".into(), "app".into())])]);
+        idle.update_host_map(map.clone());
+        assert_eq!(idle.observed_idle("app"), None);
+        {
+            let mut t = idle.tracking.write().unwrap();
+            t.streams = 1;
+            t.apps.get_mut("app").unwrap().observed_since -= Duration::from_secs(60);
+        }
+        idle.update_host_map(map.clone());
+        assert!(idle.observed_idle("app").unwrap().as_secs() >= 60);
+        idle.tracking_failed();
+        assert_eq!(idle.observed_idle("app"), None);
+        idle.update_host_map(map);
+        assert!(idle.observed_idle("app").unwrap().as_secs() < 60);
+    }
+
     struct WakeTestRuntime {
         upstream_port: u16,
         starts: Arc<AtomicUsize>,
@@ -1002,6 +1169,14 @@ mod tests {
             .unwrap();
         assert_eq!(no_secret.status(), StatusCode::FORBIDDEN);
 
+        // A rewritten root must reach the same guarded handler, never the SPA fallback.
+        let root = http
+            .get(format!("{base}/__hoplet/wake/app-awake/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(root.status(), StatusCode::FORBIDDEN);
+
         // 2. Even with valid wake secret, awake (non-sleeping) apps are rejected with 403.
         let awake_res = http
             .get(format!("{base}/__hoplet/wake/app-awake/secret"))
@@ -1069,6 +1244,21 @@ mod tests {
         .await
         .unwrap();
 
+        assert_eq!(sweep_once(&state).await.unwrap(), 0);
+        state.idle.update_host_map(HashMap::from([(
+            "web.test".into(),
+            vec![
+                ("/".into(), "app-std".into()),
+                ("/comp".into(), "app-comp".into()),
+            ],
+        )]));
+        {
+            let mut t = state.idle.tracking.write().unwrap();
+            t.streams = 1;
+            for a in t.apps.values_mut() {
+                a.observed_since -= Duration::from_secs(5);
+            }
+        }
         let mut rx = state.events.subscribe();
         let slept = sweep_once(&state).await.unwrap();
         assert_eq!(slept, 1);
