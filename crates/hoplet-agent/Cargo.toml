@@ -11,7 +11,7 @@ description = "Outbound Hoplet machine agent: durable job journal and remote ima
 anyhow = "1.0.104"
 async-trait = "0.1.92"
 base64 = "0.23.1"
-bollard = "0.21.1"
+bollard = "0.22.0"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 futures-util = "0.3.34"
 hex = "0.4.3"
