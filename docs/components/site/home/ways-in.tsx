@@ -133,9 +133,9 @@ export function WaysIn() {
   return (
     <Section labelledBy="ways-title">
       <div className="flex flex-col gap-4">
-        <SectionTitle id="ways-title">Stay in your terminal</SectionTitle>
+        <SectionTitle id="ways-title">Deploy before your first commit</SectionTitle>
         <Lede>
-          Deploy, find an error and roll back without opening the dashboard.
+          Run <code>hoplet up</code> in your project folder. You can check logs and roll back from the same terminal.
         </Lede>
       </div>
 

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import { headingCls } from '@/components/site/download/styles';
 import { CopyCommand } from '@/components/site/copy-command';
-import { GITHUB_URL, SETUP_TOKEN_COMMAND, SHA256SUMS_URL } from '@/lib/downloads';
+import { releaseFile } from '@/components/site/download/release-files';
+import { GITHUB_URL, SETUP_TOKEN_COMMAND, SHA256SUMS_ASSET } from '@/lib/downloads';
 import type { LatestReleaseState } from '@/lib/use-latest-release';
 
 const inlineCodeCls = 'font-mono text-[0.9em] text-paper break-words [overflow-wrap:anywhere]';
@@ -12,8 +13,8 @@ const inlineCodeCls = 'font-mono text-[0.9em] text-paper break-words [overflow-w
 const linkCls =
   'inline-flex min-h-11 items-center rounded-sm text-[14.5px] text-ash-300 underline underline-offset-4 hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-paper';
 
-export function HelpSection({ releaseState }: { releaseState?: LatestReleaseState }) {
-  const isUnreleased = releaseState?.status === 'unreleased';
+export function HelpSection({ releaseState }: { releaseState: LatestReleaseState }) {
+  const sums = releaseFile(releaseState, SHA256SUMS_ASSET);
   return (
     <section
       id="help"
@@ -57,15 +58,12 @@ export function HelpSection({ releaseState }: { releaseState?: LatestReleaseStat
             <p className="px-4 pb-4 text-[14.5px] leading-relaxed text-ash-300">
               Do not run the file. The download may have been cut short or tampered with. Delete it,
               download again, and compare against{' '}
-              {isUnreleased ? (
-                <code className={inlineCodeCls}>SHA256SUMS</code>
-              ) : (
-                <a
-                  href={SHA256SUMS_URL}
-                  className="text-paper underline underline-offset-4 hover:opacity-80"
-                >
+              {sums.href ? (
+                <a href={sums.href} className="text-paper underline underline-offset-4 hover:opacity-80">
                   SHA256SUMS
                 </a>
+              ) : (
+                <code className={inlineCodeCls}>SHA256SUMS</code>
               )}
               .
             </p>

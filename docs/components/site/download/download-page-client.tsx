@@ -9,14 +9,16 @@ import { archLabel, ComputerSection, OS_LABELS } from '@/components/site/downloa
 import { FilesSection } from '@/components/site/download/files-section';
 import { HelpSection } from '@/components/site/download/help-section';
 import { headingCls, inlineLinkCls, primaryButtonCls, secondaryButtonCls } from '@/components/site/download/styles';
+import { releaseFile } from '@/components/site/download/release-files';
 import {
   desktopAssetsFor,
-  RELEASES_URL,
+  PRERELEASE_URL,
+  PRERELEASE_VERSION,
   type ComputerOs,
   type DetectedArch,
   type PlatformInfo,
 } from '@/lib/downloads';
-import { releaseFile, useLatestRelease, type LatestReleaseState } from '@/lib/use-latest-release';
+import { useLatestRelease, type LatestReleaseState } from '@/lib/use-latest-release';
 import { usePlatform } from '@/lib/use-platform';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
@@ -39,18 +41,16 @@ function ReleaseLine({ state }: { state: LatestReleaseState }) {
       </>
     );
   }
-  if (state.status === 'unreleased') {
-    return (
-      <span className="text-amber">
-        The first release is not out yet. You can build Hoplet from source today, or{' '}
-        <a href={RELEASES_URL} className={inlineLinkCls}>
-          watch for it on GitHub
-        </a>
-        .
-      </span>
-    );
-  }
-  return null;
+  if (state.status === 'loading') return null;
+  return (
+    <>
+      {state.status === 'unreleased' ? 'No stable release yet' : 'Could not check for a stable release'}. Installs
+      use prerelease v{PRERELEASE_VERSION}.{' '}
+      <a href={PRERELEASE_URL} className={inlineLinkCls}>
+        Release notes
+      </a>
+    </>
+  );
 }
 
 /** One click for the visitor's own computer, or a jump to the choices when we can't be sure. */
@@ -98,7 +98,7 @@ export function DownloadPageClient() {
           Get Hoplet
         </h1>
         <p className="max-w-[52ch] text-[18px] leading-relaxed text-ash-300">
-          Install it on a Linux server. Add the desktop app or command line to your own computer if you
+          Install it on a Linux server. Add the desktop app or command line to your workstation if you
           want them.
         </p>
         <div className="flex flex-wrap gap-3 pt-1">
@@ -113,7 +113,7 @@ export function DownloadPageClient() {
       </header>
 
       <div>
-        <ServerSection releaseState={releaseState} buildArch={detected?.arch ?? 'unknown'} />
+        <ServerSection releaseState={releaseState} />
 
         <ComputerSection
           detected={detected}

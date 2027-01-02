@@ -1,3 +1,5 @@
+import { AnalyticsSettings } from '@/components/site/analytics';
+import { pageMetadata } from '@/lib/page-metadata';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import {
@@ -33,6 +35,7 @@ export default async function Page({ params }: PageProps) {
       <DocsBody>
         <Content components={getMDXComponents()} />
       </DocsBody>
+      <AnalyticsSettings className="self-start text-sm text-fd-muted-foreground hover:underline" />
     </DocsPage>
   );
 }
@@ -46,13 +49,9 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
+  const metadata = pageMetadata(page.data.title, page.data.description, page.url, true);
   return {
-    title: page.data.title,
-    description: page.data.description,
-    alternates: {
-      canonical: page.url.endsWith('/') ? page.url : `${page.url}/`,
-      types: { 'text/markdown': markdownUrl(page.url) },
-    },
-    openGraph: { title: page.data.title, description: page.data.description, url: page.url, type: 'article' },
+    ...metadata,
+    alternates: { ...metadata.alternates, types: { 'text/markdown': markdownUrl(page.url) } },
   };
 }

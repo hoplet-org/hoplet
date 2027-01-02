@@ -1,112 +1,148 @@
 ---
 title: Install Hoplet
-description: Install Hoplet on a Linux server with one command, or verify and install a release bundle by hand.
+description: Install the Hoplet server on Linux, set up the hoplet CLI or Desktop app on your workstation, and choose how you reach the server.
 ---
 
-<Callout type="info" title="Before version 0.0.1">
-  Only test versions are out so far, so the install links on this page return "404 Not Found". To try a test version, copy the commands from its notes on the [Releases page](https://github.com/hoplet-org/hoplet/releases), or [build and install from source](#build-and-install-from-source).
+<Callout type="warn" title="Test release">
+  `0.0.1-pre.1` is the published pre-release, for testing. Every command on this page pins it with a versioned GitHub path and `--version`. The `latest` links only point at full releases, so they return "404 Not Found" until 0.0.1 ships. Don't store anything important on a pre-release yet.
 </Callout>
 
-## Before you start
+Hoplet has two machines: the **server**, which is Linux and runs your apps, and your **workstation**, which is the laptop you drive Hoplet from. Install the server first, then the workstation tools.
+
+## Choose how you reach the server
+
+Pick one path. The sections below show the commands for each.
+
+| Path | Server mode | Who can reach it | You use |
+| --- | --- | --- | --- |
+| [Web dashboard](#web-dashboard) | `full` | Public, your LAN, your tailnet, or a domain | A browser at the server's address |
+| [Desktop or headless CLI](#desktop-or-headless-cli) | `headless` | Public, LAN, tailnet, or a domain | Hoplet Desktop or `hoplet setup` |
+| [SSH only](#ssh-only) | `full` or `headless` | This machine only | An SSH tunnel to `127.0.0.1:7460` |
+
+## Decide who can reach it first
+
+Start with **access**. It limits which address and HTTPS options make sense, so the rest of the installer is easier to answer.
+
+| Access | Pick it when | Address and HTTPS |
+| --- | --- | --- |
+| `public` | Anyone with the URL should reach the sign-in page. You still need an account | A domain with Let's Encrypt (`--domain` with `--tls auto`), or plain HTTP on the IP |
+| `lan` | Only devices on your home or office network should reach it | A private certificate (`--tls internal`), or plain HTTP. Your browser warns about the certificate |
+| `tailscale` | Only devices on your tailnet should reach it | Tailscale HTTPS (`--tls tailscale`). Tailscale must be running, with HTTPS certificates enabled in its admin console |
+| `local` | Only the server itself should reach it, through SSH | `127.0.0.1:7460` only. No HTTPS and no dashboard route. Your apps keep their domains |
+
+In `0.0.1-pre.1`, the interactive wizard asks four questions in this order: container engine, install mode, address and HTTPS, then who can reach it. Work out access first, then answer the address question to match.
+
+## Requirements
 
 **Your server** needs:
 
 - `x86_64` or ARM64 (`aarch64`) Linux with systemd: Debian 12+, Ubuntu 24.04+, Fedora 40+ or RHEL 9+
 - `sudo` access
 - 1 GB of RAM and 10 GB of free disk recommended, plus room for your apps
-- Ports 80 and 443 open
+- Ports 80 and 443 free for the proxy
 - Internet access, to download container images
 
-For automatic HTTPS, point a domain at the server first. You can also use Tailscale or a private certificate, and no domain is needed for either.
+For automatic HTTPS, point a domain at the server first. Tailscale and a private certificate need no domain.
 
-## Install with one command
+## Install the server
 
-Run this on your Linux server:
-
-```sh
-curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
-```
-
-Pass flags after `bash -s --` to skip prompts or pin a version:
+Run this on the **server**:
 
 ```sh
-curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh \
-  | sudo bash -s -- --podman --domain hoplet.example.com --tls auto --yes
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh | sudo bash -s -- --version 0.0.1-pre.1
 ```
 
-When it finishes, the installer prints a dashboard address and a one-time setup token that lasts 30 minutes. Open the address and [create your owner account](/docs/quickstart/#claim-the-server-and-create-the-owner-account).
-
-## Read the script first, or install by hand
+The wizard runs in your terminal. When it finishes, the installer prints an address and a one-time setup token that lasts 30 minutes. Pick a path below to finish the setup.
 
 To read the script before running it:
 
 ```sh
-curl -fsSLo install.sh https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh
+curl -fsSLo install.sh https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh
 less install.sh
-sudo bash install.sh
+sudo bash install.sh --version 0.0.1-pre.1
 ```
 
-To download, verify, and unpack a release bundle yourself (replace `<version>` and pick `x86_64` or `aarch64`):
+## Install the workstation tools
+
+Do this on your **workstation**, not the server. The server installer already put `hoplet` on the server. These tools don't need root.
+
+<Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
+  <Tab value="macOS and Linux">
+    ```sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.sh | sh -s -- --version 0.0.1-pre.1
+    ```
+
+    Installs `hoplet` to `~/.local/bin`.
+  </Tab>
+  <Tab value="Windows (PowerShell)">
+    ```powershell
+    $env:HOPLET_VERSION="0.0.1-pre.1"; irm https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.ps1 | iex
+    ```
+
+    Installs `hoplet.exe` to `%LOCALAPPDATA%\Programs\Hoplet`.
+  </Tab>
+</Tabs>
+
+Want the desktop app instead? Download it from the [v0.0.1-pre.1 release page](https://github.com/hoplet-org/hoplet/releases/tag/v0.0.1-pre.1), then follow [Install Hoplet Desktop](/docs/desktop/).
+
+## Paths
+
+### Web dashboard
+
+Use the default `full` mode. Choose your access and address during the wizard, or pass them as flags. For a domain on the public internet:
 
 ```sh
-ver=<version>
-arch=$(uname -m) # x86_64 or aarch64
-bundle="hoplet-${ver}-${arch}-linux"
-base="https://github.com/hoplet-org/hoplet/releases/download/v${ver}"
-
-curl -fsSLo "${bundle}.tar.gz" "${base}/${bundle}.tar.gz"
-curl -fsSLo "${bundle}.tar.gz.sha256" "${base}/${bundle}.tar.gz.sha256"
-sha256sum -c "${bundle}.tar.gz.sha256"
-tar xzf "${bundle}.tar.gz"
-cd "${bundle}"
-sudo ./install.sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh \
+  | sudo bash -s -- --version 0.0.1-pre.1 --podman --domain hoplet.example.com --tls auto --access public --yes
 ```
 
-Check the bundle against the release-wide `SHA256SUMS` file too if you want a single checksum file covering every asset.
+Open the address the installer prints, enter the setup token, and [create your owner account](/docs/quickstart/#claim-the-server-and-create-the-owner-account).
 
-## What the installer asks
+### Desktop or headless CLI
 
-**Container engine.** Podman runs without root, so it's the safer choice. It needs version 4.9 or newer, which Debian 12 doesn't ship. On Debian 12 the installer suggests Docker unless you've installed a newer Podman yourself.
+Use `--headless` (or `--mode headless`). The server runs the API only, with no browser dashboard. You initialize it from your workstation with Hoplet Desktop or `hoplet setup`:
 
-**Dashboard address and HTTPS.**
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh \
+  | sudo bash -s -- --version 0.0.1-pre.1 --headless --podman --domain hoplet.example.com --tls auto --access public --yes
+```
 
-| Choice | Pick it when |
-| --- | --- |
-| Let's Encrypt | You have a domain pointing at the server |
-| Tailscale | The server is on your tailnet |
-| Private certificate | You only have an IP or a LAN hostname. Your browser warns you about the certificate |
-| Plain HTTP | You'll reach the dashboard through an SSH tunnel |
+Then, on your workstation, use the setup token the installer printed:
 
-**Who can open the dashboard.** Everyone, your LAN, your tailnet, or only the server itself. Your apps keep their own access settings.
+```sh
+hoplet setup https://hoplet.example.com
+```
 
-**Install mode.** `full` includes the browser dashboard. `headless` leaves it out, and you use the CLI or Hoplet Desktop.
+Enter the token and password at the prompts so they stay out of shell history. Hoplet Desktop shows the same setup form under **Initialize & Connect**. The [Desktop page](/docs/desktop/#connect-to-a-server) has the steps.
+
+### SSH only
+
+Use `--access local`. The server listens on `127.0.0.1:7460` only, and no HTTPS is set up for the dashboard. Nothing on your network can reach the dashboard, and your apps keep their own domains:
+
+```sh
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh \
+  | sudo bash -s -- --version 0.0.1-pre.1 --podman --access local --yes
+```
+
+Add `--headless` if you're using the CLI or Desktop instead of the browser.
+
+On your **workstation**, open a tunnel and keep it running:
+
+```sh
+ssh -L 7460:127.0.0.1:7460 you@your-server
+```
+
+Then either open `http://127.0.0.1:7460` in your browser (full mode), or initialize from the tunnel:
+
+```sh
+hoplet setup http://127.0.0.1:7460
+```
+
+Later, sign in with `hoplet login http://127.0.0.1:7460 --email you@example.com` while the tunnel is open.
 
 ## Install without prompts
 
-Pass `--yes` and the choices as flags. With the one-command installer, put them after `sudo bash -s --`. From an unpacked bundle, run `sudo ./install.sh` with the same flags.
-
-<Tabs items={['Domain', 'Tailscale', 'LAN', 'Docker, plain HTTP']}>
-  <Tab value="Domain">
-    ```sh
-    sudo ./install.sh --podman --domain hoplet.example.com --tls auto --yes
-    ```
-  </Tab>
-  <Tab value="Tailscale">
-    ```sh
-    sudo ./install.sh --podman --tls tailscale --access tailscale --yes
-    ```
-  </Tab>
-  <Tab value="LAN">
-    ```sh
-    sudo ./install.sh --podman --tls internal --access lan --yes
-    ```
-  </Tab>
-  <Tab value="Docker, plain HTTP">
-    ```sh
-    sudo ./install.sh --docker --tls off --yes
-    ```
-  </Tab>
-</Tabs>
+Pass `--yes` and your choices as flags. With the one-command installer, put them after `sudo bash -s --`. From an unpacked bundle, run `sudo ./install.sh` with the same flags.
 
 ### Installer options
 
@@ -117,15 +153,25 @@ Pass `--yes` and the choices as flags. With the one-command installer, put them 
 | `--tls <auto\|internal\|tailscale\|off>` | `HOPLET_TLS` | `auto` with a domain, otherwise `off` |
 | `--access <public\|lan\|tailscale\|local>` | `HOPLET_ACCESS` | `public`, or `tailscale` with Tailscale HTTPS |
 | `--mode <full\|headless>`, `--headless` | `HOPLET_MODE` | `full` |
-| `--version <ver>` | `HOPLET_VERSION` | Latest release |
+| `--version <ver>` | `HOPLET_VERSION` | Latest release. Use `0.0.1-pre.1` for now |
 | `--repo <owner/repo>` | `HOPLET_REPO` | `hoplet-org/hoplet` |
 | `-y`, `--yes`, `--non-interactive` | `HOPLET_YES=1` | Off |
 | `--no-telemetry` | `HOPLET_TELEMETRY=off` | [Anonymous usage reports](/docs/operations/telemetry/) are on |
 | `--uninstall` | | [Removes Hoplet, keeps your apps running](/docs/operations/upgrade-and-uninstall/) |
 
+<Callout type="info" title="Setting access or domain after install">
+  Don't pass `--domain`, `--tls` or `--access` to an existing install. The installer stops and points you at `hoplet-server dashboard-domain` and `dashboard-access`. See [Recovery](#recovery).
+</Callout>
+
+## Unreleased changes
+
+The source installer can print a private setup link for full mode. Run `sudo env HOPLET_SETUP_LINK=1 ./install.sh` from an unpacked source build. Anyone with the link can claim the server until the token expires or is replaced. Keep it out of logs and messages.
+
+The download commands above install `0.0.1-pre.1`. Changes listed under **Unreleased** in the [changelog](https://github.com/hoplet-org/hoplet/blob/main/CHANGELOG.md) are not in that release. A checkout of `main` or a [source build](#build-and-install-from-source) includes them, so its commands and behavior can differ from what the pinned installer gives you.
+
 ## Build and install from source
 
-Use this before the first release is published, or to run a local checkout.
+Use this before a release exists for your platform, or to run a local checkout. A source build includes [unreleased changes](#unreleased-changes).
 
 **Your build machine** needs Git, Node.js, pnpm, and Docker or Podman.
 
@@ -166,16 +212,57 @@ Use this before the first release is published, or to run a local checkout.
   <Step>
     ### Claim the server
 
-    The installer ends by printing a dashboard address and a setup token. The token works once and lasts 30 minutes. Open the address and [create your owner account](/docs/quickstart/#claim-the-server-and-create-the-owner-account).
+    The installer ends by printing a setup address and token. The token works once and lasts 30 minutes. Follow the [quickstart](/docs/quickstart/#claim-the-server-and-create-the-owner-account).
   </Step>
 </Steps>
 
 ## What changes on your server
 
 - `/usr/local/bin` gets `hoplet-server` and `hoplet`.
-- `/etc/hoplet/hoplet.env` holds the settings.
+- `/etc/hoplet/hoplet.env` holds the settings, including the install mode (`HOPLET_MODE`).
 - `/var/lib/hoplet` holds the database, backups and encryption key. **Keep a copy of `master.key` somewhere safe.** Without it, nobody can read your stored secrets or the backups on the server. [Off-site copies](/docs/platform/databases-and-backups/#copy-backups-off-the-server) use a separate recovery key.
 - A `hoplet` system user runs the `hoplet` service.
 - A container named `hoplet-caddy` listens on ports 80 and 443.
+
+## Mode
+
+| Mode | What runs | Use it for |
+| --- | --- | --- |
+| `full` | The API and the browser dashboard | Managing Hoplet in a browser, from anywhere your access allows |
+| `headless` | The API only | Hoplet Desktop and the `hoplet` CLI |
+
+Check the mode a server is running in:
+
+```sh
+grep HOPLET_MODE /etc/hoplet/hoplet.env
+```
+
+The pinned prerelease keeps the existing mode on reinstall. With a source build, run `sudo ./install.sh --mode headless` or `sudo ./install.sh --mode full` from the unpacked bundle to switch modes. This restarts Hoplet. Confirm that Desktop or the CLI can connect before disabling the dashboard.
+
+## Recovery
+
+**Setup token expired** (30 minutes, or already used). While no owner exists, print a new one on the server:
+
+```sh
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token
+```
+
+**Forgot your password.** On the server, set a new random password for your account. It signs you out everywhere:
+
+```sh
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet reset-password you@example.com
+```
+
+**Locked out by access settings** (for example, you set `local` and your browser can't reach the server). Reset access to `public` from the server. The change applies within a minute:
+
+```sh
+sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet dashboard-access public
+```
+
+Then set access again with `hoplet-server dashboard-access <public|lan|tailscale|local>`, or use the dashboard.
+
+**Lost `master.key`.** Stored secrets and encrypted backups can't be read without it. Restore it from your copy. A new key can't open old data.
+
+More fixes are in [troubleshooting](/docs/operations/troubleshooting/). To upgrade or remove Hoplet, see [upgrade and uninstall](/docs/operations/upgrade-and-uninstall/).
 
 Next: [deploy your first app](/docs/quickstart/).

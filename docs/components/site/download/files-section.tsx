@@ -1,17 +1,19 @@
 'use client';
 
 import { headingCls, linkCls } from '@/components/site/download/styles';
+import { releaseFile, releaseVersion, type ReleaseFile } from '@/components/site/download/release-files';
 import {
   CLI_ASSETS,
   DESKTOP_ASSETS,
   formatBytes,
+  PRERELEASE_URL,
   RELEASES_URL,
   serverArchiveAssets,
   SHA256SUMS_ASSET,
   type ComputerOs,
   type DetectedArch,
 } from '@/lib/downloads';
-import { releaseFile, type LatestReleaseState } from '@/lib/use-latest-release';
+import type { LatestReleaseState } from '@/lib/use-latest-release';
 import { archLabel, OS_LABELS } from '@/components/site/download/computer-section';
 import { cn } from '@/lib/cn';
 
@@ -28,8 +30,7 @@ const AGENT_FILES = [
 const rowCls =
   'grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] sm:items-center sm:px-5';
 
-function FileLink({ name, label, state }: { name: string; label: string; state: LatestReleaseState }) {
-  const file = releaseFile(state, name);
+function FileLink({ name, label, file }: { name: string; label: string; file: ReleaseFile }) {
   if (!file.href) {
     return <span className="inline-flex min-h-11 items-center text-[14.5px] text-ash-400">{label} not available</span>;
   }
@@ -60,7 +61,7 @@ function Files({
       <span className="text-[13px] text-ash-400 sm:sr-only">{heading}</span>
       <div className="flex min-w-0 flex-wrap gap-x-5">
         {files.map((f) => (
-          <FileLink key={f.name} name={f.name} label={f.label} state={state} />
+          <FileLink key={f.name} name={f.name} label={f.label} file={releaseFile(state, f.name)} />
         ))}
       </div>
     </div>
@@ -76,9 +77,9 @@ export function FilesSection({
   os: ComputerOs;
   arch: DetectedArch;
 }) {
-  if (releaseState.status === 'unreleased') return null;
-  const release = releaseState.status === 'ready' ? releaseState.release : null;
+  const version = releaseVersion(releaseState);
   const sums = releaseFile(releaseState, SHA256SUMS_ASSET);
+  const notes = releaseState.status === 'ready' ? releaseState.release.htmlUrl : PRERELEASE_URL;
 
   return (
     <section
@@ -87,7 +88,7 @@ export function FilesSection({
       className="scroll-mt-24 border-t border-ink-700 py-12 md:py-16"
     >
       <h2 id="files-heading" className={headingCls}>
-        All files{release ? ` in v${release.version}` : ''}
+        All files in v{version}
       </h2>
 
       <div className="mt-7 divide-y divide-ink-800 overflow-hidden rounded-xl border border-ink-700 bg-ink-950">
@@ -116,31 +117,25 @@ export function FilesSection({
           <h3 className="text-[15px] font-medium text-paper">
             Server <span className="font-normal text-ash-300">Linux only</span>
           </h3>
-          {release ? (
-            <div className="flex flex-wrap gap-x-5 sm:col-span-2">
-              {serverArchiveAssets(release.version).map((a) => (
-                <FileLink
-                  key={a.name}
-                  name={a.name}
-                  label={`${a.archLabel.replace('Linux ', '')} .tar.gz`}
-                  state={releaseState}
-                />
-              ))}
-            </div>
-          ) : (
-            <a href={`${RELEASES_URL}/latest`} className={cn(linkCls, 'sm:col-span-2')}>
-              See the release on GitHub
-            </a>
-          )}
+          <div className="flex flex-wrap gap-x-5 sm:col-span-2">
+            {serverArchiveAssets(version).map((a) => (
+              <FileLink
+                key={a.name}
+                name={a.name}
+                label={`${a.archLabel.replace('Linux ', '')} .tar.gz`}
+                file={releaseFile(releaseState, a.name)}
+              />
+            ))}
+          </div>
         </div>
-        {release && AGENT_FILES.some(({ name }) => release.assets[name]) && (
+        {releaseState.status === 'ready' && AGENT_FILES.some(({ name }) => releaseState.release.assets[name]) && (
           <div className={rowCls}>
             <h3 className="text-[15px] font-medium text-paper">
               Machine agent <span className="font-normal text-ash-300">Linux only</span>
             </h3>
             <div className="flex flex-wrap gap-x-5 sm:col-span-2">
               {AGENT_FILES.map(({ name, label }) => (
-                <FileLink key={name} name={name} label={label} state={releaseState} />
+                <FileLink key={name} name={name} label={label} file={releaseFile(releaseState, name)} />
               ))}
             </div>
           </div>
@@ -153,7 +148,7 @@ export function FilesSection({
             SHA256SUMS
           </a>
         )}
-        <a href={release?.htmlUrl ?? `${RELEASES_URL}/latest`} className={linkCls}>
+        <a href={notes} className={linkCls}>
           Release notes
         </a>
         <a href={RELEASES_URL} className={linkCls}>

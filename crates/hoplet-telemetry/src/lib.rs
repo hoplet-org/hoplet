@@ -35,7 +35,7 @@ pub const WAIT: time::Duration = time::Duration::hours(24);
 pub const EVERY: time::Duration = time::Duration::hours(24);
 
 pub const NOTICE: &str = "Hoplet sends anonymous usage counts and error codes to help improve it.";
-pub const DOCS_URL: &str = "https://hoplet.sauravcodes.in/docs/operations/telemetry/";
+pub const DOCS_URL: &str = "https://hoplet.dev/docs/operations/telemetry/";
 
 /// Where reports go, or `None` in a build that has no telemetry.
 pub fn endpoint() -> Option<String> {

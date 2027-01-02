@@ -52,13 +52,14 @@ export function Included() {
       </dl>
 
       <div className="mt-[clamp(40px,6vw,80px)]">
-        <h3 className="text-center text-[17px] text-ash-300">Or run one of these {catalog.length} apps from the catalog</h3>
+        <h3 className="text-center text-[17px] text-ash-300">Launch any of {catalog.length} apps from the catalog</h3>
         <InfiniteSlider
           gap={44}
           className="mt-6 [mask-image:linear-gradient(to_right,transparent,#000_12%,#000_88%,transparent)]"
         >
           {catalog.map(({ id, name }) => (
-            <span key={id} className="text-[clamp(1.3rem,2.2vw,1.8rem)] font-[650] tracking-[-0.025em] whitespace-nowrap">
+            <span key={id} className="inline-flex items-center gap-3 text-[clamp(1.3rem,2.2vw,1.8rem)] font-[650] tracking-[-0.025em] whitespace-nowrap">
+              <img src={`/catalog-logos/${id}.svg`} loading="lazy" alt="" width={34} height={34} className="size-[34px] object-contain" />
               {name}
             </span>
           ))}

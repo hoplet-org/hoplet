@@ -1,5 +1,5 @@
 export type ServerEngine = 'auto' | 'podman' | 'docker';
-export type ServerAccess = 'ask' | 'domain' | 'tailscale' | 'lan';
+export type ServerAccess = 'ask' | 'domain' | 'tailscale' | 'lan' | 'local';
 export type ComputerOs = 'macos' | 'windows' | 'linux';
 export type DetectedOs = ComputerOs | 'other';
 export type DetectedArch = 'arm64' | 'x64' | 'unknown';
@@ -33,20 +33,46 @@ export function downloadUrl(assetName: string): string {
 export const SHA256SUMS_ASSET = 'SHA256SUMS';
 export const SHA256SUMS_URL = downloadUrl(SHA256SUMS_ASSET);
 
-/** Where to read an installer in the browser. The commands below run the released copy. */
-export const INSTALLER_SOURCE_BASE = `${GITHUB_URL}/blob/main/packaging`;
+/**
+ * The newest prerelease. No stable release exists yet, so every install command and file link is
+ * pinned to this tag. Bump this one constant when the next prerelease ships.
+ */
+export const PRERELEASE_VERSION = '0.0.1-pre.1';
+export const PRERELEASE_TAG = `v${PRERELEASE_VERSION}`;
+export const PRERELEASE_URL = `${GITHUB_URL}/releases/tag/${PRERELEASE_TAG}`;
+const PRERELEASE_DOWNLOAD_BASE = `https://github.com/${GITHUB_REPO}/releases/download/${PRERELEASE_TAG}`;
+
+/** `stable` is GitHub's latest release. `prerelease` is pinned to PRERELEASE_TAG. */
+export type ReleaseChannel = 'stable' | 'prerelease';
+
+/** Address of a release file on the chosen channel. */
+export function channelFileUrl(name: string, channel: ReleaseChannel): string {
+  return channel === 'stable' ? downloadUrl(name) : `${PRERELEASE_DOWNLOAD_BASE}/${name}`;
+}
+
+/** Where to read an installer in the browser, at the version the command actually runs. */
+export function installerSourceUrl(name: string, channel: ReleaseChannel): string {
+  const ref = channel === 'stable' ? 'main' : PRERELEASE_TAG;
+  return `${GITHUB_URL}/blob/${ref}/packaging/${name}`;
+}
 
 // Installers come from GitHub, never this site, so they outlive a change of domain.
-export const SERVER_INSTALL_BASE = `curl -fsSL ${downloadUrl('install.sh')} | sudo bash`;
-export const CLI_INSTALL_UNIX = `curl -fsSL ${downloadUrl('install-cli.sh')} | sh`;
-export const CLI_INSTALL_WINDOWS = `irm ${downloadUrl('install-cli.ps1')} | iex`;
+/** Windows and Unix CLI installers. The Windows form sets the version through the environment. */
+export function cliInstallCommand(windows: boolean, channel: ReleaseChannel): string {
+  if (windows) {
+    const env = channel === 'prerelease' ? `$env:HOPLET_VERSION = '${PRERELEASE_VERSION}'; ` : '';
+    return `${env}irm ${channelFileUrl('install-cli.ps1', channel)} | iex`;
+  }
+  const version = channel === 'prerelease' ? ` -s -- --version ${PRERELEASE_VERSION}` : '';
+  return `curl -fsSL ${channelFileUrl('install-cli.sh', channel)} | sh${version}`;
+}
+
 export const CLI_LOGIN_EXAMPLE = 'hoplet login https://your-server';
-export const CLI_SOURCE_INSTALL = 'cargo install --path crates/hoplet-cli';
-export const DESKTOP_SOURCE_BUILD = 'pnpm --dir apps/desktop tauri:build';
 export const SETUP_TOKEN_COMMAND =
   'sudo -u hoplet hoplet-server --data-dir /var/lib/hoplet setup-token';
 
-export const SOURCE_VERSION = '0.0.1-pre.1';
+/** Kept for the home page and its install snippets. The download page uses the pinned constants above. */
+export const SOURCE_VERSION = PRERELEASE_VERSION;
 const SOURCE_BUNDLE = `hoplet-${SOURCE_VERSION}-x86_64-linux`;
 export const SOURCE_CLONE_AND_PACKAGE =
   'git clone https://github.com/hoplet-org/hoplet.git && cd hoplet && scripts/package.sh';
@@ -266,49 +292,68 @@ export function validateDomain(raw: string): DomainValidation {
   return { valid: true, hostname: value, error: null };
 }
 
-export interface ServerCommandResult {
-  command: string;
-  domainError: string | null;
-  ready: boolean;
-}
+export type InstallMode = 'interactive' | 'unattended';
 
-/** Builds the one-line installer command using real packaging/install.sh flags. */
-export function buildServerInstallCommand({
-  engine,
-  access,
-  domain,
-}: {
+export interface ServerCommandInput {
+  channel: ReleaseChannel;
+  /** Interactive asks questions as it runs. Unattended runs with the flags only. */
+  mode: InstallMode;
   engine: ServerEngine;
   access: ServerAccess;
   domain: string;
-}): ServerCommandResult {
+  /** Advanced: API only, no browser dashboard. */
+  headless: boolean;
+}
+
+export interface ServerCommandResult {
+  /** Null until the choices make a safe command. Nothing runnable is shown before that. */
+  command: string | null;
+  /** What is missing, shown next to the controls. */
+  error: string | null;
+}
+
+/**
+ * Builds the one-line server installer from the real packaging/install.sh flags.
+ * Unattended installs have no default access: the installer would otherwise run plain HTTP, public.
+ */
+export function buildServerInstallCommand({
+  channel,
+  mode,
+  engine,
+  access,
+  domain,
+  headless,
+}: ServerCommandInput): ServerCommandResult {
   const flags: string[] = [];
+  if (channel === 'prerelease') flags.push('--version', PRERELEASE_VERSION);
   if (engine === 'podman') flags.push('--podman');
   if (engine === 'docker') flags.push('--docker');
+  if (headless) flags.push('--headless');
 
-  let domainError: string | null = null;
-  let ready = true;
+  if (mode === 'unattended') {
+    if (access === 'ask') {
+      return {
+        command: null,
+        error: 'Unattended installs need an access choice: domain, Tailscale, LAN, or SSH only.',
+      };
+    }
+    flags.push('--yes');
+  }
 
   if (access === 'domain') {
     const check = validateDomain(domain);
-    if (check.valid) {
-      flags.push('--domain', check.hostname, '--tls', 'auto');
-    } else {
-      domainError = check.error;
-      ready = false;
-    }
+    if (!check.valid) return { command: null, error: check.error };
+    flags.push('--domain', check.hostname, '--tls', 'auto');
   } else if (access === 'tailscale') {
     flags.push('--tls', 'tailscale', '--access', 'tailscale');
+  } else if (access === 'local') {
+    flags.push('--access', 'local');
   } else if (access === 'lan') {
     flags.push('--tls', 'internal', '--access', 'lan');
   }
 
-  const command =
-    flags.length === 0
-      ? SERVER_INSTALL_BASE
-      : `${SERVER_INSTALL_BASE} -s -- ${flags.join(' ')}`;
-
-  return { command, domainError, ready };
+  const base = `curl -fsSL ${channelFileUrl('install.sh', channel)} | sudo bash`;
+  return { command: flags.length ? `${base} -s -- ${flags.join(' ')}` : base, error: null };
 }
 
 /**

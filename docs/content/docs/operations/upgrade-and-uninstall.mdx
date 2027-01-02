@@ -5,19 +5,15 @@ description: Update Hoplet server, CLI, and Desktop in place, or remove the serv
 
 ## Upgrade the server
 
-Run the same install command again:
+Run the install command again with the version you want. The current published version is `0.0.1-pre.1`:
 
 ```sh
-curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh | sudo bash -s -- --version 0.0.1-pre.1
 ```
 
-To pin a specific version:
+To move to a newer release, change both the `v…` path segment and `--version` to that release's version. Until 0.0.1 ships, the `latest` download links return 404.
 
-```sh
-curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --version 0.0.1
-```
-
-The installer sees the existing install, skips the questions, and keeps your settings. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
+The installer sees the existing install, skips the questions, and keeps your settings, including the install mode. Your apps keep serving. The dashboard is briefly unavailable while Hoplet restarts.
 
 When the service is active, the installer stops it and copies the main SQLite file to `/var/lib/hoplet/hoplet.db.pre-upgrade-<timestamp>` before starting the new service. It may already have replaced the binaries. That copy alone cannot recover your server.
 
@@ -48,22 +44,22 @@ If you installed from a local bundle, build the new bundle with `scripts/package
 
 ## Upgrade the CLI
 
-Run the same CLI install command again. It replaces the binary in place:
+Run the CLI install command again with the same version as your server. It replaces the binary in place:
 
 <Tabs items={['macOS and Linux', 'Windows (PowerShell)']}>
   <Tab value="macOS and Linux">
     ```sh
-    curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh
+    curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.sh | sh -s -- --version 0.0.1-pre.1
     ```
   </Tab>
   <Tab value="Windows (PowerShell)">
     ```powershell
-    irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex
+    $env:HOPLET_VERSION="0.0.1-pre.1"; irm https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.ps1 | iex
     ```
   </Tab>
 </Tabs>
 
-Set `HOPLET_VERSION=<version>` to pin a release. See [CLI install options](/docs/cli/#install).
+See [CLI install options](/docs/cli/#install).
 
 ## Upgrade Hoplet Desktop
 
@@ -72,7 +68,7 @@ On Windows, macOS and the Linux AppImage, choose **Update to v…** in the heade
 ## Uninstall the server
 
 ```sh
-curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash -s -- --uninstall
+curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install.sh | sudo bash -s -- --version 0.0.1-pre.1 --uninstall
 ```
 
 From an unpacked bundle, run `sudo ./install.sh --uninstall`.
@@ -87,5 +83,5 @@ You can no longer deploy or change anything through Hoplet after this. The insta
 
 ## Uninstall the CLI
 
-- **macOS and Linux:** `curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh -s -- --uninstall`
+- **macOS and Linux:** `curl -fsSL https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1/install-cli.sh | sh -s -- --version 0.0.1-pre.1 --uninstall`
 - **Windows:** run `.\install-cli.ps1 -Uninstall` if you saved the script, or delete `hoplet.exe` from `%LOCALAPPDATA%\Programs\Hoplet` (or the directory set in `HOPLET_INSTALL_DIR`).

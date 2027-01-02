@@ -1,14 +1,15 @@
+import { pageMetadata } from '@/lib/page-metadata';
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import { Timeline } from '@/components/ui/timeline';
 import { loadChangelog, type Block, type Inline, type Release } from '@/lib/changelog';
 import { site } from '@/lib/site';
 
-export const metadata: Metadata = {
-  title: 'Changelog',
-  description: 'What changed in each Hoplet release.',
-  alternates: { canonical: '/changelog/' },
-};
+export const metadata: Metadata = pageMetadata(
+  'Hoplet release notes',
+  'Explore Hoplet releases, new features, bug fixes and upgrade notes for the server, desktop app and CLI.',
+  '/changelog/',
+);
 
 function Runs({ parts }: { parts: Inline[] }) {
   return (

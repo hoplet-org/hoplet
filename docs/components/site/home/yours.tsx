@@ -12,17 +12,6 @@ const exitPaths = [
     href: '/docs/platform/hoplet-toml/#more-commands',
     linkLabel: 'Export command',
   },
-  {
-    title: 'Move to another Linux server',
-    body: (
-      <>
-        Download your projects, databases and secrets as one file, encrypted with a passphrase you choose. Then restore it on the new server.
-      </>
-    ),
-    code: 'hoplet snapshot download',
-    href: '/docs/operations/snapshots/',
-    linkLabel: 'Move a server',
-  },
 ];
 
 const linkCls =

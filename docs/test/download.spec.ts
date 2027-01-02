@@ -4,6 +4,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 const RELEASE_API = 'https://api.github.com/repos/hoplet-org/hoplet/releases/latest';
 const DL_BASE = 'https://github.com/hoplet-org/hoplet/releases/latest/download';
 const TAG_BASE = 'https://github.com/hoplet-org/hoplet/releases/download/v0.4.0';
+const PINNED_BASE = 'https://github.com/hoplet-org/hoplet/releases/download/v0.0.1-pre.1';
 const SHA = 'ab'.repeat(32);
 const MB = 1024 * 1024;
 
@@ -98,24 +99,56 @@ test('a failed release lookup is retried after a minute', async ({ page }) => {
   await expect(page.locator('main header')).toContainText('Latest release: v0.4.0');
 });
 
-test('download page switches to source build when GitHub returns 404', async ({ page }) => {
+test('a stable release uses the latest links and no version pin', async ({ page }) => {
+  await clearReleaseCache(page);
+  await page.route(RELEASE_API, (route) => route.fulfill({ json: MOCK_RELEASE }));
+
+  await page.goto('/download/');
+  await expect(page.locator('#server')).toContainText(
+    'curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash',
+  );
+  await expect(page.locator('#server')).not.toContainText('--version');
+  // The default OS depends on the browser, so pick each one explicitly.
+  await page.getByRole('radio', { name: 'Windows' }).click();
+  await expect(page.locator('#cli')).toContainText(
+    'irm https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.ps1 | iex',
+  );
+  await page.getByRole('radio', { name: 'Linux' }).click();
+  await expect(page.locator('#cli')).toContainText(
+    'curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install-cli.sh | sh',
+  );
+});
+
+test('without a stable release, installs use the pinned v0.0.1-pre.1 prerelease', async ({ page }) => {
   await clearReleaseCache(page);
   await page.route(RELEASE_API, (route) =>
     route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not Found"}' }),
   );
 
   await page.goto('/download/');
-  await expect(page.locator('main header')).toContainText('The first release is not out yet.');
-  await expect(page.locator('#server')).toContainText('scripts/package.sh');
-  await page.getByRole('button', { name: 'Podman' }).click();
-  await expect(page.locator('#server')).toContainText('ENGINE=podman scripts/package.sh');
-  await expect(page.locator('#cli')).toContainText('cargo install --path crates/hoplet-cli');
-  await expect(page.locator('#desktop')).toContainText('pnpm --dir apps/desktop tauri:build');
+  await expect(page.locator('main header')).toContainText(
+    'No stable release yet. Installs use prerelease v0.0.1-pre.1.',
+  );
+  await expect(page.locator('#server')).toContainText(
+    `curl -fsSL ${PINNED_BASE}/install.sh | sudo bash -s -- --version 0.0.1-pre.1`,
+  );
+  // Windows gets the environment form; Linux gets the flag form. Pick each explicitly.
+  await page.getByRole('radio', { name: 'Windows' }).click();
+  await expect(page.locator('#cli')).toContainText(
+    `$env:HOPLET_VERSION = '0.0.1-pre.1'; irm ${PINNED_BASE}/install-cli.ps1 | iex`,
+  );
+  await page.getByRole('radio', { name: 'Linux' }).click();
+  await expect(page.locator('#cli')).toContainText(
+    `curl -fsSL ${PINNED_BASE}/install-cli.sh | sh -s -- --version 0.0.1-pre.1`,
+  );
+  await expect(page.locator('#files')).toContainText('All files in v0.0.1-pre.1');
+  await expect(page.locator(`#files a[href="${PINNED_BASE}/hoplet-cli-linux-x64.tar.gz"]`)).toHaveCount(1);
+  await expect(page.locator(`#files a[href="${PINNED_BASE}/hoplet-0.0.1-pre.1-x86_64-linux.tar.gz"]`)).toHaveCount(1);
+  await expect(page.locator(`#files a[href="${PINNED_BASE}/hoplet-desktop-macos-arm64.dmg"]`)).toHaveCount(1);
   await expect(page.locator('a[href*="/releases/latest/download/"]')).toHaveCount(0);
-  await expect(page.locator('#files')).toHaveCount(0);
 });
 
-test('download page keeps permanent links when GitHub API fails', async ({ page }) => {
+test('a failed GitHub lookup still links the pinned prerelease', async ({ page }) => {
   await clearReleaseCache(page);
   await page.route(RELEASE_API, (route) =>
     route.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"rate limit"}' }),
@@ -123,16 +156,15 @@ test('download page keeps permanent links when GitHub API fails', async ({ page 
 
   await page.goto('/download/');
   await expect(page.locator('#server')).toContainText(
-    'curl -fsSL https://github.com/hoplet-org/hoplet/releases/latest/download/install.sh | sudo bash',
+    `curl -fsSL ${PINNED_BASE}/install.sh | sudo bash -s -- --version 0.0.1-pre.1`,
+  );
+  await expect(page.locator('main header')).toContainText(
+    'Could not check for a stable release. Installs use prerelease v0.0.1-pre.1.',
   );
   await expect(page.locator('main header')).not.toContainText('Latest release:');
-  await expect(page.locator('main header')).not.toContainText('not out yet');
-  await expect(
-    page.locator(`#files a[href="${DL_BASE}/hoplet-cli-linux-x64.tar.gz"]`),
-  ).toHaveCount(1);
-  await expect(
-    page.locator(`#files a[href="${DL_BASE}/hoplet-desktop-macos-arm64.dmg"]`),
-  ).toBeVisible();
+  await expect(page.locator(`#files a[href="${PINNED_BASE}/hoplet-cli-linux-x64.tar.gz"]`)).toHaveCount(1);
+  await expect(page.locator(`#files a[href="${PINNED_BASE}/hoplet-desktop-macos-arm64.dmg"]`)).toBeVisible();
+  await expect(page.locator('a[href*="/releases/latest/download/"]')).toHaveCount(0);
 });
 
 test('server command builder uses real flags and blocks malicious domain input', async ({ page }) => {
@@ -141,16 +173,18 @@ test('server command builder uses real flags and blocks malicious domain input',
 
   await page.goto('/download/');
   const server = page.locator('#server');
+  await expect(server.getByRole('radio', { name: 'Interactive' })).toBeChecked();
 
   // Arrow-key navigation inside Engine radiogroup: Auto -> Podman
   const autoRadio = server.getByRole('radio', { name: 'Auto' });
   await autoRadio.focus();
   await autoRadio.press('ArrowRight');
   await expect(server.getByRole('radio', { name: 'Podman' })).toBeChecked();
-  await expect(server).toContainText('| sudo bash -s -- --podman');
+  await expect(server).toContainText('| sudo bash -s -- --version 0.0.1-pre.1 --podman');
 
   await server.getByRole('radio', { name: 'Tailscale' }).click();
   await expect(server).toContainText('--podman --tls tailscale --access tailscale');
+  await expect(server).not.toContainText('--yes');
 
   await server.getByRole('radio', { name: 'LAN' }).click();
   await expect(server).toContainText('--podman --tls internal --access lan');
@@ -175,6 +209,38 @@ test('server command builder uses real flags and blocks malicious domain input',
   await input.fill('Hoplet.Example.com');
   await expect(server).toContainText('--podman --domain hoplet.example.com --tls auto');
   await expect(server.getByRole('button', { name: 'Copy server install command' })).toBeVisible();
+});
+
+test('unattended installs need an explicit access choice and pass --yes', async ({ page }) => {
+  await clearReleaseCache(page);
+  await page.route(RELEASE_API, (route) => route.fulfill({ status: 500, body: 'err' }));
+
+  await page.goto('/download/');
+  const server = page.locator('#server');
+
+  // The default access is "Ask me", which needs questions. Unattended must not fall back to it.
+  await server.getByRole('radio', { name: 'Unattended' }).click();
+  await expect(server.getByRole('radio', { name: 'Ask me' })).toHaveCount(0);
+  await expect(server.getByRole('alert')).toContainText('Unattended installs need an access choice');
+  await expect(server).not.toContainText('--yes');
+  await expect(server.getByRole('button', { name: 'Copy server install command' })).toHaveCount(0);
+
+  await server.getByRole('radio', { name: 'LAN' }).click();
+  await expect(server.getByRole('alert')).toHaveCount(0);
+  await expect(server).toContainText('| sudo bash -s -- --version 0.0.1-pre.1 --yes --tls internal --access lan');
+  await expect(server.getByRole('button', { name: 'Copy server install command' })).toBeVisible();
+});
+
+test('advanced headless adds --headless and says there is no dashboard', async ({ page }) => {
+  await clearReleaseCache(page);
+  await page.route(RELEASE_API, (route) => route.fulfill({ status: 500, body: 'err' }));
+
+  await page.goto('/download/');
+  const server = page.locator('#server');
+  await server.getByText('Advanced').click();
+  await server.getByRole('checkbox', { name: 'Headless: API only, no browser dashboard' }).check();
+  await expect(server).toContainText('| sudo bash -s -- --version 0.0.1-pre.1 --headless');
+  await expect(server).toContainText('Headless installs the API without the browser dashboard.');
 });
 
 test('MCP install links encode valid configs without tokens', async ({ page }) => {
@@ -310,13 +376,6 @@ test('phones and iPads are told to open the page on a computer', async ({ browse
     await expect(page.locator('main header').getByRole('link', { name: 'Get the desktop app' })).toHaveAttribute('href', '#computer');
     await page.context().close();
   }
-});
-
-test('source build names the bundle after the computer that builds it', async ({ browser }) => {
-  const page = await openAs(browser, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0', { gpu: 'Apple M1, or similar', status: 404 });
-  await expect(page.locator('#server')).toContainText('scp dist/hoplet-0.0.1-pre.1-aarch64-linux.tar.gz');
-  await expect(page.locator('#server')).not.toContainText('x86_64-linux.tar.gz');
-  await page.context().close();
 });
 
 test('download page has no horizontal overflow at 320px in both release states', async ({ page }) => {

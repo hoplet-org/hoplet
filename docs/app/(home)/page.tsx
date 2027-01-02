@@ -4,6 +4,7 @@ import { Hero } from '@/components/site/home/hero';
 import { Sources } from '@/components/site/home/sources';
 import { Features } from '@/components/site/home/features';
 import { Agents } from '@/components/site/home/agents';
+import { Migration, Machines, Recovery } from '@/components/site/home/infrastructure';
 import { Memory } from '@/components/site/home/memory';
 import { Included } from '@/components/site/home/included';
 import { WaysIn } from '@/components/site/home/ways-in';
@@ -39,10 +40,13 @@ export default function HomePage() {
       <Hero />
       <Sources />
       <Features />
+      <Migration />
       <Agents />
       <Memory />
+      <Machines />
       <Included />
       <WaysIn />
+      <Recovery />
       <Yours />
       <Closing />
     </>

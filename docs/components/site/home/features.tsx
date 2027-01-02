@@ -1,103 +1,97 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { HardDrive, Rocket, TriangleAlert } from 'lucide-react';
-import { Terminal } from '@/components/ui/terminal';
+import { Server } from 'lucide-react';
 import { Globe } from '@/components/ui/globe';
+import { Terminal } from '@/components/ui/terminal';
+import { AgentSteps } from '@/components/ui/ai-steps';
+import { BorderBeam } from '@/components/ui/border-beam';
+import { ServiceExample } from './service-example';
 import { cn } from '@/lib/cn';
 import { DeploymentExample } from './deployment-example';
 import { Section, SectionTitle } from './section';
 
-// Layout adapted from Aceternity UI: https://ui.aceternity.com/components/feature-sections-free
-
-const alerts = [
-  { icon: TriangleAlert, title: 'web crashed and was restarted', detail: 'app.crashed', tilt: '-rotate-3' },
-  { icon: Rocket, title: 'A deploy failed', detail: 'deploy.failed', tilt: 'rotate-2 translate-x-4' },
-  { icon: HardDrive, title: 'Disk space is low', detail: 'disk.low', tilt: '-rotate-1 -translate-x-1' },
+const highlights = [
+  {
+    className: 'lg:col-span-7 lg:border-r',
+    children: (
+      <Terminal
+        title="Local build · example"
+        className="mt-auto"
+        lines={[
+          { cmd: 'hoplet up --node prod --wait-healthy' },
+          { out: 'Building OCI image locally with `docker` (Dockerfile)', wait: 200 },
+          { out: 'Hashing image layers for deduplication', wait: 900 },
+          { out: 'Layer diff: 2 changed, 9 already cached on server', tone: 'ok', wait: 500 },
+        ]}
+      />
+    ),
+    title: 'Leave more RAM for your apps',
+    text: 'Run Hoplet on a small VPS. For Dockerfile projects, hoplet up builds on your laptop and sends only changed layers for faster repeat deploys.',
+    href: '#memory', link: 'Try the memory calculator',
+  },
+  {
+    className: 'lg:col-span-5',
+    children: (
+      <div className="relative mt-auto rounded-xl border border-ink-600 bg-ink-900 p-4" aria-label="Example MCP session">
+        <p className="mb-4 ml-auto w-fit rounded-2xl rounded-br-sm bg-paper px-4 py-2 text-sm font-medium text-ink-950">
+          Preview checkout for two hours.
+        </p>
+        <AgentSteps steps={[
+          { id: 'branch', label: 'list_github_branches', result: 'Found checkout', status: 'done', lines: [] },
+          { id: 'preview', label: 'create_ephemeral_preview', result: 'Live for 2 hours', status: 'done', lines: [] },
+        ]} />
+        <BorderBeam size={90} duration={9} colorFrom="#555" colorTo="#fff" className="motion-reduce:hidden" />
+      </div>
+    ),
+    title: 'Give your agent direct access',
+    text: 'Hoplet has a built-in MCP server. Your agent can launch a preview, check logs or roll back a release with the permissions you give it.',
+    href: '#agents', link: 'Watch an agent at work',
+  },
+  {
+    className: 'lg:col-span-5 lg:border-r',
+    children: (
+      <div className="relative mt-auto h-64">
+        <Globe className="absolute -right-44 -bottom-60 w-[520px] max-w-none sm:-right-32" />
+        <ul aria-label="Example servers" className="pointer-events-none relative grid w-fit gap-2 pt-10">
+          {['Production', 'Staging', 'Home lab'].map((name, index) => (
+            <li key={name} style={{ marginLeft: index * 12 }} className="flex w-44 items-center gap-3 rounded-xl border border-ink-600 bg-ink-900/90 p-3 text-sm shadow-xl backdrop-blur-sm">
+              <Server size={16} aria-hidden /> {name}
+              <span className="ml-auto size-2 rounded-full bg-term-ok" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    ),
+    title: 'All your servers in one desktop app',
+    text: 'Pair your home server, staging VPS and production server with Hoplet Desktop. Switch between them to check resource use, read logs and deploy.',
+    href: '/docs/desktop/', link: 'Explore Hoplet Desktop',
+  },
+  {
+    className: 'lg:col-span-7',
+    children: <ServiceExample />,
+    title: 'Apps keep running if Hoplet stops',
+    text: 'Docker or Podman runs your containers. Caddy serves traffic. If Hoplet updates or crashes, running apps stay online. Sleeping apps need Hoplet to wake up.',
+    href: '/docs/architecture/#what-runs-on-your-server', link: 'See how it works',
+  },
 ];
-
-const engines = ['PostgreSQL', 'MySQL', 'MariaDB', 'Redis', 'MongoDB'];
 
 export function Features() {
   return (
     <Section id="features" labelledBy="features-title">
-      <SectionTitle id="features-title" className="mx-auto max-w-[18ch] text-center">
-        Then Hoplet keeps it running
-      </SectionTitle>
-
-      <div className="mt-[clamp(32px,5vw,64px)] grid overflow-hidden rounded-2xl border border-ink-700 lg:grid-cols-6">
+      <SectionTitle id="features-title" className="text-center">Why run Hoplet?</SectionTitle>
+      <div className="mt-10 grid overflow-hidden rounded-2xl border border-ink-700 lg:grid-cols-12">
+        {highlights.map((item) => (
+          <Feature key={item.title} {...item} className={cn('border-b', item.className)} />
+        ))}
         <Feature
           id="releases"
-          className="border-b lg:col-span-4 lg:border-r"
+          className="lg:col-span-12 lg:grid lg:grid-cols-2 lg:items-center"
           title="A failed deploy won’t replace a working one"
           text="Hoplet starts the new version and checks that it responds before moving traffic. If the check fails, your visitors stay on the old version."
           href="/docs/architecture/#what-happens-when-you-deploy"
           link="How deploys work"
         >
           <DeploymentExample />
-        </Feature>
-
-        <Feature
-          className="border-b lg:col-span-2"
-          title="Know when an app crashes, and why"
-          text="Get a message in Slack or Discord, then open the app to see what caused its last crash."
-          href="/docs/operations/troubleshooting/#the-app-ran-out-of-memory"
-          link="Fix a crashing app"
-        >
-          <ul aria-label="Example alerts" className="flex flex-1 flex-col justify-center gap-2 py-4">
-            {alerts.map(({ icon: Icon, title, detail, tilt }) => (
-              <li
-                key={title}
-                className={cn(
-                  'flex items-center gap-3 rounded-xl border border-ink-600 bg-ink-800 p-4 shadow-[0_16px_40px_-12px_#000] transition-transform duration-300 ease-out-quart hover:z-10 hover:scale-[1.04] hover:rotate-0',
-                  tilt,
-                )}
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-paper text-ink-950">
-                  <Icon size={17} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[14.5px] leading-snug font-semibold">{title}</span>
-                  <code className="text-[12.5px] text-ash-300">{detail}</code>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Feature>
-
-        <Feature
-          className="border-b lg:col-span-3 lg:border-r lg:border-b-0"
-          title="Add a database, with backups"
-          text="It runs on your project’s private network. Schedule backups in hoplet.toml or take one now. They’re encrypted on the server’s disk."
-          href="/docs/platform/databases-and-backups/"
-          link="Databases and backups"
-        >
-          <ul className="flex flex-wrap gap-2">
-            {engines.map((engine) => (
-              <li key={engine} className="rounded-full border border-ink-600 px-3.5 py-1.5 text-[14px] text-ash-300">
-                {engine}
-              </li>
-            ))}
-          </ul>
-          <Terminal
-            title="Terminal"
-            className="mt-auto"
-            lines={[
-              { cmd: 'hoplet db create db --project acme --engine postgres --wait' },
-              { out: 'Created database acme/db (postgres 17, running)', tone: 'ok', wait: 900 },
-              { cmd: 'hoplet backup create acme/db --wait' },
-              { out: 'Backup 9c41d7e0 for db: ok', tone: 'ok', wait: 1400 },
-            ]}
-          />
-        </Feature>
-
-        <Feature
-          className="min-h-[520px] lg:col-span-3"
-          title="Open to everyone, or only to you"
-          text="Point a domain at your server and Hoplet gets and renews the certificate. Or keep the app on your home network or tailnet, still with HTTPS."
-          href="/docs/platform/domains-and-networking/"
-          link="Domains and HTTPS"
-        >
-          <Globe className="absolute -right-16 -bottom-64 w-[560px] max-w-none sm:-right-10 sm:-bottom-72 sm:w-[600px]" />
         </Feature>
       </div>
     </Section>

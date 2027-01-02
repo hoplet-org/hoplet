@@ -3,23 +3,22 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { useInView, useReducedMotion } from 'motion/react';
-import { ArrowRight, Boxes, Container, Database, FileCode, Folder, GitBranch, Globe, Layers, PanelsTopLeft, Share2 } from 'lucide-react';
+import { ArrowRight, Boxes, Container, FileCode, Folder, GitBranch, Globe, Layers, PanelsTopLeft, ClipboardList } from 'lucide-react';
 import { HopletMark } from '@/components/hoplet-mark';
 import { AnimatedBeam } from '@/components/ui/animated-beam';
-import { FlipWords } from '@/components/ui/flip-words';
 import { Section, SectionTitle } from './section';
 
 const sources = [
   {
-    word: 'Git repo',
+    outcome: 0,
     have: 'Git repository',
     icon: GitBranch,
     code: 'git push',
-    result: 'Turn on deploy on push and Hoplet builds every new commit, even if your server is behind a firewall.',
+    result: 'Enable automatic deploys and Hoplet builds each push to your chosen branch, then switches traffic when the new version is ready.',
     href: '/docs/platform/git-and-webhooks/',
   },
   {
-    word: 'local folder',
+    outcome: 0,
     have: 'Local folder',
     icon: Folder,
     code: 'hoplet up',
@@ -27,7 +26,7 @@ const sources = [
     href: '/docs/platform/local-deploys/',
   },
   {
-    word: 'binary',
+    outcome: 0,
     have: 'Compiled binary',
     icon: FileCode,
     code: 'hoplet up ./target/release/api',
@@ -35,7 +34,7 @@ const sources = [
     href: '/docs/platform/local-deploys/#deploy-a-compiled-binary',
   },
   {
-    word: 'image',
+    outcome: 0,
     have: 'Container image',
     icon: Container,
     code: 'image = "ghcr.io/you/app:1.4"',
@@ -43,7 +42,7 @@ const sources = [
     href: '/docs/platform/apps-and-deployments/',
   },
   {
-    word: 'Compose file',
+    outcome: 1,
     have: 'Compose file',
     icon: Layers,
     code: 'build_type = "compose"',
@@ -51,7 +50,7 @@ const sources = [
     href: '/docs/platform/apps-and-deployments/#choose-how-its-built',
   },
   {
-    word: 'static site',
+    outcome: 0,
     have: 'Static site',
     icon: PanelsTopLeft,
     code: 'build_type = "spa"',
@@ -59,7 +58,7 @@ const sources = [
     href: '/docs/platform/apps-and-deployments/#choose-how-its-built',
   },
   {
-    word: 'containers',
+    outcome: 2,
     have: 'Running containers',
     icon: Boxes,
     code: 'hoplet adopt --dry-run',
@@ -69,9 +68,9 @@ const sources = [
 ];
 
 const results = [
-  { label: 'App with HTTPS', icon: Globe },
-  { label: 'Database', icon: Database },
-  { label: 'Preview link', icon: Share2 },
+  { label: 'Live app', icon: Globe },
+  { label: 'App stack', icon: Layers },
+  { label: 'Migration plan', icon: ClipboardList },
 ];
 
 function useNodeRefs(count: number) {
@@ -93,18 +92,14 @@ export function Sources() {
 
   useEffect(() => {
     if (paused || still || !visible) return;
-    const timer = setInterval(() => setActive((i) => (i + 1) % sources.length), 3000);
+    const timer = setInterval(() => setActive((i) => (i + 1) % sources.length), 6000);
     return () => clearInterval(timer);
   }, [paused, still, visible]);
 
   return (
     <Section id="sources" labelledBy="sources-title">
       <SectionTitle id="sources-title" className="text-center text-[clamp(2.2rem,5.6vw,4.25rem)] leading-[1.1]">
-        <span className="sr-only">Deploy what you already have</span>
-        <span aria-hidden="true">
-          Deploy your <br className="sm:hidden" />
-          <FlipWords word={current.word} className="text-ash-400" />
-        </span>
+        From source to server
       </SectionTitle>
 
       <div
@@ -124,7 +119,7 @@ export function Sources() {
                 fromRef={from[i]}
                 toRef={hub}
                 curvature={(3 - i) * 22}
-                delay={i * 0.45}
+                className={i === active ? undefined : 'opacity-15'}
                 duration={4}
                 pathColor="#fff"
                 pathOpacity={i === active ? 0.55 : 0.13}
@@ -137,10 +132,11 @@ export function Sources() {
                 fromRef={hub}
                 toRef={to[i]}
                 curvature={(1 - i) * 40}
-                delay={1.2 + i * 0.5}
+                className={i === current.outcome ? undefined : 'opacity-15'}
+                delay={1.2}
                 duration={4}
                 pathColor="#fff"
-                pathOpacity={0.13}
+                pathOpacity={i === current.outcome ? 0.55 : 0.13}
               />
             ))}
           </>
@@ -166,7 +162,7 @@ export function Sources() {
         </div>
         <ul className="source-results" aria-label="What you get">
           {results.map(({ label, icon: Icon }, i) => (
-            <li key={label}>
+            <li key={label} data-active={i === current.outcome || undefined}>
               <span ref={to[i]} aria-hidden="true" className="absolute top-1/2 left-0" />
               <Icon size={17} aria-hidden />
               {label}
