@@ -14,6 +14,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use futures_util::{StreamExt, stream};
 use hoplet_api::{Access, DashboardDomain, StaticRedirect, TlsMode};
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -46,6 +47,9 @@ pub enum RouteTarget {
     Upstream(u16),
     /// Reverse proxy to an explicit `host:port` dial address (e.g. Compose service loopback or bridge IP).
     UpstreamAddr(String),
+    /// A `host:port` upstream of a running sleep-enabled server. Only these
+    /// requests reach the idle tracker's access log.
+    TrackedUpstream(String),
     /// Static site served directly by Caddy (`0 MB` idle RAM, no container).
     StaticSite {
         root: PathBuf,
@@ -61,6 +65,7 @@ pub enum RouteTarget {
     },
     /// A release on a remote machine, through its gateway over mutual TLS.
     Gateway(Box<edge::Upstream>),
+    TrackedGateway(Box<edge::Upstream>),
     /// Hoplet's own dashboard/API upstream (strips internal wake headers from external clients).
     Dashboard(u16),
 }
@@ -111,6 +116,9 @@ pub trait Proxy: Send + Sync {
     ) -> Result<()>;
     /// The proxy's own (HTTP, HTTPS) ports, which domains may not claim.
     fn ports(&self) -> (u16, u16);
+    fn local_upstreams(&self) -> bool {
+        false
+    }
     /// The proxy's admin API port, if known, which domains may not claim.
     fn admin_port(&self) -> Option<u16> {
         None
@@ -194,6 +202,13 @@ impl Proxy for CaddyProxy {
 
     fn ports(&self) -> (u16, u16) {
         (self.opts.http_port, self.opts.https_port)
+    }
+
+    fn local_upstreams(&self) -> bool {
+        matches!(
+            self.opts.admin.host_str(),
+            Some("127.0.0.1" | "localhost" | "[::1]")
+        )
     }
 
     fn admin_port(&self) -> Option<u16> {
@@ -298,7 +313,7 @@ pub fn caddy_config_with_blocked(
             .then_with(|| a.path.cmp(&b.path))
     });
     let routes = all.as_slice();
-    let mut servers: BTreeMap<String, (u16, bool, Vec<Value>)> = BTreeMap::new();
+    let mut servers: BTreeMap<String, (u16, bool, Vec<(bool, Value)>)> = BTreeMap::new();
     for r in routes {
         let secure = r.tls != TlsMode::Off;
         let (name, port) = match r.port {
@@ -308,6 +323,10 @@ pub fn caddy_config_with_blocked(
         };
         let entry = servers.entry(name).or_insert((port, secure, Vec::new()));
         let handle = build_route_handlers(r, opts);
+        let tracked = matches!(
+            r.target,
+            Some(RouteTarget::TrackedUpstream(_) | RouteTarget::TrackedGateway(_))
+        );
         let path_patterns = path_matchers(&r.path);
         let ranges = access::ranges(r.access);
         if ranges.is_empty() {
@@ -315,11 +334,14 @@ pub fn caddy_config_with_blocked(
             if let Some(pats) = &path_patterns {
                 m["path"] = json!(pats);
             }
-            entry.2.push(json!({
-                "match": [m],
-                "handle": handle,
-                "terminal": true,
-            }));
+            entry.2.push((
+                tracked,
+                json!({
+                    "match": [m],
+                    "handle": handle,
+                    "terminal": true,
+                }),
+            ));
         } else {
             let mut allow_match = json!({
                 "host": [r.host],
@@ -334,25 +356,31 @@ pub fn caddy_config_with_blocked(
             if !blocked_cidrs.is_empty() {
                 allow_match["not"] = json!([{ "remote_ip": { "ranges": blocked_cidrs } }]);
             }
-            entry.2.push(json!({
-                "match": [allow_match],
-                "handle": handle,
-                "terminal": true,
-            }));
+            entry.2.push((
+                tracked,
+                json!({
+                    "match": [allow_match],
+                    "handle": handle,
+                    "terminal": true,
+                }),
+            ));
             let mut deny_match = json!({ "host": [r.host] });
             if let Some(pats) = &path_patterns {
                 deny_match["path"] = json!(pats);
             }
-            entry.2.push(json!({
-                "match": [deny_match],
-                "handle": [{
-                    "handler": "static_response",
-                    "status_code": 403,
-                    "body": "This address is not allowed to reach this app.\n",
-                    "close": true,
-                }],
-                "terminal": true,
-            }));
+            entry.2.push((
+                false,
+                json!({
+                    "match": [deny_match],
+                    "handle": [{
+                        "handler": "static_response",
+                        "status_code": 403,
+                        "body": "This address is not allowed to reach this app.\n",
+                        "close": true,
+                    }],
+                    "terminal": true,
+                }),
+            ));
         }
     }
     if let Some(port) = fallback {
@@ -384,13 +412,28 @@ pub fn caddy_config_with_blocked(
             .entry("hoplet_http".to_owned())
             .or_insert((opts.http_port, false, Vec::new()))
             .2
-            .push(route);
+            .push((false, route));
     }
+    let mut any_tracked = false;
     let servers: serde_json::Map<String, Value> = servers
         .into_iter()
         .map(|(name, (port, secure, routes))| {
+            let log = opts.access_log_addr.is_some() && routes.iter().any(|(tracked, _)| *tracked);
+            any_tracked |= log;
+            let routes: Vec<Value> = routes
+                .into_iter()
+                .map(|(tracked, mut route)| {
+                    if log
+                        && !tracked
+                        && let Some(handle) = route["handle"].as_array_mut()
+                    {
+                        handle.insert(0, json!({ "handler": "vars", "log_skip": true }));
+                    }
+                    route
+                })
+                .collect();
             let mut server = json!({ "listen": [format!(":{port}")], "routes": routes });
-            if opts.access_log_addr.is_some() {
+            if log {
                 server["logs"] = json!({ "default_logger_name": "hoplet_access" });
             }
             // A plain server on a port other than the HTTP port would
@@ -464,7 +507,9 @@ pub fn caddy_config_with_blocked(
         opts.admin.port_or_known_default().unwrap_or(2019)
     );
     let mut root = json!({ "admin": { "listen": admin_listen }, "apps": apps });
-    if let Some(addr) = opts.access_log_addr {
+    if let Some(addr) = opts.access_log_addr
+        && any_tracked
+    {
         root["logging"] = json!({
             "logs": {
                 "hoplet_access": {
@@ -636,7 +681,7 @@ fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
                 }
             }
         })]),
-        Some(RouteTarget::Gateway(g)) => prepend_path_rewrites(
+        Some(RouteTarget::Gateway(g) | RouteTarget::TrackedGateway(g)) => prepend_path_rewrites(
             r,
             vec![json!({
                 "handler": "reverse_proxy",
@@ -655,13 +700,15 @@ fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
                 },
             })],
         ),
-        Some(RouteTarget::UpstreamAddr(addr)) => prepend_path_rewrites(
-            r,
-            vec![json!({
-                "handler": "reverse_proxy",
-                "upstreams": [{ "dial": addr }],
-            })],
-        ),
+        Some(RouteTarget::UpstreamAddr(addr) | RouteTarget::TrackedUpstream(addr)) => {
+            prepend_path_rewrites(
+                r,
+                vec![json!({
+                    "handler": "reverse_proxy",
+                    "upstreams": [{ "dial": addr }],
+                })],
+            )
+        }
         Some(RouteTarget::Upstream(p)) => prepend_path_rewrites(
             r,
             vec![json!({
@@ -814,6 +861,7 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
         "SELECT d.host, d.tls_mode, d.access, d.port, d.path, d.strip_path, d.internal_path,
                 d.container_port, d.service_name,
                 a.id AS app_id, a.build_type, a.port AS app_port, a.service_kind, a.sleeping,
+                a.sleep_after_secs, a.project_id, a.preview_connection_id, dep.id AS active_dep,
                 a.static_root, a.static_config_json, a.parent_app_id,
                 dep.container_id, dep.host_port,
                 remote.server_id AS remote_server, remote.route_name
@@ -831,7 +879,10 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
     .await
     .context("reading routes")?;
 
+    // Resolve once per application even when many domains share the same port.
+    let mut direct = HashMap::new();
     let mut applied_routes = HashMap::<String, u32>::new();
+    let mut tracked_hosts: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut host_map: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut routes: Vec<Route> = Vec::new();
     for r in &rows {
@@ -871,6 +922,25 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             .entry(host.to_ascii_lowercase())
             .or_default()
             .push((path.clone(), app_id.clone()));
+        let track = !sleeping
+            && service_kind == "server"
+            && r.get::<String, _>("build_type") != "compose"
+            && r.get::<Option<i64>, _>("sleep_after_secs")
+                .is_some_and(|s| s > 0);
+        let upstream = |addr: String, plain: RouteTarget| {
+            if track {
+                RouteTarget::TrackedUpstream(addr)
+            } else {
+                plain
+            }
+        };
+        let mut tracked_entry =
+            track.then(|| (host.to_ascii_lowercase(), path.clone(), app_id.clone()));
+        let mut publish = || {
+            if let Some((host, path, app_id)) = tracked_entry.take() {
+                tracked_hosts.entry(host).or_default().push((path, app_id));
+            }
+        };
 
         // An active remote release replaces anything this host still has. If it
         // cannot be reached the host gets no route, never the stale local one.
@@ -884,6 +954,7 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             let target = edge::route(state, &machine, r.get("route_name"));
             match target {
                 Ok(target) => {
+                    publish();
                     *applied_routes.entry(app_id.clone()).or_default() += 1;
                     routes.push(Route {
                         host,
@@ -894,7 +965,11 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
                         path,
                         strip_path,
                         internal_path,
-                        target: Some(RouteTarget::Gateway(Box::new(target))),
+                        target: Some(if track {
+                            RouteTarget::TrackedGateway(Box::new(target))
+                        } else {
+                            RouteTarget::Gateway(Box::new(target))
+                        }),
                         on_demand_tls,
                     });
                 }
@@ -970,6 +1045,7 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             if let Some(cid) = target_cid {
                 if let Ok(Some(hp)) = state.runtime.published_port_once(&cid, target_port).await {
                     *applied_routes.entry(app_id.clone()).or_default() += 1;
+                    publish();
                     routes.push(Route {
                         host,
                         tls,
@@ -979,13 +1055,17 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
                         path,
                         strip_path,
                         internal_path,
-                        target: Some(RouteTarget::Upstream(hp)),
+                        target: Some(upstream(
+                            format!("127.0.0.1:{hp}"),
+                            RouteTarget::Upstream(hp),
+                        )),
                         on_demand_tls,
                     });
                     continue;
                 }
                 if let Ok(Some(ip)) = state.runtime.container_bridge_ip(&cid).await {
                     *applied_routes.entry(app_id.clone()).or_default() += 1;
+                    publish();
                     routes.push(Route {
                         host,
                         tls,
@@ -995,7 +1075,10 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
                         path,
                         strip_path,
                         internal_path,
-                        target: Some(RouteTarget::UpstreamAddr(format!("{ip}:{target_port}"))),
+                        target: Some(upstream(
+                            format!("{ip}:{target_port}"),
+                            RouteTarget::UpstreamAddr(format!("{ip}:{target_port}")),
+                        )),
                         on_demand_tls,
                     });
                     continue;
@@ -1014,6 +1097,23 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             continue;
         };
         *applied_routes.entry(app_id.clone()).or_default() += 1;
+        if !custom_target
+            && state.runtime.direct_enabled(&app_id)
+            && state.proxy.local_upstreams()
+            && service_kind == "server"
+            && r.get::<String, _>("build_type") != "compose"
+            && r.get::<Option<String>, _>("preview_connection_id")
+                .is_none()
+            && let Some(cid) = r.get::<Option<String>, _>("container_id")
+        {
+            let net = crate::deploy::project_network(r.get("project_id"));
+            let dep: String = r.get("active_dep");
+            let (_, _, _, _, _, indexes) = direct
+                .entry(app_id.clone())
+                .or_insert_with(|| (cid, dep, net, app_port, hp, Vec::new()));
+            indexes.push(routes.len());
+        }
+        publish();
         routes.push(Route {
             host,
             tls,
@@ -1023,9 +1123,44 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             path,
             strip_path,
             internal_path,
-            target: Some(RouteTarget::Upstream(hp)),
+            target: Some(upstream(
+                format!("127.0.0.1:{hp}"),
+                RouteTarget::Upstream(hp),
+            )),
             on_demand_tls,
         });
+    }
+    // Bound both engine concurrency and total time under the refresh lock.
+    // Routes start on loopback, so failure or timeout leaves a working destination.
+    let resolve = async {
+        let mut pending = stream::iter(direct)
+            .map(|(app, (cid, dep, net, port, hp, indexes))| async move {
+                let ip = state
+                    .runtime
+                    .direct_ip(&cid, &app, &dep, &net, port, hp)
+                    .await;
+                (ip, port, indexes)
+            })
+            .buffer_unordered(8);
+        while let Some((ip, port, indexes)) = pending.next().await {
+            if let Some(ip) = ip {
+                for index in indexes {
+                    let target = &mut routes[index].target;
+                    let addr = format!("{ip}:{port}");
+                    *target = Some(if matches!(target, Some(RouteTarget::TrackedUpstream(_))) {
+                        RouteTarget::TrackedUpstream(addr)
+                    } else {
+                        RouteTarget::UpstreamAddr(addr)
+                    });
+                }
+            }
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(2), resolve)
+        .await
+        .is_err()
+    {
+        tracing::warn!("direct route checks timed out, using loopback for remaining apps");
     }
     if let Ok(db_access) = access::load(&state.db).await {
         let prev = state.access.get();
@@ -1128,11 +1263,12 @@ async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -
             if activate {
                 set_routing(&state.db, "active").await?;
             }
-            state.idle.update_host_map(host_map);
+            state.idle.update_host_map(tracked_hosts);
             state.caches.record_proxy_sync_ok(applied_routes);
             Ok(())
         }
         Err(e) => {
+            state.idle.tracking_failed();
             state.caches.record_proxy_sync_err(format!("{e:#}"));
             Err(e)
         }
@@ -1187,7 +1323,7 @@ mod tests {
             access_log_addr: Some(addr),
             ..opts()
         };
-        let c = caddy_config(&o, &[r("app.example.com", TlsMode::Auto, 32001)], None);
+        let c = caddy_config(&o, &[tracked("app.example.com", TlsMode::Auto)], None);
         assert_eq!(
             c["logging"]["logs"]["hoplet_access"]["writer"]["address"],
             json!("tcp/127.0.0.1:41234")
@@ -1200,6 +1336,53 @@ mod tests {
             c["apps"]["http"]["servers"]["hoplet_https"]["logs"]["default_logger_name"],
             json!("hoplet_access")
         );
+    }
+
+    #[test]
+    fn no_tracked_routes_means_no_access_logs() {
+        let o = CaddyOptions {
+            access_log_addr: Some("127.0.0.1:41234".parse().unwrap()),
+            dashboard_port: Some(7460),
+            ..opts()
+        };
+        let c = caddy_config(&o, &[r("app.example.com", TlsMode::Auto, 32001)], None);
+        assert!(c.get("logging").is_none());
+        for server in c["apps"]["http"]["servers"].as_object().unwrap().values() {
+            assert!(server.get("logs").is_none());
+        }
+        assert!(!c.to_string().contains("log_skip"));
+    }
+
+    #[test]
+    fn mixed_servers_skip_logs_for_untracked_handlers_and_denials() {
+        let o = CaddyOptions {
+            access_log_addr: Some("127.0.0.1:41234".parse().unwrap()),
+            dashboard_port: Some(7460),
+            ..opts()
+        };
+        let lan = Route {
+            access: Access::Lan,
+            ..tracked("lan.example.com", TlsMode::Off)
+        };
+        let c = caddy_config(
+            &o,
+            &[lan, r("plain.example.com", TlsMode::Auto, 32002)],
+            None,
+        );
+        let servers = &c["apps"]["http"]["servers"];
+        // HTTPS has no tracked route: no logs, nothing to skip.
+        assert!(servers["hoplet_https"].get("logs").is_none());
+        assert!(!servers["hoplet_https"].to_string().contains("log_skip"));
+        // HTTP holds the tracked allow route, its denial and the dashboard fallback.
+        let http = servers["hoplet_http"]["routes"].as_array().unwrap();
+        assert_eq!(http.len(), 3);
+        assert_eq!(http[0]["handle"][0]["handler"], "reverse_proxy");
+        for route in &http[1..] {
+            assert_eq!(
+                route["handle"][0],
+                json!({ "handler": "vars", "log_skip": true })
+            );
+        }
     }
 
     #[test]
@@ -1305,6 +1488,13 @@ mod tests {
             internal_path: None,
             target: None,
             on_demand_tls: false,
+        }
+    }
+
+    fn tracked(host: &str, tls: TlsMode) -> Route {
+        Route {
+            target: Some(RouteTarget::TrackedUpstream("127.0.0.1:32001".into())),
+            ..r(host, tls, 32001)
         }
     }
 
@@ -1623,10 +1813,14 @@ mod tests {
         let ok_flag = Arc::new(AtomicBool::new(false));
         state.proxy = Arc::new(ToggleProxy(ok_flag.clone()));
         sqlx::raw_sql(
-            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, status, service_kind, static_root, webhook_secret)
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, status, sleep_after_secs, current_deployment_id, webhook_secret)
              VALUES
-               ('app-root', 'org', 'project', 'Root', 'root', 'local', 'running', 'static', '/tmp', ''),
-               ('app-api', 'org', 'project', 'Api', 'api', 'local', 'running', 'static', '/tmp', '');
+               ('app-root', 'org', 'project', 'Root', 'root', 'local', 'running', 300, 'dep-root', ''),
+               ('app-api', 'org', 'project', 'Api', 'api', 'local', 'running', 300, 'dep-api', '');
+             INSERT INTO deployments (id, org_id, app_id, status, trigger, container_id, host_port)
+             VALUES
+               ('dep-root', 'org', 'app-root', 'running', 'manual', 'cid-root', 21001),
+               ('dep-api', 'org', 'app-api', 'running', 'manual', 'cid-api', 21002);
              INSERT INTO domains (id, org_id, app_id, host, tls_mode, path) VALUES
                ('d-root', 'org', 'app-root', 'shared.example.test', 'auto', '/'),
                ('d-api', 'org', 'app-api', 'shared.example.test', 'auto', '/api');",
@@ -1636,6 +1830,9 @@ mod tests {
         .unwrap();
 
         assert!(sync(&state).await.is_err());
+        // A rejected config publishes no host map.
+        state.idle.record_host_hit("shared.example.test", "/api");
+        assert!(state.idle.idle_for("app-api").is_none());
         let st = state.caches.proxy_sync_status();
         assert_eq!(st.last_sync_ok, Some(false));
         assert!(

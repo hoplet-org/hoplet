@@ -1227,6 +1227,10 @@ async fn update_app(
     }
 
     tx.commit().await?;
+    if sleep_after_secs != app.sleep_after_secs.map(|v| v as i64) {
+        // Caddy logs only sleep-enabled routes, so idle tracking must follow now.
+        sync_proxy(&state, "changing idle sleep").await;
+    }
     let _ = crate::spec_service::record_mutation(
         &state,
         &app.project_id,
@@ -6061,5 +6065,39 @@ mod tests {
         assert_eq!(updated.events.len(), 3);
 
         server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn changing_idle_sleep_refreshes_the_proxy() {
+        let (_dir, state, _) = crate::state::test_support::test_state().await;
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, image, status, webhook_secret)
+             VALUES ('app-idle', 'org', 'project', 'Idle', 'idle', 'image', 'nginx:alpine', 'running', '');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let caches = state.caches.clone();
+        let (base, server) = crate::state::test_support::serve(crate::routes::app(state)).await;
+        let http = reqwest::Client::new();
+        let patch = |body: serde_json::Value| {
+            http.patch(format!("{base}/api/v1/apps/app-idle"))
+                .bearer_auth(crate::state::test_support::TOKEN)
+                .json(&body)
+                .send()
+        };
+
+        let res = patch(serde_json::json!({ "name": "Renamed" }))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(caches.proxy_sync_status().last_sync_ok, None);
+
+        let res = patch(serde_json::json!({ "sleep_after_secs": 300 }))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(caches.proxy_sync_status().last_sync_ok, Some(true));
+        server.abort();
     }
 }

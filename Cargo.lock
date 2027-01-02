@@ -2468,6 +2468,7 @@ dependencies = [
  "hoplet-mcp",
  "hoplet-migrate",
  "hoplet-telemetry",
+ "ipnet",
  "mime_guess",
  "qrcode",
  "rand 0.10.4",

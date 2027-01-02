@@ -191,6 +191,11 @@ pub fn app(state: AppState) -> Router {
             "/__hoplet/wake/{app_id}",
             axum::routing::any(crate::activator::wake_proxy_root),
         )
+        // Caddy appends the original URI, including the slash for a root request.
+        .route(
+            "/__hoplet/wake/{app_id}/",
+            axum::routing::any(crate::activator::wake_proxy_root),
+        )
         .route(
             "/__hoplet/wake/{app_id}/{*rest}",
             axum::routing::any(crate::activator::wake_proxy_path),

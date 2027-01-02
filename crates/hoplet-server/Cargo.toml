@@ -9,6 +9,7 @@ description = "Hoplet control plane server with Axum, SQLite, Caddy, and Docker/
 
 [dependencies]
 hoplet-migrate = { path = "../hoplet-migrate" }
+ipnet = "2"
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 async-trait = "0.1.92"

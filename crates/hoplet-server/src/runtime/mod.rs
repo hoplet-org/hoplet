@@ -416,6 +416,23 @@ pub trait Runtime: Send + Sync {
         self.published_port(id, container_port).await
     }
 
+    fn direct_enabled(&self, _app: &str) -> bool {
+        false
+    }
+
+    /// Resolve an explicitly reserved, reachable address for a managed deployment.
+    async fn direct_ip(
+        &self,
+        _id: &str,
+        _app: &str,
+        _deployment: &str,
+        _network: &str,
+        _port: u16,
+        _host: u16,
+    ) -> Option<std::net::Ipv4Addr> {
+        None
+    }
+
     /// Return a container's reachable bridge IP address (if attached to a bridge network).
     async fn container_bridge_ip(&self, _id: &str) -> Result<Option<String>> {
         Ok(None)

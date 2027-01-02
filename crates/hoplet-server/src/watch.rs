@@ -264,6 +264,7 @@ async fn check(state: &AppState, down: &mut HashSet<String>) -> Result<()> {
         match judge(health.as_ref(), seen, down.contains(&id), memory) {
             Verdict::Healthy => {}
             Verdict::Crashed { reason, restarts } => {
+                proxy_needs_sync |= state.runtime.direct_enabled(&id);
                 tracing::warn!("app {name} crashed: {reason}");
                 let oom = health.as_ref().is_some_and(|h| h.oom_killed);
                 hoplet_telemetry::count("crash", if oom { "oom" } else { "exit" });
