@@ -16,13 +16,12 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::StreamExt;
+use hoplet_agent_protocol::Secret;
 use sqlx::{QueryBuilder, Row};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    sync::{Notify, Semaphore, mpsc, watch},
-};
+use tokio::sync::{Notify, Semaphore, mpsc, watch};
 
 use crate::{
+    machines::{artifacts, rollout},
     proxy,
     runtime::{
         BuildSpec, ContainerSpec, ContainerState, LogMsg, LogSink, PlanSpec, Started, VolumeMount,
@@ -264,6 +263,7 @@ pub async fn recover(state: &AppState) {
 
     for r in &interrupted_rows {
         let dep_id: String = r.get("id");
+        artifacts::cancel_jobs(&state.db, &dep_id).await;
         if let Err(e) = remove_candidates(state, &dep_id).await {
             tracing::error!(error = %e, %dep_id, "Inspect and remove remaining deployment containers before restarting the app");
             let _ = sqlx::query("UPDATE apps SET status = 'failed' WHERE id = ?")
@@ -274,6 +274,10 @@ pub async fn recover(state: &AppState) {
         if let Some(sd) = r.get::<Option<String>, _>("source_dir") {
             crate::uploads::remove_context(&state.config.data_dir, Path::new(&sd)).await;
         }
+    }
+
+    if let Err(e) = rollout::recover(&state.db).await {
+        tracing::error!(error = %e, "could not reset interrupted remote releases");
     }
 
     let interrupted = sqlx::query(
@@ -340,6 +344,7 @@ pub async fn recover(state: &AppState) {
 /// remain serialized by `build_lock` to protect RAM on small VPSes.
 pub async fn worker(state: AppState) {
     recover(&state).await;
+    tokio::spawn(rollout::reconcile_loop(state.clone()));
     if let Err(e) = proxy::sync(&state).await {
         tracing::warn!(error = %format!("{e:#}"), "proxy not updated at startup");
     }
@@ -814,6 +819,32 @@ async fn pipeline(
         .await?;
 
     ensure_disk_space(state).await?;
+    // Decided before anything can build, so a pinned app never builds here.
+    let placed = async {
+        anyhow::Ok((
+            rollout::placement(&state.db, &app.id).await?,
+            remote_builder(state, &app, &preset).await?,
+        ))
+    };
+    let (runs_on, builder) = match placed.await {
+        Ok(placed) => placed,
+        Err(e) => {
+            if let Some(dir) = preset.source_dir.as_deref() {
+                let _ = tokio::fs::remove_dir_all(dir).await;
+            }
+            return Err(e);
+        }
+    };
+
+    if runs_on.is_some() {
+        let source_dir = preset.source_dir.clone();
+        let result = run_remote_pipeline(state, deployment_id, &app, preset, builder, log).await;
+        if let Some(dir) = source_dir {
+            let _ = tokio::fs::remove_dir_all(dir).await;
+        }
+        return result;
+    }
+
     let engine = state.runtime.info().await.context(
         "the container engine is not reachable. Check that Docker or Podman is running and that Hoplet can use its socket",
     )?;
@@ -899,6 +930,11 @@ async fn pipeline(
                 log.line("build", format!("Reusing image {image}")).await;
                 image
             }
+            // A remote build rolled back after the engine dropped the image.
+            (Some(image), "git") if image.contains("@sha256:") => {
+                artifacts::pull(state, &image, log).await?;
+                image
+            }
             (Some(image), "git" | "local") => {
                 log.line("build", format!("Exact image unavailable. Checking local tag {image}. If missing, rebuild the original revision.")).await;
                 image
@@ -908,6 +944,14 @@ async fn pipeline(
                 log.line("build", format!("Pulling {image}")).await;
                 local_adopted_image_id =
                     pull_or_reuse_local_adopted(state, &app, &image, log).await?;
+                image
+            }
+            (None, "git") if builder.is_some() => {
+                let (machine_id, registry) = builder.context("no build machine")?;
+                let image =
+                    build_on_machine(state, deployment_id, &app, &machine_id, &registry, log)
+                        .await?;
+                artifacts::pull(state, &image, log).await?;
                 image
             }
             (None, "git") => {
@@ -1023,28 +1067,7 @@ async fn pipeline(
         log.enter("start");
     }
 
-    let start_command = app.command.clone().or_else(|| {
-        app.start_cmd
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|cmd| {
-                // Prefix simple commands with `exec` so the app process becomes PID 1
-                // and handles SIGTERM immediately instead of stalling 10s in `sh`.
-                let is_simple = !cmd.starts_with("exec ")
-                    && !cmd.contains("&&")
-                    && !cmd.contains("||")
-                    && !cmd.contains(';')
-                    && !cmd.contains('|')
-                    && !cmd.contains('\n');
-                let shell_cmd = if is_simple {
-                    format!("exec {cmd}")
-                } else {
-                    cmd.to_string()
-                };
-                vec!["sh".into(), "-c".into(), shell_cmd]
-            })
-    });
+    let start_command = start_command(&app);
     let spec = ContainerSpec {
         name: format!("hoplet-{}-{short}", app.slug),
         image: image_id.clone(),
@@ -1126,6 +1149,7 @@ async fn pipeline(
     .bind(&app.id)
     .execute(&mut *tx)
     .await?;
+    rollout::retire_active(&mut tx, &app.id).await?;
     tx.commit().await?;
 
     state.events.publish(
@@ -1139,6 +1163,10 @@ async fn pipeline(
     );
 
     match proxy::sync(state).await {
+        Ok(()) if proxy::routing_staged(&state.db).await.unwrap_or(true) => {
+            log.line("deploy", "Routes staged. Public routing is inactive.")
+                .await
+        }
         Ok(()) => log.line("deploy", "Proxy routes updated").await,
         Err(e) => {
             log.line(
@@ -1180,6 +1208,244 @@ async fn pipeline(
         } else {
             tokio::spawn(retire);
         }
+    }
+    Ok(())
+}
+
+/// The app's command, or its start command run through a shell.
+fn start_command(app: &AppRow) -> Option<Vec<String>> {
+    app.command.clone().or_else(|| {
+        app.start_cmd
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|cmd| {
+                // Prefix simple commands with `exec` so the app process becomes PID 1
+                // and handles SIGTERM immediately instead of stalling 10s in `sh`.
+                let is_simple = !cmd.starts_with("exec ")
+                    && !cmd.contains("&&")
+                    && !cmd.contains("||")
+                    && !cmd.contains(';')
+                    && !cmd.contains('|')
+                    && !cmd.contains('\n');
+                let shell_cmd = if is_simple {
+                    format!("exec {cmd}")
+                } else {
+                    cmd.to_string()
+                };
+                vec!["sh".into(), "-c".into(), shell_cmd]
+            })
+    })
+}
+
+/// Accept only the Compose subset the release lifecycle can represent exactly.
+/// Never execute a repository's Compose configuration on the controller.
+fn remote_compose_image(bytes: &[u8], requested: Option<&str>) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct File {
+        services: std::collections::BTreeMap<String, Service>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Service {
+        image: String,
+    }
+    let file: File = serde_json::from_slice(bytes)
+        .context("remote Compose requires JSON with one image-only service")?;
+    if file.services.len() != 1 {
+        bail!("remote Compose requires exactly one service");
+    }
+    let (name, service) = file.services.into_iter().next().unwrap();
+    crate::compose::validate_compose_service(&name).map_err(|e| anyhow!(e))?;
+    if requested.is_some_and(|s| s != name) {
+        bail!("the selected Compose service was not found");
+    }
+    rollout::parse_image(&service.image)?;
+    Ok(service.image)
+}
+
+fn remote_static_recipe(output: &str, spa: bool, command: &str, port: u16) -> Result<String> {
+    validate_relative_path(output).map_err(|e| anyhow!(e))?;
+    if !output.split('/').all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    }) {
+        bail!("static output must be a directory inside the build");
+    }
+    let run = serde_json::to_string(&["/bin/sh", "-ec", command])?;
+    let fallback = if spa {
+        "try_files {path} /index.html"
+    } else {
+        ""
+    };
+    Ok(format!(
+        r#"FROM node:22-alpine AS build
+WORKDIR /app
+COPY . .
+RUN if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi
+RUN {run}
+FROM caddy:2-alpine
+COPY --from=build /app/{output}/ /site/
+RUN printf '%s\n' ':{port} {{' 'root * /site' '{fallback}' 'file_server' '}}' > /etc/caddy/Caddyfile
+"#
+    ))
+}
+
+/// Deploy a service to the machine it is placed on. Nothing here
+/// uses this controller's engine, except to remove what the app left behind.
+async fn run_remote_pipeline(
+    state: &AppState,
+    deployment_id: &str,
+    app: &AppRow,
+    preset: Preset,
+    builder: Option<(String, artifacts::Registry)>,
+    log: &LogSink,
+) -> Result<()> {
+    check_remote_supported(state, app).await?;
+    let image = match (preset.image_ref, builder) {
+        (Some(image), _) => image,
+        (None, _) if app.build_type == hoplet_api::BuildType::Compose => {
+            if app.source_kind != "git" || preset.source_dir.is_some() {
+                bail!("remote Compose needs a Git checkout");
+            }
+            let dir = tempfile::tempdir()?;
+            let checkout = dir.path().join("src");
+            clone_git_repo(state, deployment_id, app, &checkout, log).await?;
+            verify_no_symlinks(&checkout)?;
+            let file = crate::compose::resolve_compose_file(&checkout, &app.compose_path).await?;
+            let path = checkout.join(file);
+            if tokio::fs::metadata(&path).await?.len() > 65536 {
+                bail!("remote Compose file exceeds 64 KiB");
+            }
+            remote_compose_image(
+                &tokio::fs::read(path).await?,
+                app.compose_service.as_deref(),
+            )?
+        }
+        (None, Some((machine_id, registry))) => {
+            build_on_machine(state, deployment_id, app, &machine_id, &registry, log).await?
+        }
+        (None, None) if app.source_kind == "image" => {
+            app.image.clone().context("the app has no image set")?
+        }
+        (None, None) => {
+            bail!("an app that runs remotely needs a remote builder or a prebuilt image")
+        }
+    };
+    let pinned = rollout::parse_image(&image)?;
+    sqlx::query("UPDATE deployments SET image_ref = ? WHERE id = ?")
+        .bind(&image)
+        .bind(deployment_id)
+        .execute(&state.db)
+        .await?;
+    set_status(state, deployment_id, "deploying").await?;
+
+    // App variables are stored encrypted, so all of them travel as secrets.
+    let own: std::collections::HashSet<String> = load_env(state, &app.id)
+        .await?
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let mut env = std::collections::BTreeMap::new();
+    let mut secrets = std::collections::BTreeMap::new();
+    for (key, value) in load_and_resolve_env(state, app).await? {
+        if own.contains(&key) {
+            secrets.insert(key, Secret::new(value));
+        } else {
+            env.insert(key, value);
+        }
+    }
+
+    rollout::deploy(
+        state,
+        rollout::Release {
+            app_id: app.id.clone(),
+            deployment_id: deployment_id.to_string(),
+            credential: artifacts::credential_for(&pinned.repository, &app.project_id, &app.id)?,
+            image: pinned,
+            volumes: app_volumes(state, &app.id)
+                .await?
+                .into_iter()
+                .map(|v| v.target)
+                .collect(),
+            release_command: app
+                .release_cmd
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .map(Secret::new),
+            port: app.port,
+            command: start_command(app),
+            entrypoint: app.entrypoint.clone(),
+            env,
+            secrets,
+            memory_mb: app.memory_mb.unwrap_or(DEFAULT_APP_MEMORY_MB),
+            cpu_millis: app.cpu_millis.unwrap_or(1000),
+            health_path: app.health_path.clone(),
+            health_grace_secs: app.health_grace_secs.unwrap_or(0),
+        },
+        log,
+    )
+    .await?;
+
+    state.events.publish(
+        &app.org_id,
+        "deploy.finished",
+        format!("Deployed {}", app.slug),
+        None,
+        Some(app.id.clone()),
+        Some(deployment_id.to_owned()),
+        Some("running".into()),
+    );
+    // Containers from before the app moved to a machine.
+    for id in state
+        .runtime
+        .list_by_label(LABEL_APP, &app.id)
+        .await
+        .unwrap_or_default()
+    {
+        let _ = state.runtime.stop(&id, STOP_GRACE_SECS).await;
+        let _ = state.runtime.remove(&id).await;
+    }
+    Ok(())
+}
+
+/// Refuse, before anything is built, what a machine cannot run yet.
+async fn check_remote_supported(state: &AppState, app: &AppRow) -> Result<()> {
+    let has_volumes: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM app_volumes WHERE app_id = ?1
+                 AND (kind != 'volume' OR owned != 1 OR read_only != 0))
+             OR EXISTS(SELECT 1 FROM app_image_volumes WHERE app_id = ?1)",
+    )
+    .bind(&app.id)
+    .fetch_one(&state.db)
+    .await?;
+    let references = load_env(state, &app.id)
+        .await?
+        .iter()
+        .any(|(_, v)| v.contains("${databases.") || v.contains("${services."));
+    let unsupported = [
+        (
+            app.static_config
+                .as_ref()
+                .is_some_and(|s| !s.headers.is_empty() || !s.redirects.is_empty()),
+            "static header or redirect rules",
+        ),
+        (has_volumes, "external, read-only or image volumes"),
+        (app.from_service.is_some(), "`from_service`"),
+        (
+            app.runtime_opts.as_ref().is_some_and(|o| !o.is_empty()),
+            "runtime options",
+        ),
+        (!app.extra_networks.is_empty(), "extra networks"),
+        (app.memory_high_mb.is_some(), "a soft memory limit"),
+        (references, "references to databases or services"),
+    ];
+    if let Some((_, what)) = unsupported.iter().find(|(used, _)| *used) {
+        bail!("apps that run on a remote machine cannot use {what} yet");
     }
     Ok(())
 }
@@ -1269,6 +1535,14 @@ async fn cleanup_aborted_deployment(
             .await?;
     if live {
         return Ok(());
+    }
+    artifacts::cancel_jobs(&state.db, deployment_id).await;
+    if let Err(e) = rollout::abort(state, deployment_id).await {
+        log.line(
+            "deploy",
+            format!("The remote release will be removed later: {e:#}"),
+        )
+        .await;
     }
     remove_candidates(state, deployment_id).await?;
     let Some(cid) = paused else { return Ok(()) };
@@ -1440,6 +1714,10 @@ fn is_unnamed_volume(name: &str) -> bool {
 /// Delete an app's Hoplet-owned named volumes. Preserves adopted host bind mounts
 /// and pre-existing external volumes (`owned = 0` or `kind = 'bind'`).
 pub async fn remove_app_volumes(state: &AppState, app_id: &str) -> Result<()> {
+    if rollout::placement(&state.db, app_id).await?.is_some() {
+        // Remote volumes are retained on their machine. Never delete a namesake locally.
+        return Ok(());
+    }
     let owned: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM app_volumes WHERE app_id = ? AND kind = 'volume' AND owned = 1
          UNION SELECT name FROM app_image_volumes WHERE app_id = ?",
@@ -1612,6 +1890,7 @@ async fn run_static_pipeline(
     .bind(&app.id)
     .execute(&mut *tx)
     .await?;
+    rollout::retire_active(&mut tx, &app.id).await?;
     tx.commit().await?;
 
     let _ = proxy::sync(state).await;
@@ -1816,6 +2095,7 @@ async fn run_compose_pipeline(
     .bind(&app.id)
     .execute(&mut *tx)
     .await?;
+    rollout::retire_active(&mut tx, &app.id).await?;
     tx.commit().await?;
 
     log.line(
@@ -1838,6 +2118,10 @@ async fn run_compose_pipeline(
     );
 
     match proxy::sync(state).await {
+        Ok(()) if proxy::routing_staged(&state.db).await.unwrap_or(true) => {
+            log.line("deploy", "Routes staged. Public routing is inactive.")
+                .await
+        }
         Ok(()) => log.line("deploy", "Proxy routes updated").await,
         Err(e) => {
             log.line(
@@ -2301,26 +2585,7 @@ async fn build_from_local_dir(
     let chosen_dockerfile = if app.build_type == hoplet_api::BuildType::Railpack {
         None
     } else {
-        let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
-            vec![DEFAULT_DOCKERFILE, "Containerfile"]
-        } else {
-            vec![app.dockerfile_path.as_str()]
-        };
-        let mut found = None;
-        for candidate in candidates {
-            let meta = tokio::fs::symlink_metadata(context.join(candidate)).await;
-            match meta {
-                Ok(m) if m.file_type().is_symlink() => {
-                    bail!("the {candidate} path cannot be a symbolic link");
-                }
-                Ok(m) if m.is_file() => {
-                    found = Some(candidate.to_string());
-                    break;
-                }
-                _ => {}
-            }
-        }
-        found
+        find_dockerfile(context, app).await?
     };
 
     let Some(dockerfile) = chosen_dockerfile else {
@@ -2422,7 +2687,7 @@ async fn clone_git_repo(
     validate_git_remote_ip(url, state.config.allow_private_git).await?;
 
     log.enter("clone");
-    log.line("build", format!("Cloning {url}")).await;
+    log.line("build", "Cloning repository").await;
     let mut cmd = tokio::process::Command::new("git");
     cmd.args(GIT_SAFE_CONFIG)
         .args(["clone", "--depth", "1", "--single-branch", "--no-tags"]);
@@ -2447,7 +2712,7 @@ async fn clone_git_repo(
             .await;
         }
     }
-    run_logged(cmd, CLONE_TIMEOUT, log).await.context(
+    run_clone(cmd, CLONE_TIMEOUT).await.context(
         "git clone failed. Check the repository URL and branch, and that the repository is \
          public or the GitHub App is installed on it",
     )?;
@@ -2480,6 +2745,152 @@ async fn clone_git_repo(
     Ok(())
 }
 
+/// The machine and registry this deployment must build with, or `None` when it
+/// may use this server. An app pinned to a machine either builds there or fails.
+async fn remote_builder(
+    state: &AppState,
+    app: &AppRow,
+    preset: &Preset,
+) -> Result<Option<(String, artifacts::Registry)>> {
+    use hoplet_api::BuildType;
+
+    let Some(placement) = artifacts::placement(&state.db, &app.id).await? else {
+        return Ok(None);
+    };
+    if app.build_type == BuildType::Compose {
+        bail!("Compose apps cannot use a remote builder yet");
+    }
+    // An image fixed at enqueue (rollback, restart, prebuilt upload) needs no build.
+    if preset.image_ref.is_some() {
+        return Ok(None);
+    }
+    if placement.inherited {
+        bail!("preview deployments of an app with a remote builder are not supported yet");
+    }
+    if preset.source_dir.is_some() {
+        bail!(
+            "this app builds on a remote machine from Git, so a local upload cannot be built. \
+             Push the commit, or build the image locally and upload that"
+        );
+    }
+    let remote_static =
+        app.service_kind == "static" && rollout::placement(&state.db, &app.id).await?.is_some();
+    if app.source_kind != "git"
+        || (app.service_kind == "static" && !remote_static)
+        || app.from_service.is_some()
+        || (!remote_static && !matches!(app.build_type, BuildType::Auto | BuildType::Dockerfile))
+    {
+        bail!("a remote builder only supports Git services built from a Dockerfile");
+    }
+    Ok(Some((
+        placement.machine_id,
+        artifacts::Registry::from_env()?,
+    )))
+}
+
+/// Archive the commit checked out here and build it on `machine_id`.
+async fn build_on_machine(
+    state: &AppState,
+    deployment_id: &str,
+    app: &AppRow,
+    machine_id: &str,
+    registry: &artifacts::Registry,
+    log: &LogSink,
+) -> Result<String> {
+    validate_relative_path(&app.dockerfile_path).map_err(|m| anyhow!(m))?;
+    // Build arguments are stored with the job and sent as they are.
+    if let Some((key, _)) = app
+        .build_env
+        .iter()
+        .find(|(_, v)| v.trim().starts_with("vault:") || v.contains("${"))
+    {
+        bail!(
+            "build variable {key} is a secret or reference, which a remote builder cannot receive"
+        );
+    }
+
+    let builds = state.config.data_dir.join("builds");
+    tokio::fs::create_dir_all(&builds)
+        .await
+        .context("creating the build directory")?;
+    let dir = tempfile::Builder::new()
+        .prefix("remote-")
+        .tempdir_in(&builds)
+        .context("creating a build directory")?;
+    let checkout = dir.path().join("src");
+    clone_git_repo(state, deployment_id, app, &checkout, log).await?;
+    let commit = git_output(&checkout, &["rev-parse", "HEAD"])
+        .await
+        .filter(|sha| !sha.is_empty())
+        .context("could not resolve the commit to build")?;
+    let dockerfile = if app.service_kind == "static" {
+        let cfg = app.static_config.as_ref();
+        let recipe = remote_static_recipe(
+            cfg.map_or("dist", |s| s.output.as_str()),
+            cfg.is_none_or(|s| s.spa),
+            app.build_cmd.as_deref().unwrap_or("npm run build"),
+            app.port,
+        )?;
+        let name = format!("Hoplet-{}.Dockerfile", crate::state::new_id());
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(checkout.join(&name))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, recipe.as_bytes()))?;
+        name
+    } else {
+        find_dockerfile(&checkout, app).await?.with_context(|| {
+            format!(
+                "no Dockerfile found at {}. A remote builder needs one",
+                app.dockerfile_path
+            )
+        })?
+    };
+
+    log.enter("build");
+    log.line(
+        "build",
+        format!("Building on a remote machine ({dockerfile})"),
+    )
+    .await;
+    artifacts::build(
+        state,
+        registry,
+        artifacts::BuildRequest {
+            machine_id,
+            deployment_id,
+            project_id: &app.project_id,
+            app_id: &app.id,
+            checkout: &checkout,
+            work_dir: dir.path(),
+            dockerfile: &dockerfile,
+            commit: &commit,
+            build_args: app.build_env.iter().cloned().collect(),
+        },
+        log,
+    )
+    .await
+}
+
+/// The Dockerfile in `checkout` to build, if there is one.
+async fn find_dockerfile(checkout: &Path, app: &AppRow) -> Result<Option<String>> {
+    let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
+        vec![DEFAULT_DOCKERFILE, "Containerfile"]
+    } else {
+        vec![app.dockerfile_path.as_str()]
+    };
+    for candidate in candidates {
+        match tokio::fs::symlink_metadata(checkout.join(candidate)).await {
+            Ok(m) if m.file_type().is_symlink() => {
+                bail!("the Dockerfile path cannot be a symbolic link");
+            }
+            Ok(m) if m.is_file() => return Ok(Some(candidate.to_string())),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
 async fn build_from_git(
     state: &AppState,
     deployment_id: &str,
@@ -2504,25 +2915,7 @@ async fn build_from_git(
     let chosen_dockerfile = if app.build_type == hoplet_api::BuildType::Railpack {
         None
     } else {
-        let candidates: Vec<&str> = if app.dockerfile_path == DEFAULT_DOCKERFILE {
-            vec![DEFAULT_DOCKERFILE, "Containerfile"]
-        } else {
-            vec![app.dockerfile_path.as_str()]
-        };
-        let mut found = None;
-        for candidate in candidates {
-            match tokio::fs::symlink_metadata(checkout.join(candidate)).await {
-                Ok(m) if m.file_type().is_symlink() => {
-                    bail!("the Dockerfile path cannot be a symbolic link");
-                }
-                Ok(m) if m.is_file() => {
-                    found = Some(candidate.to_string());
-                    break;
-                }
-                _ => {}
-            }
-        }
-        found
+        find_dockerfile(&checkout, app).await?
     };
 
     let Some(dockerfile) = chosen_dockerfile else {
@@ -2601,40 +2994,19 @@ async fn build_from_git(
     // `dir` is removed here, on success and on failure.
 }
 
-/// Run a command, sending its output to the log. Fails on a non-zero exit.
-async fn run_logged(
-    mut cmd: tokio::process::Command,
-    limit: Duration,
-    log: &LogSink,
-) -> Result<()> {
+// Git diagnostics can echo the repository URL, including credentials, even
+// on a failed clone. Keep both output streams out of persistent build logs.
+async fn run_clone(mut cmd: tokio::process::Command, limit: Duration) -> Result<()> {
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")
         .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
-        .context("starting git. Is git installed on this server?")?;
-    let out = child.stdout.take().expect("stdout is piped");
-    let err = child.stderr.take().expect("stderr is piped");
-    let pump = |reader: Box<dyn tokio::io::AsyncRead + Send + Unpin>, log: LogSink| async move {
-        let mut lines = BufReader::new(reader).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            log.line("build", line).await;
-        }
-    };
-    let work = async {
-        let (_, _, status) = tokio::join!(
-            pump(Box::new(out), log.clone()),
-            pump(Box::new(err), log.clone()),
-            child.wait()
-        );
-        status
-    };
-    let status = tokio::time::timeout(limit, work)
+    let status = tokio::time::timeout(limit, cmd.status())
         .await
-        .map_err(|_| anyhow!("timed out after {}s", limit.as_secs()))??;
+        .map_err(|_| anyhow!("timed out after {}s", limit.as_secs()))?
+        .context("running git. Is git installed on this server?")?;
     if !status.success() {
         bail!("exited with {status}");
     }
@@ -2839,17 +3211,47 @@ async fn write_logs(state: AppState, deployment_id: String, mut rx: mpsc::Receiv
 
 /// Stop and remove every container of an app. Used by stop and delete.
 pub async fn remove_app_containers(state: &AppState, app_id: &str) -> Result<()> {
+    rollout::remove(state, app_id).await?;
     let _ = crate::compose::compose_down(state, app_id, false).await;
-    for id in state.runtime.list_by_label(LABEL_APP, app_id).await? {
-        state.runtime.stop(&id, STOP_GRACE_SECS).await?;
-        state.runtime.remove(&id).await?;
+    let local = async {
+        for id in state.runtime.list_by_label(LABEL_APP, app_id).await? {
+            state.runtime.stop(&id, STOP_GRACE_SECS).await?;
+            state.runtime.remove(&id).await?;
+        }
+        anyhow::Ok(())
     }
-    Ok(())
+    .await;
+    // A remote app has at most leftovers from before it moved, so this
+    // server's engine does not decide whether it can be stopped.
+    match rollout::placement(&state.db, app_id).await {
+        Ok(Some(_)) => Ok(()),
+        _ => local,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_recipes_reject_unsupported_controls_and_unsafe_output() {
+        let image = format!("example.org/org/web@sha256:{}", "a".repeat(64));
+        let file = serde_json::json!({"services":{"web":{"image":image}}});
+        assert_eq!(
+            remote_compose_image(file.to_string().as_bytes(), Some("web")).unwrap(),
+            image
+        );
+        assert!(remote_compose_image(file.to_string().as_bytes(), Some("other")).is_err());
+        let mut unsafe_file = file;
+        unsafe_file["services"]["web"]["privileged"] = true.into();
+        assert!(remote_compose_image(unsafe_file.to_string().as_bytes(), None).is_err());
+        assert!(remote_static_recipe("../etc", false, "build", 80).is_err());
+        assert!(
+            remote_static_recipe("dist", true, "build", 80)
+                .unwrap()
+                .contains("try_files {path} /index.html")
+        );
+    }
 
     #[test]
     fn disk_guard_threshold() {
@@ -2967,6 +3369,90 @@ mod tests {
         }
         for bad in ["", "/Dockerfile", "../Dockerfile", "a/../../b"] {
             assert!(validate_relative_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// A deployment of a git app pinned to a remote builder, run to its end.
+    async fn deploy_placed(change: &str, source_dir: Option<&str>) -> (String, i64) {
+        let (_dir, state, _) = crate::state::test_support::test_state().await;
+        sqlx::raw_sql(
+            "INSERT INTO servers (id, org_id, name, kind) VALUES ('m1', 'org', 'build-1', 'remote');
+             INSERT INTO machine_state (org_id, server_id, lifecycle, can_build)
+                 VALUES ('org', 'm1', 'ready', 1);
+             INSERT INTO machine_grants (org_id, server_id, project_id)
+                 VALUES ('org', 'm1', 'project');
+             INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, git_url, webhook_secret)
+                 VALUES ('a1', 'org', 'project', 'web', 'web', 'git', 'https://example.com/a.git', 's');
+             INSERT INTO app_build_placement (app_id, server_id) VALUES ('a1', 'm1');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(change.to_string()))
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let app: String =
+            sqlx::query_scalar("SELECT id FROM apps ORDER BY parent_app_id IS NULL LIMIT 1")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        let id = enqueue(
+            &state,
+            NewDeployment {
+                org_id: "org",
+                app_id: &app,
+                trigger: "manual",
+                created_by: None,
+                image_ref: None,
+                image_id: None,
+                source_dir,
+                commit_sha: None,
+                commit_msg: None,
+            },
+        )
+        .await
+        .unwrap();
+        run(&state, &id).await;
+        let error = sqlx::query_scalar("SELECT error FROM deployments WHERE id = ?")
+            .bind(&id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        let jobs = sqlx::query_scalar("SELECT count(*) FROM machine_jobs")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        (error, jobs)
+    }
+
+    #[tokio::test]
+    async fn placed_apps_never_build_locally() {
+        let upload = tempfile::tempdir().unwrap();
+        let path = upload.path().join("src");
+        std::fs::create_dir(&path).unwrap();
+        for (change, source_dir, expected) in [
+            ("UPDATE apps SET build_type = 'compose'", None, "Compose"),
+            ("UPDATE apps SET build_type = 'spa'", None, "Dockerfile"),
+            ("UPDATE apps SET build_type = 'railpack'", None, "Dockerfile"),
+            ("UPDATE apps SET source_kind = 'image'", None, "Dockerfile"),
+            ("", path.to_str(), "local upload"),
+            (
+                "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, git_url, parent_app_id, webhook_secret)
+                 VALUES ('p1', 'org', 'project', 'web-pr', 'web-pr', 'git', 'https://example.com/a.git', 'a1', 's')",
+                None,
+                "preview",
+            ),
+        ] {
+            let (error, jobs) = deploy_placed(change, source_dir).await;
+            assert!(error.contains(expected), "{change}: {error}");
+            assert_eq!(jobs, 0);
+        }
+        assert!(!path.exists(), "a refused upload is removed");
+
+        if !crate::machines::artifacts::configured() {
+            let (error, _) = deploy_placed("", None).await;
+            assert!(error.contains("HOPLET_BUILD_REGISTRY"), "{error}");
         }
     }
 

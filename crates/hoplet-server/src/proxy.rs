@@ -13,11 +13,12 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hoplet_api::{Access, DashboardDomain, StaticRedirect, TlsMode};
 use serde_json::{Value, json};
 use sqlx::Row;
 
-use crate::{access, state::AppState};
+use crate::{access, machines::edge, state::AppState};
 
 /// Returned when Caddy's admin API explicitly rejects a `/load` payload with a non-2xx HTTP status.
 #[derive(Debug)]
@@ -58,6 +59,8 @@ pub enum RouteTarget {
         activator_port: u16,
         container_port: Option<u16>,
     },
+    /// A release on a remote machine, through its gateway over mutual TLS.
+    Gateway(Box<edge::Upstream>),
     /// Hoplet's own dashboard/API upstream (strips internal wake headers from external clients).
     Dashboard(u16),
 }
@@ -86,6 +89,15 @@ pub struct Route {
 
 #[async_trait]
 pub trait Proxy: Send + Sync {
+    /// Only a proxy with a reversible, whole-config load can participate.
+    async fn snapshot(&self) -> Result<Value> {
+        anyhow::bail!("proxy snapshot unavailable")
+    }
+
+    async fn restore(&self, _config: &Value) -> Result<()> {
+        anyhow::bail!("proxy restore unavailable")
+    }
+
     /// Whether the proxy answers on its admin endpoint.
     async fn ready(&self) -> bool;
 
@@ -134,6 +146,8 @@ pub struct CaddyProxy {
 impl CaddyProxy {
     pub fn new(opts: CaddyOptions) -> Result<Self> {
         let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(2))
             .build()
@@ -151,6 +165,33 @@ impl CaddyProxy {
 
 #[async_trait]
 impl Proxy for CaddyProxy {
+    async fn snapshot(&self) -> Result<Value> {
+        let config: Value = self
+            .http
+            .get(self.endpoint("/config/")?)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        anyhow::ensure!(
+            config.is_object(),
+            "start Caddy with an explicit baseline configuration"
+        );
+        Ok(config)
+    }
+
+    async fn restore(&self, config: &Value) -> Result<()> {
+        let response = self
+            .http
+            .post(self.endpoint("/load")?)
+            .json(config)
+            .send()
+            .await?;
+        anyhow::ensure!(response.status().is_success(), "proxy refused rollback");
+        Ok(())
+    }
+
     fn ports(&self) -> (u16, u16) {
         (self.opts.http_port, self.opts.https_port)
     }
@@ -595,6 +636,25 @@ fn build_route_handlers(r: &Route, opts: &CaddyOptions) -> Value {
                 }
             }
         })]),
+        Some(RouteTarget::Gateway(g)) => prepend_path_rewrites(
+            r,
+            vec![json!({
+                "handler": "reverse_proxy",
+                "upstreams": [{ "dial": g.address.to_string() }],
+                // Caddy would otherwise send the gateway address as Host.
+                "headers": { "request": { "set": { "Host": ["{http.request.hostport}"] } } },
+                "transport": {
+                    "protocol": "http",
+                    "versions": ["1.1"],
+                    "tls": {
+                        "server_name": g.server_name,
+                        "ca": { "provider": "inline", "trusted_ca_certs": [STANDARD.encode(&g.trusted)] },
+                        "client_certificate_file": g.client_certificate,
+                        "client_certificate_key_file": g.client_key,
+                    },
+                },
+            })],
+        ),
         Some(RouteTarget::UpstreamAddr(addr)) => prepend_path_rewrites(
             r,
             vec![json!({
@@ -672,8 +732,80 @@ pub fn parse_tls(s: &str) -> TlsMode {
     }
 }
 
+/// `staged` keeps a `--migration` install from touching any proxy; `active` once
+/// routing has been handed over. No row means a regular install.
+const ROUTING_KEY: &str = "migration_routing";
+/// The routes a staged server would publish: host to (path, app id).
+const STAGED_ROUTES_KEY: &str = "migration_staged_routes";
+
+/// Holds routing back, unless it was already activated on this server.
+pub async fn stage_routing(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, 'staged') ON CONFLICT (key) DO NOTHING",
+    )
+    .bind(ROUTING_KEY)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn routing_staged(db: &sqlx::SqlitePool) -> sqlx::Result<bool> {
+    let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind(ROUTING_KEY)
+        .fetch_optional(db)
+        .await?;
+    Ok(value.as_deref() == Some("staged"))
+}
+
+/// Publishes staged routes. The cutover step calls this once the proxy is ready to
+/// own the server's ports; a rejected configuration leaves routing staged.
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn activate_routing(state: &AppState) -> Result<()> {
+    sync_inner(state, true, None).await
+}
+
+async fn set_routing(db: &sqlx::SqlitePool, value: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE settings SET value = ? WHERE key = ?")
+        .bind(value)
+        .bind(ROUTING_KEY)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Rebuild the proxy's routes from the database and load them.
 pub async fn sync(state: &AppState) -> Result<()> {
+    sync_inner(state, false, None).await
+}
+
+/// Keep the first baseline across retries, including a crash after Caddy accepted /load.
+pub async fn switch_migration(state: &AppState, run: &str) -> Result<()> {
+    sync_inner(state, true, Some(run)).await
+}
+
+pub async fn restore_migration(state: &AppState, run: &str) -> Result<()> {
+    let _refresh = state.caches.proxy_refresh.lock().await;
+    let key = format!("migration_proxy:{run}");
+    let saved: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind(&key)
+        .fetch_optional(&state.db)
+        .await?;
+    if let Some(saved) = saved {
+        let config = serde_json::from_str(&state.vault.decrypt(&saved)?)?;
+        // Never let the supervisor republish the target during a restore retry.
+        set_routing(&state.db, "staged").await?;
+        state.proxy.restore(&config).await?;
+        state.idle.update_host_map(HashMap::new());
+        state.caches.record_proxy_sync_ok(HashMap::new());
+        sqlx::query("DELETE FROM settings WHERE key = ?")
+            .bind(key)
+            .execute(&state.db)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn sync_inner(state: &AppState, activate: bool, migration: Option<&str>) -> Result<()> {
     // Serialize the snapshot and apply together so an older refresh cannot undo a cutover.
     let _refresh = state.caches.proxy_refresh.lock().await;
     // During a redeploy the current deployment still serves traffic until cutover.
@@ -683,11 +815,14 @@ pub async fn sync(state: &AppState) -> Result<()> {
                 d.container_port, d.service_name,
                 a.id AS app_id, a.build_type, a.port AS app_port, a.service_kind, a.sleeping,
                 a.static_root, a.static_config_json, a.parent_app_id,
-                dep.container_id, dep.host_port
+                dep.container_id, dep.host_port,
+                remote.server_id AS remote_server, remote.route_name
            FROM domains d
            JOIN apps a ON a.id = d.app_id
            LEFT JOIN deployments dep ON dep.id = a.current_deployment_id
+           LEFT JOIN machine_releases remote ON remote.app_id = a.id AND remote.state = 'active'
           WHERE a.status = 'running'
+             OR (a.status = 'deploying' AND remote.app_id IS NOT NULL)
              OR (a.status = 'deploying' AND dep.status = 'running'
                  AND a.sleeping = 0 AND a.build_type != 'compose')
           ORDER BY d.host, d.path",
@@ -736,6 +871,39 @@ pub async fn sync(state: &AppState) -> Result<()> {
             .entry(host.to_ascii_lowercase())
             .or_default()
             .push((path.clone(), app_id.clone()));
+
+        // An active remote release replaces anything this host still has. If it
+        // cannot be reached the host gets no route, never the stale local one.
+        if sleeping
+            && let Some(machine) = r.get::<Option<String>, _>("remote_server")
+            && edge::route(state, &machine, r.get("route_name")).is_err()
+        {
+            continue;
+        }
+        if !sleeping && let Some(machine) = r.get::<Option<String>, _>("remote_server") {
+            let target = edge::route(state, &machine, r.get("route_name"));
+            match target {
+                Ok(target) => {
+                    *applied_routes.entry(app_id.clone()).or_default() += 1;
+                    routes.push(Route {
+                        host,
+                        tls,
+                        upstream_port: 0,
+                        access,
+                        port,
+                        path,
+                        strip_path,
+                        internal_path,
+                        target: Some(RouteTarget::Gateway(Box::new(target))),
+                        on_demand_tls,
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!(app = %app_id, machine, "remote release not routed: {e:#}")
+                }
+            }
+            continue;
+        }
 
         if service_kind == "static" {
             let Some(root) = r.get::<Option<String>, _>("static_root") else {
@@ -859,7 +1027,6 @@ pub async fn sync(state: &AppState) -> Result<()> {
             on_demand_tls,
         });
     }
-    state.idle.update_host_map(host_map);
     if let Ok(db_access) = access::load(&state.db).await {
         let prev = state.access.get();
         if db_access != prev {
@@ -871,9 +1038,77 @@ pub async fn sync(state: &AppState) -> Result<()> {
             state.access.set(db_access);
         }
     }
+    if !activate
+        && routing_staged(&state.db)
+            .await
+            .context("reading the migration routing state")?
+    {
+        let intents: BTreeMap<_, _> = host_map.into_iter().collect();
+        sqlx::query(
+            "INSERT INTO settings (key, value) VALUES (?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(STAGED_ROUTES_KEY)
+        .bind(serde_json::to_string(&intents)?)
+        .execute(&state.db)
+        .await
+        .context("storing staged routes")?;
+        state.caches.record_proxy_sync_ok(HashMap::new());
+        return Ok(());
+    }
+    if let Some(run) = migration {
+        let key = format!("migration_proxy:{run}");
+        let saved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?)")
+            .bind(&key)
+            .fetch_one(&state.db)
+            .await?;
+        if !saved {
+            anyhow::ensure!(routing_staged(&state.db).await?, "ingress already active");
+            let config = state.proxy.snapshot().await?;
+            let encrypted = state.vault.encrypt(&serde_json::to_string(&config)?)?;
+            sqlx::query("INSERT INTO settings (key,value) VALUES (?,?)")
+                .bind(key)
+                .bind(encrypted)
+                .execute(&state.db)
+                .await?;
+        }
+        // Compare the actual snapshot with reviewed hosts and checkpointed
+        // IDs, never with another unfiltered read of the current domains.
+        let plan = crate::migration::journal::plan(&state.db, run)
+            .await
+            .map_err(|_| anyhow::anyhow!("cannot read the reviewed plan"))?
+            .context("missing migration plan")?;
+        let ids: Vec<(String, String)> = sqlx::query_as(
+            "SELECT step_key, observed_ref FROM migration_checkpoints
+             WHERE run_id = ? AND observed_ref IS NOT NULL",
+        )
+        .bind(run)
+        .fetch_all(&state.db)
+        .await?;
+        let ids: HashMap<_, _> = ids.into_iter().collect();
+        anyhow::ensure!(
+            !plan.apps.is_empty()
+                && plan.apps.len() == routes.len()
+                && plan.apps.iter().all(|app| {
+                    let Some(host) = app.route_host.as_ref() else {
+                        return false;
+                    };
+                    host_map.get(host).is_some_and(|entries| {
+                        entries.len() == 1
+                            && entries[0].0 == "/"
+                            && Some(&entries[0].1) == ids.get(&app.step_key)
+                    })
+                }),
+            "migration route set changed"
+        );
+    }
     let dashboard = dashboard_domain(&state.db)
         .await
         .context("reading the dashboard domain")?;
+    anyhow::ensure!(
+        migration.is_none() || dashboard.is_none(),
+        "unexpected dashboard route"
+    );
     let blocked = match state.access.fresh_blocked_bridges(Duration::from_secs(30)) {
         Some(cached) => cached,
         None => {
@@ -890,6 +1125,10 @@ pub async fn sync(state: &AppState) -> Result<()> {
         .await
     {
         Ok(()) => {
+            if activate {
+                set_routing(&state.db, "active").await?;
+            }
+            state.idle.update_host_map(host_map);
             state.caches.record_proxy_sync_ok(applied_routes);
             Ok(())
         }
@@ -1425,5 +1664,78 @@ mod tests {
             .idle
             .record_host_hit("shared.example.test", "/dashboard");
         assert!(state.idle.idle_for("app-root").is_some());
+    }
+
+    #[tokio::test]
+    async fn migration_staging_publishes_nothing_until_activated() {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Default)]
+        struct Recording {
+            applied: Mutex<Vec<usize>>,
+            reject: std::sync::atomic::AtomicBool,
+        }
+        #[async_trait]
+        impl Proxy for Recording {
+            async fn ready(&self) -> bool {
+                true
+            }
+            async fn apply(
+                &self,
+                routes: &[Route],
+                _: Option<&DashboardDomain>,
+                _: &[String],
+            ) -> Result<()> {
+                if self.reject.load(std::sync::atomic::Ordering::Relaxed) {
+                    anyhow::bail!("port 80 is taken");
+                }
+                self.applied.lock().unwrap().push(routes.len());
+                Ok(())
+            }
+            fn ports(&self) -> (u16, u16) {
+                (80, 443)
+            }
+        }
+
+        let (_dir, mut state, _) = crate::state::test_support::test_state().await;
+        let recording = Arc::new(Recording::default());
+        state.proxy = recording.clone();
+        sqlx::raw_sql(
+            "INSERT INTO apps (id, org_id, project_id, name, slug, source_kind, status, service_kind, static_root, webhook_secret)
+             VALUES ('app', 'org', 'project', 'Web', 'web', 'local', 'running', 'static', '/tmp', '');
+             INSERT INTO domains (id, org_id, app_id, host, tls_mode, path)
+             VALUES ('d', 'org', 'app', 'site.example.test', 'auto', '/');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+        stage_routing(&state.db).await.unwrap();
+        sync(&state).await.unwrap();
+        assert!(recording.applied.lock().unwrap().is_empty());
+        assert!(state.caches.proxy_sync_status().applied_routes.is_empty());
+        let intents: String =
+            sqlx::query_scalar("SELECT value FROM settings WHERE key = 'migration_staged_routes'")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert!(intents.contains("site.example.test"), "{intents}");
+
+        // A failed activation stays staged.
+        recording
+            .reject
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(activate_routing(&state).await.is_err());
+        assert!(routing_staged(&state.db).await.unwrap());
+
+        recording
+            .reject
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        activate_routing(&state).await.unwrap();
+        assert_eq!(*recording.applied.lock().unwrap(), vec![1]);
+
+        // Restarts and upgrades stage again; an activated server stays live.
+        stage_routing(&state.db).await.unwrap();
+        assert!(!routing_staged(&state.db).await.unwrap());
     }
 }

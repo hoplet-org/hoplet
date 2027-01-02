@@ -1,0 +1,32 @@
+{
+  "ID": "4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b",
+  "Created": "2026-12-05T16:20:00.000000000Z",
+  "Name": "/web-pod",
+  "ImageName": "docker.io/library/nginx:alpine",
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "ExitCode": 0
+  },
+  "Config": {
+    "Env": ["HOME=/home/HOPLET_CANARY_HOME_USER"],
+    "Cmd": ["nginx", "-g", "daemon off;"],
+    "Labels": {}
+  },
+  "Mounts": [
+    {
+      "Type": "volume",
+      "Name": "web-data",
+      "Source": "/home/HOPLET_CANARY_HOME_USER/.local/share/containers/storage/volumes/web-data/_data",
+      "Destination": "/data",
+      "Mode": "",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "NetworkSettings": {
+    "Networks": {
+      "podman": { "IPAddress": "10.88.0.12" }
+    }
+  }
+}

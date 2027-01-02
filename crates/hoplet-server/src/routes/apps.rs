@@ -30,6 +30,7 @@ use crate::{
     crypto::random_token,
     deploy::{self, NewDeployment, validate_git_url_with, validate_relative_path},
     error::{ApiError, ApiResult},
+    machines::{remote, rollout},
     proxy,
     routes::auth::{slugify, validate_name},
     runtime::LogOptions,
@@ -1191,6 +1192,17 @@ async fn update_app(
                 continue;
             }
             if !paths.iter().any(|p| p == mount_path) {
+                let placed: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM app_run_placement WHERE app_id=?)",
+                )
+                .bind(&id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if placed {
+                    return Err(ApiError::Conflict(
+                        "remote volume removal requires a separate data migration".into(),
+                    ));
+                }
                 sqlx::query("DELETE FROM app_volumes WHERE id = ?")
                     .bind(vol_id)
                     .execute(&mut *tx)
@@ -1644,7 +1656,11 @@ async fn rollback(
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     let target = load_deployment(&state, &auth.org_id, &id).await?;
     let app = load_app(&state, &auth.org_id, &target.app_id).await?;
-    if app.build_type == hoplet_api::BuildType::Compose {
+    let placed = rollout::placement(&state.db, &app.id)
+        .await
+        .map_err(ApiError::Internal)?
+        .is_some();
+    if app.build_type == hoplet_api::BuildType::Compose && !placed {
         return Err(ApiError::validation(
             "rollback is not supported for Docker Compose stacks; redeploy a specific branch or commit instead",
         ));
@@ -1670,6 +1686,7 @@ async fn rollback(
 
     if (app.build_type == hoplet_api::BuildType::Spa
         || app.service_kind == hoplet_api::ServiceKind::Static)
+        && !placed
         && static_dir.is_some()
     {
         let d = activate_existing_static_release(
@@ -1735,8 +1752,13 @@ async fn start_app(
     } else {
         "manual"
     };
-    if app.build_type == hoplet_api::BuildType::Spa
-        || app.service_kind == hoplet_api::ServiceKind::Static
+    let placed = rollout::placement(&state.db, &id)
+        .await
+        .map_err(ApiError::Internal)?
+        .is_some();
+    if !placed
+        && (app.build_type == hoplet_api::BuildType::Spa
+            || app.service_kind == hoplet_api::ServiceKind::Static)
     {
         let last_static: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT id, static_dir FROM deployments
@@ -1773,23 +1795,31 @@ async fn start_app(
             }
         }
     }
-    let (image_ref, image_id, commit_msg) = if app.build_type == hoplet_api::BuildType::Compose {
-        (None, None, Some("Start compose stack"))
-    } else if app.build_type == hoplet_api::BuildType::Spa {
-        (None, None, None)
-    } else {
-        let last_image: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT image_ref, image_id FROM deployments
+    let (image_ref, image_id, commit_msg) =
+        if placed {
+            let image: Option<String> = sqlx::query_scalar(
+            "SELECT r.image_ref FROM machine_releases r JOIN deployments d ON d.id=r.deployment_id
+             WHERE r.app_id=? AND d.status IN ('running','superseded')
+             ORDER BY d.created_at DESC, d.id DESC LIMIT 1",
+        ).bind(&id).fetch_optional(&state.db).await?;
+            (image, None, None)
+        } else if app.build_type == hoplet_api::BuildType::Compose {
+            (None, None, Some("Start compose stack"))
+        } else if app.build_type == hoplet_api::BuildType::Spa {
+            (None, None, None)
+        } else {
+            let last_image: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+                "SELECT image_ref, image_id FROM deployments
               WHERE app_id = ? AND org_id = ? AND image_ref IS NOT NULL
               ORDER BY created_at DESC, id DESC LIMIT 1",
-        )
-        .bind(&id)
-        .bind(&auth.org_id)
-        .fetch_optional(&state.db)
-        .await?;
-        let (ir, ii) = last_image.unwrap_or((None, None));
-        (ir, ii, None)
-    };
+            )
+            .bind(&id)
+            .bind(&auth.org_id)
+            .fetch_optional(&state.db)
+            .await?;
+            let (ir, ii) = last_image.unwrap_or((None, None));
+            (ir, ii, None)
+        };
     let d = start_deployment_with(
         &state,
         &auth,
@@ -1816,7 +1846,12 @@ async fn restart_app(
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Deployment>)> {
     let app = load_app(&state, &auth.org_id, &id).await?;
-    if app.build_type == hoplet_api::BuildType::Compose {
+    if app.build_type == hoplet_api::BuildType::Compose
+        && rollout::placement(&state.db, &id)
+            .await
+            .map_err(ApiError::Internal)?
+            .is_none()
+    {
         let trigger = if auth.via == crate::auth::Via::ApiToken {
             "api"
         } else {
@@ -2000,6 +2035,8 @@ async fn stop_app(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
+    // In the same transaction, so nothing restarts a remote release after this.
+    rollout::retire_active(&mut tx, &id).await?;
     tx.commit().await?;
     sync_proxy(&state, "stopping an app").await;
     deploy::remove_app_containers(&state, &id).await.map_err(|e| {
@@ -2611,8 +2648,22 @@ async fn app_logs(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let remote = remote::current(&state.db, &id).await?;
+    if remote.is_some() && requested_service.is_some() {
+        return Err(ApiError::validation(
+            "apps on a remote machine have no compose services",
+        ));
+    }
+    if remote.is_some() && since.is_some() {
+        return Err(ApiError::validation(
+            "logs from a remote machine cannot be filtered by time. Use tail instead",
+        ));
+    }
+
     // Build the list of `(optional_service_prefix, container_id)` streams to follow.
-    let targets: Vec<(Option<String>, String)> = if let Some(svc) = requested_service {
+    let targets: Vec<(Option<String>, String)> = if remote.is_some() {
+        Vec::new()
+    } else if let Some(svc) = requested_service {
         if svc.eq_ignore_ascii_case("all") {
             let list = crate::compose::list_service_containers(&state, &id)
                 .await
@@ -2671,7 +2722,17 @@ async fn app_logs(
                 .runtime
                 .logs_with(&cid, opts)
                 .map(move |item| (prefix.clone(), item));
-            merged.push(s);
+            merged.push(s.boxed());
+        }
+        if let Some(target) = remote {
+            let s = remote::logs(
+                state.clone(),
+                target,
+                opts.tail,
+                opts.follow,
+                opts.timestamps,
+            );
+            merged.push(s.map(|item| (None, item)).boxed());
         }
         let mut seq = 0i64;
         let mut reported_error_sources: HashSet<Option<String>> = HashSet::new();
@@ -2682,6 +2743,10 @@ async fn app_logs(
             tokio::select! {
                 item = merged.next() => match item {
                     Some((prefix, Ok(msg))) => {
+                        reported_error_sources.remove(&prefix);
+                        if last_source_error.as_ref().is_some_and(|(source, _)| source == &prefix) {
+                            last_source_error = None;
+                        }
                         let line_text = match prefix {
                             Some(svc) => format!("[{svc}] {}", msg.line),
                             None => msg.line,

@@ -54,6 +54,41 @@ pub struct DockerRuntime {
 }
 
 impl DockerRuntime {
+    async fn pull_as(
+        &self,
+        image: &str,
+        login: Option<bollard::auth::DockerCredentials>,
+        log: &LogSink,
+    ) -> Result<()> {
+        // Docker reads short names as Docker Hub ones; Podman refuses them
+        // unless registries.conf lists search registries. Spelling the name
+        // out behaves the same on both.
+        let qualified = qualify_image(image);
+        let opts = CreateImageOptionsBuilder::default()
+            .from_image(qualified.as_str())
+            .build();
+        let mut stream = self.long.create_image(Some(opts), None, login);
+        let mut last = String::new();
+        while let Some(item) = stream.next().await {
+            let info = item.with_context(|| format!("pulling {image}"))?;
+            if let Some(detail) = info.error_detail {
+                bail!("pulling {image}: {}", detail.message.unwrap_or_default());
+            }
+            // Layer progress repeats the same status many times a second;
+            // only changes are worth a log line.
+            let status = match (info.id, info.status) {
+                (Some(id), Some(s)) => format!("{id}: {s}"),
+                (None, Some(s)) => s,
+                _ => continue,
+            };
+            if status != last && !status.contains("Downloading") && !status.contains("Extracting") {
+                log.line("build", &status).await;
+                last = status;
+            }
+        }
+        Ok(())
+    }
+
     /// Connect to `socket`, or to the first engine socket that exists.
     ///
     /// Connecting is lazy: a missing or stopped engine surfaces on first use,
@@ -499,33 +534,23 @@ impl Runtime for DockerRuntime {
     }
 
     async fn pull(&self, image: &str, log: &LogSink) -> Result<()> {
-        // Docker reads short names as Docker Hub ones; Podman refuses them
-        // unless registries.conf lists search registries. Spelling the name
-        // out behaves the same on both.
-        let qualified = qualify_image(image);
-        let opts = CreateImageOptionsBuilder::default()
-            .from_image(qualified.as_str())
-            .build();
-        let mut stream = self.long.create_image(Some(opts), None, None);
-        let mut last = String::new();
-        while let Some(item) = stream.next().await {
-            let info = item.with_context(|| format!("pulling {image}"))?;
-            if let Some(detail) = info.error_detail {
-                bail!("pulling {image}: {}", detail.message.unwrap_or_default());
-            }
-            // Layer progress repeats the same status many times a second;
-            // only changes are worth a log line.
-            let status = match (info.id, info.status) {
-                (Some(id), Some(s)) => format!("{id}: {s}"),
-                (None, Some(s)) => s,
-                _ => continue,
-            };
-            if status != last && !status.contains("Downloading") && !status.contains("Extracting") {
-                log.line("build", &status).await;
-                last = status;
-            }
-        }
-        Ok(())
+        self.pull_as(image, None, log).await
+    }
+
+    async fn pull_with_login(
+        &self,
+        image: &str,
+        username: &str,
+        password: &str,
+        log: &LogSink,
+    ) -> Result<()> {
+        let login = bollard::auth::DockerCredentials {
+            username: Some(username.into()),
+            password: Some(password.into()),
+            serveraddress: image.split_once('/').map(|(host, _)| host.into()),
+            ..Default::default()
+        };
+        self.pull_as(image, Some(login), log).await
     }
 
     async fn image_id(&self, image: &str) -> Result<Option<String>> {

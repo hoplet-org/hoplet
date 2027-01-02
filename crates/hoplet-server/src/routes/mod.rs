@@ -12,11 +12,13 @@ pub mod devices;
 mod events;
 pub mod github;
 pub mod hooks;
+mod machines;
 mod mcp;
 pub(crate) mod mcp_http;
 mod mcp_tasks;
 pub mod members;
 mod metrics;
+pub mod migrations;
 mod oauth;
 pub(crate) mod org;
 mod previews;
@@ -26,6 +28,8 @@ mod snapshot;
 mod spec;
 pub mod system;
 mod terminal;
+#[cfg(target_os = "linux")]
+mod transfers;
 mod uploads;
 mod webhooks;
 
@@ -128,8 +132,10 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(spec::router())
         .merge(secrets::router())
         .merge(previews::router())
+        .merge(machines::router())
         .merge(mcp::router())
         .merge(mcp_tasks::router())
+        .merge(migrations::router())
 }
 
 /// The OpenAPI document, without building a server. Used by `hoplet-server openapi`.
@@ -203,6 +209,10 @@ pub fn app(state: AppState) -> Router {
             }),
         )
     };
+    #[cfg(target_os = "linux")]
+    let transfers = transfers::router();
+    #[cfg(not(target_os = "linux"))]
+    let transfers = Router::new();
     router
         .merge(oauth::router())
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024))
@@ -210,6 +220,8 @@ pub fn app(state: AppState) -> Router {
         .merge(wake_router)
         .merge(uploads::streaming_router())
         .merge(snapshot::streaming_router())
+        .merge(databases::streaming_router())
+        .merge(transfers)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::scope::enforce,

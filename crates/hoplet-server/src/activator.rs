@@ -258,7 +258,8 @@ pub async fn sweep_once(state: &AppState) -> Result<usize> {
             AND a.build_type != 'compose'
             AND a.sleep_after_secs IS NOT NULL
             AND a.sleep_after_secs > 0
-            AND d.container_id IS NOT NULL
+            AND (d.container_id IS NOT NULL OR EXISTS(
+                SELECT 1 FROM machine_releases r WHERE r.deployment_id=d.id AND r.state='active'))
             AND NOT EXISTS (
                 SELECT 1 FROM apps w
                  WHERE w.project_id = a.project_id
@@ -279,7 +280,7 @@ pub async fn sweep_once(state: &AppState) -> Result<usize> {
         if sleep_after == 0 {
             continue;
         }
-        let cid: String = r.get("container_id");
+        let cid: Option<String> = r.get("container_id");
         let idle = match state.idle.idle_for(&app_id) {
             Some(d) => d,
             None => {
@@ -295,6 +296,25 @@ pub async fn sweep_once(state: &AppState) -> Result<usize> {
             continue;
         }
 
+        let Some(cid) = cid else {
+            if let Err(e) =
+                crate::machines::rollout::set_sleeping(state, &app_id, &dep_id, true).await
+            {
+                tracing::warn!(app = %slug, error = %e, "stopping idle remote release");
+                continue;
+            }
+            state.events.publish(
+                org_id,
+                "app.slept",
+                format!("Slept {slug}"),
+                None,
+                Some(app_id),
+                Some(dep_id),
+                Some("sleeping".into()),
+            );
+            put_to_sleep += 1;
+            continue;
+        };
         // Stop (not remove!) so wake is fast (< 1.5s).
         if let Err(e) = state.runtime.stop(&cid, 10).await {
             tracing::warn!(app = %slug, error = %format!("{e:#}"), "stopping idle container");
@@ -399,6 +419,23 @@ async fn wake_app_inner(state: &AppState, app_id: &str) -> Result<u16> {
     .context("app has no active deployment to wake")?;
 
     let dep_id: String = row.get("deployment_id");
+    if row.get::<Option<String>, _>("container_id").is_none() {
+        crate::machines::rollout::set_sleeping(state, app_id, &dep_id, false).await?;
+        state.idle.record_app_hit(app_id);
+        state.idle.mark_recently_woke(app_id);
+        proxy::sync(state).await?;
+        state.events.publish(
+            row.get::<String, _>("org_id"),
+            "app.woke",
+            format!("Woke {}", row.get::<String, _>("slug")),
+            None,
+            Some(app_id.to_string()),
+            Some(dep_id),
+            Some("running".into()),
+        );
+        // Zero cannot be a local published port. Resolve the approved route at request time.
+        return Ok(0);
+    }
     let cid: String = row
         .get::<Option<String>, _>("container_id")
         .context("deployment has no container")?;
@@ -716,7 +753,30 @@ async fn handle_wake_proxy(
     } else {
         format!("/{rest}{query}")
     };
-    let target_url = format!("http://127.0.0.1:{port}{forward_path}");
+    let (client, target_url) = if primary_port == 0 {
+        use crate::machines::{edge, remote};
+        let Ok(Some(live)) = remote::current(&state.db, &app_id).await else {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        };
+        let route = hoplet_agent_protocol::route_name(&app_id, &live.release_id);
+        let Ok(upstream) = edge::route(&state, &live.machine_id, &route) else {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        };
+        let Ok(client) = edge::client(&upstream).await else {
+            return StatusCode::BAD_GATEWAY.into_response();
+        };
+        (
+            client,
+            format!("https://{route}:{}{forward_path}", upstream.address.port()),
+        )
+    } else {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_default();
+        (client, format!("http://127.0.0.1:{port}{forward_path}"))
+    };
     let method = req.method().clone();
     let headers = req.headers().clone();
     let body_bytes = match axum::body::to_bytes(req.into_body(), 10 * 1024 * 1024).await {
@@ -724,11 +784,6 @@ async fn handle_wake_proxy(
         Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap_or_default();
     let mut out_req = client.request(method, &target_url).body(body_bytes);
     for (k, v) in headers.iter() {
         let name = k.as_str();

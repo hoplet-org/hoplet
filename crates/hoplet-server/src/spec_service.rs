@@ -175,7 +175,11 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
                 compose_path, compose_service,
                 port, memory_mb, memory_high_mb, cpu_millis, health_path, health_grace_secs,
                 framework, service_kind, build_cmd, start_cmd, release_cmd, from_service,
-                sleep_after_secs, static_config_json, build_env_json, runtime_opts_json
+                sleep_after_secs, static_config_json, build_env_json, runtime_opts_json,
+                (SELECT s.name FROM app_build_placement b JOIN servers s ON s.id = b.server_id
+                 WHERE b.app_id = apps.id) AS build_machine,
+                (SELECT s.name FROM app_run_placement p JOIN servers s ON s.id = p.server_id
+                 WHERE p.app_id = apps.id) AS run_machine
            FROM apps
           WHERE project_id = ? AND parent_app_id IS NULL
           ORDER BY name COLLATE NOCASE",
@@ -324,6 +328,13 @@ pub async fn synthesize_spec_from_db(state: &AppState, project_id: &str) -> Resu
                 env,
                 build_env,
                 runtime,
+                placement: {
+                    let target = hoplet_api::PlacementSpec {
+                        build: r.get("build_machine"),
+                        run: r.get("run_machine"),
+                    };
+                    (!target.is_empty()).then_some(target)
+                },
             },
         );
     }
@@ -817,6 +828,143 @@ async fn deployment_preview(
     Ok(out)
 }
 
+async fn resolve_runtimes(
+    state: &AppState,
+    org: &str,
+    project: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<BTreeMap<String, String>> {
+    let mut runtimes = BTreeMap::new();
+    for (name, service) in &spec.services {
+        let Some(target) = &service.placement else {
+            continue;
+        };
+        let Some(handle) = &target.run else { continue };
+        if !crate::machines::remote_hosting_enabled(state) {
+            return Err(ApiError::Conflict(format!(
+                "service {name} requests remote hosting, which is unavailable"
+            )));
+        }
+        let immutable_image = match &service.source {
+            Some(ServiceSourceSpec::Image { image }) => {
+                image.rsplit_once('@').is_some_and(|(repo, digest)| {
+                    !repo.is_empty() && hoplet_agent_protocol::is_image_digest(digest)
+                })
+            }
+            Some(ServiceSourceSpec::Git { .. }) => {
+                target.build.is_some()
+                    || service.build_type == Some(hoplet_api::BuildType::Compose)
+                    || service.compose_path.is_some()
+            }
+            _ => false,
+        };
+        if !immutable_image
+            || !hoplet_agent_protocol::valid_volume_paths(&service.volumes)
+            || service.runtime.is_some()
+            || service
+                .static_site
+                .as_ref()
+                .is_some_and(|s| !s.headers.is_empty() || !s.redirects.is_empty())
+            || service.from.is_some()
+        {
+            return Err(ApiError::Conflict(format!(
+                "remote hosting for {name} requires a pinned image, a remote builder or a supported Compose file, and managed volume paths"
+            )));
+        }
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT s.id FROM servers s JOIN machine_state m ON m.server_id=s.id
+             JOIN machine_grants g ON g.server_id=s.id
+             WHERE s.org_id=? AND g.project_id=? AND s.name=? AND s.kind='remote'
+             AND m.lifecycle='ready' AND m.can_run=1",
+        )
+        .bind(org)
+        .bind(project)
+        .bind(handle)
+        .fetch_optional(&state.db)
+        .await?;
+        let id = id.ok_or_else(|| {
+            ApiError::Conflict(format!("runtime {handle} is unavailable to this project"))
+        })?;
+        if !crate::machines::runtime_session::ready(state, &id)
+            || crate::machines::runtime_session::gateway(state, &id).is_err()
+        {
+            return Err(ApiError::Conflict(format!(
+                "runtime {handle} must be connected with an approved gateway"
+            )));
+        }
+        runtimes.insert(name.clone(), id);
+    }
+    Ok(runtimes)
+}
+
+async fn resolve_builders(
+    runtimes: &BTreeMap<String, String>,
+    state: &AppState,
+    org: &str,
+    project: &str,
+    spec: &ProjectSpec,
+) -> ApiResult<BTreeMap<String, String>> {
+    let mut builders = BTreeMap::new();
+    for (name, service) in &spec.services {
+        let Some(target) = &service.placement else {
+            continue;
+        };
+        let Some(handle) = &target.build else {
+            continue;
+        };
+        if !matches!(service.source, Some(ServiceSourceSpec::Git { .. }))
+            || !(service.build_type == Some(hoplet_api::BuildType::Dockerfile)
+                || (runtimes.contains_key(name)
+                    && (service.kind == Some(ServiceKind::Static)
+                        || service.static_site.is_some()
+                        || service.build_type == Some(hoplet_api::BuildType::Spa))))
+            || service.compose_path.is_some()
+            || service.from.is_some()
+            || !service.build_env.is_empty()
+        {
+            return Err(ApiError::Conflict(format!(
+                "remote builds for {name} require a Git Dockerfile service without build variables"
+            )));
+        }
+        if !crate::machines::artifacts::configured() || state.caches.machines.endpoint().is_err() {
+            return Err(ApiError::Conflict(
+                "configure the agent listener and build registry before selecting a remote builder"
+                    .into(),
+            ));
+        }
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT s.id FROM servers s JOIN machine_state m ON m.server_id=s.id
+             JOIN machine_grants g ON g.server_id=s.id
+             WHERE s.org_id=? AND g.project_id=? AND s.name=? AND s.kind='remote'
+             AND m.lifecycle='ready' AND m.can_build=1",
+        )
+        .bind(org)
+        .bind(project)
+        .bind(handle)
+        .fetch_optional(&state.db)
+        .await?;
+        let id = id
+            .filter(|id| {
+                state
+                    .caches
+                    .machines
+                    .schedulable(id, hoplet_agent_protocol::Capability::Build)
+            })
+            .ok_or_else(|| {
+                ApiError::Conflict(format!("builder {handle} is unavailable to this project"))
+            })?;
+        crate::machines::artifacts::target_platform(
+            &state.db,
+            &id,
+            runtimes.get(name).map(String::as_str),
+        )
+        .await
+        .map_err(|e| ApiError::Conflict(format!("cannot build {name}: {e}")))?;
+        builders.insert(name.clone(), id);
+    }
+    Ok(builders)
+}
+
 /// Plan a proposed spec change (`POST /api/v1/projects/{id}/spec/plan`), storing a 15-min `spec_plan`.
 pub async fn create_plan<M: crate::auth::MinRole>(
     state: &AppState,
@@ -855,6 +1003,48 @@ pub async fn create_plan<M: crate::auth::MinRole>(
         normalize(&raw_proposed)
     };
 
+    let runtimes = resolve_runtimes(state, &auth.org_id, project_id, &effective_spec).await?;
+    for (name, old) in &head.spec.services {
+        let before = old.placement.as_ref().and_then(|p| p.run.as_ref());
+        let after = effective_spec
+            .services
+            .get(name)
+            .and_then(|s| s.placement.as_ref())
+            .and_then(|p| p.run.as_ref());
+        if before.is_some() && !effective_spec.services.contains_key(name) {
+            return Err(ApiError::Conflict(format!(
+                "evacuate {name} in a separate revision before deleting it"
+            )));
+        }
+        if before != after
+            && after.is_none()
+            && !req
+                .patch
+                .iter()
+                .flatten()
+                .any(|op| op.path == format!("services.{name}.placement.run") && op.value.is_none())
+        {
+            return Err(ApiError::Conflict(format!(
+                "stop {name} and explicitly remove services.{name}.placement.run with a patch before switching to local hosting or deleting it"
+            )));
+        }
+    }
+    let builders =
+        resolve_builders(&runtimes, state, &auth.org_id, project_id, &effective_spec).await?;
+    // Older JSON clients omit fields they do not know about.
+    for (name, old) in &head.spec.services {
+        if old.placement.as_ref().is_some_and(|p| p.build.is_some())
+            && effective_spec.services.contains_key(name)
+            && !builders.contains_key(name)
+            && !req.patch.iter().flatten().any(|op| {
+                op.path == format!("services.{name}.placement.build") && op.value.is_none()
+            })
+        {
+            return Err(ApiError::Conflict(format!(
+                "remove services.{name}.placement.build explicitly with a patch before switching to local builds"
+            )));
+        }
+    }
     let mut validation_issues = validate(&effective_spec);
 
     // Validate [databases.*] versions, engine immutability, and service name collisions.
@@ -1001,6 +1191,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
                 "source"
                     | "build"
                     | "build_type"
+                    | "placement.build"
+                    | "placement.run"
                     | "dockerfile"
                     | "compose_path"
                     | "compose_service"
@@ -1047,8 +1239,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
             id, project_id, base_revision, head_revision, spec_json, ops_json,
             budget_json, validation_json, rendered_diff, requires_approval,
             approval_status, created_by, origin, created_at, expires_at,
-            destructive_ops_json, rebuild_services_json
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            destructive_ops_json, rebuild_services_json, builders_json, runtimes_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&plan_id)
     .bind(project_id)
@@ -1067,6 +1259,8 @@ pub async fn create_plan<M: crate::auth::MinRole>(
     .bind(&expires_at)
     .bind(serde_json::to_string(&destructive_ops).map_err(|e| ApiError::Internal(e.into()))?)
     .bind(serde_json::to_string(&rebuild_services).map_err(|e| ApiError::Internal(e.into()))?)
+    .bind(serde_json::to_string(&builders).map_err(anyhow::Error::from)?)
+    .bind(serde_json::to_string(&runtimes).map_err(anyhow::Error::from)?)
     .execute(&state.db)
     .await?;
 
@@ -1175,7 +1369,37 @@ pub async fn approve_and_apply_plan<M: crate::auth::MinRole>(
     plan_id: &str,
     acknowledge_warnings: bool,
 ) -> ApiResult<SpecApplyResult> {
-    apply_plan_inner(state, auth, project_id, plan_id, None, acknowledge_warnings).await
+    apply_plan_inner(
+        state,
+        auth,
+        project_id,
+        plan_id,
+        None,
+        acknowledge_warnings,
+        false,
+    )
+    .await
+}
+
+/// Commit migration drafts without deployments or publication. Hosts require
+/// staged routing and are plain HTTP behind the operator's existing TLS edge.
+pub(crate) async fn apply_private_plan<M: crate::auth::MinRole>(
+    state: &AppState,
+    auth: &Auth<M>,
+    project_id: &str,
+    plan_id: &str,
+    expected_head: i64,
+) -> ApiResult<SpecApplyResult> {
+    apply_plan_inner(
+        state,
+        auth,
+        project_id,
+        plan_id,
+        Some(expected_head),
+        false,
+        true,
+    )
+    .await
 }
 
 /// Transactionally apply a planned spec revision (`POST /api/v1/projects/{id}/spec/apply`).
@@ -1192,6 +1416,7 @@ pub async fn apply_plan<M: crate::auth::MinRole>(
         &req.plan_id,
         Some(req.expected_head),
         req.acknowledge_warnings,
+        false,
     )
     .await
 }
@@ -1205,6 +1430,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     plan_id: &str,
     expected_head: Option<i64>,
     acknowledge_warnings: bool,
+    private: bool,
 ) -> ApiResult<SpecApplyResult> {
     require_project(state, &auth.org_id, project_id).await?;
     let head = get_head(state, &auth.org_id, project_id).await?;
@@ -1213,7 +1439,7 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         "SELECT id, project_id, base_revision, head_revision, spec_json, ops_json,
                 budget_json, validation_json, rendered_diff, requires_approval,
                 approval_status, created_by, origin, created_at, expires_at, applied_at,
-                destructive_ops_json, rebuild_services_json
+                destructive_ops_json, rebuild_services_json, builders_json, runtimes_json
            FROM spec_plans WHERE id = ? AND project_id = ?",
     )
     .bind(plan_id)
@@ -1240,6 +1466,31 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     }
 
     let mut plan = plan_from_row(&row)?;
+    let runtimes = resolve_runtimes(state, &auth.org_id, project_id, &plan.spec).await?;
+    if serde_json::to_string(&runtimes).map_err(anyhow::Error::from)?
+        != row.get::<String, _>("runtimes_json")
+    {
+        return Err(ApiError::Conflict(
+            "runtime identity changed, create a new plan".into(),
+        ));
+    }
+    let builders = resolve_builders(&runtimes, state, &auth.org_id, project_id, &plan.spec).await?;
+    if serde_json::to_string(&builders).map_err(anyhow::Error::from)?
+        != row.get::<String, _>("builders_json")
+    {
+        return Err(ApiError::Conflict(
+            "builder identity changed, create a new plan".into(),
+        ));
+    }
+    if private
+        && (plan.spec.databases != head.spec.databases
+            || (plan.spec.services.values().any(|s| !s.domains.is_empty())
+                && !proxy::routing_staged(&state.db).await?))
+    {
+        return Err(ApiError::Conflict(
+            "a private apply cannot change databases or routes".into(),
+        ));
+    }
     let approve = expected_head.is_none();
     let expected_head = expected_head.unwrap_or(plan.head_revision);
     if approve {
@@ -1404,7 +1655,37 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
         .map(|(id, name, status, kind)| (name, (id, status, kind)))
         .collect();
 
+    let migration =
+        if private {
+            let (run, step) = plan
+                .origin
+                .strip_prefix("migration:")
+                .and_then(|origin| origin.split_once(':'))
+                .ok_or_else(|| ApiError::Conflict("missing migration owner".into()))?;
+            let safe: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM migration_targets t JOIN projects p ON p.id=t.project_id
+                WHERE t.run_id=?1 AND t.project_id=?2 AND p.spec_revision=t.revision)
+             AND NOT EXISTS(SELECT 1 FROM databases WHERE project_id=?2)
+             AND NOT EXISTS(SELECT 1 FROM apps a WHERE a.project_id=?2 AND NOT EXISTS(
+                SELECT 1 FROM migration_checkpoints c JOIN migration_steps s USING(run_id,step_key)
+                WHERE c.run_id=?1 AND c.observed_ref=a.id AND s.action='app_draft'))")
+            .bind(run).bind(project_id).fetch_one(&mut *tx).await?;
+            if !safe || existing_by_name.keys().ne(head.spec.services.keys()) {
+                return Err(ApiError::Conflict("migration target changed".into()));
+            }
+            Some((run, step))
+        } else {
+            None
+        };
+
     for (svc_name, svc) in &plan.spec.services {
+        if private && existing_by_name.contains_key(svc_name) {
+            // A later draft must never rewrite an earlier one.
+            if head.spec.services.get(svc_name) != Some(svc) {
+                return Err(ApiError::Conflict("migration draft changed".into()));
+            }
+            continue;
+        }
         let (source_kind, image, git_url, git_branch) = match &svc.source {
             Some(ServiceSourceSpec::Image { image }) => ("image", Some(image.clone()), None, None),
             Some(ServiceSourceSpec::Git { url, branch }) => {
@@ -1580,6 +1861,109 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             (id, false)
         };
 
+        let desired = runtimes.get(svc_name);
+        let bound: Option<(String, i64)> =
+            sqlx::query_as("SELECT server_id, generation FROM app_run_placement WHERE app_id=?")
+                .bind(&app_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if bound.as_ref().map(|(id, _)| id) != desired {
+            let old = head
+                .spec
+                .services
+                .get(svc_name)
+                .and_then(|s| s.placement.as_ref())
+                .and_then(|p| p.run.as_ref());
+            let new = svc.placement.as_ref().and_then(|p| p.run.as_ref());
+            if old == new || old.is_some() != bound.is_some() {
+                return Err(ApiError::Conflict(
+                    "runtime binding changed, create a new plan".into(),
+                ));
+            }
+            // Recheck under the revision transaction. Never move a volume or a
+            // preview implicitly, or forget containers left on a disconnected host.
+            let unsafe_move: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM apps WHERE id=?1 AND status NOT IN ('idle','stopped'))
+                 OR EXISTS(SELECT 1 FROM deployments WHERE app_id=?1 AND status IN ('queued','building','deploying'))
+                 OR EXISTS(SELECT 1 FROM machine_releases WHERE app_id=?1 AND evacuated=0)
+                 OR EXISTS(SELECT 1 FROM apps WHERE parent_app_id=?1)
+                 OR EXISTS(SELECT 1 FROM app_volumes WHERE app_id=?1)
+                 OR EXISTS(SELECT 1 FROM app_image_volumes WHERE app_id=?1)",
+            )
+            .bind(&app_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if existing_by_name.contains_key(svc_name) && unsafe_move {
+                return Err(ApiError::Conflict(format!(
+                    "stop {svc_name} with the original machine connected and remove previews before moving it. Volumes cannot be moved automatically"
+                )));
+            }
+            sqlx::query("DELETE FROM app_run_placement WHERE app_id=?")
+                .bind(&app_id)
+                .execute(&mut *tx)
+                .await?;
+            if let Some(runtime_id) = desired {
+                sqlx::query(
+                    "INSERT INTO app_run_placement(app_id,server_id,generation) VALUES (?,?,?)",
+                )
+                .bind(&app_id)
+                .bind(runtime_id)
+                .bind(bound.map_or(0, |(_, generation)| generation))
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        let builder = svc.placement.as_ref().and_then(|p| p.build.as_deref());
+        let old_builder = head
+            .spec
+            .services
+            .get(svc_name)
+            .and_then(|s| s.placement.as_ref())
+            .and_then(|p| p.build.as_deref());
+        if builder != old_builder {
+            sqlx::query("DELETE FROM app_build_placement WHERE app_id = ?")
+                .bind(&app_id)
+                .execute(&mut *tx)
+                .await?;
+            if let Some(name) = builder {
+                let inserted = sqlx::query(
+                    "INSERT INTO app_build_placement (app_id, server_id)
+                     SELECT ?, s.id FROM servers s
+                     JOIN machine_state m ON m.server_id = s.id
+                     JOIN machine_grants g ON g.server_id = s.id AND g.project_id = ?
+                     WHERE s.org_id = ? AND s.name = ? AND s.id = ? AND s.kind = 'remote'
+                       AND m.lifecycle = 'ready' AND m.can_build = 1",
+                )
+                .bind(&app_id)
+                .bind(project_id)
+                .bind(&auth.org_id)
+                .bind(name)
+                .bind(builders.get(svc_name))
+                .execute(&mut *tx)
+                .await?;
+                if inserted.rows_affected() != 1 {
+                    return Err(ApiError::Conflict(format!(
+                        "builder {name} is unavailable to this project"
+                    )));
+                }
+            }
+        }
+        if let Some((run, step)) = migration {
+            // Pin the ID in the same transaction as creation. A restart must
+            // never infer ownership from a reused name.
+            sqlx::query(
+                "INSERT INTO migration_checkpoints
+                (run_id, step_key, observed_ref, observed_digest, at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(run)
+            .bind(step)
+            .bind(&app_id)
+            .bind(&new_hash)
+            .bind(&now_ts)
+            .execute(&mut *tx)
+            .await?;
+        }
+
         // Sync root domains (`port IS NULL AND path = '/'`) for this service, preserving
         // custom TLS/access attributes on retained hosts and leaving custom-port/subpath routes intact.
         let existing_doms: Vec<String> = sqlx::query_scalar(
@@ -1609,12 +1993,13 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             if !existing_doms.iter().any(|e| e.eq_ignore_ascii_case(new_h)) {
                 let inserted = sqlx::query(
                     "INSERT INTO domains (id, org_id, app_id, host, tls_mode, access, path, created_at)
-                     VALUES (?, ?, ?, ?, 'auto', 'public', '/', ?)",
+                     VALUES (?, ?, ?, ?, ?, 'public', '/', ?)",
                 )
                 .bind(new_id())
                 .bind(&auth.org_id)
                 .bind(&app_id)
                 .bind(new_h)
+                .bind(if private { "off" } else { "auto" })
                 .bind(&now_ts)
                 .execute(&mut *tx)
                 .await;
@@ -1680,6 +2065,18 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
             .await?;
         }
 
+        if desired.is_some() && existing_by_name.contains_key(svc_name) {
+            let paths: Vec<String> =
+                sqlx::query_scalar("SELECT mount_path FROM app_volumes WHERE app_id=?")
+                    .bind(&app_id)
+                    .fetch_all(&mut *tx)
+                    .await?;
+            if paths.iter().any(|path| !svc.volumes.contains(path)) {
+                return Err(ApiError::Conflict(
+                    "remote volume removal requires a separate data migration".into(),
+                ));
+            }
+        }
         // Sync volumes.
         sqlx::query("DELETE FROM app_volumes WHERE app_id = ?")
             .bind(&app_id)
@@ -1715,6 +2112,33 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     let mut removed_app_ids = Vec::new();
     for (old_name, (old_id, _, _)) in &existing_by_name {
         if !plan.spec.services.contains_key(old_name) {
+            if private {
+                // Repeat the usage check under the write transaction. Foreign-key
+                // cascades must never remove a deployment or user data racing rollback.
+                let expected_host = head
+                    .spec
+                    .services
+                    .get(old_name)
+                    .and_then(|svc| svc.domains.first());
+                let used: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM apps WHERE id = ?1 AND
+                       (auto_deploy <> 0 OR status <> 'idle' OR current_deployment_id IS NOT NULL
+                        OR updated_at <> created_at))
+                       OR EXISTS(SELECT 1 FROM deployments WHERE app_id = ?1)
+                       OR EXISTS(SELECT 1 FROM env_vars WHERE app_id = ?1)
+                       OR EXISTS(SELECT 1 FROM app_volumes WHERE app_id = ?1)
+                       OR EXISTS(SELECT 1 FROM domains WHERE app_id = ?1 AND
+                          (host IS NOT ?2 OR tls_mode <> 'off' OR access <> 'public'
+                           OR path <> '/' OR port IS NOT NULL OR container_port IS NOT NULL))",
+                )
+                .bind(old_id)
+                .bind(expected_host)
+                .fetch_one(&mut *tx)
+                .await?;
+                if used {
+                    return Err(ApiError::Conflict("draft in use".into()));
+                }
+            }
             sqlx::query("DELETE FROM apps WHERE id = ?")
                 .bind(old_id)
                 .execute(&mut *tx)
@@ -1915,6 +2339,11 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
 
     tx.commit().await?;
 
+    if private {
+        removed_app_ids.clear();
+        created_or_changed_apps.clear();
+    }
+
     // 4. Retire deleted service containers, reconcile databases, & sync proxy once.
     for old_id in removed_app_ids {
         if let Ok(cids) = state
@@ -1937,7 +2366,9 @@ async fn apply_plan_inner<M: crate::auth::MinRole>(
     for db_id in dbs_to_provision {
         tokio::spawn(crate::databases::provision(state.clone(), db_id));
     }
-    let _ = proxy::sync(state).await;
+    if !private {
+        let _ = proxy::sync(state).await;
+    }
 
     // 5. Queue deployments for changed image/git/`from` services, and restart/flag changed local services.
     let mut deployment_ids = Vec::new();
@@ -2108,6 +2539,13 @@ pub async fn get_drift(
         }
 
         if status != "running" {
+            continue;
+        }
+        if crate::machines::remote::current(&state.db, r.get::<&str, _>("id"))
+            .await?
+            .is_some()
+        {
+            // Reconciliation monitors the release. Local files and ports do not describe it.
             continue;
         }
         if kind == "static" {

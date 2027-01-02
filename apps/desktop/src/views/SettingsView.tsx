@@ -24,6 +24,7 @@ import {
   UserPlus,
   Users,
   X,
+  Server as ServerIcon,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ComponentType, type FormEvent } from 'react'
 import { GithubConnectPanel } from '../panels/GithubConnectPanel'
@@ -83,8 +84,10 @@ import type {
   Role,
   ServerView,
   Database,
+  Project,
 } from '@/lib/types'
 import { cn } from '@hoplet/ui/lib/utils'
+import { MachinesPanel } from '@/panels/MachinesPanel'
 
 export type SettingsTab =
   | 'general'
@@ -92,11 +95,13 @@ export type SettingsTab =
   | 'github'
   | 'team'
   | 'devices'
+  | 'machines'
   | 'alerts'
   | 'audit'
 
 interface SettingsViewProps {
   databases: Database[]
+  projects: Project[]
   server: ServerView
   servers: ServerView[]
   tab: SettingsTab
@@ -192,6 +197,7 @@ function CopyPill({ value, label, wrap = false }: { value: string; label?: strin
 
 export function SettingsView({
   databases,
+  projects,
   server,
   servers,
   tab,
@@ -276,6 +282,10 @@ export function SettingsView({
   const canEditAlerts = canManageAlerts(myRole)
   const isDeveloper = myRole === 'developer' || isAdmin
   const isOwner = myRole === 'owner'
+  // `mode` is only present on an authenticated meta reply.
+  const hasMachines = Boolean(server.meta?.mode && server.meta.capabilities.includes('machines'))
+  const showMachines = hasMachines && isDeveloper
+  const hasRemoteRuntimes = hasMachines && Boolean(server.meta?.capabilities.includes('remote_runtimes'))
   const allowedGrantRoles = useMemo(() => grantableRoles(myRole), [myRole])
   const effectiveMemberRole: Role = allowedGrantRoles.some((r) => r.value === memberRole)
     ? memberRole
@@ -293,7 +303,8 @@ export function SettingsView({
     if (myRole && !isAdmin && (tab === 'audit' || tab === 'alerts')) {
       setTab('general')
     }
-  }, [isAdmin, myRole, setTab, tab])
+    if (tab === 'machines' && myRole && !showMachines) setTab('general')
+  }, [isAdmin, myRole, setTab, showMachines, tab])
 
   const auditRangeInvalid = Boolean(auditSince && auditUntil && auditSince > auditUntil)
   const auditQuery = useInfiniteQuery({
@@ -501,6 +512,7 @@ export function SettingsView({
           },
         ]
       : []),
+    ...(showMachines ? [{ id: 'machines' as SettingsTab, label: 'Machines', icon: ServerIcon }] : []),
     { id: 'backup', label: 'Backup', icon: HardDriveDownload },
     ...(isAdmin ? [{ id: 'audit' as SettingsTab, label: 'Audit', icon: History }] : []),
   ]
@@ -1623,6 +1635,16 @@ export function SettingsView({
             </div>
           </Panel>
         </div>
+      )}
+
+      {tab === 'machines' && showMachines && (
+        <MachinesPanel
+          key={server.id}
+          serverId={server.id}
+          projects={projects}
+          canManage={isOwner}
+          remoteRuntimes={hasRemoteRuntimes}
+        />
       )}
 
       {/* ALERTS */}

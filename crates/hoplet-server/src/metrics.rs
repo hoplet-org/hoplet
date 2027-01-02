@@ -16,7 +16,10 @@ use futures_util::stream::{self, StreamExt};
 use hoplet_api::{MetricPoint, MetricRange, MetricSeries};
 use sysinfo::{Networks, System};
 
-use crate::state::{AppState, SystemSnapshot};
+use crate::{
+    machines::remote,
+    state::{AppState, SystemSnapshot},
+};
 
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(30);
 /// Cadence for the live `/api/v1/system` snapshot cache.
@@ -145,7 +148,10 @@ async fn refresh_system_snapshot(
         }
     });
     let engine = tokio::time::timeout(Duration::from_secs(3), state.runtime.info());
-    let (usage, engine, proxy_ready) = tokio::join!(usage, engine, state.proxy.ready());
+    let (usage, engine, proxy_ready) = tokio::join!(usage, engine, async {
+        matches!(crate::proxy::routing_staged(&state.db).await, Ok(false))
+            && state.proxy.ready().await
+    });
     let usage = usage.map_err(|e| anyhow::anyhow!("sampling host usage: {e}"))??;
     let engine = engine.ok().and_then(Result::ok);
     let snap = SystemSnapshot {
@@ -358,6 +364,34 @@ async fn collect(
     .fetch_all(&state.db)
     .await?;
 
+    // Releases on remote machines, asked over their agents.
+    let remote: Vec<(String, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT a.id, r.deployment_id, r.server_id,
+                json_extract(m.capacity_json, '$.cpus')
+           FROM apps a
+           JOIN machine_releases r ON r.app_id = a.id
+                AND r.deployment_id = a.current_deployment_id
+           JOIN machine_state m ON m.server_id = r.server_id
+          WHERE a.status = 'running' AND r.state = 'active'",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let remote_usages = stream::iter(remote)
+        .map(|(app_id, release_id, machine_id, cpus)| {
+            let target = remote::Target {
+                app_id,
+                release_id,
+                machine_id,
+            };
+            async move {
+                let stats =
+                    tokio::time::timeout(USAGE_TIMEOUT, remote::stats(state, &target)).await;
+                (target.app_id, cpus, stats)
+            }
+        })
+        .buffer_unordered(STATS_CONCURRENCY)
+        .collect::<Vec<_>>();
+
     let sampler_clone = host_sampler.cloned();
     let data_dir = state.config.data_dir.clone();
     let host = tokio::task::spawn_blocking(move || -> Result<HostUsage> {
@@ -386,7 +420,11 @@ async fn collect(
         })
         .buffer_unordered(STATS_CONCURRENCY)
         .collect::<Vec<_>>();
-    let (host, usages) = tokio::join!(host, usages);
+    let (host, usages, remote_usages) = tokio::join!(host, usages, remote_usages);
+    let remote_scopes: Vec<(String, Option<i64>, _)> = remote_usages
+        .into_iter()
+        .map(|(app_id, cpus, stats)| (app_scope(&app_id), cpus, stats))
+        .collect();
 
     struct Row<'a> {
         scope: &'a str,
@@ -398,8 +436,10 @@ async fn collect(
         total: u64,
         rx: u64,
         tx: u64,
+        /// Agents report no network counters.
+        network: bool,
     }
-    let mut rows: Vec<Row> = Vec::with_capacity(containers.len() + 1);
+    let mut rows: Vec<Row> = Vec::with_capacity(containers.len() + remote_scopes.len() + 1);
     let mut host_memory = u64::MAX;
     match host {
         Ok(Ok(h)) => {
@@ -429,6 +469,7 @@ async fn collect(
                 total: h.memory_total,
                 rx: h.net_rx,
                 tx: h.net_tx,
+                network: true,
             });
         }
         Ok(Err(e)) => tracing::warn!("sampling the host: {e:#}"),
@@ -455,6 +496,25 @@ async fn collect(
                 total: limit,
                 rx: u.net_rx,
                 tx: u.net_tx,
+                network: true,
+            });
+        }
+    }
+
+    for (scope, cpus, stats) in &remote_scopes {
+        // An unreachable machine leaves a gap.
+        if let Ok(Ok(s)) = stats {
+            rows.push(Row {
+                scope,
+                cpu: 0.0,
+                cpu_total_ns: Some(s.cpu_total_ns),
+                cpu_system_ns: Some(s.system_cpu_ns),
+                online_cpus: cpus.and_then(|n| u32::try_from(n).ok()),
+                memory: s.memory_bytes,
+                total: s.memory_limit_bytes,
+                rx: 0,
+                tx: 0,
+                network: false,
             });
         }
     }
@@ -465,7 +525,11 @@ async fn collect(
         .into_iter()
         .map(|r| {
             let prev = counters.get(r.scope).copied();
-            let (rx, tx) = throughput(prev.map(|c| (c.ts, c.rx, c.tx)), ts, r.rx, r.tx);
+            let (rx, tx) = if r.network {
+                throughput(prev.map(|c| (c.ts, c.rx, c.tx)), ts, r.rx, r.tx)
+            } else {
+                (None, None)
+            };
             let cpu = if r.scope == HOST {
                 r.cpu
             } else {

@@ -12,14 +12,17 @@ mod crypto;
 mod dashboard;
 #[cfg(test)]
 mod data_safety_tests;
+mod database_import;
 mod databases;
 mod deploy;
 mod error;
 mod events;
 mod github;
 mod incident;
+mod machines;
 mod mcp_tasks;
 mod metrics;
+mod migration;
 mod oauth;
 mod offsite;
 #[cfg(test)]
@@ -134,6 +137,25 @@ struct Cli {
     /// set, otherwise on the HTTP port at any address of this machine.
     #[arg(long, env = "HOPLET_PROXY_DASHBOARD", global = true)]
     proxy_dashboard: bool,
+
+    /// Installed beside another platform: record app routes without publishing
+    /// them or requesting certificates until routing is activated.
+    #[arg(long, env = "HOPLET_MIGRATION", global = true)]
+    migration: bool,
+
+    /// Listen for machine agents here, over TLS with their own certificates.
+    /// Off unless set.
+    #[arg(
+        long,
+        env = "HOPLET_AGENT_LISTEN",
+        global = true,
+        requires = "agent_url"
+    )]
+    agent_listen: Option<SocketAddr>,
+
+    /// The https://host:port machine agents reach the agent listener on.
+    #[arg(long, env = "HOPLET_AGENT_URL", global = true)]
+    agent_url: Option<String>,
 
     /// The address people open Hoplet on, used in the setup message.
     #[arg(long, env = "HOPLET_PUBLIC_URL", global = true)]
@@ -332,6 +354,9 @@ async fn main() -> Result<()> {
     if let Some(Command::Devices { action }) = &cli.command {
         return run_devices_command(&db, action).await;
     }
+    if cli.migration {
+        proxy::stage_routing(&db).await?;
+    }
     let server_mode =
         hoplet_api::ServerMode::parse(&cli.mode).unwrap_or(hoplet_api::ServerMode::Full);
     if matches!(cli.command, Some(Command::ProxyDetachDashboard)) {
@@ -370,6 +395,7 @@ async fn main() -> Result<()> {
                 listen_port: cli.listen.port(),
             }),
         };
+        machines::edge::load(&state).await?;
         proxy::sync(&state).await?;
         return Ok(());
     }
@@ -423,6 +449,10 @@ async fn main() -> Result<()> {
     };
 
     telemetry::init(&state);
+    if let (Some(addr), Some(url)) = (cli.agent_listen, &cli.agent_url) {
+        machines::listen(state.clone(), addr, url).await?;
+        tracing::info!("listening for machine agents on {addr}");
+    }
     if let Some(token) = setup::issue_token_if_needed(&state.db).await? {
         let url = cli
             .public_url
@@ -448,6 +478,7 @@ async fn main() -> Result<()> {
     }
     databases::recover(&state).await?;
     backups::recover(&state).await?;
+    migration::Coordinator::default().recover(&state).await?;
     tokio::spawn(deploy::worker(state.clone()));
     tokio::spawn(metrics::sampler(state.clone()));
     tokio::spawn(metrics::system_poller(state.clone()));

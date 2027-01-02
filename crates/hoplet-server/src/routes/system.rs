@@ -60,6 +60,7 @@ const CAPABILITIES: &[&str] = &[
     "ephemeral_previews",
     "plan_approvals",
     "restore_approvals",
+    "migration_runs",
 ];
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -84,6 +85,15 @@ pub fn router() -> OpenApiRouter<AppState> {
 async fn server_meta(State(state): State<AppState>, headers: HeaderMap) -> Json<ServerMeta> {
     let authed = auth::is_authenticated_request(&state, &headers).await;
     let mut capabilities: Vec<String> = CAPABILITIES.iter().map(|s| (*s).to_owned()).collect();
+    if authed && state.caches.machines.endpoint().is_ok() {
+        capabilities.push("machines".into());
+        if crate::machines::remote_hosting_enabled(&state) {
+            capabilities.push("remote_runtimes".into());
+        }
+        if crate::machines::artifacts::configured() {
+            capabilities.push("remote_builds".into());
+        }
+    }
     if crate::budget::memory_high_supported() {
         capabilities.push("memory_high".into());
     }

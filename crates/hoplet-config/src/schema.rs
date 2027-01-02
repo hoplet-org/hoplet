@@ -104,7 +104,16 @@ pub fn json_schema_v2() -> Value {
             "static": static_schema,
             "env": { "type": "object", "additionalProperties": { "type": "string" } },
             "build_env": { "type": "object", "additionalProperties": { "type": "string" } },
-            "runtime": runtime_schema
+            "runtime": runtime_schema,
+            "placement": {
+                "type": "object",
+                "description": "Machines this service is pinned to. Omit to use this server.",
+                "additionalProperties": false,
+                "properties": {
+                    "build": { "type": "string", "minLength": 1, "description": "Machine that builds the image." },
+                    "run": { "type": "string", "minLength": 1, "description": "Machine that runs the service." }
+                }
+            }
         }
     });
 

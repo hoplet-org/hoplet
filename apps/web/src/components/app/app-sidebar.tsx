@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Boxes, PinOff } from 'lucide-react'
 import { useMemo } from 'react'
 import { api, unwrap, type Schemas } from '@/api/client'
-import { projectsQuery } from '@/api/queries'
+import { metaQuery, projectsQuery } from '@/api/queries'
 import { OrgMark } from '@hoplet/ui/app/logo'
 import { Badge } from '@hoplet/ui/badge'
 import { ProfileMenu } from '@hoplet/ui/profile-menu'
@@ -43,7 +43,8 @@ export function AppSidebar({
     ...projectsQuery,
     enabled: prefs.pinnedProjects.length > 0,
   })
-  const groups = sidebarNavFor(me.role)
+  const meta = useQuery(metaQuery).data
+  const groups = sidebarNavFor(me.role, meta?.mode ? (meta.capabilities ?? []) : [])
 
   const handleNavClick = () => {
     if (!isMobile) return

@@ -1,6 +1,6 @@
 ---
 title: API endpoints
-description: All 193 endpoints, the role each one needs, and which refuse API tokens.
+description: All 217 endpoints, the role each one needs, and which refuse API tokens.
 ---
 
 {/* Generated from crates/hoplet-server/src/routes by `node scripts/sync-api-reference.mjs`. Do not edit by hand. */}
@@ -8,6 +8,40 @@ description: All 193 endpoints, the role each one needs, and which refuse API to
 For request and response fields, use the [OpenAPI file](/docs/api/#get-the-openapi-file).
 
 Every path starts with `/api/v1`. **Signed in** means the endpoint refuses API tokens. Use a browser session or a paired device.
+
+## Machines
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /machines` | Developer | List machines in this workspace |
+| `GET /machines/{id}` | Developer | Show a machine and its last reported capacity |
+| `POST /machines` | Owner, signed in | Add a machine and return the one-time invitation that enrolls it |
+| `POST /machines/{id}/invitation` | Owner, signed in | A new invitation, to enroll a pending machine or recover one whose certificate expired |
+| `POST /machines/{id}/drain` | Owner, signed in | Stop assigning new jobs to this machine |
+| `POST /machines/{id}/resume` | Owner, signed in | Allow this machine to accept new jobs again |
+| `POST /machines/{id}/revoke` | Owner, signed in | Revoke the machine identity and disconnect its agent |
+| `GET /machines/{id}/gateway` | Developer | Show the gateway a machine advertises and the one approved for it |
+| `PUT /machines/{id}/gateway` | Owner, signed in | Let the edge send traffic to the advertised gateway |
+| `DELETE /machines/{id}/gateway` | Owner, signed in | Stop the edge using this machine's gateway |
+| `GET /machines/{id}/projects` | Developer | List the projects allowed to use a machine |
+| `PUT /machines/{id}/projects/{project_id}` | Owner, signed in | Allow a project to use this machine |
+| `DELETE /machines/{id}/projects/{project_id}` | Owner, signed in | Stop a project using this machine and cancel its unfinished jobs there |
+
+## Migrations
+
+| Endpoint | Role | What it does |
+| --- | --- | --- |
+| `GET /migrations` | Admin | Migration runs, newest first |
+| `POST /migrations` | Admin | Start a draft run |
+| `GET /migrations/{id}` | Admin | A run with its plan, steps and checkpoints |
+| `POST /migrations/{id}/plan` | Admin | Store the plan to approve |
+| `POST /migrations/{id}/prepare` | Owner, signed in | Copy into a private target |
+| `POST /migrations/{id}/verify` | Admin, signed in | Check the prepared target, or the switched one |
+| `POST /migrations/{id}/cutover` | Owner, signed in | Hand the workload and its routes to Hoplet |
+| `POST /migrations/{id}/rollback` | Owner, signed in | Return to the source |
+| `POST /migrations/{id}/finalize` | Owner, signed in | Run the approved cleanup and release the run's locks |
+| `POST /migrations/{id}/cancel` | Admin, signed in | Stop before the next step |
+| `POST /migrations/{id}/reconcile` | Owner, signed in | Look again at steps whose outcome is unknown |
 
 ## Sign-in and setup
 

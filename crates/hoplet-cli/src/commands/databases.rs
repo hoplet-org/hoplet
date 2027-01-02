@@ -1,5 +1,6 @@
-//! `hoplet db [ls|engines|create|show|start|stop|rm|url|connect]` (aliased as `hoplet databases`).
+//! `hoplet db [ls|engines|create|show|start|stop|rm|url|connect|import]` (aliased as `hoplet databases`).
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Subcommand, ValueEnum};
@@ -108,6 +109,24 @@ pub enum DbCommand {
         /// Print the client command instead of executing it.
         #[arg(long)]
         print: bool,
+    },
+    /// Restore a `pg_dump --format=custom` file into a new PostgreSQL database.
+    ///
+    /// Waits until the restore is checked. Needs a signed-in or paired device, not an API token.
+    Import {
+        /// Name of the database to create. An existing one is never touched.
+        name: String,
+        /// Path to the dump file.
+        file: PathBuf,
+        /// Project name, slug, or id.
+        #[arg(long)]
+        project: String,
+        /// PostgreSQL version (defaults to newest supported).
+        #[arg(long)]
+        version: Option<String>,
+        /// SHA-256 of the dump file, for the server to verify the upload.
+        #[arg(long)]
+        sha256: Option<String>,
     },
 }
 
@@ -370,6 +389,46 @@ pub async fn run(api: &Client, args: DbArgs, out: OutputOpts) -> CliResult<()> {
                     status.code().unwrap_or(1)
                 )));
             }
+            Ok(())
+        }
+        Some(DbCommand::Import {
+            name,
+            file,
+            project,
+            version,
+            sha256,
+        }) => {
+            let proj = ops::projects::resolve_project(api, &project).await?;
+            let imported = api
+                .inner()
+                .import_database(
+                    &file,
+                    &proj.id,
+                    &name,
+                    version.as_deref(),
+                    sha256.as_deref(),
+                )
+                .await?;
+            if out.is_structured() {
+                return print_structured(&imported, out.format);
+            }
+            let db = &imported.database;
+            if out.is_name() {
+                println!("{}/{}", db.project_name, db.name);
+                return Ok(());
+            }
+            println!(
+                "Imported database {}/{} ({} {}, {})",
+                db.project_name,
+                db.name,
+                label(&db.engine),
+                db.version,
+                style_status(&label(&db.status))
+            );
+            println!("Tables      {}", imported.validation.tables);
+            println!("Indexes     {}", imported.validation.indexes);
+            println!("Sequences   {}", imported.validation.sequences);
+            println!("Compare these with the source database; Hoplet cannot see it.");
             Ok(())
         }
     }

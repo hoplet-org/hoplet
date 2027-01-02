@@ -76,6 +76,10 @@ pub async fn run(cli: Cli) -> CliResult<()> {
     let verbose = cli.verbose;
 
     match cli.command {
+        // The journal lives on a server; the rest of `migrate` works without one.
+        Command::Migrate(action) if !matches!(action, commands::migrate::Action::Journal(_)) => {
+            commands::migrate::run(action, out).await
+        }
         Command::Completions(args) => {
             commands::completions::run(args);
             Ok(())
@@ -137,6 +141,9 @@ pub async fn run(cli: Cli) -> CliResult<()> {
             })?;
             let api = Client::with_options(ctx, verbose, !out.is_structured())?;
             match command {
+                Command::Migrate(commands::migrate::Action::Journal(action)) => {
+                    commands::migrate_journal::run(&api, action, out).await
+                }
                 Command::Status => commands::status::run(&api, out).await,
                 Command::Network(args) => commands::network::run(&api, args, out).await,
                 Command::Projects(args) => commands::projects::run(&api, args, out).await,
@@ -163,6 +170,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Top(args) => commands::metrics::run_top(&api, args, out).await,
                 Command::Tokens(args) => commands::tokens::run(&api, args, out).await,
                 Command::Devices(args) => commands::devices::run(&api, args, out).await,
+                Command::Machine(args) => commands::machines::run(&api, args, out).await,
                 Command::Members(args) => commands::members::run(&api, args, out).await,
                 Command::Audit(args) => commands::audit::run(&api, args, out).await,
                 Command::Alerts(args) => commands::alerts::run(&api, args, out).await,
@@ -193,6 +201,7 @@ pub async fn run(cli: Cli) -> CliResult<()> {
                 Command::Setup(_)
                 | Command::Login(_)
                 | Command::Logout(_)
+                | Command::Migrate(_)
                 | Command::Context(_)
                 | Command::Completions(_)
                 | Command::Telemetry(_)

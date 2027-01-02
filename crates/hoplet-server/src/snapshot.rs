@@ -134,6 +134,8 @@ pub struct SnapshotApp {
     pub memory_mb: Option<u32>,
     pub cpu_millis: Option<u32>,
     pub health_path: Option<String>,
+    #[serde(default)]
+    pub remote_placement: bool,
     pub auto_deploy: bool,
     pub was_running: bool,
     pub webhook_secret: String,
@@ -686,7 +688,9 @@ pub async fn export_snapshot(
         "SELECT id, project_id, name, slug, source_kind, build_type, image, git_url, git_branch,
                 dockerfile_path, compose_path, compose_service, port, memory_mb, cpu_millis, health_path, status,
                 webhook_secret, auto_deploy, command, entrypoint, extra_networks,
-                service_kind, build_cmd, start_cmd, release_cmd, static_config_json
+                service_kind, build_cmd, start_cmd, release_cmd, static_config_json,
+                EXISTS(SELECT 1 FROM app_build_placement WHERE app_id = apps.id)
+                OR EXISTS(SELECT 1 FROM app_run_placement WHERE app_id = apps.id) AS remote_placement
            FROM apps WHERE org_id = ? AND parent_app_id IS NULL ORDER BY created_at",
     )
     .bind(org_id)
@@ -794,8 +798,10 @@ pub async fn export_snapshot(
                 .get::<Option<i64>, _>("cpu_millis")
                 .and_then(|v| u32::try_from(v).ok()),
             health_path: r.get("health_path"),
-            auto_deploy: r.get::<i64, _>("auto_deploy") != 0,
-            was_running: status == "running",
+            remote_placement: r.get("remote_placement"),
+            auto_deploy: !r.get::<bool, _>("remote_placement")
+                && r.get::<i64, _>("auto_deploy") != 0,
+            was_running: !r.get::<bool, _>("remote_placement") && status == "running",
             webhook_secret,
             command: r.get("command"),
             entrypoint: r.get("entrypoint"),
@@ -1297,6 +1303,7 @@ pub async fn inspect_snapshot(
         .apps
         .iter()
         .map(|a| {
+            if a.remote_placement { warnings.push(format!("App `{}` used remote machine placement. Restore leaves it idle with auto-deploy off. Assign machines before deploying.", a.name)); }
             if a.source_kind == SourceKind::Local {
                 warnings.push(format!(
                     "App `{}` uses local source deploys; config, env vars, and domains will be restored, then re-push code via `hoplet up` or Local Git.",
@@ -2083,6 +2090,19 @@ pub async fn restore_snapshot(
             if sqlx::query_scalar::<_, bool>(TARGET_MOUNTS).bind(org_id).fetch_one(&mut *tx).await? {
                 bail!("{REPLACE_BLOCKED}");
             }
+            let remote: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM apps a WHERE a.org_id=? AND (
+                    EXISTS(SELECT 1 FROM machine_releases r WHERE r.app_id=a.id AND r.evacuated=0)
+                    OR (EXISTS(SELECT 1 FROM app_run_placement p WHERE p.app_id=a.id)
+                        AND (a.status NOT IN ('idle','stopped')
+                            OR EXISTS(SELECT 1 FROM app_volumes v WHERE v.app_id=a.id)
+                            OR EXISTS(
+                            SELECT 1 FROM deployments d WHERE d.app_id=a.id
+                            AND d.status IN ('queued','building','deploying'))))))"
+            ).bind(org_id).fetch_one(&mut *tx).await?;
+            if remote {
+                bail!("replace would orphan workloads on remote machines. Use merge or evacuate those workloads first");
+            }
             old_app_ids = sqlx::query_scalar("SELECT id FROM apps WHERE org_id = ?")
                 .bind(org_id)
                 .fetch_all(&mut *tx)
@@ -2541,7 +2561,7 @@ pub async fn restore_snapshot(
             .bind(a.cpu_millis.map(i64::from))
             .bind(&a.health_path)
             .bind(&sa.webhook_enc)
-            .bind(if a.auto_deploy { 1i64 } else { 0i64 })
+            .bind(if a.auto_deploy && !a.remote_placement { 1i64 } else { 0i64 })
             .bind(&a.command)
             .bind(&a.entrypoint)
             .bind(&a.extra_networks)
@@ -2622,7 +2642,8 @@ pub async fn restore_snapshot(
                 domains_restored += 1;
             }
 
-            if opts.deploy_running_apps && a.was_running {
+            if a.remote_placement { warnings.push(format!("Reassign machines for `{}` before deploying. Auto-deploy is off.", a.name)); }
+            if opts.deploy_running_apps && a.was_running && !a.remote_placement {
                 apps_to_deploy.push((
                     sa.app_id.clone(),
                     a.project_slug.clone(),
@@ -3132,6 +3153,139 @@ mod tests {
             events: Arc::new(crate::events::EventBus::new()),
             idle: Arc::new(crate::activator::IdleTracker::default()),
         }
+    }
+
+    #[tokio::test]
+    async fn remote_workloads_cannot_be_silently_relocated_or_orphaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_server(dir.path(), "org", "Test").await;
+        let request = SnapshotExportRequest::default();
+        let empty = export_snapshot(&state, "org", &request).await.unwrap();
+        sqlx::raw_sql(
+            "
+            INSERT INTO projects(id,org_id,name,slug) VALUES ('p','org','Web','web');
+            INSERT INTO apps(id,org_id,project_id,name,slug,source_kind,image,webhook_secret)
+              VALUES ('app','org','p','Web','web','image','image','sec');
+            INSERT INTO servers(id,org_id,name,kind) VALUES ('m','org','prod','remote');
+            INSERT INTO machine_state(org_id,server_id,lifecycle,can_run,can_build)
+              VALUES ('org','m','ready',1,1);
+            INSERT INTO machine_grants VALUES ('org','m','p');
+            UPDATE apps SET status='running', auto_deploy=1 WHERE id='app';
+            INSERT INTO app_run_placement(app_id,server_id) VALUES ('app','m');
+        ",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let archive = export_snapshot(&state, "org", &request).await.unwrap();
+        let preview = inspect_snapshot(&state, "org", &archive.archive_path, None)
+            .await
+            .unwrap();
+        assert!(!preview.apps[0].was_running);
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|w| w.contains("remote machine placement"))
+        );
+        let target_dir = tempfile::tempdir().unwrap();
+        let target = test_server(target_dir.path(), "dest", "Destination").await;
+        let report = restore_snapshot(
+            &target,
+            "dest",
+            "u1",
+            &archive.archive_path,
+            None,
+            &SnapshotRestoreOptions {
+                deploy_running_apps: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(report.app_deployments.is_empty());
+        let restored: (String, bool) =
+            sqlx::query_as("SELECT status, auto_deploy FROM apps WHERE slug='web'")
+                .fetch_one(&target.db)
+                .await
+                .unwrap();
+        assert_eq!(restored, ("idle".into(), false));
+        let err = restore_snapshot(
+            &state,
+            "org",
+            "u1",
+            &empty.archive_path,
+            None,
+            &SnapshotRestoreOptions {
+                mode: SnapshotRestoreMode::Replace,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("orphan workloads"), "{err:#}");
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM app_run_placement")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        sqlx::raw_sql(
+            "DELETE FROM app_run_placement; INSERT INTO app_build_placement VALUES ('app','m');",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let archive = export_snapshot(&state, "org", &request).await.unwrap();
+        let preview = inspect_snapshot(&state, "org", &archive.archive_path, None)
+            .await
+            .unwrap();
+        assert!(!preview.apps[0].was_running);
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|w| w.contains("remote machine placement"))
+        );
+    }
+
+    #[tokio::test]
+    async fn replace_requires_confirmed_remote_cleanup_even_when_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_server(dir.path(), "org", "Test").await;
+        let empty = export_snapshot(&state, "org", &SnapshotExportRequest::default())
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO projects(id,org_id,name,slug) VALUES ('p','org','Web','web');
+             INSERT INTO apps(id,org_id,project_id,name,slug,source_kind,image,webhook_secret,status)
+               VALUES ('app','org','p','Web','web','image','image','sec','stopped');
+             INSERT INTO servers(id,org_id,name,kind) VALUES ('m','org','prod','remote');
+             INSERT INTO machine_state(org_id,server_id,lifecycle,can_run) VALUES ('org','m','ready',1);
+             INSERT INTO machine_grants VALUES ('org','m','p');
+             INSERT INTO app_run_placement(app_id,server_id,generation) VALUES ('app','m',1);
+             INSERT INTO deployments(id,org_id,app_id,status) VALUES ('d','org','app','superseded');
+             INSERT INTO machine_releases(deployment_id,app_id,server_id,generation,image_ref,route_name,state)
+               VALUES ('d','app','m',1,'image','route','retired');",
+        ).execute(&state.db).await.unwrap();
+        let options = SnapshotRestoreOptions {
+            mode: SnapshotRestoreMode::Replace,
+            ..Default::default()
+        };
+        let result =
+            restore_snapshot(&state, "org", "u1", &empty.archive_path, None, &options).await;
+        assert!(result.is_err());
+        sqlx::query("UPDATE machine_releases SET evacuated=1")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        restore_snapshot(&state, "org", "u1", &empty.archive_path, None, &options)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM apps WHERE id='app'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
     }
 
     #[tokio::test]

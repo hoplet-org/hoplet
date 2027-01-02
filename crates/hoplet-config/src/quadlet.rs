@@ -1,5 +1,6 @@
 //! Podman Quadlet (`.container`, `.network`, `.volume`) unit export from `hoplet.toml` v2.
 
+use anyhow::{Result, bail};
 use std::collections::BTreeSet;
 
 use hoplet_api::{DatabaseEngine, ProjectSpec, ServiceKind, ServiceSourceSpec};
@@ -115,8 +116,21 @@ fn database_defaults(
 }
 
 /// Export systemd Quadlet `.network`, `.volume`, and `.container` unit files for `spec`.
-pub fn export_quadlet(spec: &ProjectSpec, service_filter: Option<&str>) -> Vec<QuadletFile> {
+///
+/// Fails when an exported service has `placement`: Quadlet units run on the host that
+/// installs them, so exporting would silently move the service.
+pub fn export_quadlet(
+    spec: &ProjectSpec,
+    service_filter: Option<&str>,
+) -> Result<Vec<QuadletFile>> {
     let norm = normalize(spec);
+    if let Some((name, _)) = norm.services.iter().find(|(name, svc)| {
+        service_filter.is_none_or(|f| f == name.as_str()) && svc.placement.is_some()
+    }) {
+        bail!(
+            "Quadlet export does not support machine placement: remove `services.{name}.placement` or export another service"
+        );
+    }
     let proj_slug = {
         let s = slug(&norm.project.name);
         if s.is_empty() { "project".into() } else { s }
@@ -351,7 +365,7 @@ pub fn export_quadlet(spec: &ProjectSpec, service_filter: Option<&str>) -> Vec<Q
         });
     }
 
-    files
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -436,7 +450,7 @@ mod tests {
 
     #[test]
     fn exports_unique_anonymous_volumes_quoted_env_portable_health_and_exec() {
-        let units = export_quadlet(&base_spec(), None);
+        let units = export_quadlet(&base_spec(), None).unwrap();
         let api = units
             .iter()
             .find(|u| u.filename == "hoplet-my-app-api.container")
@@ -508,7 +522,7 @@ mod tests {
     #[test]
     fn exports_databases_and_respects_service_filter() {
         let spec = base_spec();
-        let all = export_quadlet(&spec, None);
+        let all = export_quadlet(&spec, None).unwrap();
         let db = all
             .iter()
             .find(|u| u.filename == "hoplet-my-app-main-db.container")
@@ -531,7 +545,7 @@ mod tests {
                 .any(|u| u.filename == "hoplet-my-app-main-db-data.volume")
         );
 
-        let only_api = export_quadlet(&spec, Some("api"));
+        let only_api = export_quadlet(&spec, Some("api")).unwrap();
         assert!(
             only_api
                 .iter()

@@ -44,11 +44,14 @@ mkdir -p target/bookworm/cargo-home
   -v "$PWD:/src" -w /src \
   -v "$PWD/target/bookworm/cargo-home:/cargo" \
   "$RUST_IMAGE" \
-  cargo build --release --locked --target-dir target/bookworm -p hoplet-server -p hoplet-cli
+  cargo build --release --locked --target-dir target/bookworm -p hoplet-server -p hoplet-cli -p hoplet-agent
 
 out=dist/$name
 rm -rf "$out"
 mkdir -p "$out"
+agent_arch=x64
+if [[ "$arch" == aarch64 ]]; then agent_arch=arm64; fi
+tar -czf "dist/hoplet-agent-linux-$agent_arch.tar.gz" LICENSE -C target/bookworm/release hoplet-agent
 cp target/bookworm/release/hoplet-server target/bookworm/release/hoplet "$out/"
 cp packaging/install.sh packaging/hoplet.service "$out/"
 cp docs/deploy-on-a-server.md "$out/README.md"

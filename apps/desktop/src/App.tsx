@@ -1344,6 +1344,7 @@ export default function App() {
                 <SettingsView
                   key={activeServer.id}
                   databases={snapshotQuery.data?.databases ?? []}
+                  projects={snapshotQuery.data?.projects ?? []}
                   server={activeServer}
                   servers={servers}
                   tab={settingsTab}
