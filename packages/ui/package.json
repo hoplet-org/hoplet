@@ -100,7 +100,7 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.96.0",
-    "motion": "^14.14.0",
+    "motion": "^15.0.3",
     "tw-animate-css": "^1.5.0",
     "sonner": "^2.0.8"
   },
